@@ -940,7 +940,7 @@ target the NV12 pass writes is transitioned by `Nv12Converter::submit`.
 | `layer` texture and its render-target view | The returned `Image`; `render_into` reuses it |
 | `depth_layer` texture (`R16Float`) and its render-target view | The returned `Image`; `render_view_depth` and `draw_model_depth` reuse it |
 | The backdrop (`Rgba16Float`, ADR-0082) and the scene depth target (`Depth32Float`) | Compositor, made by a composite that needs them (an sRGB blending space or a mode that reads the backdrop; a model's depth): the backdrop grows to the largest target composited and goes once no draw over `IDLE_TICKS` needed all of it (ADR-0272), and the scene depth is kept for the last two sizes drawn with one and let go once idle (below). A view depth (`render_view_depth`, a light's shadow map among them) composites nothing and makes neither, so a 2048-texel shadow map neither grows the backdrop (which would then be let go and made again around each map drawn) nor takes a scene depth of its size (#1896) |
-| Model pipelines (depth prepass, opaque and blended, each for the three `Cull`s), samplers (one for each pair of a texture's wrap modes, base colour and detail, ADR-0305), frame uniform (`FRAME_SLOTS` slots, one for each step of a batched shared pass), 1x1 stand-in textures | Compositor |
+| Model pipelines (depth prepass, opaque and blended, each for the three `Cull`s), samplers (one for each pair of a texture's wrap modes, base colour and detail, ADR-0305), frame uniform (`FRAME_SLOTS` slots, one for each model of a batched shared pass), 1x1 stand-in textures | Compositor |
 | The model frame bind group of the last draw with shadow maps or reflected pictures, with those textures | Compositor, made again when the maps change; it keeps the maps alive, so it is let go once idle (below) |
 | Sky pipelines (the frame's and the bright stars' table's), sampler, 1x1 stand-in picture, and the star table (281 by 64 `R32Uint`) with its 1x1 stand-in | Compositor, made on its first `draw_sky` or by `warm_3d`; a uniform and one or two bind groups per sky drawn (none for a call whose layer already holds the sky); the table rewritten by each draw of a sky with stars |
 | Probe resampling pipeline and clamping sampler | Compositor, made on its first `resample_probe` or by `warm_3d`, the pipeline from the device's shared ones (`pipelines.rs`); a uniform, six views and a bind group per resample |
@@ -1233,17 +1233,24 @@ triangles still draw in index order, so of two of its own in one plane the later
 Blended primitives follow, far to near by their centres, testing without writing. Across
 models that share a scene, that order is one list: every model's opaque primitives, then
 every transparent primitive far to near, into the scene's colour and depth (ADR-0264).
-Those steps are recorded into one command buffer and submitted together
-(`ModelRuntime::begin_batch` and `end_batch`, around the steps of `paint_shared_models`),
-not one submit a step: a submit is a fixed cost on the drawing thread, in the driver and
-on the GPU, and a pass of 25 models took about 50, a floor's mirror and each probe face
-as many again. Each step writes its frame uniform into a slot of its own (`FRAME_SLOTS`
-of them, bound at a dynamic offset; slot 0 is a draw's that submits alone), so every
-write lands before the batch runs. A model's material and live-texture uniforms are the
-model's, not the step's: a step that would write them differently from an earlier step
-of the batch (two items of one model with different drives) submits the batch first, and
-so does a full batch and any draw that isn't a step of it
-(`a_shared_pass_submits_its_steps_together`).
+Each model of the pass is made ready once (`ModelRuntime::prepare_shared`: its view,
+clip transform, lighting, frame uniform, frame textures and live textures' groups), not
+once a step, and its transparent primitives' order comes from the same view. The steps
+are then drawn by `ModelRuntime::draw_shared`, apart from a model's own layer
+(`draw_as`): every run of steps of one phase in one render pass, so a pass is three render
+passes (prepass, shading, transparent) whatever its models
+(`a_shared_pass_draws_each_phase_in_one_render_pass`), recorded into one command buffer and
+submitted together (`ModelRuntime::begin_batch` and `end_batch`, around
+`paint_shared_models`'s call), not one submit a step: a submit is a fixed cost on the
+drawing thread, in the driver and on the GPU, and a pass of 25 models took about 50, a
+floor's mirror and each probe face as many again. Each model writes its frame uniform into
+a slot of its own in the batch (`FRAME_SLOTS` of them, bound at a dynamic offset; slot 0
+is a draw's that submits alone), so every write lands before the batch runs. A model's
+material and live-texture uniforms are the model's, not the item's: an item that would
+write them differently from an earlier item of the batch (two items of one model with
+different drives) submits the batch first, and so does a full batch, ending the render
+pass there and going on in a new one; any draw that isn't part of the batch submits it
+first too (`a_shared_pass_submits_its_steps_together`).
 A model that keeps a layer of its own still has this depth to itself. In a 3D scene with
 other models it is drawn behind them
 ([ADR-0291](../../docs/adr/0291-a-models-own-layer-is-drawn-behind-the-other-models.md)):

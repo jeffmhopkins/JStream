@@ -3645,6 +3645,660 @@ height = 360
 id = "previous"
 shader = "shader.wgsl"
 inputs = []
+=== sky/night-sky-360
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "night-sky-360"
+name = "Night sky 360"
+
+[[source]]
+id = "shader"
+name = "Night sky 360"
+version = 1
+width = 4096
+height = 2048
+
+[[source.param]]
+id = "stars"
+label = "Stars"
+type = "float"
+default = 0.6
+min = 0.0
+max = 1.0
+
+[[source.param]]
+id = "twinkle"
+label = "Twinkle"
+type = "float"
+default = 0.4
+min = 0.0
+max = 1.0
+
+[[source.param]]
+id = "band"
+label = "Star band"
+type = "float"
+default = 0.5
+min = 0.0
+max = 1.0
+
+[[source.param]]
+id = "moon_size"
+label = "Moon size"
+type = "float"
+default = 2.5
+min = 0.0
+max = 10.0
+
+[[source.param]]
+id = "moon_turn"
+label = "Moon direction"
+type = "float"
+default = -40.0
+min = -180.0
+max = 180.0
+
+[[source.param]]
+id = "moon_height"
+label = "Moon height"
+type = "float"
+default = 32.0
+min = 0.0
+max = 90.0
+
+[[source.param]]
+id = "clouds"
+label = "Clouds"
+type = "float"
+default = 0.2
+min = 0.0
+max = 1.0
+
+[[source.param]]
+id = "sky_color"
+label = "Sky"
+type = "color"
+default = "#02040cff"
+alpha = true
+
+[[source.param]]
+id = "horizon_color"
+label = "Horizon"
+type = "color"
+default = "#0d1a33ff"
+alpha = true
+
+[[source.param]]
+id = "ground_color"
+label = "Ground"
+type = "color"
+default = "#030405ff"
+alpha = true
+
+[[source.param]]
+id = "brightness"
+label = "Brightness"
+type = "float"
+default = 1.0
+min = 0.0
+max = 4.0
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = []
+=== sky/cloudy-sky-360
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "cloudy-sky-360"
+name = "Cloudy sky 360"
+
+[[source]]
+id = "shader"
+name = "Cloudy sky 360"
+version = 1
+width = 2048
+height = 1024
+
+[[source.param]]
+id = "cover"
+label = "Cloud cover"
+type = "float"
+default = 0.5
+min = 0.0
+max = 1.0
+
+[[source.param]]
+id = "wind"
+label = "Wind"
+type = "float"
+default = 0.6
+min = 0.0
+max = 4.0
+
+[[source.param]]
+id = "sun_turn"
+label = "Sun direction"
+type = "float"
+default = 35.0
+min = -180.0
+max = 180.0
+
+[[source.param]]
+id = "sun_height"
+label = "Sun height"
+type = "float"
+default = 40.0
+min = 0.0
+max = 90.0
+
+[[source.param]]
+id = "sky_color"
+label = "Sky"
+type = "color"
+default = "#2f6fd8ff"
+alpha = true
+
+[[source.param]]
+id = "horizon_color"
+label = "Horizon"
+type = "color"
+default = "#b9d4f0ff"
+alpha = true
+
+[[source.param]]
+id = "ground_color"
+label = "Ground"
+type = "color"
+default = "#4a4f46ff"
+alpha = true
+
+[[source.param]]
+id = "brightness"
+label = "Brightness"
+type = "float"
+default = 1.0
+min = 0.0
+max = 4.0
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = []
+=== sky/sunset-sky-360
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "sunset-sky-360"
+name = "Sunset sky 360"
+
+[[source]]
+id = "shader"
+name = "Sunset sky 360"
+version = 1
+width = 2048
+height = 1024
+
+[[source.param]]
+id = "sun_turn"
+label = "Sun direction"
+type = "float"
+default = 0.0
+min = -180.0
+max = 180.0
+
+[[source.param]]
+id = "sun_height"
+label = "Sun height"
+type = "float"
+default = 3.0
+min = -5.0
+max = 30.0
+
+[[source.param]]
+id = "clouds"
+label = "Clouds"
+type = "float"
+default = 0.5
+min = 0.0
+max = 1.0
+
+[[source.param]]
+id = "wind"
+label = "Wind"
+type = "float"
+default = 0.3
+min = 0.0
+max = 4.0
+
+[[source.param]]
+id = "glow_color"
+label = "Glow"
+type = "color"
+default = "#ff7a2eff"
+alpha = true
+
+[[source.param]]
+id = "sky_color"
+label = "Sky"
+type = "color"
+default = "#1d2a5cff"
+alpha = true
+
+[[source.param]]
+id = "cloud_color"
+label = "Cloud light"
+type = "color"
+default = "#ff8a6aff"
+alpha = true
+
+[[source.param]]
+id = "ground_color"
+label = "Ground"
+type = "color"
+default = "#120c10ff"
+alpha = true
+
+[[source.param]]
+id = "brightness"
+label = "Brightness"
+type = "float"
+default = 1.0
+min = 0.0
+max = 4.0
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = []
+=== sky/rainy-sky-360
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "rainy-sky-360"
+name = "Rainy sky 360"
+
+[[source]]
+id = "shader"
+name = "Rainy sky 360"
+version = 1
+width = 2048
+height = 1024
+
+[[source.param]]
+id = "rain"
+label = "Rain"
+type = "float"
+default = 0.6
+min = 0.0
+max = 1.0
+
+[[source.param]]
+id = "fall"
+label = "Fall speed"
+type = "float"
+default = 1.0
+min = 0.0
+max = 4.0
+
+[[source.param]]
+id = "slant"
+label = "Slant"
+type = "float"
+default = 0.2
+min = -1.0
+max = 1.0
+
+[[source.param]]
+id = "wind"
+label = "Wind"
+type = "float"
+default = 1.0
+min = 0.0
+max = 4.0
+
+[[source.param]]
+id = "mist"
+label = "Mist"
+type = "float"
+default = 0.5
+min = 0.0
+max = 1.0
+
+[[source.param]]
+id = "cloud_color"
+label = "Cloud"
+type = "color"
+default = "#6b7380ff"
+alpha = true
+
+[[source.param]]
+id = "dark_color"
+label = "Cloud shadow"
+type = "color"
+default = "#3a404aff"
+alpha = true
+
+[[source.param]]
+id = "ground_color"
+label = "Ground"
+type = "color"
+default = "#2a2d2fff"
+alpha = true
+
+[[source.param]]
+id = "brightness"
+label = "Brightness"
+type = "float"
+default = 1.0
+min = 0.0
+max = 4.0
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = []
+=== sky/storm-sky-360
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "storm-sky-360"
+name = "Storm sky 360"
+
+[[source]]
+id = "shader"
+name = "Storm sky 360"
+version = 1
+width = 2048
+height = 1024
+
+[[source.param]]
+id = "lightning"
+label = "Lightning"
+type = "float"
+default = 0.6
+min = 0.0
+max = 1.0
+
+[[source.param]]
+id = "bolts"
+label = "Bolts"
+type = "bool"
+default = true
+
+[[source.param]]
+id = "rain"
+label = "Rain"
+type = "float"
+default = 0.5
+min = 0.0
+max = 1.0
+
+[[source.param]]
+id = "churn"
+label = "Churn"
+type = "float"
+default = 1.0
+min = 0.0
+max = 4.0
+
+[[source.param]]
+id = "cloud_color"
+label = "Cloud"
+type = "color"
+default = "#3a3f4dff"
+alpha = true
+
+[[source.param]]
+id = "dark_color"
+label = "Cloud shadow"
+type = "color"
+default = "#0f1117ff"
+alpha = true
+
+[[source.param]]
+id = "flash_color"
+label = "Flash"
+type = "color"
+default = "#c9d4ffff"
+alpha = true
+
+[[source.param]]
+id = "ground_color"
+label = "Ground"
+type = "color"
+default = "#0b0c0eff"
+alpha = true
+
+[[source.param]]
+id = "brightness"
+label = "Brightness"
+type = "float"
+default = 1.0
+min = 0.0
+max = 4.0
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = []
+=== ground/tiles
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "tiles"
+name = "Floor tiles"
+
+[[source]]
+id = "shader"
+name = "Floor tiles"
+version = 1
+width = 1024
+height = 1024
+
+[[source.param]]
+id = "tiles"
+label = "Tiles across"
+type = "float"
+default = 4.0
+min = 1.0
+max = 16.0
+
+[[source.param]]
+id = "grout"
+label = "Grout width"
+type = "float"
+default = 0.04
+min = 0.0
+max = 0.2
+
+[[source.param]]
+id = "wander"
+label = "Tile variation"
+type = "float"
+default = 0.35
+min = 0.0
+max = 1.0
+
+[[source.param]]
+id = "tile"
+label = "Tile"
+type = "color"
+default = "#d9d4c8ff"
+alpha = true
+
+[[source.param]]
+id = "grout_color"
+label = "Grout"
+type = "color"
+default = "#6b655cff"
+alpha = true
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = []
+=== ground/planks
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "planks"
+name = "Wood planks"
+
+[[source]]
+id = "shader"
+name = "Wood planks"
+version = 1
+width = 1024
+height = 1024
+
+[[source.param]]
+id = "planks"
+label = "Planks across"
+type = "float"
+default = 6.0
+min = 2.0
+max = 16.0
+
+[[source.param]]
+id = "lengths"
+label = "Planks along"
+type = "float"
+default = 2.0
+min = 1.0
+max = 4.0
+
+[[source.param]]
+id = "grain"
+label = "Grain"
+type = "float"
+default = 0.6
+min = 0.0
+max = 1.0
+
+[[source.param]]
+id = "light"
+label = "Light wood"
+type = "color"
+default = "#b07a4aff"
+alpha = true
+
+[[source.param]]
+id = "dark"
+label = "Dark wood"
+type = "color"
+default = "#6e4426ff"
+alpha = true
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = []
+=== ground/pavers
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "pavers"
+name = "Stone pavers"
+
+[[source]]
+id = "shader"
+name = "Stone pavers"
+version = 1
+width = 1024
+height = 1024
+
+[[source.param]]
+id = "stones"
+label = "Stones across"
+type = "float"
+default = 6.0
+min = 2.0
+max = 16.0
+
+[[source.param]]
+id = "gap"
+label = "Gap"
+type = "float"
+default = 0.08
+min = 0.0
+max = 0.3
+
+[[source.param]]
+id = "wander"
+label = "Stone variation"
+type = "float"
+default = 0.5
+min = 0.0
+max = 1.0
+
+[[source.param]]
+id = "stone"
+label = "Stone"
+type = "color"
+default = "#8f8a82ff"
+alpha = true
+
+[[source.param]]
+id = "bed"
+label = "Bed"
+type = "color"
+default = "#4f4a42ff"
+alpha = true
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = []
+=== ground/panels
+# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
+[pack]
+id = "panels"
+name = "Sci-fi floor panels"
+
+[[source]]
+id = "shader"
+name = "Sci-fi floor panels"
+version = 1
+width = 1024
+height = 1024
+
+[[source.param]]
+id = "panels"
+label = "Panels across"
+type = "float"
+default = 2.0
+min = 1.0
+max = 8.0
+
+[[source.param]]
+id = "glow"
+label = "Strip glow"
+type = "float"
+default = 1.5
+min = 0.0
+max = 4.0
+
+[[source.param]]
+id = "pulse"
+label = "Pulse speed"
+type = "float"
+default = 0.3
+min = 0.0
+max = 2.0
+
+[[source.param]]
+id = "metal"
+label = "Metal"
+type = "color"
+default = "#3a4048ff"
+alpha = true
+
+[[source.param]]
+id = "light"
+label = "Strip light"
+type = "color"
+default = "#3fd0ffff"
+alpha = true
+
+[[source.pass]]
+id = "previous"
+shader = "shader.wgsl"
+inputs = []
 === utility/color-bars
 # Made by the Custom shader editor from the `// @` lines of shader.wgsl.
 [pack]
