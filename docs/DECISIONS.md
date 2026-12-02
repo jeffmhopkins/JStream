@@ -1044,7 +1044,7 @@ the reviewer, the gate and auto-merge stay as they are. Decisions live on this p
 **Maintainer.** During the beta, `main` is the released beta and tags exist only on
 `main`. The next beta gathers on a wave branch; tester builds come from the wave's pull
 request into `main`, under a tag that is not a version. The wave lands when the testers'
-pass is clean. [The waves runbook](runbooks/waves.md) has the steps.
+pass is clean. [The branch process](process/branches.md) has the steps.
 *Was ADR-0055, ADR-0321.*
 
 <a id="D-136"></a>
