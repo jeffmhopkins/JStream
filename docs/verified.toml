@@ -1881,7 +1881,7 @@ stamp = { hash = "b3:e0012441d40d5541", by = "agent:claude@session_01S5wwtX3BX1X
 stamp = { hash = "b3:486c61d372e8f034", by = "agent:claude", note = "Re-read against args.rs discard_flag() and run.rs info printing; the design text names no per-command parsing that changed." }
 
 ["CRATE-jstream-cli#design"."file:apps/jstream-cli/src/bench.rs"]
-stamp = { hash = "b3:e38e411643f5c412", by = "agent:claude", note = "This branch: the control design gained the folder record kind; the CLI design is unchanged. Renumbered since: ADR-0260 to 0261 and protocol 0.199 to 0.200 (#1844 and #1846 take those); re-read, holds." }
+stamp = { hash = "b3:fe705ebb2267364e", by = "agent:claude", note = "Re-read against #2059 (the bench's final profile.get now asks for the window's whole seconds less one, not --seconds): the design (the bench as a client, exit codes) is unchanged." }
 
 ["CRATE-jstream-cli#design"."file:apps/jstream-cli/src/block.rs"]
 stamp = { hash = "b3:19c53d8711aea68a" }
@@ -1911,7 +1911,7 @@ stamp = { hash = "b3:4e90635d835b4a5c", by = "agent:claude", note = "ARCH's crat
 stamp = { hash = "b3:486c61d372e8f034", by = "agent:claude", note = "Re-read: the CLI still maps args to protocol calls; the new collection save/revert and --discard-unsaved are covered by the usage table, nothing here changed." }
 
 ["CRATE-jstream-cli#purpose"."file:apps/jstream-cli/src/bench.rs"]
-stamp = { hash = "b3:e38e411643f5c412", by = "agent:claude", note = "Re-read against the bench.rs diff, which only spells out folder: false on its one-file recording; the purpose says nothing that changes." }
+stamp = { hash = "b3:fe705ebb2267364e", by = "agent:claude", note = "Re-read against #2059 (the bench's final profile.get now asks for the window's whole seconds less one, not --seconds): the purpose's bench line still holds." }
 
 ["CRATE-jstream-cli#purpose"."file:apps/jstream-cli/src/block.rs"]
 stamp = { hash = "b3:19c53d8711aea68a" }
@@ -1932,13 +1932,13 @@ stamp = { hash = "b3:bff29f3f7125f063", by = "agent:claude", note = "Re-read: th
 stamp = { hash = "b3:1ce0528dbe77685c", by = "agent:claude-texture-layers", note = "Re-read the CLI module list; run/tests.rs gained textures: Vec::new() in a SourceSizeChanged literal for this PR (0.221, ADR-0300) and the wave's a_failed_output_says_why test (#1993, #1997), test code that changes no module or exit code described here, so it holds. | kept from the merged side: #1939: run.rs prints a failed output's reason in output status and on the events line; the purpose's list of commands still holds" }
 
 ["CRATE-jstream-cli#usage"."body"]
-stamp = { hash = "b3:daa1304aa1e8ddde", by = "agent:claude", note = """Re-read the collection rows: open/new take --discard-unsaved, save and revert are listed, and info prints (unsaved changes[, recovered]) as run.rs does. | merge: Merged wave/alpha18 (#1993, protocol 0.217 output failure reason) (run.rs failure reason); renumbered protocol 0.218 to 0.220 and ADR-0298 to ADR-0299 per the alpha.18 registry. Re-read the collection rows. | kept from the merged side: Added the quoted '  failed: "<reason>"' status line and the reason on the events line (0.217); checked against run.rs and its new a_failed_output_says_why test""" }
+stamp = { hash = "b3:c70480c2387c9939", by = "agent:claude", note = "Re-read against #2059 (the bench's final profile.get now asks for the window's whole seconds less one, not --seconds): the Gates bullet now says profile.get covers the window's whole seconds less one, inside the window; the run, window and gate descriptions otherwise hold." }
 
 ["CRATE-jstream-cli#usage"."file:apps/jstream-cli/src/args.rs"]
 stamp = { hash = "b3:486c61d372e8f034", by = "agent:claude", note = "Re-read the collection rows: open/new take --discard-unsaved, save and revert are listed, and info prints (unsaved changes[, recovered]) as run.rs does." }
 
 ["CRATE-jstream-cli#usage"."file:apps/jstream-cli/src/bench.rs"]
-stamp = { hash = "b3:e38e411643f5c412", by = "agent:claude", note = "This branch: output.set_path's folder form for folder recording outputs. Renumbered since: ADR-0260 to 0261 and protocol 0.199 to 0.200 (#1844 and #1846 take those); re-read, holds." }
+stamp = { hash = "b3:fe705ebb2267364e", by = "agent:claude", note = "Re-read against #2059 (the bench's final profile.get now asks for the window's whole seconds less one, not --seconds): the Gates bullet now says profile.get covers the window's whole seconds less one, inside the window; the run, window and gate descriptions otherwise hold." }
 
 ["CRATE-jstream-cli#usage"."file:apps/jstream-cli/src/exit.rs"]
 stamp = { hash = "b3:3b5b0a90a5494765", by = "agent:claude", note = "Added scene warm [--wait] and scene cool rows, exit code 6 (not_warm), studio get's warm line and the studio.warm_changed event line; checked against args.rs usage text and run.rs output." }
@@ -9042,7 +9042,7 @@ stamp = { hash = "b3:22c3015c6af03877", by = "agent:claude", note = "Added the v
 stamp = { hash = "b3:6be7d361d99aa3ff", by = "agent:claude-settings", note = "Step 3 now walks through the Agent wants to connect prompt (Always allow, Allow once, two-minute timeout) and where Settings lists approved agents and turns asking off; the token note says asking is a notice, not a lock. Matches agents.rs and host.rs" }
 
 ["GETTING-STARTED#agents"."dep:apps/jstream-cli/README.md#usage"]
-stamp = { hash = "b3:daa1304aa1e8ddde", by = "agent:claude", note = "Re-read: the agent setup is unchanged; MCP instructions now keep edits unsaved, which this section doesn't describe. | merge: Merged wave/alpha18 (#1993, protocol 0.217 output failure reason); CLI and desktop usage changes are the renumber and the webview profile. Re-read. | kept from the merged side: Re-read: agent setup steps don't depend on the output reason or MCP wording change" }
+stamp = { hash = "b3:c70480c2387c9939", by = "agent:claude", note = "Re-read against #2059 (the bench's final profile.get now asks for the window's whole seconds less one, not --seconds): this section doesn't describe the bench's profile window; it holds." }
 
 ["GETTING-STARTED#agents"."dep:apps/jstream-desktop/README.md#usage"]
 stamp = { hash = "b3:5bf29d42bbf6fa13", by = "agent:claude", note = "Re-read: the agent setup is unchanged; MCP instructions now keep edits unsaved, which this section doesn't describe. | merge: Merged wave/alpha18 (#1993, protocol 0.217 output failure reason); CLI and desktop usage changes are the renumber and the webview profile. Re-read. | merge: Merged #2004 (the desktop app keeps the last 4 starts' logs instead of replacing the log) via desktop usage; this section's text (including the save-only project paragraph in install) still holds. Re-read. | kept from the merged side: #1974: usage only gained the webview-profile bullet; this section's steps and paths are unaffected | kept from the merged side: re-read after the desktop README's Logs bullet changed to keep the last 4 starts' logs: this section names no log file behaviour, still holds | merge: #1993 added the desktop README's webview profile bullet (portable app's own layout); this section's log and install text still holds" }
@@ -9471,7 +9471,7 @@ stamp = { hash = "b3:99105e54b59684b9", by = "agent:claude", note = "Re-read: pr
 stamp = { hash = "b3:994677f799d9b9e9", by = "agent:frame-probe", note = "Re-read for ADR-0140's acceptance: ADR-0061 is superseded, so this section's links to it (and depends_on) now cite ADR-0140, which carries ADR-0061's decision unchanged apart from Cisco's OpenH264 also decoding the engine's own H.264 streams and Linux's media files being ADR-0072's; nothing here says OpenH264 never decodes, so the text holds" }
 
 ["RUNBOOK-GO-LIVE#smoke"."dep:apps/jstream-cli/README.md#usage"]
-stamp = { hash = "b3:daa1304aa1e8ddde", by = "agent:claude", note = "Re-read: the smoke script doesn't rely on the collection file being written. | merge: Merged wave/alpha18 (#1993, protocol 0.217 output failure reason); the smoke steps don't rely on the collection file. Re-read. | kept from the merged side: Re-read: the smoke script's states and SKIP reasons are unchanged by #1939" }
+stamp = { hash = "b3:c70480c2387c9939", by = "agent:claude", note = "Re-read against #2059 (the bench's final profile.get now asks for the window's whole seconds less one, not --seconds): the smoke steps don't depend on how the bench picks its profile window; they hold." }
 
 ["RUNBOOK-GO-LIVE#smoke"."dep:apps/jstream-daemon/README.md#usage"]
 stamp = { hash = "b3:99105e54b59684b9", by = "agent:claude", note = "Re-read: the smoke script doesn't rely on the collection file being written. | merge: Merged wave/alpha18 (#1993, protocol 0.217 output failure reason); the smoke steps don't rely on the collection file. Re-read." }
@@ -9483,7 +9483,7 @@ stamp = { hash = "b3:f8133a4bc39c3167", by = "agent:claude-linux-daemon", note =
 stamp = { hash = "b3:b02df798314d93b0", by = "agent:claude", note = "Edited the clean-up step: the output is kept only if started with --collection and saved with collection save. | merge: Merged wave/alpha18 (#1993, protocol 0.217 output failure reason); renumbered protocol 0.218 to 0.220 and ADR-0298 to ADR-0299 per the alpha.18 registry. Re-read the clean-up step. | kept from the merged side: Step 5 now says a failed output gives its reason in output.state_changed and output status (0.217)" }
 
 ["RUNBOOK-GO-LIVE#steps"."dep:apps/jstream-cli/README.md#usage"]
-stamp = { hash = "b3:daa1304aa1e8ddde", by = "agent:claude", note = "Edited the clean-up step: the output is kept only if started with --collection and saved with collection save. | merge: Merged wave/alpha18 (#1993, protocol 0.217 output failure reason); renumbered protocol 0.218 to 0.220 and ADR-0298 to ADR-0299 per the alpha.18 registry. Re-read the clean-up step. | kept from the merged side: Step 5 now says a failed output gives its reason in output.state_changed and output status (0.217)" }
+stamp = { hash = "b3:c70480c2387c9939", by = "agent:claude", note = "Re-read against #2059 (the bench's final profile.get now asks for the window's whole seconds less one, not --seconds): the go-live steps don't use the bench's profile window; they hold." }
 
 ["RUNBOOK-GO-LIVE#steps"."dep:apps/jstream-daemon/README.md#usage"]
 stamp = { hash = "b3:99105e54b59684b9", by = "agent:claude", note = "Edited the clean-up step: the output is kept only if started with --collection and saved with collection save. | merge: Merged wave/alpha18 (#1993, protocol 0.217 output failure reason); renumbered protocol 0.218 to 0.220 and ADR-0298 to ADR-0299 per the alpha.18 registry. Re-read the clean-up step." }

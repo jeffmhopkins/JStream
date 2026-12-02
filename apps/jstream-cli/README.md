@@ -345,7 +345,9 @@ measured the same way on every machine (#1220).
 - **Gates.** Every count is over the window, except two that only make the gates
   stricter: the recording's own dropped frames and packets are its run's totals, so
   they include its start before the first recorded frame, and `profile.get` covers the
-  last `--seconds` before it is read, up to one more tick after the window closes. By
+  window's whole seconds less one before it is read (the engine samples once a second,
+  so its start falls inside the window and leaves out the sources' first frames, #2059),
+  up to one more tick after the window closes. By
   default (the alpha.5 bar) a run fails on any dropped frame or packet at any stage of
   `stats.tick`'s drop counts or the recording's own, a skipped render tick, a program
   frame over its budget, a recording under 98% of the program's frame rate, or a
