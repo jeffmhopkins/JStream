@@ -223,22 +223,28 @@ fn probe(job: &ProbeJob, armed: &Armed) -> Result<QualityProbeInfo, ProtocolErro
     let mut references = Vec::new();
     let mut pictures = Vec::new();
     let mut measured: Vec<FrameQuality> = Vec::new();
+    let mut seen = Seen::default();
     while measured.len() < want {
         if Instant::now() >= deadline {
             return Err(failed(format!(
-                "only {} of {want} frames came back from the decoder within {}s",
+                "only {} of {want} frames came back from the decoder within {}s ({})",
                 measured.len(),
-                PROBE_TIMEOUT.as_secs()
+                PROBE_TIMEOUT.as_secs(),
+                seen.describe(&matcher)
             )));
         }
         armed.take(&mut references);
         for reference in references.drain(..) {
+            seen.references += 1;
             if let Some(pair) = matcher.reference(reference)? {
                 measured.push(pair);
             }
         }
         match job.packets.recv_timeout(POLL) {
-            Ok(Some(packet)) => feed(decoder.as_mut(), &packet, &mut pictures)?,
+            Ok(Some(packet)) => {
+                seen.packets += 1;
+                feed(decoder.as_mut(), &packet, &mut pictures)?;
+            }
             Ok(None) => {}
             Err(StreamEnd::Finished | StreamEnd::Closed) => {
                 return Err(failed("the output stopped before the probe ended"));
@@ -249,6 +255,7 @@ fn probe(job: &ProbeJob, armed: &Armed) -> Result<QualityProbeInfo, ProtocolErro
         }
         decoder.poll(&mut pictures).map_err(decode_failed)?;
         for picture in pictures.drain(..) {
+            seen.pictures += 1;
             if let Some(pair) = matcher.picture(picture)? {
                 measured.push(pair);
             }
@@ -271,6 +278,39 @@ fn probe(job: &ProbeJob, armed: &Armed) -> Result<QualityProbeInfo, ProtocolErro
         ssim_y: mean(|f| f.ssim_y.get()),
         frames: measured,
     })
+}
+
+/// What a probe got, for the reason it gives when it times out: which of the packets,
+/// the decoded pictures and the references never came, or, when all did, the times
+/// they waited at without meeting (#2046).
+#[derive(Default)]
+struct Seen {
+    packets: u64,
+    pictures: u64,
+    references: u64,
+}
+
+impl Seen {
+    fn describe(&self, matcher: &Matcher) -> String {
+        let times = |frames: &BTreeMap<i64, VideoFrame>| {
+            let mut keys: Vec<String> = frames.keys().rev().take(3).map(i64::to_string).collect();
+            keys.reverse();
+            if keys.is_empty() {
+                "none".to_owned()
+            } else {
+                format!("{} us", keys.join(", "))
+            }
+        };
+        format!(
+            "{} packets, {} decoded pictures, {} reference frames; unmatched pictures at {}, \
+             references at {}",
+            self.packets,
+            self.pictures,
+            self.references,
+            times(&matcher.pictures),
+            times(&matcher.references)
+        )
+    }
 }
 
 /// Hands `packet` to the decoder, taking its pictures out first while it is busy.
@@ -519,6 +559,37 @@ mod tests {
             size: size(w, h),
             rgba,
         }
+    }
+
+    /// #2046: a probe that times out says what it got, so a machine whose probe gets
+    /// no frame back shows which side never came, or the times that never met.
+    #[test]
+    fn a_timeout_says_what_came_and_what_waited() {
+        let mut matcher = Matcher::default();
+        let seen = Seen::default();
+        assert_eq!(
+            seen.describe(&matcher),
+            "0 packets, 0 decoded pictures, 0 reference frames; unmatched pictures at none, \
+             references at none"
+        );
+        for at in [16_667, 33_333, 50_000, 66_667] {
+            assert!(
+                matcher
+                    .reference(reference(16, 16, at, |_, _| 0))
+                    .unwrap()
+                    .is_none()
+            );
+        }
+        let seen = Seen {
+            packets: 9,
+            pictures: 0,
+            references: 4,
+        };
+        assert_eq!(
+            seen.describe(&matcher),
+            "9 packets, 0 decoded pictures, 4 reference frames; unmatched pictures at none, \
+             references at 33333, 50000, 66667 us"
+        );
     }
 
     #[test]
