@@ -2389,7 +2389,7 @@ The engine keeps the keyframe each placed scene is switched to
 <a id="snapshots"></a>
 ## Snapshots
 <!-- @section
-covers = ["crates/jstream-core/src/snapshot.rs", "crates/jstream-core/src/snapshot/probes.rs", "crates/jstream-core/src/chain.rs", "crates/jstream-core/src/warp_aim.rs", "crates/jstream-core/src/model_uploads.rs", "crates/jstream-core/src/effect_packs.rs", "crates/jstream-core/src/pack_store.rs", "crates/jstream-core/src/pack_source.rs", "crates/jstream-core/src/filter_assets.rs", "crates/jstream-core/src/live.rs", "crates/jstream-core/src/audio_sources.rs", "crates/jstream-core/src/forget.rs", "crates/jstream-core/src/kinds.rs"]
+covers = ["crates/jstream-core/src/snapshot.rs", "crates/jstream-core/src/snapshot/probes.rs", "crates/jstream-core/src/snapshot/frame.rs", "crates/jstream-core/src/chain.rs", "crates/jstream-core/src/warp_aim.rs", "crates/jstream-core/src/model_uploads.rs", "crates/jstream-core/src/effect_packs.rs", "crates/jstream-core/src/pack_store.rs", "crates/jstream-core/src/pack_source.rs", "crates/jstream-core/src/filter_assets.rs", "crates/jstream-core/src/live.rs", "crates/jstream-core/src/audio_sources.rs", "crates/jstream-core/src/forget.rs", "crates/jstream-core/src/kinds.rs"]
 depends_on = ["crates/jstream-protocol/README.md#filters", "crates/jstream-protocol/README.md#geometry", "docs/adr/0264-the-shared-3d-pass-is-multisampled.md", "docs/adr/0279-fog-sees-a-shared-models-blended-fragment-at-half-alpha.md"]
 -->
 
@@ -3141,6 +3141,22 @@ source's frame, at the size the chain draws for the canvas. It runs once per fra
 each such ID, however many places show it, and an item's effects on it read that output.
 In a transition the source shows one picture, never flattened into its scene's items,
 and a switch that retargets the transition keeps the ID each side was planned under.
+
+What a 3D scene looks like at one moment is worked out once a composition
+(#1982, `snapshot/frame.rs`,
+`Chains::frame`, cleared as `compose_metered` starts): a pass's moved camera
+(`moved_camera`, by its planned camera, base camera, time and when it was first shown),
+a layer's pose before its camera and the frame's drawn depth (`layer_pose`, by layer,
+time, canvas size, and its image's extent for a 3D group's child only), a scene's lights
+before a camera sees them (`scene_lights`; a billboard light still turns to face each
+view), an environment light's sky without its picture (`environment_at`), and which
+rigged models were posed on the GPU (`pose`). The scene pass, its models, its view depth,
+its shadow maps, its floor mirror, its surface buffer and its probe faces read them in
+place of working them out again; each is worked out the first time it is asked for, so
+what draws first still draws first (`a_floor_mirrors_shared_models_in_one_pass` checks
+that at most four layer poses are worked out, fewer than are asked for). A model upload
+replaced mid-composition forgets which models were posed, so the new upload is posed
+again rather than drawn at rest.
 
 An item's effects (ADR-0065 §5, in v1 under
 [ADR-0068](../../docs/adr/0068-item-effects-in-v1.md)) run over its box, once per frame,

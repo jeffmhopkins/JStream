@@ -421,7 +421,7 @@ fn capture(
         lights.clear();
         shadowed.clear();
         scene_lights(
-            shot,
+            (shot, chains),
             scene_id,
             (at, &view),
             live,
@@ -437,7 +437,7 @@ fn capture(
         let mut drives = Vec::with_capacity(models.len());
         let mut pictures = Vec::with_capacity(models.len());
         for shown in &models {
-            pose(compositor, shown.model, shown.shown);
+            pose((compositor, &*chains), shown.model, shown.shown);
             drives.push(crate::sourced::materials(
                 shot.source_drives(shown.item),
                 |m, own| shot.source_value(shown.item, m, at, own),
