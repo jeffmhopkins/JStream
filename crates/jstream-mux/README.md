@@ -89,7 +89,8 @@ Contents:
     header codes frames larger than the track's picture (AMD's AMF codes a 1080-line
     canvas as 1082 lines, #2045) gets the coded size in its `av01` entry, then a `pasp`
     (square pixels) and a `clap` that crop it to the picture from the top left; `tkhd`
-    keeps the picture's size. Audio is track 2, or track 1
+    keeps the picture's size. (The AMF encoder also writes the picture's render size into
+    the frames' headers, #2058; the muxer reads only the sequence header.) Audio is track 2, or track 1
     without video (`mp4a` with an `esds` holding the `AudioSpecificConfig`, ticking at the
     sample rate). Timestamps are each packet's dts and pts rescaled to the track's time
     scale, rounded to nearest, from a configurable origin, so the tracks stay in sync

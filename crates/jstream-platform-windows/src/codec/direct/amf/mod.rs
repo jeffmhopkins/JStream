@@ -54,6 +54,7 @@
 )]
 
 pub(crate) mod ffi;
+mod render_size;
 
 #[cfg(windows)]
 pub(crate) use session::AmfEncoder;
@@ -353,6 +354,7 @@ mod session {
         AMFBuffer, AMFComponent, AMFContext, AMFData, AMFFactory, AMFRate, AMFSize, AMFSurface,
         AMFVariantStruct, AMFVariantValue, AmfResult, IID_AMF_BUFFER,
     };
+    use super::render_size::RenderSize;
     use super::{Codec, SEQ_PROPERTY, TARGET_VERSION, Value, codec, properties, sequence};
     use crate::codec::direct::{Ring, Slots};
     use crate::codec::video::{Settings, check, hns};
@@ -604,6 +606,8 @@ mod session {
         pending: Vec<Packet>,
         finished: bool,
         eof: bool,
+        /// For AV1, the picture's size written into frame headers coded larger (#2058).
+        render_size: Option<RenderSize>,
     }
 
     // SAFETY: the session is owned and driven by one thread at a time (`&mut self` for
@@ -754,6 +758,8 @@ mod session {
                 pending: Vec::new(),
                 finished: false,
                 eof: false,
+                render_size: (settings.format == crate::codec::video::Format::Av1)
+                    .then(|| RenderSize::new(w, h)),
             })
         }
 
@@ -835,6 +841,10 @@ mod session {
             if bytes.is_empty() {
                 return Ok(());
             }
+            let bytes = match self.render_size.as_mut().and_then(|r| r.apply(&bytes)) {
+                Some(rewritten) => rewritten,
+                None => bytes,
+            };
             // SAFETY: live data.
             let pts_hns = unsafe { ((*(*this).vtbl).get_pts)(this) };
             let keyframe = data.int(self.codec.output_type.0) == Some(self.codec.output_type.1);
