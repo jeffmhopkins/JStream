@@ -1,6 +1,6 @@
 //! 3D model uploads made off the render thread.
 //!
-//! A model's upload copies its meshes and textures, up to ADR-0107's cap, which is far
+//! A model's upload copies its meshes and textures, up to the model size cap, which is far
 //! more than a tick's work (R-RT-002). So the program stage's render thread only asks
 //! for one here and draws the model from the frame its upload is back: the
 //! `jstream-models` thread makes it, on the compositor's device

@@ -10,7 +10,7 @@
 //! `lookahead_ms`, which is its latency, so [`params`] leaves it out and the descriptor
 //! marks it not live.
 //!
-//! A compressor's `key` names another source to duck under (ADR-0028's sidechain key):
+//! A compressor's `key` names another source to duck under (the sidechain key):
 //! its detector then hears that source's mixer input, after its fader, mute and
 //! activity gain, instead of its own. The key is resolved to a mixer input where the
 //! chain runs ([`resolve_keys`]); a key that names no playing input reads as silence, so
@@ -24,7 +24,7 @@
 //! `FilterSpec` and `FilterParams`, and `Chain`, which keeps one mixer input's, the
 //! master's or an output tap's filters in line with its owner's audio chain. A
 //! `compressor`'s `key` ("Duck under", a `source` reference to an audio source, not
-//! live) is ADR-0028's sidechain key: the program stage's audio sources thread resolves
+//! live) is the sidechain key: the program stage's audio sources thread resolves
 //! it to the key source's mixer input once every input is open (`resolve_keys`), and
 //! builds the filter as a `FilterSpec::KeyedCompressor` on it, so the source ducks
 //! while the key plays. A key that names no playing input reads as silence. Setting,
@@ -429,7 +429,7 @@ pub(crate) enum Clap<'a> {
     Blocks(&'a BTreeMap<FilterId, HostBlock>),
 }
 
-/// The hosts of one chain's CLAP filters, by filter ID (ADR-0035 › 1: one host process
+/// The hosts of one chain's CLAP filters, by filter ID (one host process
 /// per filter instance).
 #[derive(Default)]
 pub(crate) struct ClapHosts {

@@ -16,8 +16,7 @@
 //!
 //! # Behaviour
 //!
-//! **Audio-reactive motion** (`reactive.rs`,
-//! ADR-0100): an `audio`
+//! **Audio-reactive motion** (`reactive.rs`): an `audio`
 //! modifier hears the program mix, a bus or a source (`Hearing`), as a `spectrum` source
 //! with the same settings would. The live sources find what items' and keyframe
 //! overrides' motion hears on each sync (`audio::heard_by_motion`, so those buses and
@@ -600,7 +599,7 @@ impl Bindings {
     ///
     /// One shot can draw an item through two motion lists with the same modifier ID: a
     /// keyframe Move's two sides, or a keyframe in one mix and its parent in another.
-    /// They share one envelope (ADR-0100 decision 4 keys it by item and ID), and the
+    /// They share one envelope (keyed by item and ID), and the
     /// first list recorded decides what it hears and measures and its dB map and times;
     /// each side's own curve and range still map it. A MIDI modifier's control and
     /// smoothing are decided the same way.

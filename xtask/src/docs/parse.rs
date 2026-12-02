@@ -3,9 +3,8 @@
 //! parser so that text inside code spans and fenced blocks is never mistaken for a
 //! reference.
 //!
-//! Decision records under `docs/adr/` still open with an `@doc` metadata block, which
-//! their generated status banner and index read. No other doc carries metadata; the
-//! `@rule` block under each rule in `docs/RULES.md` is the one exception.
+//! A doc carries no metadata; the `@rule` block under each rule in `docs/RULES.md` is the
+//! one exception. A leftover `@doc` block is skipped here and refused by the check.
 
 use pulldown_cmark::{Event, Parser, Tag};
 
@@ -46,8 +45,6 @@ pub(crate) struct FactRef {
 #[derive(Debug)]
 pub(crate) struct Doc {
     pub(crate) path: String,
-    /// The `@doc` block of a decision record; `None` for every other doc.
-    pub(crate) meta: Option<toml::Table>,
     /// Explicit `<a id="…"></a>` anchors, with their 1-based line.
     pub(crate) anchors: Vec<(String, usize)>,
     /// The slug of every heading, as GitHub renders it.
@@ -57,23 +54,11 @@ pub(crate) struct Doc {
     pub(crate) facts: Vec<FactRef>,
     /// The doc's full text.
     pub(crate) text: String,
-    /// 0-based line index where content starts (just after an `@doc` block).
-    pub(crate) content_start: usize,
     /// 1-based line of an `@doc` block's opening line, when the file has one.
     pub(crate) doc_block: Option<usize>,
 }
 
 impl Doc {
-    /// Whether the doc's metadata declares `kind = "adr"`.
-    pub(crate) fn is_adr(&self) -> bool {
-        self.meta_str("kind") == Some("adr")
-    }
-
-    /// A string value from the `@doc` block.
-    pub(crate) fn meta_str(&self, key: &str) -> Option<&str> {
-        self.meta.as_ref()?.get(key)?.as_str()
-    }
-
     /// Whether a link to `#anchor` resolves in this doc: an explicit anchor or a
     /// heading's slug.
     pub(crate) fn has_anchor(&self, anchor: &str) -> bool {
@@ -108,14 +93,12 @@ fn slug(heading: &str, seen: &mut Vec<String>) -> String {
 pub(crate) fn parse(path: &str, text: &str, diags: &mut Vec<Diag>) -> Doc {
     let mut d = Doc {
         path: path.to_owned(),
-        meta: None,
         anchors: Vec::new(),
         slugs: Vec::new(),
         rules: Vec::new(),
         links: Vec::new(),
         facts: Vec::new(),
         text: text.to_owned(),
-        content_start: 0,
         doc_block: None,
     };
     let mut err = |line: usize, msg: String| {
@@ -133,11 +116,7 @@ pub(crate) fn parse(path: &str, text: &str, diags: &mut Vec<Diag>) -> Doc {
     if text.starts_with("<!-- @doc") {
         d.doc_block = Some(1);
         match read_block(&lines, 0) {
-            Some((body, end)) => {
-                d.meta = parse_toml(&body, 1, &mut err);
-                i = end + 1;
-                d.content_start = i;
-            }
+            Some((_, end)) => i = end + 1,
             None => err(1, "unterminated `<!-- @doc` block (missing `-->`)".into()),
         }
     }
@@ -298,7 +277,6 @@ mod tests {
         let text = "# T\n\n<a id=\"s\"></a>\n## Sec\n\nSee [x](other.md#y) and `[no](code.md)`.\n\n## Plain One\ntext\n\n<a id=\"R-X-001\"></a>\n### R-X-001: Thing\n<!-- @rule\nstatus = \"active\"\n-->\nbuild 22000<!--fact:min-windows-build-->\n";
         let (d, diags) = p(text);
         assert!(diags.is_empty(), "{diags:?}");
-        assert!(d.meta.is_none());
         assert!(d.has_anchor("s") && d.has_anchor("plain-one"));
         assert_eq!(d.rules[0].id, "R-X-001");
         assert!(d.rules[0].meta.as_ref().unwrap().contains_key("status"));
@@ -309,12 +287,11 @@ mod tests {
     }
 
     #[test]
-    fn a_decision_record_keeps_its_doc_block() {
-        let (d, diags) = p("<!-- @doc\nid = \"ADR-0001\"\nkind = \"adr\"\n-->\n\n# T\n");
+    fn a_leftover_doc_block_is_noted_and_skipped() {
+        let (d, diags) = p("<!-- @doc\nid = \"X\"\n-->\n\n# T\n");
         assert!(diags.is_empty(), "{diags:?}");
-        assert!(d.is_adr());
-        assert_eq!(d.content_start, 4);
         assert_eq!(d.doc_block, Some(1));
+        assert_eq!(d.slugs, ["t"]);
     }
 
     #[test]
@@ -355,7 +332,7 @@ mod tests {
 
     #[test]
     fn bad_toml_is_reported() {
-        let (_, diags) = p("<!-- @doc\nid = \n-->\n");
+        let (_, diags) = p("<a id=\"R-X-001\"></a>\n### R-X-001: T\n<!-- @rule\nstatus = \n-->\n");
         assert!(diags.iter().any(|d| d.msg.contains("not valid TOML")));
     }
 }

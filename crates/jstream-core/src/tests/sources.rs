@@ -564,7 +564,7 @@ fn a_timer_on_both_scenes_keeps_counting_through_a_switch() {
     timer_reaches(&engine, &timer_frame(&countdown, 1.0, 12_000), "00:48");
 }
 
-/// ADR-0214 with the internal show scene (alpha.13 ST4): a countdown on it is planned
+/// A timer on the internal show scene: a countdown on it is planned
 /// with the program mix, so it keeps counting through a program switch and starts again
 /// when its item is shown again.
 #[test]

@@ -321,7 +321,7 @@ fn each_transport_aims_the_head_and_reads_its_pose() {
     }
 }
 
-/// Drives, presets, home and focus become the VISCA commands ADR-0146 §3 names.
+/// Drives, presets, home and focus become their VISCA commands.
 #[test]
 fn actions_become_visca_commands() {
     let head = FakeHead::start(PtzTransport::ViscaIp);
@@ -647,7 +647,7 @@ fn cameras_parse_and_are_checked() {
     let cam: PtzCamera = "v6@[::1]:1259/udp".parse().expect("parse");
     assert!(cam.addr().is_ipv6());
     for bad in [
-        // ADR-0123 §2's ranges: IPv6 beyond loopback isn't on them.
+        // The LAN ranges: IPv6 beyond loopback isn't on them.
         "v6@[fe80::1]:1259/udp",
         "v6@[fd00::1]:1259/udp",
         "wide@8.8.8.8:52381",

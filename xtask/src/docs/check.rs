@@ -1,6 +1,6 @@
 //! The checks over the parsed docs (docs/process/docs.md): rule metadata, facts,
-//! conflict markers, decision-record metadata, links, size budgets and history markers.
-//! Generated blocks are checked in `generate.rs`.
+//! conflict markers, links, size budgets and history markers. Generated blocks are
+//! checked by their generators.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
@@ -9,27 +9,16 @@ use super::crates;
 use super::parse::{Diag, Doc};
 use super::test_list::{Resolved, TestList};
 
-const DOC_KEYS: &[&str] = &["id", "title", "kind", "status", "tier", "superseded_by"];
 const RULE_KEYS: &[&str] = &["status", "enforced_by", "applies_to", "replaced_by"];
-const ADR_STATUSES: &[&str] = &["proposed", "accepted", "superseded", "rejected"];
-/// Decision records numbered from here on declare a `tier`.
-const TIER_REQUIRED_FROM: u32 = 17;
-/// Where decision records live. Their text is history: it is left out of the link,
-/// budget and history-marker checks.
-pub(crate) const ADR_DIR: &str = "docs/adr/";
 /// The one doc that may name decision records by number.
 const DECISIONS: &str = "docs/DECISIONS.md";
 
 /// The prefix of a broken-link finding.
-pub(crate) const LINK: &str = "link";
+const LINK: &str = "link";
 /// The prefix of a size-budget finding.
-pub(crate) const BUDGET: &str = "budget";
+const BUDGET: &str = "budget";
 /// The prefix of a history-marker finding.
-pub(crate) const HISTORY: &str = "history";
-/// Whether the link, budget and history findings fail the check. They only warn while
-/// the docs are being rewritten to fit them.
-const STRICT: bool = false;
-
+const HISTORY: &str = "history";
 /// The line budget of each hand-written doc (R-DOC-013): the first glob that matches a
 /// path sets it, and a doc that matches none has no budget. Raising a number here is a
 /// governance change (R-GOV-001).
@@ -92,12 +81,8 @@ pub(crate) fn check(repo: &Repo<'_>) -> Vec<Diag> {
         lints: &lints,
         deny_sections: &deny,
     };
-    let mut ids: BTreeMap<&str, &str> = BTreeMap::new();
     for doc in repo.docs {
-        let record = doc.path.starts_with(ADR_DIR);
-        if record {
-            check_doc_meta(doc, &mut out);
-        } else if let Some(line) = doc.doc_block {
+        if let Some(line) = doc.doc_block {
             out.push(diag(
                 &doc.path,
                 line,
@@ -105,15 +90,6 @@ pub(crate) fn check(repo: &Repo<'_>) -> Vec<Diag> {
             ));
         }
         check_conflict_markers(doc, &mut out);
-        if let Some(id) = doc.meta_str("id")
-            && let Some(other) = ids.insert(id, &doc.path)
-        {
-            out.push(diag(
-                &doc.path,
-                1,
-                format!("duplicate doc id `{id}` (also in {other})"),
-            ));
-        }
         let mut seen = BTreeSet::new();
         for (a, line) in &doc.anchors {
             if !seen.insert(a.as_str()) {
@@ -139,29 +115,23 @@ pub(crate) fn check(repo: &Repo<'_>) -> Vec<Diag> {
                 Some(_) => {}
             }
         }
-        if record {
-            continue;
-        }
         for link in &doc.links {
             check_link(repo, doc, &link.dest, link.line, &by_path, &mut out);
         }
         check_budget(doc, &mut out);
-        // The reference pages are generated: they quote the code's own text.
-        if doc.path != DECISIONS && !doc.path.starts_with(super::reference::DIR) {
+        if doc.path != DECISIONS {
             check_history(doc, &mut out);
         }
     }
+    check_record_numbers(repo, &mut out);
     out.sort();
     out.dedup();
     out
 }
 
-/// A finding of one of the three classes that only warn for now: `class: message`.
+/// A link, budget or history finding: `class: message`.
 fn soft(class: &str, path: &str, line: usize, msg: &str) -> Diag {
-    Diag {
-        warning: !STRICT,
-        ..diag(path, line, format!("{class}: {msg}"))
-    }
+    diag(path, line, format!("{class}: {msg}"))
 }
 
 fn diag(path: &str, line: usize, msg: String) -> Diag {
@@ -202,66 +172,6 @@ fn check_conflict_markers(doc: &Doc, out: &mut Vec<Diag>) {
             &doc.path,
             i + 1,
             format!("git conflict marker `{found}`: resolve the merge conflict before committing"),
-        ));
-    }
-}
-
-/// Checks the `@doc` block of a decision record.
-fn check_doc_meta(doc: &Doc, out: &mut Vec<Diag>) {
-    let Some(meta) = &doc.meta else { return };
-    for k in meta.keys() {
-        if !DOC_KEYS.contains(&k.as_str()) {
-            out.push(diag(&doc.path, 1, format!("unknown `@doc` key `{k}`")));
-        }
-    }
-    for k in ["id", "title", "kind", "status"] {
-        if doc.meta_str(k).is_none() {
-            out.push(diag(&doc.path, 1, format!("`@doc` needs a string `{k}`")));
-        }
-    }
-    let kind = doc.meta_str("kind").unwrap_or_default();
-    let status = doc.meta_str("status").unwrap_or_default();
-    if kind == "generated" {
-        return; // the index
-    }
-    if kind != "adr" {
-        out.push(diag(&doc.path, 1, format!("unknown kind `{kind}`")));
-        return;
-    }
-    if !ADR_STATUSES.contains(&status) {
-        out.push(diag(
-            &doc.path,
-            1,
-            format!("status `{status}` is not valid for a decision record"),
-        ));
-    }
-    let number = doc
-        .meta_str("id")
-        .and_then(|id| id.strip_prefix("ADR-"))
-        .and_then(|n| n.parse::<u32>().ok());
-    let tier = doc.meta_str("tier");
-    if number.is_some_and(|n| n >= TIER_REQUIRED_FROM) && tier.is_none() {
-        out.push(diag(
-            &doc.path,
-            1,
-            "decision records from ADR-0017 on need `tier` (R-GOV-005)".into(),
-        ));
-    }
-    if let Some(t) = tier
-        && t != "maintainer"
-        && t != "agent"
-    {
-        out.push(diag(
-            &doc.path,
-            1,
-            format!("tier `{t}` must be `maintainer` or `agent`"),
-        ));
-    }
-    if (status == "superseded") != doc.meta_str("superseded_by").is_some() {
-        out.push(diag(
-            &doc.path,
-            1,
-            "`superseded_by` is required exactly when status is `superseded`".into(),
         ));
     }
 }
@@ -590,6 +500,32 @@ fn check_history(doc: &Doc, out: &mut Vec<Diag>) {
         if let Some(first) = history_markers(l).first() {
             let msg = format!("`{first}`: docs describe the current state, not how it came to be");
             out.push(soft(HISTORY, &doc.path, i + 1, &msg));
+        }
+    }
+}
+
+/// The kinds of file, besides the docs, that are read for old decision-record numbers.
+const SOURCE_EXTENSIONS: &[&str] = &[
+    "rs", "toml", "wgsl", "snap", "yml", "json", "js", "mjs", "ts", "css", "html", "plist", "sh",
+    "ps1", "py", "txt",
+];
+
+/// R-DOC-005 outside the docs: no source, schema snapshot, script or workflow names an old
+/// decision record (`ADR-` and digits). Only `docs/DECISIONS.md` does, and this checker's
+/// own tests.
+fn check_record_numbers(repo: &Repo<'_>, out: &mut Vec<Diag>) {
+    let read = |f: &&String| {
+        let ext = Path::new(f.as_str()).extension()?.to_str()?;
+        (SOURCE_EXTENSIONS.contains(&ext) && !f.starts_with("xtask/src/docs/"))
+            .then(|| std::fs::read_to_string(repo.root.join(f.as_str())).ok())?
+    };
+    for f in repo.files {
+        let Some(text) = read(&f) else { continue };
+        for (i, l) in text.lines().enumerate() {
+            if let Some(first) = history_markers(l).iter().find(|m| m.starts_with("ADR-")) {
+                let msg = format!("`{first}`: the old decision records are gone; say what holds");
+                out.push(soft(HISTORY, f, i + 1, &msg));
+            }
         }
     }
 }

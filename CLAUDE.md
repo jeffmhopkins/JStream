@@ -28,8 +28,6 @@ How the docs work is in [docs/process/docs.md](docs/process/docs.md). In short:
 - Never edit a `@generated` block. Run `cargo xtask docs generate` when you change
   something one is generated from.
 - A value that repeats, or comes from outside the repo, goes in `docs/facts.toml`.
-- Delivering or advancing a roadmap item: update its entry in `docs/progress.toml` (PR
-  number, then `status`).
 - To bring the base branch into yours, merge it with `git merge`. Which branch a PR
   targets, and how waves land, is in [docs/process/branches.md](docs/process/branches.md).
 
@@ -81,7 +79,7 @@ How the docs work is in [docs/process/docs.md](docs/process/docs.md). In short:
 ## Commands
 
 `cargo fmt`, `cargo clippy`, `cargo test`, `cargo doc`, `cargo deny check`,
-`cargo xtask docs check` (`--all` lists every warning), `cargo xtask docs for <path>`,
+`cargo xtask docs check`, `cargo xtask docs for <path>`,
 `cargo xtask docs generate` (rewrites `@generated` blocks), `cargo xtask docs strip`
 (removes `@doc` and `@section` blocks a merge brought back), `cargo xtask lint-deps` and
 `cargo xtask governance --base origin/main` (lists your governance changes).

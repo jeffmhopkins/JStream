@@ -5,11 +5,11 @@
 //! ([`Driven::of`]): the filter's place in the chain and the parameter's range, from the
 //! kind's descriptor. Each frame the render thread evaluates the modifiers on the
 //! item's clocks, as it evaluates the ones that move the box, adds their values to the
-//! settings the chain would draw otherwise (the plan's, or a Move's blend of them,
-//! ADR-0127), keeps each within its range, rounds a whole-number one, and hands the
+//! settings the chain would draw otherwise (the plan's, or a Move's blend of them), keeps
+//! each within its range, rounds a whole-number one, and hands the
 //! chain the result before it runs ([`Driven::settings`]). The collection never
 //! changes. Planning also widens the item's layer for the most and the least each
-//! setting reaches ([`Driven::extremes`]), as ADR-0136 pads for a Move's two looks.
+//! setting reaches ([`Driven::extremes`]), as a Move's layer is padded for its two looks.
 //!
 //! # Behaviour
 //!

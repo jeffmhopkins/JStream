@@ -196,7 +196,7 @@ fn saved_filter(path: &std::path::Path) -> serde_json::Value {
 }
 
 /// A pack reload that renames a setting moves each live filter's value to the new ID
-/// (#1353, ADR-0025 › Versioning a kind), saves it, and an undo from before it no longer
+/// (#1353), saves it, and an undo from before it no longer
 /// writes the old ID.
 #[test]
 fn a_reload_moves_live_filters_through_the_renames() {

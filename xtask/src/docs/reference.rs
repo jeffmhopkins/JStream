@@ -12,8 +12,6 @@ use serde_json::Value;
 use super::generate::{begin, end, escape};
 use super::parse::{Diag, Doc};
 
-/// Where the pages live.
-pub(crate) const DIR: &str = "docs/reference/";
 /// The name of the generated block that holds each page's body.
 const BLOCK: &str = "reference";
 

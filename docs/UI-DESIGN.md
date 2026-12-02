@@ -47,8 +47,8 @@ keyframes violet (`--show-loop`, `--show-keyframe`), the armed spot light blue
 colours in turn (`--show-clip-c0` to `c4`, and the Run view's strip `--show-seg-0` to
 `4`), and overlay, sequence and audio clips have their own (`--show-overlay`,
 `--show-seq`, `--show-audio`). A stack of keyframes or cues counts the rest of it on a
-tint of its own colour (`--show-keyframe-count`, `--show-event-count`). A pausing bookmark's line is dashed and one that plays
-through is solid, so the difference isn't colour alone.
+tint of its own colour (`--show-keyframe-count`, `--show-event-count`). A pausing
+bookmark's line is dashed and one that plays through is solid, so the difference isn't colour alone.
 
 <a id="buttons"></a>
 ## Buttons
@@ -115,7 +115,7 @@ The header's menus and the right-click menus are one family:
 <a id="type"></a>
 ## Type
 
-- IBM Plex Sans throughout ([ADR-0077](adr/0077-bundle-ibm-plex-fonts.md)): 15 px
+- IBM Plex Sans throughout ([D-027](DECISIONS.md#D-027)): 15 px
   semibold for dialog and page titles, 13 px for body text and controls, 12 px for
   labels and help, 11 px for eyebrows.
 - **Eyebrow**: every section header inside a dialog, a panel body or a menu is 11 px,
@@ -234,8 +234,8 @@ The property grid, as OBS's Properties lay a source's settings out:
   and Y), each field's short caption sits just before its box, and a drag on the caption
   scrubs too. A pair leaves a 20 px gap between its fields, where Size's link sits, so
   every pair lines up; in an Inspector narrower than 440 px the row's label sits above
-  its pair, so each field keeps room for a four-digit number. Every numeric input, in a panel, Settings, a dialog, a trigger
-  form or a kind's settings form, is this field, never a browser number input (#1734);
+  its pair, so each field keeps room for a four-digit number. Every numeric input, in a
+  panel, Settings, a dialog, a trigger form or a kind's settings form, is this field, never a browser number input;
   a slider keeps one beside it. A choice among a few fixed values (a frame rate divisor,
   the UI scale's steps) stays a select or a stepped control of its own.
 

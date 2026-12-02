@@ -56,7 +56,8 @@ unchanged; it never evaluates motion or runs anything, which is the engine's.
   effect and inverse to the object it names. Bindings are the exception: deleting what
   one names removes it in the same edit, and the inverse restores it.
 - A loaded collection passes every edit check, because loading rebuilds the state by
-  applying the edits that create it; nothing is partly loaded.
+  applying the edits that create it; nothing is partly loaded. The one exception is the
+  settings of a kind the graph doesn't describe, which load as saved.
 - An older collection file keeps loading: every schema version has a migration and a
   checked-in fixture in `src/persist/fixtures/`
   ([R-API-003](../../docs/RULES.md#R-API-003)).

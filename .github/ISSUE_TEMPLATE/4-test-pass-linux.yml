@@ -18,7 +18,7 @@ body:
     id: os
     attributes:
       label: OS version
-      description: The distribution and desktop too (for example "Fedora 41, KDE Plasma on Wayland").
+      description: The distribution and desktop too (for example "Fedora 44, KDE Plasma on Wayland").
     validations:
       required: true
   - type: input
@@ -129,7 +129,7 @@ body:
     id: vcam
     attributes:
       label: Virtual camera
-      description: "Load v4l2loopback (the testing guide says how), start the virtual camera and pick it in a video-call app."
+      description: "Load v4l2loopback (the [Linux install guide](https://github.com/jeffmhopkins/JStream/blob/main/docs/guide/install-linux.md#vcam) says how), start the virtual camera and pick it in a video-call app."
       options:
         - Worked
         - Failed

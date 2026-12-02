@@ -36,7 +36,7 @@
 //! A chain whose filter fails (its layer can't be made, past the adapter's limit, or a
 //! shader the driver refuses fails to draw) draws nothing for that frame. The failure
 //! is logged once per filter until a frame it draws, so a filter that keeps failing
-//! doesn't log every tick. Unlike an audio filter, which ADR-0026 bypasses when it
+//! doesn't log every tick. Unlike an audio filter, which is bypassed when it
 //! fails, a failed video chain doesn't show its unfiltered input: a key or a mask that
 //! fails would otherwise reveal what it hides.
 //!
@@ -629,7 +629,7 @@ impl Chain {
     }
 
     /// The enabled filters' kinds and settings, in order: what makes two items' effects
-    /// look the same, so a transition may pair them (as ADR-0081 amends it).
+    /// look the same, so a transition may pair them.
     pub(crate) fn look(&self) -> Vec<(String, Settings)> {
         self.filters
             .iter()
@@ -825,8 +825,8 @@ impl Arrival {
 /// degrees across and up: off centre, but in view as a warp ends.
 const ARRIVAL_SPREAD_DEG: [f64; 2] = [9.0, 6.0];
 
-/// The warp at and above which the deep sky, and an arrival picture, is gone (ADR-0167
-/// decision 5, `sky.wgsl`'s `deep`).
+/// The warp at and above which the deep sky, and an arrival picture, is gone (`sky.wgsl`'s
+/// `deep`).
 const DEEP_GONE_AT: f32 = 0.25;
 
 /// A hash of `a` and `b`, spread over 32 bits.
@@ -4556,7 +4556,7 @@ mod tests {
         );
     }
 
-    /// ADR-0263 in a probe's capture: the mirror plane of
+    /// A mirror's reflection of other models, in a probe's capture: the mirror plane of
     /// [`a_mirror_inside_a_probe_reflects_what_is_behind_the_camera`] with a red block
     /// behind the camera in place of the card. The two models share the scene pass, so
     /// neither has a layer of its own; each face draws both in one pass, and the mirror
@@ -6494,7 +6494,7 @@ mod tests {
         );
     }
 
-    /// ADR-0151 decision 4, end to end: a card lying flat as the floor, and a red card
+    /// End to end: a card lying flat as the floor, and a red card
     /// standing on it, through the framing camera. The floor under the red card shows it
     /// reflected: the mirrored pass leaves out the floor itself, which would otherwise
     /// hide everything above it from the mirrored camera.
@@ -6606,7 +6606,8 @@ mod tests {
         );
     }
 
-    /// ADR-0263 in a floor's mirror: two models standing on a floor card, which share
+    /// Models reflecting each other in a floor's mirror: two models standing on a floor
+    /// card, which share
     /// the scene pass, are drawn into the mirror in one mirrored shared pass, not into a
     /// layer each, and the floor under them shows them as it did when each had a layer.
     #[test]
@@ -6944,7 +6945,7 @@ mod tests {
         }
     }
 
-    /// ADR-0170 decision 4, end to end: a mirror-smooth metal block, a model lit by its
+    /// End to end: a mirror-smooth metal block, a model lit by its
     /// scene, its top a floor under a red card standing on it, through the framing
     /// camera. With the
     /// scene's reflections on, the floor under the card shows it, which only the screen

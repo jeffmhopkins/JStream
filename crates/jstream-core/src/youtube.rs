@@ -1055,8 +1055,7 @@ impl Youtube {
     }
 }
 
-/// A `jstream-youtube` error as a protocol error. Quota errors say so first
-/// (kept by ADR-0058).
+/// A `jstream-youtube` error as a protocol error. Quota errors say so first.
 fn failed(err: YoutubeError) -> ProtocolError {
     let reason = if err.is_quota() {
         format!("YouTube's API quota is used up: {err}")

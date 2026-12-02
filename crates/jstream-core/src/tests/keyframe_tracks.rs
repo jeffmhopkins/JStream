@@ -299,7 +299,7 @@ fn a_switch_is_checked() {
 
 /// A placed scene drawn as one image (here a box smaller than the canvas, so it isn't
 /// flattened) moves as one item, with its children moving inside its layer from the
-/// keyframe on screen to the new one (ADR-0049 §3's machinery).
+/// keyframe on screen to the new one (the Move's machinery).
 #[test]
 fn an_unflattened_placed_scene_moves_its_children_inside_its_layer() {
     let (engine, control) = three_tracks();

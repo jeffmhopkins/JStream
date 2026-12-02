@@ -112,10 +112,7 @@ fn main() -> ExitCode {
                     "dist-linux",
                     "the Linux desktop app's .deb (D-007): [--ui-dir <dir>] [--out <dir>]",
                 ),
-                (
-                    "docs check",
-                    "check the docs (docs/process/docs.md): [--all] lists every warning",
-                ),
+                ("docs check", "check the docs (docs/process/docs.md)"),
                 (
                     "docs generate",
                     "write the generated blocks: record status banners, the record index, the reference pages, the crate map",

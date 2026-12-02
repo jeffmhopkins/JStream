@@ -580,7 +580,7 @@ jobs:
           RESULT: ${{ job.status }}
         run: bash .github/after-review-status.sh
 
-  # Required from M3 (R-GIT-003, D-004).
+  # Required (R-GIT-003, D-004).
   macos:
     runs-on: macos-latest
     continue-on-error: true

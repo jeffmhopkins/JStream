@@ -150,7 +150,7 @@ jobs:
 
             // 4. D-131: a pass carries across merges of the base branch. When the head has no
             //    verdict, the latest reviewed head is an ancestor of it, every commit since
-            //    merges the base branch in (or only restamps the ledger), and the PR's diff
+            //    merges the base branch in, and the PR's diff
             //    is the same at both, that review's verdict stands for the head. The reviewed
             //    head's diff is taken against the base its marker names, else the current one
             //    (D-131: a stacked PR's base squash-merged under it). Any doubt (an API error,
@@ -177,12 +177,8 @@ jobs:
                   const st = (await cmp(`${sha}...${pr.base.sha}`, 1)).status;
                   return st === 'ahead' || st === 'identical';
                 };
-                const files = async (sha) => {
-                  const { data: one } = await github.rest.repos.getCommit({ owner, repo, ref: sha, per_page: 100 });
-                  return (one.files ?? null) && one.files.map((f) => f.filename);
-                };
                 const commits = path.status === 'ahead' && listed.length === path.total_commits
-                  ? await classifyPath(listed, inBase, files)
+                  ? await classifyPath(listed, inBase)
                   : [];
                 if (commits.length > 0 && onlyBaseMerges(commits)) {
                   const changed = async (base, sha) => (await cmp(`${base}...${sha}`, 300)).files ?? null;
@@ -256,31 +252,25 @@ jobs:
             // D-131: whether two PR diffs (compare-API `files`, each against the base branch)
             // are the same change: the same files with the same status and the same added and
             // removed lines, in order. Context lines and hunk positions may differ, since main
-            // moved under them. docs/verified.toml is left out: a merge restamps it. An added
+            // moved under them. An added
             // file without a patch (binary or too large) is compared by its blob SHA instead
             // (D-131): with no base content on either side, the same blob is the same change.
             // Fails closed on any other file without a patch or a list of 300 files, which may
             // be truncated.
             // D-131: whether the commits after the reviewed head only merge the base branch
             // in. Each is { inBase, parents, parentInBase, files }. A commit already in the base
-            // branch came in through a merge and is skipped. Of the PR's own commits, at least
-            // one, a merge must have a parent that is in the base branch, and any other commit
-            // must have one parent and touch only the stamp ledger (a `docs verify --merge`
-            // restamp). Anything else, or files unknown, is no.
+            // branch came in through a merge and is skipped. The PR's own commits, at least one,
+            // must each be a merge with a parent that is in the base branch. Anything else is
+            // no.
             // The entries onlyBaseMerges reads, for the commits after the reviewed head. Each
             // commit is asked `inBase(sha)` on its own (no list of the PR's own commits, which
-            // a release train's hundreds overflow, #1692); a merge's parents are asked too, and
-            // a single-parent commit of the PR's own gives its files.
-            async function classifyPath(path, inBase, files) {
+            // a release train's hundreds overflow, #1692); a merge's parents are asked too.
+            async function classifyPath(path, inBase) {
               const commits = [];
               for (const c of path) {
-                const entry = { parents: c.parents.length, parentInBase: false, files: null, inBase: await inBase(c.sha) };
-                if (!entry.inBase) {
-                  if (c.parents.length === 2) {
-                    for (const p of c.parents) if (await inBase(p.sha)) entry.parentInBase = true;
-                  } else if (c.parents.length === 1) {
-                    entry.files = await files(c.sha);
-                  }
+                const entry = { parents: c.parents.length, parentInBase: false, inBase: await inBase(c.sha) };
+                if (!entry.inBase && c.parents.length === 2) {
+                  for (const p of c.parents) if (await inBase(p.sha)) entry.parentInBase = true;
                 }
                 commits.push(entry);
               }
@@ -289,19 +279,14 @@ jobs:
 
             function onlyBaseMerges(commits) {
               const own = commits.filter((c) => !c.inBase);
-              return own.length > 0 && own.every((c) =>
-                c.parents === 2 ? c.parentInBase
-                  : c.parents === 1 && Array.isArray(c.files) && c.files.length > 0
-                    && c.files.every((f) => f === 'docs/verified.toml'));
+              return own.length > 0 && own.every((c) => c.parents === 2 && c.parentInBase);
             }
 
             function sameChange(a, b) {
-              const ledger = 'docs/verified.toml';
               const key = (files) => {
                 if (!Array.isArray(files) || files.length >= 300) return null;
                 const out = [];
                 for (const f of files) {
-                  if (f.filename === ledger) continue;
                   let lines;
                   if (typeof f.patch === 'string') lines = f.patch.split('\n').filter((l) => /^[+-]/.test(l));
                   else if (f.status === 'added' && typeof f.sha === 'string' && /^[0-9a-f]{40}$/.test(f.sha)) lines = [`blob ${f.sha}`];
@@ -321,7 +306,6 @@ jobs:
             // the head, or nothing when they match, so a mode change the base branch made
             // itself doesn't count. Fails closed on a missing or truncated tree.
             function sameModes(files, a, b) {
-              const ledger = 'docs/verified.toml';
               const modes = (t) => t && t.truncated === false && Array.isArray(t.tree)
                 ? new Map(t.tree.map((e) => [e.path, e.mode])) : null;
               const sides = [a, b].map((s) => s && [modes(s.base), modes(s.head)]);
@@ -331,7 +315,7 @@ jobs:
                 const now = head.get(f.filename) ?? '';
                 return was === now ? '' : `${was}>${now}`;
               };
-              return files.every((f) => f.filename === ledger || change(sides[0], f) === change(sides[1], f));
+              return files.every((f) => change(sides[0], f) === change(sides[1], f));
             }
 
             function verdictFor(markers, authors, sha) {

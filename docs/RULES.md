@@ -19,7 +19,7 @@ applies_to = ["crates/**"]
 Every capability is first a command, query, event or stream in `jstream-protocol`.
 UI, MCP and CLI are built on the protocol, never beside it. There are no UI-only features,
 except YouTube's account features (the `youtube.*` commands, queries and events), which
-[ADR-0058](adr/0058-youtube-sign-in-with-a-jstream-client.md) keeps from agents.
+[D-012](DECISIONS.md#D-012) keeps from agents.
 
 <a id="R-ARCH-002"></a>
 ### R-ARCH-002: Crate layering
@@ -77,7 +77,7 @@ applies_to = ["crates/jstream-protocol/**", "crates/jstream-core/**"]
 -->
 Every command is classified as a **state edit** (undoable, batchable, atomic) or an
 **action** (side effects such as starting an output: not undoable, not batchable), per
-[ADR-0013](adr/0013-command-model.md).
+[D-060](DECISIONS.md#D-060).
 
 <a id="rust-code"></a>
 ## Rust code
@@ -194,12 +194,12 @@ applies_to = ["crates/**"]
 -->
 Only crates whose metadata declares `unsafe_allowed = true` may contain `unsafe`:
 `jstream-platform-windows`, `jstream-platform-macos`, `jstream-platform-linux`,
-`jstream-vcam-windows`, `jstream-plugin-clap`, `jstream-browser` (ADR-0046),
-`jstream-browser-helper` (ADR-0048, for its `RunWinMain` export) and `*-sys`. All other
+`jstream-vcam-windows`, `jstream-plugin-clap`, `jstream-browser` (D-055),
+`jstream-browser-helper` (D-055, for its `RunWinMain` export) and `*-sys`. All other
 crates have `#![forbid(unsafe_code)]`, and lint-deps checks that it's present. Only
 `jstream-plugin-host` may depend on `jstream-plugin-clap`, directly or through other
 crates, so no other process loads a CLAP plugin
-([ADR-0035](adr/0035-clap-plugins-out-of-process.md)); lint-deps checks that too.
+([D-121](DECISIONS.md#D-121)); lint-deps checks that too.
 
 <a id="R-UNSAFE-002"></a>
 ### R-UNSAFE-002: Every unsafe block is justified
@@ -320,9 +320,9 @@ applies_to = ["Cargo.toml", "deny.toml"]
 Dependencies may only use the licenses on the `deny.toml` allow list: permissive
 licenses plus MPL-2.0 (file-level copyleft). No GPL, LGPL or AGPL. The one exception is the
 prebuilt CEF runtime for browser sources, which contains LGPL-2.1 FFmpeg and ships with
-its notices and source pointer ([ADR-0021](adr/0021-browser-source.md)). Microsoft's DirectX
+its notices and source pointer ([D-021](DECISIONS.md#D-021)). Microsoft's DirectX
 Shader Compiler DLLs ship in the Windows zip under Microsoft's redistribution terms, with
-their licence files ([ADR-0175](adr/0175-ship-the-directx-shader-compiler.md)). A system library
+their licence files ([D-026](DECISIONS.md#D-026)). A system library
 loaded at run time and never shipped, such as R-DEP-002's FFmpeg exception, is not a
 dependency here.
 
@@ -333,23 +333,22 @@ status = "active"
 enforced_by = ["deny:bans", "ci:lint-deps"]
 applies_to = ["Cargo.toml", "deny.toml"]
 -->
-Per [ADR-0140](adr/0140-source-types-and-decoding-scope-v3.md) and
-[ADR-0072](adr/0072-linux-media-file-decoding.md). Known binding crates are banned in
+Per [D-020](DECISIONS.md#D-020) and [D-025](DECISIONS.md#D-025). Known binding crates are banned in
 `deny.toml`. lint-deps also checks every crate with a `links =` key or a build script
 that compiles C against an allowlist. Non-media C dependencies (e.g. `ring`) are
 allowed only through that allowlist. The media exceptions are three. The prebuilt CEF
 runtime's internal media stack decodes in-page audio and video only; no JStream crate calls
-its codecs ([ADR-0021](adr/0021-browser-source.md)). On Linux, Cisco's prebuilt OpenH264
+its codecs ([D-021](DECISIONS.md#D-021)). On Linux, Cisco's prebuilt OpenH264
 binary is a software H.264 encoder, and the decoder of the engine's own H.264 streams, that
 JStream downloads from Cisco on the user's request and loads at run time; JStream never
-ships or builds it, so the `openh264` crates stay banned ([ADR-0140](adr/0140-source-types-and-decoding-scope-v3.md)). On Linux, the
+ships or builds it, so the `openh264` crates stay banned ([D-022](DECISIONS.md#D-022)). On Linux, the
 media-file source may decode through the system's FFmpeg libraries (`libavformat`,
 `libavcodec`, `libavutil`, `libswresample`) as a fallback, for a file that VA-API and the
 pure-Rust crates can't read. They are loaded at run time through hand-written
 declarations. JStream never ships, builds or links them, so the FFmpeg binding crates stay
-banned, and nothing encodes through FFmpeg. The fallback lands only once ADR-0072's GPL
+banned, and nothing encodes through FFmpeg. The fallback lands only once D-025's GPL
 legal view and its decoder patent check are both done
-([ADR-0072](adr/0072-linux-media-file-decoding.md)). Pure-Rust image and font crates are
+([D-025](DECISIONS.md#D-025)). Pure-Rust image and font crates are
 not banned codec libraries, and neither is JStream's own AAC-LC encoder.
 
 <a id="R-DEP-003"></a>
@@ -381,7 +380,7 @@ applies_to = ["Cargo.lock"]
 -->
 Duplicates need a `deny.toml` skip entry with a reason. The `skip` list in `deny.toml` is
 the record of today's known duplicates and the crate that pins each one. `multiple-versions`
-is `deny` (M1d, [ROADMAP](../ROADMAP.md#m1)).
+is `deny`.
 
 <a id="R-DEP-006"></a>
 ### R-DEP-006: TLS through rustls with the ring provider
@@ -402,7 +401,7 @@ applies_to = [".github/workflows/**"]
 -->
 Every third-party action is referenced as `owner/action@<full commit SHA> # vX.Y.Z`. Mutable
 tags (`@v4`) and branches are not allowed. Dependabot keeps the pins current
-([ADR-0056](adr/0056-ci-supply-chain-policy-v2.md)).
+([D-133](DECISIONS.md#D-133)).
 
 <a id="testing"></a>
 ## Testing
@@ -411,11 +410,11 @@ tags (`@v4`) and branches are not allowed. Dependabot keeps the pins current
 |---|---|---|
 | Unit | in-crate `#[cfg(test)]` | all logic |
 | Protocol snapshot | `jstream-protocol` (`insta` over the JSON Schema) | any API change |
-| Golden frame | `tests/golden/`, rendered on **one reference adapter** (Windows WARP) | compositor, transforms, crop, effects |
+| Golden frame | `jstream-render`'s in-crate tests, asserting on pixels read back (no image files) | compositor, transforms, crop, effects |
 | Render smoke | Linux lavapipe, no image compare | catches crashes and validation errors |
 | Audio offline | `jstream-audio` | mixer, filters, resampling: deterministic buffers |
 | Mux conformance | `jstream-mux` | byte-exact fixtures; also validated with `ffprobe` in CI (a test tool only, never linked) |
-| Engine scenario | `tests/scenarios/` | end-to-end command scripts on a headless `Engine` with fake devices and fake clock |
+| Engine scenario | `crates/jstream-core/tests/scenarios.rs` | end-to-end command scripts on a headless `Engine` with fake devices and fake clock |
 | Platform | `#[ignore]` + `--features hw-tests` | real devices and GPUs, run locally or on a self-hosted runner |
 
 <a id="R-TEST-001"></a>
@@ -435,16 +434,6 @@ enforced_by = ["ci:test"]
 applies_to = ["crates/jstream-protocol/**"]
 -->
 Any protocol change updates the `insta` schema snapshot. The snapshot diff is the API review.
-
-<a id="R-TEST-003"></a>
-### R-TEST-003: Golden images change only through tooling
-<!-- @rule
-status = "active"
-enforced_by = ["ci:test", "review"]
-applies_to = ["tests/golden/**"]
--->
-Golden images change only through `cargo xtask golden --update` on the reference adapter.
-The PR shows before and after.
 
 <a id="R-TEST-004"></a>
 ### R-TEST-004: Tests are hermetic
@@ -489,13 +478,14 @@ enforced_by = ["test:jstream_protocol::names_are_valid", "test:jstream_mcp::tool
 applies_to = ["crates/jstream-protocol/**", "crates/jstream-mcp/**"]
 -->
 Protocol commands are named `noun.verb` in snake_case (`scene.create`). MCP tool names must
-match `^[a-zA-Z0-9_-]{1,128}$` ([Anthropic tool use](https://docs.anthropic.com/en/docs/agents-and-tools/tool-use/implement-tool-use)),
+match `^[a-zA-Z0-9_-]{1,128}$`
+([Anthropic tool use](https://docs.anthropic.com/en/docs/agents-and-tools/tool-use/implement-tool-use)),
 which rules out the protocol's `.`. So the tools are generated from the protocol and grouped
 by noun ([ARCH › MCP](ARCHITECTURE.md#mcp)): each command or query `noun.verb` is an `op` of
 the tool named after its noun (`scene`), and reaches exactly one tool. The exceptions are
 the nouns whose ops reach no tool: the people-only nouns (`PEOPLE_ONLY` in
 `crates/jstream-mcp/src/tools.rs`) and the deprecated ones (`DEPRECATED` there). Each
-constant's doc comment names the ADR behind each noun. Tool names are unique. IDs are opaque
+constant's doc comment says why for each noun. Tool names are unique. IDs are opaque
 strings.
 
 <a id="R-API-003"></a>
@@ -517,7 +507,7 @@ enforced_by = ["test:jstream_core::stale_expected_rev_is_rejected", "review"]
 applies_to = ["crates/jstream-protocol/**", "crates/jstream-core/**"]
 -->
 State edits accept an optional `expected_rev` (rejected if stale) and an optional
-idempotency key. Undo is per client ([ADR-0013](adr/0013-command-model.md)).
+idempotency key. Undo is per client ([D-060](DECISIONS.md#D-060)).
 
 <a id="security"></a>
 ## Security and privacy
@@ -538,7 +528,7 @@ applies_to = ["crates/**", "apps/**"]
 -->
 Stream keys and OAuth tokens live only in the OS credential store. The one exception:
 on Linux, where no Secret Service is reachable, they live in a `0600` file in the config
-folder ([ADR-0071](adr/0071-linux-secret-store.md)). They never appear in collection
+folder ([D-036](DECISIONS.md#D-036)). They never appear in collection
 files, logs, events, snapshots or MCP responses (they are redacted as `"***"`).
 
 <a id="R-SEC-002"></a>
@@ -550,23 +540,23 @@ applies_to = ["crates/jstream-server/**", "crates/jstream-mcp/**"]
 -->
 Every HTTP, WebSocket and MCP listener requires the control token or a paired device's
 token (even on localhost), except `POST /api/v1/pair` while a pairing code is open
-([ADR-0044](adr/0044-pairing-remote-browsers.md)) and `GET /pair` on a TLS listener
-([ADR-0047](adr/0047-browser-pairing-page-and-device-cookie.md)). A browser may present a
+([D-031](DECISIONS.md#D-031)) and `GET /pair` on a TLS listener
+([D-031](DECISIONS.md#D-031)). A browser may present a
 device token, never the control token, as the `__Host-jstream_device` cookie. Every
 listener validates the `Host` header, and
 the `Origin` header when one is present. A device token is accepted only over loopback
 or TLS. Listeners bind to `127.0.0.1` by default
-([ADR-0006](adr/0006-mcp-full-access.md)). A listener beyond loopback is the user's
+([D-030](DECISIONS.md#D-030)). A listener beyond loopback is the user's
 opt-in, speaks TLS only, and admits device tokens, never the control token
-([ADR-0104](adr/0104-network-listener-over-tls.md)). The JTunnel and VISCA sockets are not control
+([D-032](DECISIONS.md#D-032)). The JTunnel and VISCA sockets are not control
 listeners: each is opt-in, LAN only and limited to accepted peers, and runs only
 bindings or camera actions, never the protocol
-([ADR-0123](adr/0123-lan-inputs-jtunnel-and-visca.md)). Nor is the mDNS responder that
+([D-034](DECISIONS.md#D-034)). Nor is the mDNS responder that
 announces the network listener: it answers queries for that one service and runs nothing
-([ADR-0233](adr/0233-announce-the-network-listener-on-mdns.md)). Nor is the cast output's media server:
+([D-033](DECISIONS.md#D-033)). Nor is the cast output's media server:
 it is open only while a cast output is live, admits only the device being cast to, serves
 only that stream under a per-start random path, and checks `Host` but not `Origin`
-([ADR-0281](adr/0281-cast-outputs-serve-the-program-to-one-device-on-the-lan.md)).
+([D-035](DECISIONS.md#D-035)).
 
 <a id="R-SEC-003"></a>
 ### R-SEC-003: WASM plugins are sandboxed by default
@@ -578,7 +568,7 @@ applies_to = ["crates/jstream-plugin-wasm/**"]
 WASM plugins get no filesystem or network access unless the manifest declares it and the
 user grants it. CLAP plugins are not sandboxed: they are native code the user chose to
 install, run in their own process, which isolates crashes, not capabilities
-([ADR-0035](adr/0035-clap-plugins-out-of-process.md)).
+([D-121](DECISIONS.md#D-121)).
 
 <a id="R-SEC-004"></a>
 ### R-SEC-004: No telemetry; crash dumps stay local
@@ -640,46 +630,47 @@ A skipped job reports a `skipped` check, which a required check accepts, but a s
 job reports under its bare name (`clippy`, `test`), so the required `clippy (…)` and `test (…)`
 contexts never report on a draft head. That is what keeps auto-merge from firing on a draft
 whose checks were all skipped.
-`ci` runs the Linux jobs. The Windows legs of `clippy` and `test`, `ui-e2e`, `dist`, `dist-linux`, `macos` and `e2e-stream-macos` are in
+`ci` runs the Linux jobs. The Windows legs of `clippy` and `test`, `ui-e2e`, `dist`,
+`dist-linux`, `macos` and `e2e-stream-macos` are in
 `after-review`, which runs on `main` and, on a PR, once `review-gate` passes the head SHA
-([ADR-0054](adr/0054-platform-ci-after-review.md)). A dispatched run's checks aren't linked to
+([D-132](DECISIONS.md#D-132)). A dispatched run's checks aren't linked to
 the PR, so each of its jobs also posts a commit status under its check name, which the PR counts.
 The Windows `test` builds once and runs its tests in four nextest shards, and a Windows `clippy`
 or `test` pass carries to a later head with the same build inputs
-([ADR-0248](adr/0248-windows-tests-in-shards-and-carried-passes.md)).
+([D-132](DECISIONS.md#D-132)).
 A PR into any branch but `main` (a `wave/*` branch, a train, or the PR below it in a stack)
 runs only the required Linux checks: it skips `doc`, `deny`, `wasm`, the after-review jobs and
 the checks this table marks as not required, but runs the Linux `test`
-([ADR-0070](adr/0070-wave-prs-run-linux-tests.md), [ADR-0231](adr/0231-prs-into-any-branch-but-main-run-the-light-ci.md)).
-That branch's PR into `main` runs every check ([ADR-0055](adr/0055-wave-branches.md)).
+([D-132](DECISIONS.md#D-132)).
+That branch's PR into `main` runs every check ([D-132](DECISIONS.md#D-132)).
 `governance` and `bench` skip draft PRs too.
 
-| Check | Runs | Required | From |
-|---|---|---|---|
-| `fmt` | `cargo fmt --check` | yes | M0 |
-| `clippy` | clippy `-D warnings` on Windows and Linux; `cargo hack` feature check; on Linux, also `jstream-platform-macos` for `aarch64-apple-darwin` ([ADR-0063](adr/0063-macos-platform-support.md)) | yes | M0 |
-| `test` | unit, snapshot, golden (Windows WARP), scenario tests | yes | M0 |
-| `doc` | `cargo doc` with `-D warnings` | yes | M0 |
-| `deny` | `cargo deny check` | yes | M0 |
-| `lint-deps` | `cargo xtask lint-deps` (layering, unsafe, `links=` allowlist, workspace deps) | yes | M0 |
-| `docs` | `cargo xtask docs check` ([the docs process](process/docs.md#check)) | yes | M0 |
-| `governance` | `cargo xtask governance` (label plus justification for governance changes) | yes | M0 |
-| `pr-title` | Conventional Commit title | yes | M0 |
-| `gate-test` | Node test of `review-gate`'s decision function, run against the workflow file | yes | now |
-| `review-gate` | Commit status set from the reviewer agent's verdict for the head SHA ([R-GOV-003](#R-GOV-003)) | yes | now |
-| `dist` | `cargo xtask dist` on Windows: the portable zip ([ADR-0066](adr/0066-portable-windows-distribution-v2.md)), uploaded as an artifact, with the web UI the `dist-ui` job builds for release | no | now |
-| `dist-linux` | `cargo xtask dist-linux` on Linux: the desktop app's `.deb` and AppImage ([ADR-0141](adr/0141-desktop-app-on-linux.md)), uploaded as artifacts, with the web UI the `dist-ui` job builds for release | no | now |
-| `release` | On a `v*` tag, or run by hand on `main`: builds the portable zip from a clean build and publishes it as a GitHub release ([releasing](process/release.md)) | n/a | now |
-| `e2e-stream` | `cargo xtask e2e-stream` on Linux: streams to a local `ffmpeg` RTMP server and records to MP4, and checks both files with `ffprobe` ([jstream-daemon › Real-receiver end to end](../apps/jstream-daemon/README.md#receiver-e2e)) | no | now |
-| `e2e-stream-macos` | `cargo xtask e2e-stream` on macOS: the same harness on VideoToolbox and AudioToolbox, streaming to a local `ffmpeg` RTMP server and recording to MP4 ([jstream-daemon › Real-receiver end to end](../apps/jstream-daemon/README.md#receiver-e2e)) | no | now |
-| `ui-e2e` | Playwright end-to-end tests of the web UI against the mock daemon ([jstream-ui end-to-end tests](../crates/jstream-ui/tests/e2e/README.md)) | no | M2 |
-| `macos` | clippy on `jstream-platform-macos`, then build and unit tests on macOS | yes, from M3 ([ADR-0063](adr/0063-macos-platform-support.md)) | M0 |
-| `bench` | criterion benchmarks in `jstream-render`, `jstream-audio` and `jstream-encode`: each run once on a PR into `main` that touches them and carries the `bench` label; in full on `main`, recorded as an artifact and a job summary ([R-RT-005](#R-RT-005)) | no | now |
-| `perf-linux` | `cargo xtask perf --check` on lavapipe with Cisco's pinned OpenH264, then `jstream bench` judged by `xtask/perf/bench/gates-lavapipe.json` ([PERF-SUITE › The runner](../xtask/perf/README.md#runner)): on `main`, on demand, and on a PR into `main` that touches the perf suite and carries the `bench` label, with its report uploaded as an artifact | no | now |
-| `perf-3d` | `cargo xtask perf3d --check` on lavapipe with Cisco's pinned OpenH264: a generated scene of 24 models through the 3D rendering switches and anti-aliasing counts, judged by `xtask/perf/models/baseline-lavapipe.toml` for CPU and GPU frame time, heap allocations a frame and memory not given back ([PERF-SUITE › The 3D benchmark](../xtask/perf/README.md#models)): on `main`, on demand, and on a PR into `main` that touches what draws 3D and carries the `bench` label, with its report uploaded as an artifact | no | now |
-| `sweep` | weekly scheduled sweep into one issue: `cargo deny`, `cargo xtask docs check` on `main`, `cargo update --dry-run`, override audit list | n/a | M1 |
-| `close-fork-prs` | on a pull request opened from a fork: closes it with a fixed comment pointing to `CONTRIBUTING.md`, since outside code contributions are closed through the beta series | n/a | now |
-| `fuzz` | nightly scheduled run of every fuzz target for a few minutes; a crashing input opens or updates an issue for its target ([Fuzz targets › In CI](../fuzz/README.md#ci)) | n/a | now |
+| Check | Runs | Required |
+|---|---|---|
+| `fmt` | `cargo fmt --check` | yes |
+| `clippy` | clippy `-D warnings` on Windows and Linux; `cargo hack` feature check; on Linux, also `jstream-platform-macos` for `aarch64-apple-darwin` ([D-004](DECISIONS.md#D-004)) | yes |
+| `test` | unit, snapshot, golden (Windows WARP), scenario tests | yes |
+| `doc` | `cargo doc` with `-D warnings` | yes |
+| `deny` | `cargo deny check` | yes |
+| `lint-deps` | `cargo xtask lint-deps` (layering, unsafe, `links=` allowlist, workspace deps) | yes |
+| `docs` | `cargo xtask docs check` ([the docs process](process/docs.md#check)) | yes |
+| `governance` | `cargo xtask governance` (label plus justification for governance changes) | yes |
+| `pr-title` | Conventional Commit title | yes |
+| `gate-test` | Node test of `review-gate`'s decision function, run against the workflow file | yes |
+| `review-gate` | Commit status set from the reviewer agent's verdict for the head SHA ([R-GOV-003](#R-GOV-003)) | yes |
+| `dist` | `cargo xtask dist` on Windows: the portable zip ([D-005](DECISIONS.md#D-005)), uploaded as an artifact, with the web UI the `dist-ui` job builds for release | no |
+| `dist-linux` | `cargo xtask dist-linux` on Linux: the desktop app's `.deb` and AppImage ([D-007](DECISIONS.md#D-007)), uploaded as artifacts, with the web UI the `dist-ui` job builds for release | no |
+| `release` | On a `v*` tag, or run by hand on `main`: builds the portable zip from a clean build and publishes it as a GitHub release ([releasing](process/release.md)) | n/a |
+| `e2e-stream` | `cargo xtask e2e-stream` on Linux: streams to a local `ffmpeg` RTMP server and records to MP4, and checks both files with `ffprobe` ([jstream-daemon › Real-receiver end to end](../apps/jstream-daemon/README.md#receiver-e2e)) | no |
+| `e2e-stream-macos` | `cargo xtask e2e-stream` on macOS: the same harness on VideoToolbox and AudioToolbox, streaming to a local `ffmpeg` RTMP server and recording to MP4 ([jstream-daemon › Real-receiver end to end](../apps/jstream-daemon/README.md#receiver-e2e)) | no |
+| `ui-e2e` | Playwright end-to-end tests of the web UI against the mock daemon ([jstream-ui end-to-end tests](../crates/jstream-ui/tests/e2e/README.md)) | no |
+| `macos` | clippy on `jstream-platform-macos`, then build and unit tests on macOS | yes |
+| `bench` | criterion benchmarks in `jstream-render`, `jstream-audio` and `jstream-encode`: each run once on a PR into `main` that touches them and carries the `bench` label; in full on `main`, recorded as an artifact and a job summary ([R-RT-005](#R-RT-005)) | no |
+| `perf-linux` | `cargo xtask perf --check` on lavapipe with Cisco's pinned OpenH264, then `jstream bench` judged by `xtask/perf/bench/gates-lavapipe.json` ([PERF-SUITE › The runner](../xtask/perf/README.md#runner)): on `main`, on demand, and on a PR into `main` that touches the perf suite and carries the `bench` label, with its report uploaded as an artifact | no |
+| `perf-3d` | `cargo xtask perf3d --check` on lavapipe with Cisco's pinned OpenH264: a generated scene of 24 models through the 3D rendering switches and anti-aliasing counts, judged by `xtask/perf/models/baseline-lavapipe.toml` for CPU and GPU frame time, heap allocations a frame and memory not given back ([PERF-SUITE › The 3D benchmark](../xtask/perf/README.md#models)): on `main`, on demand, and on a PR into `main` that touches what draws 3D and carries the `bench` label, with its report uploaded as an artifact | no |
+| `sweep` | weekly scheduled sweep into one issue: `cargo deny`, `cargo xtask docs check` on `main`, `cargo update --dry-run`, override audit list | n/a |
+| `close-fork-prs` | on a pull request opened from a fork: closes it with a fixed comment pointing to `CONTRIBUTING.md`, since outside code contributions are closed through the beta series | n/a |
+| `fuzz` | nightly scheduled run of every fuzz target for a few minutes; a crashing input opens or updates an issue for its target ([Fuzz targets › In CI](../fuzz/README.md#ci)) | n/a |
 
 <a id="R-GIT-004"></a>
 ### R-GIT-004: One logical change per PR
@@ -769,11 +760,10 @@ code and links runs past 120 characters. The budgets are the `BUDGETS` table in
 <!-- @rule
 status = "active"
 enforced_by = ["review"]
-applies_to = ["docs/DECISIONS.md", "docs/decisions/**", "docs/adr/**"]
+applies_to = ["docs/DECISIONS.md", "docs/decisions/**"]
 -->
 An entry in [DECISIONS.md](DECISIONS.md) that records a maintainer's decision is never
-edited, and neither is the decision text of an accepted maintainer-tier record under
-`docs/adr/`. It changes only through a new entry that names the one it replaces and that the
+edited. It changes only through a new entry that names the one it replaces and that the
 maintainer accepts ([R-GOV-005](#R-GOV-005)). Any other entry is edited in place when the
 decision changes.
 
@@ -848,7 +838,7 @@ finding is wrong). Disputes that last three rounds go to the maintainer through
 <!-- @rule
 status = "active"
 enforced_by = ["review"]
-applies_to = ["docs/DECISIONS.md", "docs/decisions/**", "docs/adr/**"]
+applies_to = ["docs/DECISIONS.md", "docs/decisions/**"]
 -->
 A decision on product scope, licensing, security and privacy posture, public compatibility
 promises, spending, or this list itself is the maintainer's. It lands as `proposed`, with
@@ -896,7 +886,8 @@ Retired. [R-DOC-014](#R-DOC-014) covers the maintainer's decisions.
 <!-- @rule
 status = "retired"
 -->
-Retired. Rule IDs stay permanent: a retired rule keeps its entry here, and making one active again is a governance change ([R-GOV-001](#R-GOV-001)).
+Retired. Rule IDs stay permanent: a retired rule keeps its entry here, and making one
+active again is a governance change ([R-GOV-001](#R-GOV-001)).
 
 <a id="R-DOC-011"></a>
 ### R-DOC-011: Time-based review never blocks
@@ -911,3 +902,10 @@ Retired with time-based review. The docs are re-read before each release ([R-DOC
 status = "retired"
 -->
 Retired with `covers`. `docs check` still refuses an invalid `applies_to` glob.
+
+<a id="R-TEST-003"></a>
+### R-TEST-003: Golden images change only through tooling
+<!-- @rule
+status = "retired"
+-->
+Retired: there are no golden image files. The render tests assert on pixels they read back.

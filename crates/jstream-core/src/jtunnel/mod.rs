@@ -1507,8 +1507,8 @@ fn same(addr: SocketAddr, from: SocketAddr) -> bool {
     addr.port() == from.port() && plain(addr.ip()) == plain(from.ip())
 }
 
-/// The state key a JTunnel sender puts its host's transport in, about 30 times a second
-/// (ADR-0171 context): tempo, playing, beats and time signature.
+/// The state key a JTunnel sender puts its host's transport in, about 30 times a second:
+/// tempo, playing, beats and time signature.
 pub(crate) const CLOCK_KEY: &str = "clock";
 
 /// How far a DAW clock's reading carries on past its beat, in seconds of its tempo: a

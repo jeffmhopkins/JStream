@@ -1056,7 +1056,7 @@ fn while_hardware_held(
 pub(crate) type Release = Box<dyn FnOnce() + Send>;
 
 /// An audio encode the mixer thread feeds: from the master bus, or from one output's
-/// tap (ADR-0080's per-output chain).
+/// tap (the per-output chain).
 pub(crate) struct AudioTap {
     input: AudioInput,
     /// The output tap it reads, or `None` for the master bus.
