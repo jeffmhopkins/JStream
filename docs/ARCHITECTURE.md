@@ -270,7 +270,7 @@ the mixer bypasses it.
 
 Each subsystem's runtime, as built, is described beside its code, in the README and
 rustdoc of `jstream-core` and `jstream-audio`. Neither may contradict this model; a change
-that would edits this section in the same pull request.
+that would contradict it edits this section in the same pull request.
 
 <a id="protocol"></a>
 ## Control protocol
@@ -396,9 +396,10 @@ into the engine.
 <a id="persistence"></a>
 ## Persistence, config and secrets
 
-Everything the engine keeps is in the **data directory** that `jstream-platform`'s
-`paths` module finds, or in the platform config directory. Every file is replaced
-atomically, and one that can't be read is logged and read as its default.
+Project files live wherever the person saves them (`Documents/JStream` to start).
+Everything else the engine keeps is in the **data directory** that `jstream-platform`'s
+`paths` module finds. Every file is replaced atomically, and one that can't be read is
+logged and read as its default.
 
 - **Project files** are collections: JSON with a `schema_version` and forward
   migrations in `jstream-graph`, which checks a loaded file as it checks edits. A newer
@@ -409,14 +410,16 @@ atomically, and one that can't be read is logged and read as its default.
 - **Kind versions.** Each stored source, filter and transition preset records its kind's
   descriptor version. A kind that isn't available yet (an effect pack or plugin not
   loaded) keeps its settings verbatim and is bypassed until it appears.
-- **Engine settings** beside the projects: recent projects, installed WASM plugins, UI
+- **Engine settings** in the data directory: recent projects, installed WASM plugins, UI
   settings shared by every UI, warm scenes, 3D rendering switches, the last recording's
   encoding.
 - **Secrets** (stream keys, account tokens) are kept in the OS credential store, scoped
   by the project file's path, so a shared project reaches no one's keys. On Linux without
   a Secret Service they fall back to a user-only file ([R-SEC-001](RULES.md#R-SEC-001)).
-- **Control token:** a random token in a user-only file in the config directory, rotated
-  on demand.
+- **Control token:** for a host that lets outside clients in, a random token in a
+  user-only `token` file in the data directory (the daemon's is wherever `--token-file`
+  points). A host reuses the token it finds there and makes a new one when the file is
+  gone, so deleting the file rotates it.
 - **Logs and crash reports** stay local, in the data directory, with registered secrets
   redacted ([R-SEC-004](RULES.md#R-SEC-004)).
 

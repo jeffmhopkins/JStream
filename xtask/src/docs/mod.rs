@@ -393,7 +393,8 @@ mod tests {
             rule("R-X-001", "jstream_a::tests::works"),
             rule("R-X-002", "jstream_a::tests"),
             rule("R-X-003", "jstream_a::works"),
-            rule("R-X-004", "jstream_a::tests"),
+            // A crate that doesn't exist fails, whatever a doc names.
+            rule("R-X-004", "jstream_planned::anything"),
             rule("R-X-005", "jstream_typo::works"),
             // An existing crate is named by its package, not its directory.
             rule("R-X-006", "jstream_b_dir::works"),
@@ -421,17 +422,21 @@ mod tests {
         ]);
         let f = Fixture::new("test-entries", &files);
         let bad = f.diags("`enforced_by` entry `test:");
-        assert_eq!(bad.len(), 3, "{bad:?}");
-        assert!(
-            bad[2].contains("R-X-006") && bad[2].contains("`jstream_b_dir`"),
-            "{bad:?}"
-        );
+        assert_eq!(bad.len(), 4, "{bad:?}");
         assert!(
             bad[0].contains("R-X-003") && bad[0].contains("names no test"),
             "{bad:?}"
         );
         assert!(
-            bad[1].contains("R-X-005") && bad[1].contains("`jstream_typo`"),
+            bad[1].contains("R-X-004") && bad[1].contains("`jstream_planned`"),
+            "{bad:?}"
+        );
+        assert!(
+            bad[2].contains("R-X-005") && bad[2].contains("`jstream_typo`"),
+            "{bad:?}"
+        );
+        assert!(
+            bad[3].contains("R-X-006") && bad[3].contains("`jstream_b_dir`"),
             "{bad:?}"
         );
     }
