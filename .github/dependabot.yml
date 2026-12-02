@@ -2,11 +2,17 @@
 # Titles follow Conventional Commits so the pr-title check passes (R-GIT-002).
 # Cooldown: new releases wait 5 days before Dependabot proposes them, so a freshly published
 # compromised release is likely to be caught upstream first (maintainer decision on PR #7).
+# Target branch: version updates go to the open wave (`wave/beta2`, then `wave/beta3`, and
+# so on), so a bump reaches testers in a candidate like every other change; move all three
+# `target-branch` lines when a wave lands and the next opens. Dependabot needs the branch to
+# exist. Security updates ignore `target-branch` and always open against main, which is how
+# a fix that can't wait for the next beta ships as a hotfix.
 # Editing this file is a governance change (R-GOV-001).
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
+    target-branch: wave/beta2
     schedule:
       interval: weekly
     cooldown:
@@ -20,6 +26,7 @@ updates:
 
   - package-ecosystem: cargo
     directory: /
+    target-branch: wave/beta2
     schedule:
       interval: weekly
     cooldown:
@@ -63,6 +70,7 @@ updates:
   # integrity hash; CI installs it with install scripts off.
   - package-ecosystem: npm
     directory: /crates/jstream-ui/tests/e2e
+    target-branch: wave/beta2
     schedule:
       interval: weekly
     cooldown:

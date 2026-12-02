@@ -1,6 +1,10 @@
-# Blank issues stay enabled for the maintainer's own notes and agent follow-ups.
-blank_issues_enabled: true
+# The web form is the only way to open an issue. The maintainer and agents create issues
+# through the API, which does not use these forms.
+blank_issues_enabled: false
 contact_links:
   - name: Report a security vulnerability
     url: https://github.com/jeffmhopkins/JStream/security/advisories/new
     about: Report privately. Never in a public issue (see SECURITY.md).
+  - name: Testing guide
+    url: https://github.com/jeffmhopkins/JStream/blob/main/docs/TESTING.md
+    about: Which download to use, what to try, and where the logs and crash reports are.
