@@ -4569,7 +4569,7 @@ stamp = { hash = "b3:471c08431eee5201", by = "agent:frame-probe", note = "Re-rea
 stamp = { hash = "b3:7b0aeefc141679d7", by = "agent:claude@session_01K4N6DrL8C1KSQcuHTvpBcs", note = "Re-read Purpose against #755: vtdecoder's private ReadLocked folded into pixel_buffer::ReadLocked, whose plane now also serves packed buffers as plane 0. The decoder still copies each output frame into a CPU frame in the configured format; capture and webcam reads unchanged. No text names the lock's location, so nothing to edit." }
 
 ["CRATE-jstream-platform-macos#purpose"."file:crates/jstream-platform-macos/src/process.rs"]
-stamp = { hash = "b3:81d1833c03fe14f4", by = "agent:claude", note = "Adds MacosThreadCpu (ThreadCpu) on task_threads with thread_info THREAD_IDENTIFIER_INFO/THREAD_EXTENDED_INFO, its ports and array released by a RAII ThreadList; the README lists it and names mach2 for the thread list, lib.rs exports and describes it" }
+stamp = { hash = "b3:960b9a803e5d4723", by = "agent:alpha19-wave", note = "Test-only change in process.rs: the named-thread test spins on its own CPU clock (CLOCK_THREAD_CPUTIME_ID through libc), as the Linux test does; the crate map, bindings and unsafe wrapping described here are unchanged" }
 
 ["CRATE-jstream-platform-macos#purpose"."file:crates/jstream-platform-macos/src/unbuilt.rs"]
 stamp = { hash = "b3:8a25a90345806624", by = "agent:mac1", note = "lib.rs docs name MetalGpu and its Docs line gains ARCH gpu-pipeline; README purpose already lists both interops" }

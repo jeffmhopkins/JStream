@@ -185,11 +185,34 @@ mod os {
         use jstream_platform::ThreadCpu;
         use std::time::Instant;
 
-        fn spin(millis: u128) {
-            let start = Instant::now();
+        /// The calling thread's own CPU time, from `CLOCK_THREAD_CPUTIME_ID`.
+        fn thread_cpu() -> std::time::Duration {
+            let mut ts = libc::timespec {
+                tv_sec: 0,
+                tv_nsec: 0,
+            };
+            // SAFETY: `ts` is a valid, writable `timespec` for the duration of the call,
+            // and CLOCK_THREAD_CPUTIME_ID names the calling thread's CPU-time clock.
+            let rc = unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut ts) };
+            assert_eq!(rc, 0, "the thread's CPU clock reads");
+            std::time::Duration::new(
+                u64::try_from(ts.tv_sec).expect("a non-negative time"),
+                u32::try_from(ts.tv_nsec).expect("nanoseconds fit"),
+            )
+        }
+
+        /// Spins until this thread has had `millis` of CPU, however long a busy machine
+        /// takes to give it that, as the Linux test does (#1322). A wall-clock spin can
+        /// get far less CPU than it lasted on a loaded runner.
+        fn spin_cpu(millis: u64) {
+            let want = thread_cpu() + std::time::Duration::from_millis(millis);
+            let deadline = Instant::now() + std::time::Duration::from_secs(60);
             let mut x = 0u64;
-            while start.elapsed().as_millis() < millis {
-                x = std::hint::black_box(x.wrapping_add(1));
+            while thread_cpu() < want {
+                assert!(Instant::now() < deadline, "no {millis} ms of CPU in 60 s");
+                for _ in 0..10_000 {
+                    x = std::hint::black_box(x.wrapping_add(1));
+                }
             }
         }
 
@@ -202,7 +225,7 @@ mod os {
             let handle = std::thread::Builder::new()
                 .name("jstream-spinner".into())
                 .spawn(move || {
-                    spin(40);
+                    spin_cpu(40);
                     let mut id = 0u64;
                     // SAFETY: `pthread_self` names this live thread, and `id` outlives
                     // the call.
