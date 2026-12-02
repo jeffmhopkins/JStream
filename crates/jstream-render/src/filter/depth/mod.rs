@@ -178,6 +178,29 @@ pub fn reflection_floor(kind_id: &str, settings: &Settings) -> Option<f32> {
     (kind_id == reflection::KIND).then(|| reflection::floor(settings))
 }
 
+/// How many times smaller than the canvas, each way, the engine draws the mirror a
+/// filter of `kind_id` with `settings` reads: 2 for a blurred floor reflection, else 1
+/// (ADR-0310 decision 3).
+pub fn reflection_divisor(kind_id: &str, settings: &Settings) -> u32 {
+    if kind_id == reflection::KIND {
+        reflection::mirror_divisor(settings)
+    } else {
+        1
+    }
+}
+
+/// How far from a floor pixel, in canvas pixels, a filter of `kind_id` with `settings`
+/// reads the mirror the engine draws for it: a blurred floor reflection's blur and a
+/// texel, 0 for every other kind. The engine draws only the floor's part of the mirror,
+/// widened by this (ADR-0310).
+pub fn reflection_reach(kind_id: &str, settings: &Settings) -> f32 {
+    if kind_id == reflection::KIND {
+        reflection::mirror_reach(settings)
+    } else {
+        0.0
+    }
+}
+
 /// Whether a filter of `kind_id` also reads its scene's shadow maps, so the engine draws
 /// them for a scene chain that holds one even when no model receives them (ADR-0151
 /// decision 6: a spot light's beam through fog is cut by what stands in it).

@@ -392,6 +392,7 @@ fn a_source_draws_its_program_on_the_test_adapter() {
     let clock = jstream_render::FilterClock {
         seconds: 0.0,
         beat: 0.0,
+        ..jstream_render::FilterClock::default()
     };
     let out = compositor
         .apply_filter(&mut filter, &stand_in, clock)
@@ -535,6 +536,7 @@ fn a_shader_source_from_the_editor_loads_and_draws() {
     let clock = jstream_render::FilterClock {
         seconds: 0.0,
         beat: 0.0,
+        ..jstream_render::FilterClock::default()
     };
     let out = compositor
         .apply_filter(&mut filter, &stand_in, clock)
@@ -543,4 +545,100 @@ fn a_shader_source_from_the_editor_loads_and_draws() {
     // The bands between two opaque colours: every pixel opaque.
     let pixels = read(compositor, &out);
     assert!(pixels.chunks(4).all(|px| px[3] >= 250), "{pixels:?}");
+}
+
+/// A source that reads the DAW data image and the song (ADR-0304): each channel is 1
+/// only when what it checks reads as handed over.
+const DAW_MANIFEST: &str = r##"
+[pack]
+id = "song"
+name = "Song"
+
+[[source]]
+id = "pulse"
+name = "Pulse"
+version = 1
+width = 16
+height = 16
+daw = true
+
+[[source.pass]]
+id = "out"
+shader = "out.wgsl"
+inputs = ["daw"]
+"##;
+
+const DAW_SHADER: &str = r#"
+@fragment
+fn fs(in: VsOut) -> @location(0) vec4<f32> {
+    let r = select(0.0, 1.0, abs(daw_mod(4) - 0.5) < 0.01 && daw_cc(7) > 0.99);
+    let g = select(0.0, 1.0, daw_hit(60) > 0.99 && daw_note(60) > 0.99 && daw_bend() < -0.99);
+    let song = abs(sys.beat - 2.25) < 0.001 && abs(sys.beat_phase - 0.25) < 0.001
+        && abs(sys.bar_phase - 0.75) < 0.001 && sys.bar == 0.0 && sys.bpm == 120.0
+        && sys.playing == 1.0;
+    return vec4<f32>(r, g, select(0.0, 1.0, song), 1.0);
+}
+"#;
+
+#[test]
+fn a_source_reads_the_daw_data_and_the_song() {
+    let temp = Temp::new("daw-source");
+    write(&temp.0.join("effect.toml"), DAW_MANIFEST);
+    write(&temp.0.join("out.wgsl"), DAW_SHADER);
+    let pack = Pack::load(&temp.0, PRELUDE).expect("loads");
+    let source = pack.source("song/pulse").expect("the source");
+    assert!(source.reads_daw() && !source.hears());
+    assert_eq!(source.passes()[0].inputs, [ProgramInput::Daw]);
+    let ids: Vec<_> = source
+        .descriptor()
+        .params
+        .iter()
+        .map(|p| p.id.as_str())
+        .collect();
+    assert_eq!(ids, ["width", "height"], "the image adds no setting");
+    // Without `daw = true`, `daw` names nothing.
+    let refused = DAW_MANIFEST.replace("daw = true\n", "");
+    write(&temp.0.join("effect.toml"), &refused);
+    let error = Pack::load(&temp.0, PRELUDE).expect_err("fails").to_string();
+    assert!(error.contains("`daw`"), "{error}");
+    write(&temp.0.join("effect.toml"), DAW_MANIFEST);
+
+    let Some(mut opened) = compositor() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let mut filter = source.video_filter(&Settings::default());
+    let stand_in = compositor.upload_rgba8(1, 1, &[0; 4]).expect("upload");
+    // Nothing yet: the image is all 0, the song at rest.
+    let out = compositor
+        .apply_filter(
+            &mut filter,
+            &stand_in,
+            jstream_render::FilterClock::default(),
+        )
+        .expect("draws");
+    near(&read(compositor, &out), &[0, 0, 0, 255].repeat(256), 2);
+
+    let mut daw = jstream_render::ProgramDaw::default();
+    daw.mods[4] = 0.5;
+    daw.controllers[7] = 1.0;
+    daw.held[60] = 1.0;
+    daw.hit[60] = 1.0;
+    daw.bend = -1.0;
+    filter.set_daw(&daw);
+    let clock = jstream_render::FilterClock {
+        seconds: 1.0,
+        beat: 2.25,
+        bpm: 120.0,
+        bar: 3.0,
+        playing: true,
+    };
+    let out = compositor
+        .apply_filter(&mut filter, &stand_in, clock)
+        .expect("draws");
+    near(
+        &read(compositor, &out),
+        &[255, 255, 255, 255].repeat(256),
+        2,
+    );
 }

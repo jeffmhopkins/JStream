@@ -297,9 +297,19 @@ ADR's `@doc` block by `cargo xtask docs generate`; never edit it by hand
 | [ADR-0294](0294-a-shadow-reads-every-filtered-tap-of-its-disc.md) | A shadow reads every filtered tap of its disc | accepted | agent |  |
 | [ADR-0295](0295-a-lone-shadowed-sun-draws-a-sharper-map-near-the-camera.md) | A lone shadowed sun draws a second, sharper map near the camera | accepted | agent |  |
 | [ADR-0296](0296-an-output-failure-reason-is-marked-as-remote-text-by-its-description.md) | An output's failure reason is a third field marked as remote text by its description | accepted | agent |  |
+| [ADR-0297](0297-shadertoy-cube-maps-mouse-and-keys.md) | Shadertoy cube maps, mouse and keys | accepted | agent |  |
 | [ADR-0298](0298-a-scene-can-be-drawn-with-pixels-of-its-own.md) | A nested scene can be drawn with pixels of its own | accepted | agent |  |
 | [ADR-0299](0299-a-project-file-changes-only-when-saved.md) | A project file changes only when it is saved | accepted | agent |  |
+| [ADR-0300](0300-a-models-textures-are-layers-of-their-own.md) | A model's textures are layers of their own | accepted | agent |  |
+| [ADR-0301](0301-shader-sources-take-shadertoy-glsl-passes.md) | Shader sources take Shadertoy GLSL passes | accepted | agent |  |
+| [ADR-0302](0302-a-shader-library-in-the-shader-editor.md) | A shader library in the shader editor | accepted | agent |  |
 | [ADR-0303](0303-see-through-3d-surfaces-are-drawn-by-their-kind-of-alpha.md) | See-through 3D surfaces are drawn by their kind of alpha | accepted | agent |  |
+| [ADR-0304](0304-shaders-read-the-song-and-a-daws-data.md) | Shaders read the song's position and a DAW's data | accepted | agent |  |
+| [ADR-0305](0305-a-models-alpha-is-shown-as-its-material-says.md) | A model shows alpha as its material says, and reads its textures as the file wraps them | accepted | agent |  |
 | [ADR-0307](0307-a-shader-source-can-draw-a-3d-scenes-sky.md) | A shader source can draw a 3D scene's sky, as the panorama an environment light reads | accepted | agent |  |
 | [ADR-0308](0308-a-3d-scenes-environment-can-lay-a-ground.md) | A 3D scene's environment light can lay a procedural ground under it | accepted | agent |  |
+| [ADR-0310](0310-a-floor-mirror-is-drawn-single-sampled-and-only-when-the-floor-is-seen.md) | A floor's mirror is drawn single-sampled, at half size when blurred, and only when the floor is in view | accepted | agent |  |
+| [ADR-0312](0312-a-glossy-ground-mirrors-the-scene.md) | A glossy ground mirrors the scene's items | accepted | agent |  |
+| [ADR-0313](0313-the-ground-is-in-the-view-depth.md) | A 3D scene's ground is in its view depth | accepted | agent |  |
+| [ADR-0314](0314-a-floor-mirror-is-drawn-only-over-the-floor.md) | A floor's mirror is drawn only over the floor | accepted | agent |  |
 <!-- @generated end adr-index -->

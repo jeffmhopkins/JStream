@@ -41,6 +41,7 @@ fn changed(id: &str, size: Option<PixelSize>) -> Event {
         depth: None,
         duration_ms: None,
         objects: Vec::new(),
+        textures: Vec::new(),
         error: None,
         warning: None,
     }
@@ -91,6 +92,7 @@ fn sizes_follow_live_sources_stored_frames_and_deletes() {
                 depth: None,
                 duration_ms: None,
                 objects: Vec::new(),
+                textures: Vec::new(),
                 error: None,
                 warning: None,
             },
@@ -100,6 +102,7 @@ fn sizes_follow_live_sources_stored_frames_and_deletes() {
                 depth: None,
                 duration_ms: None,
                 objects: Vec::new(),
+                textures: Vec::new(),
                 error: None,
                 warning: None,
             },
@@ -109,6 +112,7 @@ fn sizes_follow_live_sources_stored_frames_and_deletes() {
                 depth: None,
                 duration_ms: None,
                 objects: Vec::new(),
+                textures: Vec::new(),
                 error: None,
                 warning: None,
             },
@@ -209,6 +213,7 @@ fn a_model_reports_its_depth_beside_its_size() {
                 depth: Some(512),
                 duration_ms: None,
                 objects: Vec::new(),
+                textures: Vec::new(),
                 error: None,
                 warning: None,
             },
@@ -218,6 +223,7 @@ fn a_model_reports_its_depth_beside_its_size() {
                 depth: None,
                 duration_ms: None,
                 objects: Vec::new(),
+                textures: Vec::new(),
                 error: None,
                 warning: None,
             },
@@ -230,6 +236,7 @@ fn a_model_reports_its_depth_beside_its_size() {
             depth: Some(512),
             duration_ms: None,
             objects: Vec::new(),
+            textures: Vec::new(),
             error: None,
             warning: None,
         }),
@@ -263,7 +270,8 @@ fn a_models_objects_are_fractions_of_its_box() {
         },
     ]
     .into();
-    let listed = crate::engine::model_objects(&Some((whole, objects)));
+    let listed =
+        crate::engine::model_objects(&Some((whole, objects, std::sync::Arc::from(Vec::new()))));
     assert_eq!(listed.len(), 2);
     assert_eq!(listed[0].name, "hull");
     assert_eq!(listed[0].min, [0.0, 0.25, 0.0]);
@@ -522,5 +530,67 @@ fn a_page_that_does_not_load_reports_why_until_it_loads() {
             Event::SourceSizeChanged { source_id, error: None, .. } if source_id.as_str() == "page"
         )),
         "the recovery is announced"
+    );
+}
+
+/// Protocol 0.222 (ADR-0300 decision 2): a model lists its named materials that have a
+/// base-colour texture, with the texture's size, and leaves out the rest.
+#[test]
+fn a_model_lists_its_named_materials_textures() {
+    use jstream_media::model::{
+        Lighting, Material, Model, ModelTexture, ModelVertex, Primitive, TextureColor, TextureRef,
+    };
+    let triangle = |material| Primitive {
+        vertices: [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]
+            .into_iter()
+            .map(|p| ModelVertex::new(p, [0.0, 0.0, 1.0], [0.0, 0.0]))
+            .collect(),
+        indices: vec![0, 1, 2],
+        material,
+        names: Vec::new(),
+        morph: None,
+    };
+    let material = |name: &str, texture: Option<usize>| Material {
+        name: name.into(),
+        base_color_texture: texture.map(TextureRef::new),
+        ..Material::default()
+    };
+    let texture =
+        ModelTexture::new(4, 2, vec![255; 4 * 2 * 4], TextureColor::Srgb).expect("texture");
+    let model = Model::new(
+        (0..3).map(triangle).collect(),
+        vec![
+            material("plain", None),
+            material("screen", Some(0)),
+            material("", Some(0)),
+        ],
+        vec![texture],
+    )
+    .expect("model");
+    let shown = jstream_sources::ShownModel {
+        model: std::sync::Arc::new(model),
+        lighting: Lighting::Studio,
+        casts_shadows: true,
+        receives_shadows: true,
+        reflections: true,
+        pose: None,
+        textures: Vec::new(),
+        reflection: None,
+    };
+    let known = crate::snapshot::model_objects(&shown);
+    let listed = crate::engine::model_textures(&known);
+    assert_eq!(
+        listed,
+        [jstream_protocol::MaterialTexture {
+            material: "screen".into(),
+            size: jstream_protocol::PixelSize {
+                width: 4,
+                height: 2,
+            },
+        }]
+    );
+    assert!(
+        crate::engine::model_objects(&known).is_empty(),
+        "no named objects"
     );
 }

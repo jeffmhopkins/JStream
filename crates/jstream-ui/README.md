@@ -167,7 +167,8 @@ Contents ([Design](#design) explains the choices):
   in either mode, and `followed_scene`, the scene the canvas moves to when the preview
   scene changes in studio mode, or the program scene outside it), the `Selection`,
   each source's size (`Sizes`, from `source.sizes` and `source.size_changed`, and a
-  3D model's depth, `SourceDepths`, and its named objects, `SourceObjects`, from the same,
+  3D model's depth, `SourceDepths`, its named objects, `SourceObjects`, and its named
+  materials' textures, `SourceTextures` (ADR-0300), from the same,
   and each source that failed to load or loaded in part, `SourceProblems`, from their
   `error` and `warning`; a media file's `duration_ms` isn't
   kept, since nothing in the UI shows it yet;
@@ -258,7 +259,8 @@ Contents ([Design](#design) explains the choices):
   natively), `dialog.rs` (`Modal`,
   the modal dialog frame, and `DialogPlaces`, where the shell remembers each dialog's
   place for the page) and `icons.rs` (`Icon`, the prototype's stroke icons, plus
-  the tool bars' own, a cube for the 3D model type and a key for the mute keys).
+  the tool bars' own, a cube for the 3D model type and a key for the mute keys; the 3D model texture type
+  takes the image icon).
   The item menu also has a Mute check for an audio source's item.
 - **Panels** (`panels/`): the scene list (`scenes.rs`, with its folders: the rows each
   level shows and the edits a drop or the tool bar's arrows send are tested natively),
@@ -339,7 +341,10 @@ Contents ([Design](#design) explains the choices):
   dialogs' restore (`window_restore`, `restore_patch`) tested natively), the
   custom shader editor (`custom_shader.rs`: `ShaderEditor`, with the template, the
   `// @name` and `// @param` lines, the `effect.toml` they make (a source's too), the pack it opens,
-  the line an error names and the WGSL colouring (`highlight`) tested natively), the number
+  the line an error names and the WGSL colouring (`highlight`) tested natively), its
+  shader library (`shader_library.rs`: `LibraryPanel`, the built-in `ENTRIES` and their
+  categories, the person's own `library-*` packs and the `HearsPicker` of an audio shader,
+  tested natively), the number
   field the panels share (`number.rs`: `NumberField`, with − and + on either side of its
   number, which can sit inline with a short caption before its box,
   and `AxisRow`, a row of such fields under one label, as the Inspector's Position, Size
@@ -575,6 +580,13 @@ Contents ([Design](#design) explains the choices):
   angle within ±180°, `Pose::place` drawing a point of the object as the engine does),
   `pose_of`, `with_pose`, which drops an object at rest, and `edit`, the
   `source.set_settings` that sets one object, all tested natively.
+- **Texture layers** (`texture_layers.rs`, [ADR-0300](../../docs/adr/0300-a-models-textures-are-layers-of-their-own.md)):
+  a model's material textures as layers: `layer_scene`, the scene a scene source in
+  the model's texture slot on a material shows; `free_slot`, its first texture slot
+  that holds no source; and `layer_edits`, the batch that makes a texture's layer scene
+  (the scene, a `model_texture` source of the model's file and material stretched over
+  its canvas, a scene source of it, and the slot set to that source on the material),
+  all tested natively against the mock engine.
 - **Canvas** (`canvas/`): the canvas editor. It draws the selected scene's item boxes
   over that scene's live picture (the program mix while it is on program), edits their geometry with the pointer and the keyboard, and undoes and
   redoes ([Canvas](#canvas)); `Monitor` (`monitor.rs`), a monitor of the program mix
@@ -718,6 +730,15 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   `selected_object` and read by `picked_object` while the model's item is the only one
   selected): its row is highlighted, the Inspector shows its pose, and the canvas its
   posed box and gizmo (OB-12, ADR-0268). Selecting items drops the pick.
+  A 3D model whose file has named materials with a base-colour texture
+  (`source.sizes`'s `textures`, `SourceTextures`) lists them under its row too, after
+  its objects (OB-15, ADR-0300). A click opens the scene that layers that texture, the
+  one a scene source in the model's texture slot on that material shows
+  (`texture_layers::layer_scene`); the first click makes it in one batch
+  (`texture_layers::layer_edits`): a scene with a `model_texture` source of the file's
+  texture stretched over its canvas, a scene source of it, and that source in the
+  model's first free slot (`free_slot`) on the material. The row is disabled when no
+  slot is free or the model has no file.
   A source whose file failed to load has a "Failed" badge on its row, and one that
   loaded in part a "Partial" one, with the engine's sentence as the tip (OB-14); the
   Inspector, under its header, and the Properties dialog, above the form, show the same
@@ -852,8 +873,8 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   source kinds `kind.list` reports, under the prototype's groups, names, icons and
   descriptions (Display capture's says "A whole monitor or screen.", naming no one
   platform's API; the engine's 3D `model`, beyond the prototype, under Media and web
-  with a cube icon, and its `light` and `reflection_probe` after it with the sparkle
-  icon, placed at 64 × 64; Phone camera, `remote_camera`, under Capture after the video
+  with a cube icon, its `model_texture` after it with the image icon (ADR-0300), and
+  its `light` and `reflection_probe` after that with the sparkle icon, placed at 64 × 64; Phone camera, `remote_camera`, under Capture after the video
   capture device, with a phone icon, placed at 1280 × 720),
   plus the kinds of placed sources it didn't report, which can be
   placed again but not created, and Scene. A search box above the list narrows it by
@@ -1614,6 +1635,29 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   default size. `custom_shader::open` opens a pack as a source when its manifest has a
   `[[source]]` table. The Properties dialog of a custom shader source has Edit shader…;
   a source has no Save as pack….
+  A Shadertoy shader (text defining `void mainImage(…)`, `is_shadertoy`, ADR-0301) is
+  written for a source as `shader.glsl` (`GLSL_FILE`, `source_toml_of`), and a filter
+  refuses it; its `// @iChannel<n> <name>` lines (`Declared::channels`, `previous`,
+  `audio`, `daw` or a `scene` setting) are the pass's inputs in channel order, an unnamed
+  channel an empty name. `open` reads `shader.glsl` as it reads `shader.wgsl`, and
+  `error_line` finds a line in either. A source's `// @mouse` line (`Declared::mouse`)
+  and `// @key <code> "Label"` lines (`Declared::keys`) become its `mouse` and `keys`
+  (ADR-0297), and `// @iChannel<n> keyboard` reads the declared keys.
+  The shader library (ADR-0302, `shader_library.rs`) is the editor's Library…: built-in
+  shaders, one file each under `shaders/library/<category>/<id>.wgsl` and one row of
+  `ENTRIES`, whose category says filter or source, shown by `LibraryPanel` in place of
+  the text as cards with their preview (`shaders/shader-previews/<id>.png`, copied into
+  the bundle by trunk), name and description (the comment paragraph after `// @name`).
+  Picking a card hands its text to the editor's change path, so the pack is written and
+  the canvas shows it; Cancel puts back the text from before, and a shader that is still
+  the template opens on the library (`is_template`). Save to library… writes the text,
+  its `// @name` set to the name given (`with_name`), as pack `library-<slug>`
+  (`user_pack`), asking before it replaces one; User lists those packs' kinds of the
+  editor's mode (`user_entries`), reads one with `pack.read` and deletes one with
+  `pack.delete`. While a source's shader has `// @audio`, `HearsPicker` sets its `audio`
+  and `audio_source` together (`Hears::patch`). The tests check every entry's
+  annotations and description and keep `shaders/packs.snap`, the manifests
+  `jstream-effects` loads and draws every entry from.
   An FX button (the Outputs panel's rows, the Mixer's master card or strip) picks the program
   output's chain (owner `master`) or an output's (ADR-0080) instead, and shows the
   panel; the same rows and dialogs edit it with that owner. Both chains show, and the
@@ -2539,7 +2583,9 @@ trunk needs the `wasm-bindgen` CLI at the version `Cargo.lock` resolves for
 `wasm-bindgen`. It uses one found on `PATH`, and otherwise downloads it; a release build
 also downloads `wasm-opt`. `dist/` holds `index.html`, the JavaScript glue, the `.wasm`
 and the stylesheet, with content hashes in their names, `fonts/`, copied as it is
-(`copy-dir` in `index.html`, so the fonts and `OFL.txt` keep their names), and
+(`copy-dir` in `index.html`, so the fonts and `OFL.txt` keep their names),
+`shader-previews/`, the shader library's pictures (`shaders/shader-previews`, also
+`copy-dir`), and
 `icon.png`, the desktop app's `apps/jstream-desktop/icons/icon.png` (`copy-file`), so
 the app has one icon: replacing that file changes the UI's mark, favicon and About
 dialog too. It is not

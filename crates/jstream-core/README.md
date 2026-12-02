@@ -339,7 +339,11 @@ covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio_
   message keeps its key current, and is taken again whole when its key expired or its
   message was refused for room (`StateAssembler::forget`), a new stream ID forgets the sender's keys, every
   second keys not kept current for 3 s go, and a receiver that stops forgets its
-  senders' state. `data.list` and `data.get` (protocol 0.140) answer from `LiveData` on
+  senders' state. A whole `clock` message (the sender's host transport) is also
+  published as that sender's tempo through its `MidiFeed::publish_tempo`, its beat moved
+  back by the playout's lead while it plays, so a DAW with no MIDI clock is the engine's
+  tempo ([ADR-0304](../../docs/adr/0304-shaders-read-the-song-and-a-daws-data.md)
+  decision 1, `daw_clock`). `data.list` and `data.get` (protocol 0.140) answer from `LiveData` on
   its own lock, outside the collection lock; `profile.get`'s `network` carries the three
   counters. The live sources hold the same `LiveData` in their build `Context`
   (`LiveSources::set_data`), so a `grid` source draws from it, and the same call hands
@@ -399,7 +403,8 @@ covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio_
   default, whole
   messages, one in two pieces sent out of order, reaching the live data and a watch,
   one that isn't JSON counted, a new stream ID forgetting the old keys and a stopped
-  receiver forgetting them all; and through the engine `data.list` empty before the
+  receiver forgetting them all; a `clock` message read as a tempo reading and one that
+  isn't a usable clock refused; and through the engine `data.list` empty before the
   receiver starts, then the sender's key listed and `data.get` reading it.
 - **Snapshot** (`snapshot.rs`, its reflection probes' capture and lookup in
   `snapshot/probes.rs`, see *Snapshots*): the program mix and the video mixes as the render
@@ -999,7 +1004,8 @@ covers = ["crates/jstream-core/src/aim/tests.rs", "crates/jstream-core/src/ptz/c
   camera of a 3D keyframe with a scene filter keeping the scene's chain while the camera
   glides, an item that can't glide going and coming back the same, in
   `src/tests/groups3d.rs`), a ground drawn below the horizon and under a scene's items,
-  and none for an environment light without one (`src/tests/ground.rs`, whose ignored
+  none for an environment light without one, a studio floor mirroring a card standing on
+  it, and a depth fog fogging the far ground (`src/tests/ground.rs`, whose ignored
   `ground_shots` writes each surface in a lit scene to `target/ground-shots/`), the render
   thread's output size (the primary display's capture filling the canvas with no
   scene, the program fitted from the canvas, a `display` source showing its capture,
@@ -1137,7 +1143,8 @@ covers = ["crates/jstream-core/src/aim/tests.rs", "crates/jstream-core/src/ptz/c
   (which subscribes to it at once), stopped and started again
   (`a_jtunnel_setting_applies_live_with_no_restart`), a sender's state read with
   `data.list` and `data.get`
-  (ADR-0171), a sender's params named after an item's, a camera's and two value
+  (ADR-0171), a sender's `clock` key setting the `tempo.*` values with its time
+  signature's bars (`a_jtunnel_senders_daw_clock_is_the_tempo`, ADR-0304), a sender's params named after an item's, a camera's and two value
   bindings' readers of its `params` key, a disabled one and another sender's naming
   nothing, sent again beside the next keepalive, cleared with an empty list once
   unbound, and none sent to a sender whose state is off
@@ -1315,7 +1322,7 @@ covers = ["crates/jstream-core/src/aim/tests.rs", "crates/jstream-core/src/ptz/c
   before or just after the switch that shows the file, also on a file held at its start
   on the upcoming scene, and is `not_found` for a missing source
   (`a_seek_holds_through_the_switch_that_shows_the_file`), and a show's jump into a
-  timed clip, and within it, seeking its file (`a_show_jump_into_a_timed_clip_seeks_its_file`), and a model source whose file is in another format or missing reporting why in `source.sizes` and `source.size_changed`, and the error clearing once it is pointed at a shape (`src/tests/source_sizes.rs`, `a_source_whose_file_fails_to_load_reports_why`), and a browser page that didn't load reporting why on the next stats tick, and the error clearing once it loads (`a_page_that_does_not_load_reports_why_until_it_loads`), and a `.glb` named by its absolute path loading as one under the collection's folder does (`a_model_by_absolute_path_loads_as_a_collection_one_does`). The upcoming scene stays warm
+  timed clip, and within it, seeking its file (`a_show_jump_into_a_timed_clip_seeks_its_file`), and a model source whose file is in another format or missing reporting why in `source.sizes` and `source.size_changed`, and the error clearing once it is pointed at a shape (`src/tests/source_sizes.rs`, `a_source_whose_file_fails_to_load_reports_why`), and a model listing only its named materials that have a base-colour texture, with their sizes (`a_model_lists_its_named_materials_textures`, ADR-0300), and a browser page that didn't load reporting why on the next stats tick, and the error clearing once it loads (`a_page_that_does_not_load_reports_why_until_it_loads`), and a `.glb` named by its absolute path loading as one under the collection's folder does (`a_model_by_absolute_path_loads_as_a_collection_one_does`). The upcoming scene stays warm
   past a budget of 0 and the GPU limit until cleared or deleted
   (`src/tests/warm_scenes.rs`,
   `the_upcoming_scene_is_warm_past_the_budget_and_the_gpu_limit`), and so does a scene
@@ -2620,7 +2627,20 @@ layers, so `under_sky` places it under every item. `draw_ground_of` lights it wi
 `light_scene`, which draws the scene's shadow maps first if no model has this frame, so
 the models after it read the same maps, and hands the lights back to `Chains`; it passes
 the environment light's sky, its item's opacity, the media time (which only water moves
-by) and whether the light is a backdrop, which the ground hazes into.
+by) and whether the light is a backdrop, which the ground hazes into. A ground whose
+surface mirrors (water, studio, grid) with a `reflection` above 0
+([ADR-0312](../../docs/adr/0312-a-glossy-ground-mirrors-the-scene.md)) first has its scene's
+pass drawn mirrored in its plane by `draw_reflection`, the `floor_reflection` drawing, into
+the scene's `GpuKey::Reflection` at the canvas size and with the frame's anti-aliasing,
+and reads it; `Chains::ground_mirrors` records the frame
+and plane, so a `floor_reflection` mirroring in the same plane that frame reuses it rather
+than drawing it again (`a_glossy_ground_mirrors_the_items_above_it`). A scene whose chain
+reads its view depth gets the ground there too
+([ADR-0313](../../docs/adr/0313-the-ground-is-in-the-view-depth.md)): `draw_view_depth`,
+through the scene's own camera and in a frame that drew the ground, ends with
+`draw_ground_depth`, so fog, ambient occlusion and `floor_reflection` see it
+(`depth_fog_sees_the_ground`); a camera's depth of field blurs the ground's layer itself,
+in the compositor.
 `Chains::grounds_drawn` holds the frame that last drew each scene's ground, which is
 placed only in that frame. During a transition `draw_transition_skies` draws each end's
 ground through its camera too: the one it leaves stays whole under one the shown scene
@@ -2865,7 +2885,9 @@ runs `pack.write`, `pack.delete`, `pack.list` and `pack.read` under the packs' l
 `effect.enable`, so the watcher is held and they run one at a time; without a packs
 folder they fail with `unsupported`. A write checks the pack ID (a folder name on every
 platform), its files (at most 64, the asset-path rules for each component, no
-dot-component or trailing dot or space, `effect.toml` and `.wgsl` files as text and
+dot-component or trailing dot or space, `effect.toml`, `.wgsl` and `.glsl` (a shader
+source's Shadertoy passes, protocol 0.221,
+[ADR-0301](../../docs/adr/0301-shader-sources-take-shadertoy-glsl-passes.md)) files as text and
 `.png`, `.jpg` and `.jpeg` images as base64 of at most 2 MiB, decoded strictly by
 `snapshot::decode_base64`; no path is both a file and a folder) and their size as sent
 (3 MiB, else `too_large`, before any is decoded). It puts back a `.trash/<pack>` an
@@ -2918,7 +2940,14 @@ sync (`FilterAssets::heard`), the source it names is fed like a scope source's
 (`audio::retain_scopes`), and each frame the chain runs, the program's `AudioMeter`
 (made with the program, or when it starts to hear, never while a steady frame draws)
 measures it and hands the levels, bands and waveform to the
-program (`VideoFilter::set_audio`). Items' `audio` motion modifiers hear their scopes
+program (`VideoFilter::set_audio`). A shader source that reads the DAW data image
+(`daw = true`, [ADR-0304](../../docs/adr/0304-shaders-read-the-song-and-a-daws-data.md),
+`daw.rs`) gets a `DawFeed` with its plan: a watch on each of the 32 Mods (the `params`
+key's `values`, any sender, shared by every program that reads them) and the bindable
+inputs' MIDI state. Its `DawReader` (made with the program, or when its feed changes)
+reads them each frame the chain runs, with atomic loads and the note log read into a
+list made with room for all of it, and hands a `ProgramDaw` to the program
+(`VideoFilter::set_daw`). Items' `audio` motion modifiers hear their scopes
 the same way, through the same sync (*Audio-reactive motion* in [Purpose](#purpose)).
 Items' `data` motion modifiers read the engine's `LiveData`, which the live sources'
 `FilterAssets` carry to every plan (`FilterAssets::data`, handed over once as the
@@ -3064,6 +3093,26 @@ its layer costs a canvas-sized mirrored layer (about 16 MB at 1080p) while a ref
 on; the sharing models cost none. `drew_depth` hands
 both and the floor to the filter in `ViewDepth::reflection`
 (`a_floor_reflection_gets_its_scene_mirrored_in_its_floor`,
+`a_floor_card_reflects_what_stands_on_it`).
+The filter's mirror, read blurred, has its models drawn with one sample and no
+post-process anti-aliasing, as a probe's faces are, and the frame's settings are put back
+after
+([ADR-0310](../../docs/adr/0310-a-floor-mirror-is-drawn-single-sampled-and-only-when-the-floor-is-seen.md));
+a glossy ground's, read sharp, keeps the frame's settings and the canvas size.
+No mirror is drawn for a frame whose camera can't see the floor (`floor_region`: no
+ray through a corner of the canvas, four pixels out, heads towards the plane), and the
+filter then leaves the picture as it is. A filter's mirror has its shared pass drawn only
+over the box around the floor's part of the canvas (the canvas cut by the horizon line,
+widened by four pixels and the filter's reach, `Chain::reflection`'s blur and a texel),
+turned about the principal point as the filter reads it (at `2 cx - x`) and taken in
+the mirror's texels (`mirror_clip`, `Compositor::set_model_clip`,
+[ADR-0314](../../docs/adr/0314-a-floor-mirror-is-drawn-only-over-the-floor.md)); the rest
+of it stays cleared (`the_floor_is_seen_only_where_a_ray_reaches_it`). A ground's mirror,
+which its relief moves, is drawn whole.
+A blurred floor (`blur_px` 2 or more, `Chain::reflection`'s divisor) has its mirror, the
+mirror's depth and each mirrored model layer drawn on a canvas half the size each way:
+seen through a camera, a smaller canvas draws the same picture smaller, so the placed
+items keep their scene pixels (`a_floor_reflection_gets_its_scene_mirrored_in_its_floor`,
 `a_floor_card_reflects_what_stands_on_it`).
 
 In a transition the scene is one picture
@@ -3460,12 +3509,14 @@ numbers and colours linearly, every other value switching halfway, the eased pro
 clamped to `[0, 1]`), which updates the running filters in place. Settings an item's
 motion drives (ADR-0138) are added on top of that blend, or of the plan's settings, in
 the same list (`Shot::drive`), and only on a frame where they add something. Every
-filter also draws on the song's position (`FilterClock::beat`, which a border's speed
+filter also draws on the song (`FilterClock::beat`, which a border's speed
 in beats follows,
-[ADR-0148](../../docs/adr/0148-a-borders-speed-in-beats.md)): `Live::set_midi` hands
+[ADR-0148](../../docs/adr/0148-a-borders-speed-in-beats.md), and its tempo, bar and
+transport, which every shader reads, ADR-0304): `Live::set_midi` hands
 the engine's MIDI inputs to the filter assets, a plan hands them to its shot
-(`tempo::Tempo`), and each mix's frame reads the every-input clock's beat once, at its
-media time and without a lock (`Shot::beat_at`), for every chain it runs, the master
+(`tempo::Tempo`), and each mix's frame reads the every-input tempo (a MIDI clock, or a
+DAW's clock over JTunnel) once, at its
+media time and without a lock (`Shot::song_at`, a `tempo::Song`), for every chain it runs, the master
 and output stages included. A shot planned without them is at beat 0. Goldens in `chain.rs`
 draw a hard-edged `vignette` and compare small text grids of the canvas, as the render
 crate's geometry goldens do: on a cropped item, against the same vignette on its source,
@@ -3685,7 +3736,9 @@ bounds front to back at the scale of its stand-in's size, kept beside the size a
 with it, so a change of depth alone is a size change too. Its named objects are kept
 there as well (`Objects`, `model_objects`, protocol 0.198): each glTF node's, else
 mesh's, box, which `source.sizes` sends as fractions of the model's whole box, so the
-size and depth beside them scale them. The same pass brings the video filters' files
+size and depth beside them scale them, and its named materials' base-colour textures
+with their sizes, which `source.sizes` sends as `textures` (`model_textures`, protocol
+0.222, ADR-0300). The same pass brings the video filters' files
 up to date (`sync_filter_assets`, protocol 0.205): one `filter.assets_changed` when any
 started or finished loading, failed or is no longer read, and a failed file's load,
 which changes no plan, runs it alone. A
@@ -4057,8 +4110,9 @@ step. `values.set` checks the name and size with the protocol's
 shared checks and the 256-name limit, changes nothing on a refusal, and emits
 `values.changed` only when the value really changed. It is not in the activity or audit
 log, as `live.set` isn't: it carries data and may come many times a second.
-The engine sets the `tempo.*` values itself from the MIDI clock (see *JTunnel receiver* in
-[Contents](#contents-sources)). Filters don't read them: the render thread reads the
+The engine sets the `tempo.*` values itself from the every-input tempo, a MIDI clock or
+a DAW's clock over JTunnel, `tempo.bar` counting the quarter notes of the DAW's time
+signature (ADR-0304; see *JTunnel receiver* in [Contents](#contents-sources)). Filters don't read them: the render thread reads the
 clock's beat itself each frame (ADR-0148, see [Snapshots](#snapshots)). `values.list` reads them by name, and the page feed reads them all (`SharedValues::map`,
 *Page API* under [Snapshots](#snapshots)).
 
@@ -5992,10 +6046,12 @@ one, setting the frame's back after it
 ([ADR-0242](../../docs/adr/0242-3d-models-are-drawn-multisampled.md)). The switches'
 `model_post_antialiasing` is set the same way, economy or not
 (`Compositor::set_model_post_antialiasing`), `temporal` with the switches'
-`model_temporal_history`, and under `temporal` the models it doesn't smooth (a model in
-its own layer, a mirror) are drawn with 4 samples at least, economy aside
-(`model_samples`, [ADR-0284](../../docs/adr/0284-temporal-anti-aliasing-steadies-still-texels-and-multisamples-what-it-leaves.md)), and a probe's capture turns it off while it
-draws ([ADR-0265](../../docs/adr/0265-post-process-anti-aliasing-of-3d-models.md)). A drawer whose meter has no budget
+`model_temporal_history`, and under `temporal` a model in its own layer, which it
+doesn't smooth, is drawn with 4 samples at least, economy aside
+(`model_samples`, [ADR-0284](../../docs/adr/0284-temporal-anti-aliasing-steadies-still-texels-and-multisamples-what-it-leaves.md)), and a probe's capture and a floor's mirror
+([ADR-0310](../../docs/adr/0310-a-floor-mirror-is-drawn-single-sampled-and-only-when-the-floor-is-seen.md))
+turn it off and draw with one sample while they
+draw ([ADR-0265](../../docs/adr/0265-post-process-anti-aliasing-of-3d-models.md)). A drawer whose meter has no budget
 (not the program's) never lowers it itself. The size goes to the meter each tick
 (`DrawMeter::model_percent`), and `profile.get` reports it as the drawer's
 `model_resolution`, with the frames of the window drawn below 100 as

@@ -176,9 +176,13 @@ fn base_uv(uv: vec4<f32>) -> vec2<f32> {
 @group(1) @binding(4) var normal_tex: texture_2d<f32>;
 @group(1) @binding(5) var occlusion_tex: texture_2d<f32>;
 @group(1) @binding(6) var emissive_tex: texture_2d<f32>;
-// The sampler of every map but the base colour: less anisotropy, as their detail shapes
-// the light and is lost in it across a grazing surface.
+// The samplers of the maps but the base colour, each with its own texture's wrap modes:
+// less anisotropy, as their detail shapes the light and is lost in it across a grazing
+// surface.
 @group(1) @binding(7) var detail_sampler: sampler;
+@group(1) @binding(8) var normal_sampler: sampler;
+@group(1) @binding(9) var occlusion_sampler: sampler;
+@group(1) @binding(10) var emissive_sampler: sampler;
 // A rigged model's palette (ADR-0151 decision 7): a vertex stands at the weighted sum of
 // its joints' matrices times its position. A model without a rig weighs none of it.
 @group(2) @binding(0) var<storage, read> pose: array<mat4x4<f32>>;
@@ -794,7 +798,7 @@ fn shade(in: VsOut, front_facing: bool, direct: bool) -> Shaded {
     } else if mode < 0.5 {
         base.a = 1.0;
     }
-    var emitted = material.emissive.rgb * textureSample(emissive_tex, detail_sampler, tex_uv(4u, in.uv)).rgb;
+    var emitted = material.emissive.rgb * textureSample(emissive_tex, emissive_sampler, tex_uv(4u, in.uv)).rgb;
     if card {
         emitted = material.emissive.rgb * base.rgb;
     }
@@ -823,7 +827,7 @@ fn shade(in: VsOut, front_facing: bool, direct: bool) -> Shaded {
             let b = cross(n, t) * in.tangent.w * select(-1.0, 1.0, front_facing);
             // Only red and green are read, and z made from them: a BC5 normal map holds
             // no blue (ADR-0269), and an RGBA8 one's blue is the same z.
-            let xy = textureSampleBias(normal_tex, detail_sampler, tex_uv(2u, in.uv), SHAPING_MIP_BIAS).xy * 2.0 - vec2<f32>(1.0);
+            let xy = textureSampleBias(normal_tex, normal_sampler, tex_uv(2u, in.uv), SHAPING_MIP_BIAS).xy * 2.0 - vec2<f32>(1.0);
             let z = sqrt(max(1.0 - dot(xy, xy), 0.0));
             let m = vec3<f32>(xy * material.surface.z, z);
             // The scene's y is down, glTF's normal maps are y-up in texture space: the
@@ -887,7 +891,7 @@ fn shade(in: VsOut, front_facing: bool, direct: bool) -> Shaded {
             reflected = probed(probe, ambient * environment(blurred)) * brdf;
         }
         lit += reflected;
-        let occlusion = mix(1.0, textureSample(occlusion_tex, detail_sampler, tex_uv(3u, in.uv)).r, material.surface.w);
+        let occlusion = mix(1.0, textureSample(occlusion_tex, occlusion_sampler, tex_uv(3u, in.uv)).r, material.surface.w);
         color = lit * occlusion + emitted;
         out.n = n;
         out.roughness = roughness;
