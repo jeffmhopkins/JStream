@@ -6,8 +6,8 @@
 [![Agent control: MCP](https://img.shields.io/badge/agent%20control-MCP-8a2be2)](#agents)
 [![Licence: MIT OR Apache-2.0](https://img.shields.io/badge/licence-MIT%20OR%20Apache--2.0-blue)](#license)
 
-> Composite live in 2D or 3D, sequence it on a timeline, and drive every part by hand or
-> by agent over MCP.
+> Composite live in 2D or 3D, native motion graphics, and sequence scenes on a timeline.
+> Streams to YouTube or any RTMP target, and provides a virtual camera and MCP access.
 
 > [!NOTE]
 > JStream is in **beta**. Expect rough edges, and keep a second way to stream for a show
@@ -31,15 +31,15 @@ API, so an AI agent can do whatever a person can do in the window.
   capture, media files, images, text, timers, audio visualisers, browser pages and 3D
   models, with crop, blend modes and effects. A scene can have its own camera that moves
   through its items in depth, with depth of field.
-- **Motion and transitions.** A studio preview, transitions, keyframe scenes that animate
-  between layouts, and motion on items and cameras: continuous, one-shot or driven by
-  audio.
+- **Native motion graphics.** Keyframe scenes that animate between layouts, motion on
+  items and cameras (continuous, one-shot or driven by audio), and transitions from a
+  studio preview, all drawn by the engine each frame.
 - **Sequencing on a timeline.** A scene's timelines play timed cues, and a show is a
   running order on tracks that you step through live, pausing at bookmarks.
 - **Output.** Stream over RTMP or RTMPS to YouTube or any service that takes a stream key,
   record to a file at the same time, feed a virtual camera (Windows and Linux), or play
-  on a Google Cast device. Outputs take video mixes and audio buses rather than scenes, so each can carry
-  its own picture and sound.
+  on a Google Cast device. Outputs take video mixes and audio buses rather than scenes,
+  so each can carry its own picture and sound.
 - **Audio.** A bus mixer with meters, filters and CLAP plugins hosted out of process.
 - **Control your way.** Hotkeys, MIDI controllers and live data from a DAW share one
   binding system, a Stream Deck plugin drives JStream over the network, and pop-out
