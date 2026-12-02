@@ -319,4 +319,5 @@ ADR's `@doc` block by `cargo xtask docs generate`; never edit it by hand
 | [ADR-0316](0316-a-nested-3d-scene-is-drawn-at-its-own-size.md) | A nested 3D scene is drawn at its own size | accepted | agent |  |
 | [ADR-0317](0317-a-spout-source-receives-another-programs-gpu-texture.md) | A Spout source receives another program's GPU texture | accepted | agent |  |
 | [ADR-0320](0320-the-quality-probe-keeps-its-oldest-references.md) | The quality probe keeps its oldest references | accepted | agent |  |
+| [ADR-0321](0321-short-current-state-docs-and-the-beta-process.md) | Short current-state docs, a decisions page, and the beta process | accepted | maintainer |  |
 <!-- @generated end adr-index -->
