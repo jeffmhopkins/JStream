@@ -65,9 +65,16 @@ fn next(frames: &mut BinaryStream, within: Duration) -> Next {
 }
 
 pub(super) fn frame(frames: &mut BinaryStream) -> BinaryFrame {
-    match next(frames, WAIT) {
+    frame_within(frames, WAIT)
+}
+
+/// The next frame `frames` yields within `within`: a GPU test's first picture waits for
+/// its stage to open on the adapter (WARP is slow to make pipelines), longer than
+/// [`WAIT`].
+pub(super) fn frame_within(frames: &mut BinaryStream, within: Duration) -> BinaryFrame {
+    match next(frames, within) {
         Next::Frame(frame) => frame,
-        other => panic!("expected a frame, got {other:?}"),
+        other => panic!("expected a frame within {within:?}, got {other:?}"),
     }
 }
 
