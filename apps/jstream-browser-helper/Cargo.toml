@@ -9,7 +9,7 @@ publish.workspace = true
 
 [package.metadata.jstream]
 layer = 6
-summary = "`jstream-browser-helper` (the sandboxed browser helper: on Windows a DLL loaded by CEF's bootstrap exe, ADR-0048; on Linux an executable, ADR-0095; on macOS the same executable in the app bundle, ADR-0157)"
+summary = "The sandboxed browser helper that runs CEF for browser sources: a DLL behind CEF's renamed bootstrap exe on Windows, an executable on Linux and macOS"
 unsafe_allowed = true
 
 # Its own table, not `workspace = true`: the workspace forbids `unsafe_code`, and the

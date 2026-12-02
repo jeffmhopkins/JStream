@@ -79,25 +79,13 @@ pub(crate) fn check(repo: &Repo<'_>) -> Vec<Diag> {
         ));
     }
 
-    let known = crates::known_crates(repo.docs, repo.files);
+    let known = crates::known_crates(repo.files);
     let tests = test_list(repo);
     let lints = workspace_lints(repo.root);
     let deny = deny_sections(repo.root);
-    // Crate-map crates that don't exist yet, by crate name: `known` also holds every
-    // existing crate directory, whose name may differ from its package.
-    let existing: BTreeSet<&str> = crates::crates(repo.files)
-        .into_iter()
-        .map(|(d, _)| d)
-        .collect();
-    let planned: BTreeSet<String> = known
-        .iter()
-        .filter(|d| !existing.contains(d.as_str()))
-        .filter_map(|d| d.rsplit('/').next().map(|n| n.replace('-', "_")))
-        .collect();
     let refs = RuleRefs {
         ci_checks: &ci_checks,
         known_crates: &known,
-        planned: &planned,
         tests: &tests,
         lints: &lints,
         deny_sections: &deny,
@@ -279,8 +267,6 @@ fn check_doc_meta(doc: &Doc, out: &mut Vec<Diag>) {
 struct RuleRefs<'a> {
     ci_checks: &'a BTreeSet<String>,
     known_crates: &'a BTreeSet<String>,
-    /// Crates on the crate map that don't exist yet, by crate name (`-` written `_`).
-    planned: &'a BTreeSet<String>,
     tests: &'a TestList,
     /// Lints the root `[workspace.lints]` sets above `allow`: rustc's by name, any other
     /// tool's (`clippy`, `rustdoc`) as `<tool>::<name>`.
@@ -347,7 +333,6 @@ fn check_rule_meta(
     let RuleRefs {
         ci_checks,
         known_crates,
-        planned,
         tests,
         lints,
         deny_sections,
@@ -388,8 +373,8 @@ fn check_rule_meta(
                     &doc.path,
                     line,
                     format!(
-                        "rule `{id}`: `applies_to` names crate `{name}`, which neither exists \
-                         nor appears in the crate map of docs/ARCHITECTURE.md (typo?)"
+                        "rule `{id}`: `applies_to` names crate `{name}`, which does not exist \
+                         (typo?)"
                     ),
                 )
             });
@@ -425,7 +410,7 @@ fn check_rule_meta(
                 true
             }
             Some(("test", path)) => {
-                if let Some(msg) = check_test_entry(path, planned, tests) {
+                if let Some(msg) = check_test_entry(path, tests) {
                     out.push(diag(&doc.path, line, format!("rule `{id}`: {msg}")));
                 }
                 true
@@ -458,9 +443,8 @@ fn test_list(repo: &Repo<'_>) -> TestList {
 }
 
 /// Checks a `test:<path>` entry: `<path>` must name a test, or a module holding one, in
-/// the crate or integration test target its first segment names. A crate on the crate map
-/// that doesn't exist yet makes the entry pending, which passes.
-fn check_test_entry(path: &str, planned: &BTreeSet<String>, tests: &TestList) -> Option<String> {
+/// the crate or integration test target its first segment names.
+fn check_test_entry(path: &str, tests: &TestList) -> Option<String> {
     match tests.resolve(path) {
         Resolved::Found => None,
         Resolved::NoTest => Some(format!(
@@ -469,13 +453,10 @@ fn check_test_entry(path: &str, planned: &BTreeSet<String>, tests: &TestList) ->
         )),
         Resolved::NoTarget => {
             let first = path.split("::").next().unwrap_or(path);
-            (!planned.contains(first)).then(|| {
-                format!(
-                    "`enforced_by` entry `test:{path}`: `{first}` is neither an existing crate \
-                     (by package name), a crate on the crate map that doesn't exist yet, nor \
-                     an integration test target"
-                )
-            })
+            Some(format!(
+                "`enforced_by` entry `test:{path}`: `{first}` is neither an existing crate \
+                 (by package name) nor an integration test target"
+            ))
         }
     }
 }

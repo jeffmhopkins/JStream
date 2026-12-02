@@ -9,7 +9,7 @@ publish.workspace = true
 
 [package.metadata.jstream]
 layer = 0
-summary = "AAC-LC encoder in safe Rust (ADR-0140, within ADR-0062's limits): MDCT with sine and KBD windows, block switching, a psychoacoustic model, M/S stereo, two-loop quantization, Huffman coding and a bit reservoir; raw access units plus the AudioSpecificConfig; encode only"
+summary = "AAC-LC encoder in safe Rust: MPEG-2 AAC LC tools only, encode only; raw access units plus the `AudioSpecificConfig`"
 unsafe_allowed = false
 
 [lints]

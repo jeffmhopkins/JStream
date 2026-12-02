@@ -94,6 +94,7 @@ impl Doc {
     }
 
     /// The text of the section `anchor`, without its heading.
+    #[cfg(test)]
     pub(crate) fn section_text(&self, anchor: &str) -> Option<String> {
         let s = self.sections.iter().find(|s| s.anchor == anchor)?;
         let lines: Vec<&str> = self.text.lines().collect();

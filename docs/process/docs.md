@@ -85,7 +85,7 @@ every `enforced_by` entry:
 | `ci:<check>` | A CI check | It is in [the check list](../RULES.md#R-GIT-003) |
 | `lint:<lint>` | A lint | It is set above `allow` in the root `Cargo.toml`: `<tool>::<name>` under `[workspace.lints.<tool>]`, a bare name under `[workspace.lints.rust]` |
 | `deny:<section>` | A cargo-deny policy | `deny.toml` has a top-level `[<section>]` table |
-| `test:<path>` | A test, or a module of tests | The path starts with a crate (`-` written `_`) or an integration test target and names a test in it, read from the source without building. A crate on the [crate map](../ARCHITECTURE.md#crate-map) that doesn't exist yet makes the entry pending |
+| `test:<path>` | A test, or a module of tests | The path starts with a crate (`-` written `_`) or an integration test target and names a test in it, read from the source without building |
 | `review` | Judged by the reviewer agent ([REVIEW.md](../../REVIEW.md)) | not checked |
 | `human` | Needs the maintainer's judgment | not checked |
 
@@ -110,6 +110,7 @@ differs from what the generator would write.
 | `adr-status` | each decision record | its `status` |
 | `adr-index` | `docs/adr/README.md` | every record's metadata |
 | `ui-summary` | `docs/UI-FEATURES.md` | the status column of its tables |
+| `crate-map` | `docs/ARCHITECTURE.md` | each crate's `[package.metadata.jstream]` |
 
 <a id="governance"></a>
 ## Governance: protecting the checks

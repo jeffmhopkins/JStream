@@ -9,7 +9,7 @@ publish.workspace = true
 
 [package.metadata.jstream]
 layer = 2
-summary = "Safe wrapper over the CLAP plugin ABI (ADR-0035): loading a plugin file, its stereo audio effects, parameters, latency and saved state, and real-time processing. Only `jstream-plugin-host` links it"
+summary = "Safe wrapper over the CLAP plugin ABI: loading, stereo audio effects, parameters, latency, state and real-time processing"
 unsafe_allowed = true
 
 [lints.rust]

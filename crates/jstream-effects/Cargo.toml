@@ -9,7 +9,7 @@ publish.workspace = true
 
 [package.metadata.jstream]
 layer = 3
-summary = "WGSL effect packs (ADR-0025, ADR-0035): `effect.toml` manifests, WGSL validation with naga, parameters as `<pack>/<effect>` kind descriptors with a uniform layout, and hot reload by polling the pack folders. Drawn through `jstream-render`'s filter harness; no GPU device of its own."
+summary = "WGSL effect packs: `effect.toml` manifests, validation with naga, parameter descriptors and hot reload; drawn through `jstream-render`"
 unsafe_allowed = false
 
 [lints]
