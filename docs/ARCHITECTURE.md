@@ -1508,6 +1508,10 @@ too, so an inset source keeps its detail at its drawn size (#1217). With the
 in 8-bit sRGB rather than half floats, and a sky's baked nebulae packed, each in half the
 memory; a reflected panorama's chain stays whole
 ([ADR-0270](adr/0270-frame-textures-are-held-compact.md)).
+With the switch on, a fully opaque sky backdrop's layer is packed the same way; a
+scene's surface buffer for screen-space reflections is narrowed whatever the switch,
+in each case where the device can draw the narrower formats
+([ADR-0311](adr/0311-3d-render-target-formats.md)).
 An item in a 3D scene ([ADR-0094](adr/0094-scene-cameras.md)) carries its scene's
 camera and always takes that path: the same polygon, built through the camera's view
 (`w = D / f`), so a set shares one vanishing point. The compositor sorts each run of

@@ -310,6 +310,7 @@ ADR's `@doc` block by `cargo xtask docs generate`; never edit it by hand
 | [ADR-0308](0308-a-3d-scenes-environment-can-lay-a-ground.md) | A 3D scene's environment light can lay a procedural ground under it | accepted | agent |  |
 | [ADR-0309](0309-a-models-emissive-and-normal-maps-are-layers-too.md) | A model's emissive and normal maps are layers too | accepted | agent |  |
 | [ADR-0310](0310-a-floor-mirror-is-drawn-single-sampled-and-only-when-the-floor-is-seen.md) | A floor's mirror is drawn single-sampled, at half size when blurred, and only when the floor is in view | accepted | agent |  |
+| [ADR-0311](0311-3d-render-target-formats.md) | 3D render target formats: a smaller surface buffer and a packed opaque sky | accepted | agent |  |
 | [ADR-0312](0312-a-glossy-ground-mirrors-the-scene.md) | A glossy ground mirrors the scene's items | accepted | agent |  |
 | [ADR-0313](0313-the-ground-is-in-the-view-depth.md) | A 3D scene's ground is in its view depth | accepted | agent |  |
 | [ADR-0314](0314-a-floor-mirror-is-drawn-only-over-the-floor.md) | A floor's mirror is drawn only over the floor | accepted | agent |  |

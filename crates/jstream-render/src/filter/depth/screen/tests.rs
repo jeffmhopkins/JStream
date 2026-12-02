@@ -87,15 +87,16 @@ fn scene_with_kerb(opened: &Opened, replaceable: bool, env: f32, kerb: u32) -> (
     let depth = upload(opened, |y| [row_depth(y).0, 0.0, 0.0, 1.0]);
     let floor = |y: u32, on: [f32; 4]| if row_depth(y).1 { on } else { [0.0; 4] };
     let surface = DepthSurface {
-        // The floor faces up, which is -y; the kerb faces the viewer, which is +z.
+        // The floor faces up, which is -y; the kerb faces the viewer, which is +z. Each
+        // folded onto the octahedron (ADR-0311): -y is (0, -1), +z is (0, 0). Then 1 / w,
+        // and whether the environment's reflection may be replaced.
         normal: upload(opened, |y| {
-            let (up, toward) = if y < kerb { (-1.0, 0.0) } else { (0.0, 1.0) };
-            floor(y, [0.0, up, toward, row_depth(y).0])
+            let up = if y < kerb { -1.0 } else { 0.0 };
+            let replace = if replaceable { 1.0 } else { 0.0 };
+            floor(y, [0.0, up, row_depth(y).0, replace])
         }),
         brdf: upload(opened, |y| floor(y, [1.0, 1.0, 1.0, 0.05])),
-        reflected: upload(opened, |y| {
-            floor(y, [env, 0.0, 0.0, if replaceable { 1.0 } else { 0.0 }])
-        }),
+        reflected: upload(opened, |y| floor(y, [env, 0.0, 0.0, 1.0])),
     };
     let view = view();
     let depth = ViewDepth {
