@@ -57,4 +57,4 @@ the tests in the runner's Google Chrome, so it downloads no browser. No test nee
   the meters while a slow run is still asserting.
 - **A browser flag needs its own browser.** A test that needs one (`wheel-chords.spec.js`'s real device pixel
   ratio) launches a browser from the same executable and checks console errors itself.
-- **Favicon requests are ignored**: the UI has none.
+- **A request for `/favicon.ico` is ignored.** Chrome asks for it, but the page's icon is `icon.png`.
