@@ -38,6 +38,13 @@ pub(super) const DEFAULT_FLOOR: f32 = 1080.0;
 /// the halved resolution doesn't show.
 const HALF_SIZE_BLUR: f32 = 2.0;
 
+/// How far from a floor pixel, in canvas pixels, a filter with `settings` reads the
+/// mirror: its blur disc's radius, and a texel for the read's rounding. The engine draws
+/// only the floor's part of the canvas widened by this (ADR-0310).
+pub(super) fn mirror_reach(settings: &Settings) -> f32 {
+    values(settings).blur + 1.0
+}
+
 /// How many times smaller than the canvas, each way, the engine draws the mirror for a
 /// filter with `settings`: 2 for a blurred one, 1 for a sharp one (ADR-0310 decision 3).
 pub(super) fn mirror_divisor(settings: &Settings) -> u32 {

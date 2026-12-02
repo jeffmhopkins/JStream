@@ -44,7 +44,7 @@ use jstream_sources::{
     CaptureSpec, LightType, ShownEnvironment, ShownLight, ShownModel, ShownProbe,
 };
 
-use crate::chain::{Chain, ChainOwner, Chains};
+use crate::chain::{Chain, ChainOwner, Chains, FloorMirror};
 use crate::filter_assets::FilterAssets;
 use crate::follow::{CameraMotion, CameraMoves, FollowPlan};
 use crate::frames::{self, Sheet};
@@ -5128,11 +5128,9 @@ struct Pass {
     /// Whether its chain also reads the scene's shadow maps (ADR-0151 decision 6), so
     /// the pass draws them when no model that receives them has.
     reads_shadows: bool,
-    /// The floor its chain mirrors the scene in (ADR-0151 decision 4), so the pass draws
-    /// the scene mirrored there, with how many times smaller than the canvas, each way,
-    /// the mirror is drawn (ADR-0310 decision 3); `None` without such a filter, or a view
-    /// depth.
-    reflection: Option<(f32, u32)>,
+    /// The floor mirror its chain reads (ADR-0151 decision 4, ADR-0310), so the pass
+    /// draws the scene mirrored there; `None` without such a filter, or a view depth.
+    reflection: Option<FloorMirror>,
     /// Whether its chain reads the scene's surface buffer (ADR-0170 decision 4), so the
     /// pass draws it of the scene's models with the view depth.
     surface: bool,
@@ -8300,22 +8298,22 @@ fn run_chains(
                     let reflection = match (pass.reflection, camera) {
                         // The ground mirrored the scene in this plane this frame
                         // (ADR-0312): the same picture, at whatever size it drew it.
-                        (Some((floor, _)), Some(_))
+                        (Some(mirror), Some(_))
                             if chains.ground_mirrors.get(&pass.scene)
-                                == Some(&(cache.frame(), floor)) =>
+                                == Some(&(cache.frame(), mirror.floor)) =>
                         {
                             Some((
                                 GpuKey::Reflection(pass.scene.clone()),
                                 GpuKey::ReflectionDepth(pass.scene.clone()),
-                                floor,
+                                mirror.floor,
                             ))
                         }
-                        (Some((floor, divisor)), Some(camera)) => draw_reflection(
+                        (Some(mirror), Some(camera)) => draw_reflection(
                             compositor,
                             (&mut *cache, &*chains),
                             (shot, at),
                             pass,
-                            ((floor, divisor, true), camera),
+                            (mirror, camera),
                             &lights,
                             (live, captures),
                         )
@@ -10038,15 +10036,15 @@ fn pass_models<'s>(
     models
 }
 
-/// Draws `pass`'s scene through `camera` mirrored in the floor `y = floor` (ADR-0151
+/// Draws `pass`'s scene through `camera` mirrored in the floor `mirror.floor` (ADR-0151
 /// decision 4) into its [`GpuKey::Reflection`], with that picture's view depth in its
 /// [`GpuKey::ReflectionDepth`]: its cards with their cameras mirrored, and each model it
 /// shows drawn again through the mirrored camera into its [`GpuKey::ReflectedModel`],
 /// lit as it is but unshadowed, in place of its layer. An item without a camera isn't in
-/// the scene's space and isn't mirrored. A mirror read `blurred` (a filter's, faded and
-/// blurred) has its models drawn single-sampled; a sharp one (a glossy ground's) with the
-/// frame's anti-aliasing. Returns the two keys and the floor, or `None` for a camera that
-/// can't be mirrored or seen.
+/// the scene's space and isn't mirrored. A filter's mirror (one with a `reach`) has its
+/// models drawn single-sampled and only where the floor is, widened by the reach; a
+/// glossy ground's whole, with the frame's anti-aliasing. Returns the two keys and the
+/// floor, or `None` for a camera that can't be mirrored or seen.
 ///
 /// # Errors
 /// What the compositor reports for making or drawing into the layers.
@@ -10055,10 +10053,15 @@ fn draw_reflection(
     (cache, chains): (&mut ResourceCache<GpuKey>, &Chains),
     (shot, at): (&Shot, MediaTime),
     pass: &Pass,
-    ((floor, divisor, blurred), camera): ((f32, u32, bool), SceneCamera),
+    (mirror, camera): (FloorMirror, SceneCamera),
     lights: &[jstream_render::SceneLight],
     (live, captures): (&LiveParams, &dyn Captures),
 ) -> Result<Option<(GpuKey, GpuKey, f32)>, RenderError> {
+    let FloorMirror {
+        floor,
+        divisor,
+        reach,
+    } = mirror;
     let Some(mirrored) = mirrored_camera(camera, floor, shot.canvas) else {
         return Ok(None);
     };
@@ -10067,17 +10070,22 @@ fn draw_reflection(
     let Ok(view) = camera.view(shot.canvas) else {
         return Ok(None);
     };
-    if !floor_in_view(&view, floor, (shot.canvas.width, shot.canvas.height)) {
+    let size = (shot.canvas.width, shot.canvas.height);
+    let Some(seen) = floor_region(&view, floor, size, FLOOR_MARGIN + reach.unwrap_or(0.0)) else {
         return Ok(None);
-    }
-    // A mirror read faded and blurred has its models drawn single-sampled and not
-    // smoothed after, as a probe's faces are (ADR-0310), and the frame's are again after.
-    // A sharp one keeps the frame's.
+    };
+    // A filter's mirror is read faded and blurred: its models are drawn single-sampled
+    // and not smoothed after, as a probe's faces are (ADR-0310), and only where the
+    // filter reads them; the frame's settings are put back after. A ground's is read
+    // sharp and keeps them.
     let samples = compositor.model_antialiasing();
     let post = compositor.model_post_antialiasing();
-    if blurred {
+    let clip = compositor.set_model_clip(None);
+    if reach.is_some() {
         compositor.set_model_antialiasing(1);
         compositor.set_model_post_antialiasing(jstream_render::PostAntialiasing::Off);
+        let cx = f64::from(view.principal()[0]);
+        compositor.set_model_clip(Some(mirror_clip(seen, cx, divisor)));
     }
     let drawn = draw_reflection_models(
         compositor,
@@ -10090,35 +10098,86 @@ fn draw_reflection(
     );
     compositor.set_model_antialiasing(samples);
     compositor.set_model_post_antialiasing(post);
+    compositor.set_model_clip(clip);
     drawn
 }
 
-/// Whether the camera `view` sees any of the floor plane `y = floor` across a canvas of
-/// `size`: whether a ray through a corner of it, a few pixels out, heads towards the
-/// plane. The rays that reach a plane are a half-space of directions, so if none of the
-/// corners' does, no ray between them does either. The margin keeps a pixel within the
-/// floor filter's footprint of the plane (two pixels at its distance) counted.
-fn floor_in_view(view: &jstream_protocol::CameraView, floor: f32, size: (u32, u32)) -> bool {
-    const MARGIN: f64 = 4.0;
+/// How far past the canvas, in pixels, a floor counts as seen: a pixel within the floor
+/// filter's footprint of the plane (two pixels at its distance) is then counted.
+const FLOOR_MARGIN: f32 = 4.0;
+
+/// The part of a canvas of `size` the camera `view` sees the floor plane `y = floor`
+/// in, widened by `margin` pixels each way: the box `[x0, y0, x1, y1]`, in canvas pixels,
+/// around the pixels whose ray heads towards the plane, or `None` when none does. Those
+/// rays are a half-plane of the canvas, bounded by the horizon line, so the box is that
+/// of the canvas (widened) cut by it.
+fn floor_region(
+    view: &jstream_protocol::CameraView,
+    floor: f32,
+    size: (u32, u32),
+    margin: f32,
+) -> Option<[f64; 4]> {
+    let margin = f64::from(margin);
+    let (w, h) = (f64::from(size.0), f64::from(size.1));
+    let corners = [
+        (-margin, -margin),
+        (w + margin, -margin),
+        (w + margin, h + margin),
+        (-margin, h + margin),
+    ];
     let to_floor = f64::from(floor) - view.position()[1];
     if to_floor == 0.0 {
-        return true;
+        return Some([-margin, -margin, w + margin, h + margin]);
     }
     let [right, down, forward] = view.axes();
     let focal = f64::from(view.focal_px());
     let [cx, cy] = view.principal().map(f64::from);
-    let (w, h) = (f64::from(size.0), f64::from(size.1));
+    // How far a ray through (x, y) heads towards the plane: above 0 where it reaches it.
+    let towards = |(x, y): (f64, f64)| {
+        (right[1] * (x - cx) / focal + down[1] * (y - cy) / focal + forward[1]) * to_floor
+    };
+    let mut inside: Vec<(f64, f64)> = Vec::with_capacity(5);
+    for (i, &p) in corners.iter().enumerate() {
+        let q = corners[(i + 1) % corners.len()];
+        let (tp, tq) = (towards(p), towards(q));
+        if tp > 0.0 {
+            inside.push(p);
+        }
+        if (tp > 0.0) != (tq > 0.0) && tp != tq {
+            let t = tp / (tp - tq);
+            inside.push((p.0 + (q.0 - p.0) * t, p.1 + (q.1 - p.1) * t));
+        }
+    }
+    if !corners.iter().any(|&p| towards(p) > 0.0) {
+        return None;
+    }
+    let fold = |pick: fn(f64, f64) -> f64, of: fn(&(f64, f64)) -> f64, start: f64| {
+        inside.iter().map(of).fold(start, pick)
+    };
+    Some([
+        fold(f64::min, |p| p.0, f64::INFINITY),
+        fold(f64::min, |p| p.1, f64::INFINITY),
+        fold(f64::max, |p| p.0, f64::NEG_INFINITY),
+        fold(f64::max, |p| p.1, f64::NEG_INFINITY),
+    ])
+}
+
+/// The texels of a mirror drawn `divisor` times smaller than the canvas that the floor
+/// filter reads for the pixels of the canvas box `seen`, `[x0, y0, x1, y1]`, for
+/// [`Compositor::set_model_clip`]: the filter reads a pixel's mirror at `2 cx - x` on its
+/// own row (`floor.wgsl`), so the box is turned about the principal point's `cx`. The
+/// compositor cuts it to the mirror.
+fn mirror_clip(seen: [f64; 4], cx: f64, divisor: u32) -> [u32; 4] {
+    let seen = [2.0 * cx - seen[2], seen[1], 2.0 * cx - seen[0], seen[3]];
+    let d = f64::from(divisor.max(1));
+    // In range for a u32 once clamped; the compositor cuts it to the target.
+    let texel = |v: f64, round: fn(f64) -> f64| round(v / d).clamp(0.0, f64::from(u32::MAX)) as u32;
     [
-        (-MARGIN, -MARGIN),
-        (w + MARGIN, -MARGIN),
-        (-MARGIN, h + MARGIN),
-        (w + MARGIN, h + MARGIN),
+        texel(seen[0], f64::floor),
+        texel(seen[1], f64::floor),
+        texel(seen[2], f64::ceil),
+        texel(seen[3], f64::ceil),
     ]
-    .iter()
-    .any(|&(x, y)| {
-        let ray_y = right[1] * (x - cx) / focal + down[1] * (y - cy) / focal + forward[1];
-        ray_y * to_floor > 0.0
-    })
 }
 
 /// [`draw_reflection`] past its checks, with the models' anti-aliasing set for the
@@ -11151,7 +11210,14 @@ fn draw_ground_of(
             (&mut *cache, &*chains),
             (shot, at),
             pass,
-            ((plane.height_px, 1, false), camera),
+            (
+                FloorMirror {
+                    floor: plane.height_px,
+                    divisor: 1,
+                    reach: None,
+                },
+                camera,
+            ),
             &lights,
             (live, captures),
         )
@@ -13591,7 +13657,7 @@ pub(crate) mod tests {
     /// floor. A camera above the floor sees it looking level or down, not looking up
     /// steeply; one below it sees it only looking up.
     #[test]
-    fn the_floor_is_in_view_only_where_a_ray_reaches_it() {
+    fn the_floor_is_seen_only_where_a_ray_reaches_it() {
         let canvas = Canvas {
             width: 64,
             height: 36,
@@ -13615,26 +13681,50 @@ pub(crate) mod tests {
             .expect("a view")
         };
         let size = (canvas.width, canvas.height);
+        let seen = |y: f32, at_y: f32| super::floor_region(&looking(y, at_y), 40.0, size, 0.0);
         // The scene's y is down: the floor at 40 is below a camera at 20.
-        assert!(
-            super::floor_in_view(&looking(20.0, 20.0), 40.0, size),
-            "level"
+        let level = seen(20.0, 20.0).expect("level: the floor below the horizon");
+        assert_eq!(
+            [level[0], level[2]],
+            [0.0, 64.0],
+            "level: the floor spans the canvas"
         );
         assert!(
-            super::floor_in_view(&looking(20.0, 60.0), 40.0, size),
-            "down"
+            (level[1] - 18.0).abs() < 1e-6 && (level[3] - 36.0).abs() < 1e-9,
+            "level: the floor below the horizon, the centre line, {level:?}"
         );
-        assert!(
-            !super::floor_in_view(&looking(20.0, -400.0), 40.0, size),
-            "steeply up"
+        assert_eq!(
+            seen(20.0, 60.0).map(|r| r[1] < level[1]),
+            Some(true),
+            "down: more of the floor"
         );
-        assert!(
-            super::floor_in_view(&looking(60.0, -400.0), 40.0, size),
-            "from below, up"
+        assert_eq!(seen(20.0, -400.0), None, "steeply up");
+        assert_eq!(
+            seen(60.0, -400.0),
+            Some([0.0, 0.0, 64.0, 36.0]),
+            "from below, steeply up: all of it"
         );
+        let below = seen(60.0, 60.0).expect("from below, level: the floor above");
         assert!(
-            !super::floor_in_view(&looking(60.0, 600.0), 40.0, size),
-            "from below, steeply down"
+            below[1] == 0.0 && (below[3] - 18.0).abs() < 1e-6,
+            "from below, level: above the centre line, {below:?}"
+        );
+        assert_eq!(seen(60.0, 600.0), None, "from below, steeply down");
+        // Widened by a margin and drawn smaller, the box is cut in texels of the mirror.
+        let wide = super::floor_region(&looking(20.0, 20.0), 40.0, size, 4.0).expect("level");
+        assert_eq!([wide[0], wide[2], wide[3]], [-4.0, 68.0, 40.0], "widened");
+        let clip = super::mirror_clip(wide, 32.0, 2);
+        assert_eq!([clip[0], clip[2], clip[3]], [0, 34, 20], "halved");
+        assert!(
+            f64::from(clip[1]) <= (wide[1] / 2.0).floor(),
+            "halved {clip:?}"
+        );
+        // The filter reads a pixel's mirror at `2 cx - x`: a box left of the centre is
+        // read right of it.
+        assert_eq!(
+            super::mirror_clip([0.0, 10.0, 20.5, 36.0], 32.0, 2),
+            [21, 5, 32, 18],
+            "turned about cx"
         );
     }
 

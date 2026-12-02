@@ -51,7 +51,8 @@ pub use filter::{
     reads_depth as video_filter_reads_depth, reads_shadows as video_filter_reads_shadows,
     reads_surface as video_filter_reads_surface,
     reflection_divisor as video_filter_reflection_divisor,
-    reflection_floor as video_filter_reflection_floor, screen_reflections_descriptor,
+    reflection_floor as video_filter_reflection_floor,
+    reflection_reach as video_filter_reflection_reach, screen_reflections_descriptor,
 };
 pub use gpu::{OpenOptions, adapter_available, context_lost, submits_on_this_thread};
 pub use ground::{GroundDraw, GroundSurface};
