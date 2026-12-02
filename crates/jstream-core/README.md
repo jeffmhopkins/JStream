@@ -929,7 +929,8 @@ covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio.
   to the window's result as the receiver reads it then, counts since it started (see
   *JTunnel receiver* in [Contents](#contents-sources)).
   The quality probe (protocol 0.110, `quality.rs`,
-  [ADR-0145](../../docs/adr/0145-the-quality-probe-reads-back-the-compositor.md)):
+  [ADR-0145](../../docs/adr/0145-the-quality-probe-reads-back-the-compositor.md),
+  [ADR-0320](../../docs/adr/0320-the-quality-probe-keeps-its-oldest-references.md)):
   every output's `Encoders` holds a `ProbeTap`, which its render-thread tap shares.
   `quality.probe` checks the call and finds the running output's session under the
   locks, subscribes to the session's packets (from the keyframe the subscription asks

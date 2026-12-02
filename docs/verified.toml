@@ -2118,7 +2118,7 @@ stamp = { hash = "b3:7340afc60977b334", by = "agent:lane-d-wave-sync", note = "m
 stamp = { hash = "b3:786a087a115707a4", by = "agent:claude", note = "Session bullet: a session's cameras detach when it ends, and send_binary takes camera frames after hello (session.rs)." }
 
 ["CRATE-jstream-core#contents-media"."body"]
-stamp = { hash = "b3:9ad9d35280d1a6dd", by = "agent:claude", note = "Re-read the quality-probe paragraph against #2046: it now says the probe keeps the oldest references (a decoder can hold ~38 pictures back), drops references older than a decoded picture, and that a timeout names what it got; the tap, credits, timeout and measuring are unchanged." }
+stamp = { hash = "b3:b2b6541e2075104b", by = "agent:claude", note = "Re-read the quality-probe paragraph against #2046: it now says the probe keeps the oldest references (a decoder can hold ~38 pictures back), drops references older than a decoded picture, and that a timeout names what it got, and cites ADR-0320 beside ADR-0145; the tap, credits, timeout and measuring are unchanged." }
 
 ["CRATE-jstream-core#contents-media"."file:crates/jstream-core/src/activity.rs"]
 stamp = { hash = "b3:b0dde17f176fcfac", by = "agent:claude", note = "ST5's activity.rs change makes the show scene a root of the activity gains; the mixer bullet's 'heard only while the Program mix shows it' holds, since overlays are part of what the program mix draws; Audio routing has the detail." }
@@ -2181,7 +2181,7 @@ stamp = { hash = "b3:698a780a35622e03", by = "agent:ptz-flake", note = "A UDP en
 stamp = { hash = "b3:2935a83985a6b8de", by = "agent:claude", note = "follow_axes' rustdoc now says a lone pan or tilt takes the other from the last bound pose first (review N1/N4); the README already said so." }
 
 ["CRATE-jstream-core#contents-media"."file:crates/jstream-core/src/quality.rs"]
-stamp = { hash = "b3:cdee798ab9841819", by = "agent:claude", note = "Re-read the quality-probe paragraph against #2046: it now says the probe keeps the oldest references (a decoder can hold ~38 pictures back), drops references older than a decoded picture, and that a timeout names what it got; the tap, credits, timeout and measuring are unchanged." }
+stamp = { hash = "b3:da93cda0fc917154", by = "agent:claude", note = "Re-read the quality-probe paragraph against #2046: it now says the probe keeps the oldest references (a decoder can hold ~38 pictures back), drops references older than a decoded picture, and that a timeout names what it got, and cites ADR-0320 beside ADR-0145; the tap, credits, timeout and measuring are unchanged." }
 
 ["CRATE-jstream-core#contents-media"."file:crates/jstream-core/src/runtime/captures.rs"]
 stamp = { hash = "b3:80ca33945219d7cb", by = "agent:claude", note = "Runtime bullet now says the render thread also runs each webcam a source keeps open (keep_open); preview/devices text still holds." }
