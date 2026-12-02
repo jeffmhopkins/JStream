@@ -81,7 +81,7 @@ pub struct PageSpec {
     /// [`PageLocation::Html`] page's opt-in covers its own origin (under
     /// [`HTML_PAGE_DOMAIN`]) the same way (#1035).
     pub local_network: bool,
-    /// The page API it is granted (ADR-0102): `window.jstream` in its main frame while
+    /// The page API it is granted: `window.jstream` in its main frame while
     /// that shows the source's own document, with these members. `None`, the default
     /// for every existing source, defines nothing and sends the page nothing.
     pub page_api: Option<crate::PageApi>,

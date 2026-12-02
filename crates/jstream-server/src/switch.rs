@@ -1,9 +1,9 @@
-//! Opening and closing the network listener while the server runs (ADR-0234): the
+//! Opening and closing the network listener while the server runs: the
 //! desktop app's "Allow devices on my network" applies at once, without a restart.
 //!
 //! - **Open** binds the listener, sets the gate's network side and what `pairing.start`
 //!   answers ([`NetworkState`]), and, once the server serves, serves it on its own task
-//!   with the server's router, and announces it on mDNS when asked (ADR-0233). One
+//!   with the server's router, and announces it on mDNS when asked. One
 //!   opened before [`Server::serve_with_shutdown`](crate::Server::serve_with_shutdown)
 //!   (the host's `ServerConfig::network`) starts serving with it.
 //! - **Close** clears the state first, so a request still arriving fails the gate,
@@ -173,7 +173,7 @@ impl NetworkSwitch {
         }
     }
 
-    /// Turns the listener's mDNS announcement on or off (ADR-0233), now if it is open
+    /// Turns the listener's mDNS announcement on or off, now if it is open
     /// and served, and for the next time it opens otherwise.
     pub async fn set_announce(&self, announce: bool) {
         let mut open = self.0.open.lock().await;

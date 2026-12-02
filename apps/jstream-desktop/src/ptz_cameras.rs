@@ -1,7 +1,5 @@
-//! "Control PTZ cameras" ([ADR-0123](../../../docs/adr/0123-lan-inputs-jtunnel-and-visca.md)
-//! §4, [ADR-0146](../../../docs/adr/0146-ptz-cameras-shots-and-actions.md) §1,
-//! [ADR-0209](../../../docs/adr/0209-value-bindings-aim-ptz-cameras.md) decision 1): the
-//! desktop app's switch for driving PTZ heads, with the machine's camera list, as the
+//! "Control PTZ cameras" ([D-034](../../../docs/DECISIONS.md#D-034),
+//! [D-058](../../../docs/DECISIONS.md#D-058)): the desktop app's switch for driving PTZ heads, with the machine's camera list, as the
 //! daemon's `--ptz-camera` gives it.
 //!
 //! - **The setting** is `ptz_cameras.json` in the data folder, user-only: `{"on": true,
@@ -18,7 +16,7 @@
 //!   refuses (an address off the LAN, a VISCA address outside 1 to 7, two cameras with
 //!   one name or on one head) is never saved.
 //!
-//! Docs: apps/jstream-desktop/README.md#design
+//! Docs: apps/jstream-desktop/README.md#map
 
 use jstream_core::{Engine, PtzCamera, PtzSetup};
 use jstream_protocol::PtzTransport;
@@ -262,7 +260,7 @@ mod tests {
         }
     }
 
-    /// ADR-0123 §4, ADR-0209 decision 1: off until the person turns it on; a saved list
+    /// Off until the person turns it on; a saved list
     /// applies at once, and off stops every head.
     #[test]
     fn the_camera_list_is_off_until_turned_on_and_applies_at_once() {

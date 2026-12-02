@@ -1,12 +1,12 @@
 //! `POST /api/v1/pair` ([`PAIR_PATH`]): a device trades the open pairing code for its own
-//! device token (ADR-0044). It is answered without a token: it passes the `Host` and
+//! device token. It is answered without a token: it passes the `Host` and
 //! `Origin` checks, and the open code is its gate (R-SEC-002).
 //!
 //! - **Request.** `Content-Type: application/json`, a body of at most 4 KiB:
 //!   `{"code": "XXXX-XXXX", "name": "Tablet"}`. The code is read loosely (case, the
 //!   dash and spaces don't matter, and `O`, `I` and `L` read as `0`, `1` and `1`). The
 //!   name is trimmed and must be 1 to 64 characters, none of them a control character.
-//!   The pairing page adds `"browser": true` (ADR-0047), which only a TLS listener
+//!   The pairing page adds `"browser": true`, which only a TLS listener
 //!   accepts; `false` or no `browser` is a native client.
 //! - **Answers.** `200` with `{"device_id": "dev_…", "token": "…"}` and
 //!   `Cache-Control: no-store`: the device presents the token from then on, as a client
@@ -40,7 +40,7 @@ use std::sync::Arc;
 /// The path a device posts the pairing code to.
 pub const PAIR_PATH: &str = "/api/v1/pair";
 
-/// The path a device posts its name to, to ask the person to pair it (ADR-0235).
+/// The path a device posts its name to, to ask the person to pair it.
 pub const PAIR_ASK_PATH: &str = "/api/v1/pair/ask";
 
 /// The largest body accepted, in bytes: a code and a short name.
@@ -170,7 +170,7 @@ pub(crate) async fn handle(
     }
 }
 
-/// `POST /api/v1/pair/ask` ([`PAIR_ASK_PATH`], ADR-0235): a native device asks the person
+/// `POST /api/v1/pair/ask` ([`PAIR_ASK_PATH`]): a native device asks the person
 /// to pair it, with `{"name": "Stream Deck"}`, and the request is held until they answer.
 ///
 /// - **Answers.** `200` with `{"device_id": "dev_…", "token": "…"}` and

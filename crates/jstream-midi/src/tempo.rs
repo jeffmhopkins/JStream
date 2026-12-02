@@ -11,7 +11,7 @@
 //! - Song position (`F2`) is in sixteenth notes, six clocks each. It is sent while
 //!   stopped, before a continue.
 //!
-//! Every event comes with the media-clock time it maps to, in nanoseconds (ADR-0014).
+//! Every event comes with the media-clock time it maps to, in nanoseconds.
 //! For a JTunnel stream that is the sender's sample offset mapped through the receiver's
 //! clock estimate, so the timing is the sender's, not the network's.
 

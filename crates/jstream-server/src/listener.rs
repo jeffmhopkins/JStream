@@ -240,7 +240,7 @@ pub(crate) struct Meta {
     /// When the connection was accepted: the handshake timeout counts from here.
     pub(crate) at: Instant,
     request_read: Arc<AtomicBool>,
-    /// Whether it came to the network listener (ADR-0104) rather than the host's own.
+    /// Whether it came to the network listener rather than the host's own.
     pub(crate) network: bool,
 }
 

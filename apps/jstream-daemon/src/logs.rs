@@ -7,7 +7,12 @@
 //! opened, the oldest log files beyond [`MAX_FILES`] are deleted, so the directory never
 //! holds much more than `MAX_FILES × MAX_FILE_BYTES`, however long or often it runs.
 //!
-//! Docs: apps/jstream-daemon/README.md#design
+//! It is hand-rolled because `tracing-appender` rotates by time only (a day of `debug`
+//! lines is unbounded) and would add three crates for what is about a hundred lines
+//! over a mutex-guarded `File`. The subscriber writes each event with one `write` call,
+//! so a file only ever switches between lines.
+//!
+//! Docs: apps/jstream-daemon/README.md#map
 
 use std::fs::{self, File};
 use std::io::{self, Write};
@@ -27,7 +32,7 @@ pub const LOG_PREFIX: &str = "jstream-daemon-";
 /// The file name suffix of the daemon's log files.
 pub const LOG_SUFFIX: &str = ".log";
 
-/// The default log directory: `logs` in the data folder (ADR-0020: `%APPDATA%\JStream`,
+/// The default log directory: `logs` in the data folder (`%APPDATA%\JStream`,
 /// or the `data` folder beside the exe when it is portable), as
 /// `jstream_platform::paths::data_dir` finds it.
 pub fn default_dir() -> Option<PathBuf> {

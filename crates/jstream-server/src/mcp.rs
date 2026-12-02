@@ -1,7 +1,7 @@
 //! MCP's streamable-HTTP transport at [`MCP_PATH`], on the control port, behind the same
-//! `Host`, `Origin` and token checks as the WebSocket API (R-SEC-002, ADR-0006). Each
+//! `Host`, `Origin` and token checks as the WebSocket API (R-SEC-002). Each
 //! request body is one JSON-RPC message, answered by a `jstream_mcp::Server`
-//! (crates/jstream-server/README.md#design).
+//! (crates/jstream-server/README.md#map).
 //!
 //! - **`POST`** carries one message. A request is answered with `200` and one JSON body; a
 //!   notification or a response gets `202` and no body. The server never answers with an
@@ -16,7 +16,7 @@
 //! - **`DELETE`** with `Mcp-Session-Id` ends that session. **`GET`** (an SSE stream for
 //!   server-initiated messages) is `405`: the server sends none.
 //! - **Credentials.** A session belongs to the credential that opened it, the control
-//!   token or one paired device's token (ADR-0044), and a request presenting another one
+//!   token or one paired device's token, and a request presenting another one
 //!   doesn't find it (`404`). Requests without a session ID share one stateless server
 //!   per credential. A session or stateless server a device opened ends once that device
 //!   is revoked or lapses, checked whenever a request arrives; its token is refused at
@@ -26,7 +26,7 @@
 //!   `ServerConfig::mcp_idle_timeout` is ended, checked whenever a request arrives.
 //!   A body over the request limit (4 MiB) and up to the frame limit (16 MiB) is answered
 //!   with a JSON-RPC error, code `-32000` and `data` `{"code": "too_large", "size_bytes",
-//!   "limit_bytes"}`, after reading only its `id` (ADR-0074 §5). A body over the frame
+//!   "limit_bytes"}`, after reading only its `id`. A body over the frame
 //!   limit is `413`, refused from `Content-Length` before it is read when it declares one.
 
 use crate::devices::Now;
@@ -406,11 +406,11 @@ fn too_large() -> Response {
         .into_response()
 }
 
-/// JSON-RPC's generic server error (ADR-0074 §5). The integer is not the promise:
+/// JSON-RPC's generic server error. The integer is not the promise:
 /// clients match on `data.code`.
 const SERVER_ERROR: i64 = -32000;
 
-/// The answer to a body over [`REQUEST_LIMIT`] (ADR-0074 §5): `200` with a JSON-RPC error
+/// The answer to a body over [`REQUEST_LIMIT`]: `200` with a JSON-RPC error
 /// whose `data` is `{"code": "too_large", "size_bytes", "limit_bytes"}`. Only the body's
 /// `id` is read ([`Envelope`]); the rest is skipped unparsed, so it is never handled,
 /// and whether it was a `tools/call` is unknown. `id` is `null` when none can be read,

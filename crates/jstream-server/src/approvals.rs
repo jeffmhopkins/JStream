@@ -1,5 +1,5 @@
 //! Asking the person before a new agent connects
-//! ([ADR-0131](../../../docs/adr/0131-ask-before-a-new-agent-connects.md)).
+//! ([D-039](../../../docs/DECISIONS.md#D-039)).
 //!
 //! When the host turns it on (`ServerConfig::ask_agents`, the desktop app with MCP on)
 //! and the UI setting [`ASK_SETTING`] isn't `false`, a session admitted by the control
@@ -14,7 +14,7 @@
 //! request. A denied or timed-out session's later `hello` fails the same way; a new
 //! connection asks again.
 //!
-//! This is a notice with a veto, not a control (ADR-0131 §1): approval is keyed by the
+//! This is a notice with a veto, not a control: approval is keyed by the
 //! name a client gives itself. Sessions admitted by a device token or by the UI's own
 //! token are never held.
 //!
@@ -36,11 +36,11 @@ use std::time::Duration;
 use tokio::sync::{broadcast, watch};
 use tokio::time::Instant;
 
-/// How long a held client waits for an answer before it is turned away (ADR-0131 §4).
+/// How long a held client waits for an answer before it is turned away.
 pub(crate) const APPROVAL_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// The UI setting that turns asking off where the host turned it on: `false` is off,
-/// anything else (or nothing) on (ADR-0131 §6).
+/// anything else (or nothing) on.
 pub const ASK_SETTING: &str = "agents.ask";
 
 /// The most requests open at once. One beyond it is turned away at once, so a client

@@ -4,7 +4,7 @@
 //! Foundation DLLs, so the app starts on a Windows without Media Foundation and says so
 //! in its window, as the daemon does (its `build.rs`).
 //!
-//! Docs: apps/jstream-desktop/README.md#design
+//! Docs: apps/jstream-desktop/README.md#map
 
 // `MEDIA_FOUNDATION`: the DLLs to delay-load, shared with `tests/delay_load.rs`.
 #[cfg(windows)]

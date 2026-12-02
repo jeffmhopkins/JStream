@@ -1,4 +1,4 @@
-//! The control token file (ADR-0006: the token lives in a file only the user can read),
+//! The control token file (the token lives in a file only the user can read),
 //! for the hosts that let outside clients in: the daemon always, the desktop app with
 //! `--mcp`.
 //!
@@ -7,7 +7,7 @@
 //! The file holds the token and a newline; `jstream-cli` reads it without the
 //! surrounding whitespace.
 //!
-//! Docs: crates/jstream-server/README.md#design
+//! Docs: crates/jstream-server/README.md#map
 
 use crate::Token;
 use crate::devices::create_private;
@@ -43,7 +43,7 @@ pub struct Loaded {
 #[error("{0}")]
 pub struct TokenFileError(String);
 
-/// The file beside the token file that keeps the paired devices (ADR-0044): the token
+/// The file beside the token file that keeps the paired devices: the token
 /// file's name with `.devices` added (`token` gives `token.devices`). The server reads
 /// it, creates it user-only, and keeps only the devices' token digests in it.
 pub fn device_file(token_file: &Path) -> PathBuf {
@@ -52,7 +52,7 @@ pub fn device_file(token_file: &Path) -> PathBuf {
     PathBuf::from(name)
 }
 
-/// The file beside the token file that keeps the approved agents (ADR-0131): the token
+/// The file beside the token file that keeps the approved agents: the token
 /// file's name with `.agents` added. The server reads it and creates it user-only.
 pub fn approvals_file(token_file: &Path) -> PathBuf {
     let mut name = token_file.as_os_str().to_owned();

@@ -9,9 +9,9 @@
 //!
 //! On macOS it embeds `Info.plist` in the binary's `__TEXT,__info_plist` section, so the
 //! camera, microphone and system audio recording prompts have the usage strings macOS
-//! requires, with no app bundle (ADR-0063 §11).
+//! requires, with no app bundle.
 //!
-//! Docs: apps/jstream-daemon/README.md#design
+//! Docs: apps/jstream-daemon/README.md#map
 
 use std::env;
 

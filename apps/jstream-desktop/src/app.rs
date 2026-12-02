@@ -1,7 +1,7 @@
 //! Startup: the command line, the log file, and starting the engine, its server and the
 //! UI the window shows.
 //!
-//! Docs: apps/jstream-desktop/README.md#usage, apps/jstream-desktop/README.md#design
+//! Docs: apps/jstream-desktop/README.md#purpose, apps/jstream-desktop/README.md#map
 
 use crate::bootstrap;
 use crate::folders;
@@ -140,7 +140,7 @@ pub fn start(
     if let Err(error) = jstream_platform_windows::check_media_foundation() {
         return problem(anyhow::Error::from(error));
     }
-    // The default project, in Documents (ADR-0163), moved there from the data folder the
+    // The default project, in Documents, moved there from the data folder the
     // first time.
     let documents = folders::user_folder(jstream_platform::paths::UserFolder::Documents);
     let default = folders::default_project(exe_dir, data, documents.as_deref());
@@ -151,7 +151,7 @@ pub fn start(
             .with_context(|| format!("could not open the audit log in `{}`", logs.display()))?;
         let engine = host::engine(&project, data, Arc::new(audit), !options.no_vcam, secrets)?;
         // After the backends, which `host::engine` sets: arrivals are stamped on the
-        // media clock (ADR-0123 §1).
+        // media clock.
         jtunnel::start(&engine, &jtunnel::setting_file(data));
         let ptz_controllers = ptz::start(&engine, &ptz::setting_file(data));
         ptz_cameras::start(&engine, &ptz_cameras::setting_file(data));
@@ -222,7 +222,7 @@ pub fn start(
 }
 
 /// Whether macOS keeps wheel chords to the window with the focus: until the app has the
-/// Accessibility permission (ADR-0144 §2), which it checks without asking. Elsewhere the
+/// Accessibility permission, which it checks without asking. Elsewhere the
 /// OS needs no permission for them. The page's `wheelFocusOnly` is this, or no listener
 /// that hears the wheel ([`host::Host::global_wheel`]: none started, or Wayland's portal).
 fn wheel_focus_only() -> bool {
