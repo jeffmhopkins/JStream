@@ -2,14 +2,14 @@
 id = "ADR-0321"
 title = "Short current-state docs, a decisions page, and the beta process"
 kind = "adr"
-status = "proposed"
+status = "accepted"
 tier = "maintainer"
 -->
 
 # ADR-0321: Short current-state docs, a decisions page, and the beta process
 
 <!-- @generated begin adr-status -->
-> **Status:** proposed
+> **Status:** accepted
 <!-- @generated end adr-status -->
 
 <a id="context"></a>
