@@ -4650,7 +4650,7 @@ stamp = { hash = "b3:bc308dcc158e28d4" }
 stamp = { hash = "b3:c1337cd5d42f0d2c", by = "agent:spout-thread", note = "Re-read against capture/spout (hand-written receiver, GPU ring copy, Unorm ring for premultiplied), wgc.rs dispatch and gpu/capture.rs RingFormat; the WgcCapture row says so." }
 
 ["CRATE-jstream-platform-windows#purpose"."file:crates/jstream-platform-windows/src/capture/spout/receiver.rs"]
-stamp = { hash = "b3:5b6095a8b793da86", by = "agent:spout-thread", note = "Re-read against the hw test fix: a counting sender's first frame is released before the receiver starts, and a count of 0 is copied every poll as Spout's receivers do; the WgcCapture row still holds." }
+stamp = { hash = "b3:672cb7b5a6613854", by = "agent:spout-thread", note = "Re-read against review round 1: shared-memory bytes are copied out with volatile reads, listing waits 5 ms for a lock, and a counter reading 0 polls at the uncounted rate; the WgcCapture row still holds." }
 
 ["CRATE-jstream-platform-windows#purpose"."file:crates/jstream-platform-windows/src/capture/spout/receiver/hw_tests.rs"]
 stamp = { hash = "b3:c3ccf76c0ea418e3", by = "agent:spout-thread", note = "Re-read against the hw test fix: a counting sender's first frame is released before the receiver starts, and a count of 0 is copied every poll as Spout's receivers do; the WgcCapture row still holds." }

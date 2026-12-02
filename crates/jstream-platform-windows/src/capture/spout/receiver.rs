@@ -34,7 +34,7 @@ use windows::Win32::System::Threading::{
 };
 use windows::core::{HRESULT, HSTRING, Interface};
 
-use super::{Layout, SenderInfo, names, slot_name};
+use super::{INFO_HEAD, Layout, NAME_SLOT, SenderInfo, names, slot_name};
 use crate::QpcClock;
 use crate::com::OsResult;
 use crate::gpu::{CaptureGpu, CaptureRing, RingFormat};
@@ -42,6 +42,11 @@ use crate::gpu::{CaptureGpu, CaptureRing, RingFormat};
 /// How long a receiver waits for a lock the sender holds, as Spout's receivers do: four
 /// frames at 60 fps.
 const LOCK_MS: u32 = 67;
+
+/// How long listing the senders waits for a lock (the list's, or a sender's), before it
+/// reads without it: the list is only a picker's, and `capture.targets` answers on the
+/// control thread, so a sender holding its lock mustn't stall it.
+const LIST_LOCK_MS: u32 = 5;
 
 /// The poll interval of a sender with a frame counter: only a new frame is copied, so it
 /// can be short.
@@ -75,18 +80,21 @@ pub(crate) fn senders() -> Result<Vec<Sender>, PlatformError> {
     let Some(list) = Mapping::open("SpoutSenderNames")? else {
         return Ok(Vec::new());
     };
-    // The list is only a picker's: read it under its lock when the lock comes, else as it
-    // is, since a torn name just fails to open below.
+    // The list is only a picker's: copied under its lock when the lock comes soon, else
+    // as it is, since a torn name just fails to open below.
     let listed: Vec<String> = {
-        let _lock = Lock::take("SpoutSenderNames_mutex");
-        names(list.bytes()).into_iter().map(decode).collect()
+        let _lock = Lock::take("SpoutSenderNames_mutex", LIST_LOCK_MS);
+        names(&list.copy(list.len))
+            .into_iter()
+            .map(decode)
+            .collect()
     };
     let active = Mapping::open("ActiveSenderName")?
-        .and_then(|m| slot_name(m.bytes()).map(decode))
+        .and_then(|m| slot_name(&m.copy(NAME_SLOT)).map(decode))
         .unwrap_or_default();
     let mut senders = Vec::with_capacity(listed.len());
     for name in listed {
-        let Read::Info(info) = read_info(&name)? else {
+        let Read::Info(info) = read_info(&name, LIST_LOCK_MS, true)? else {
             continue;
         };
         senders.push(Sender {
@@ -131,18 +139,20 @@ enum Read {
     Busy,
 }
 
-/// Reads the sender's `SharedTextureInfo` under its lock.
-fn read_info(name: &str) -> Result<Read, PlatformError> {
+/// Reads the sender's `SharedTextureInfo` under its lock, waiting `wait_ms` for it. When
+/// the sender holds it longer, that is [`Read::Busy`], or with `busy_reads` the info read
+/// without it (a picker's, which a torn read only shows wrong).
+fn read_info(name: &str, wait_ms: u32, busy_reads: bool) -> Result<Read, PlatformError> {
     // Opened and closed on each read, as Spout's receivers do: a mapping held open would
     // outlive the sender and keep its stale entry alive for every other receiver.
     let Some(mapping) = Mapping::open(name)? else {
         return Ok(Read::Gone);
     };
-    let lock = Lock::take(&format!("{name}_mutex"));
-    if matches!(lock, Lock::TimedOut) {
+    let lock = Lock::take(&format!("{name}_mutex"), wait_ms);
+    if matches!(lock, Lock::TimedOut) && !busy_reads {
         return Ok(Read::Busy);
     }
-    Ok(SenderInfo::read(mapping.bytes()).map_or(Read::Gone, Read::Info))
+    Ok(SenderInfo::read(&mapping.copy(INFO_HEAD)).map_or(Read::Gone, Read::Info))
 }
 
 /// A file mapping opened read-only and mapped whole.
@@ -191,20 +201,27 @@ impl Mapping {
         Ok(Some(mapping))
     }
 
-    /// The mapped bytes. Another process writes them: a read can be torn, so callers read
-    /// under the sender's lock, and every layout read from them is plain bytes.
-    fn bytes(&self) -> &[u8] {
-        // SAFETY: the view is `len` readable bytes (the region `VirtualQuery` reported,
-        // which a read-only view of the section spans), mapped until `self` drops. `u8`
-        // has no invalid values, so the other process writing them is sound to read.
-        unsafe { std::slice::from_raw_parts(self.view.Value.cast::<u8>(), self.len) }
+    /// A copy of the first `len` mapped bytes (fewer when the view is shorter). Another
+    /// process writes them, so they are never borrowed: each byte is read once, volatile,
+    /// into the copy, which the caller parses. Callers copy under the sender's lock where
+    /// they can; a copy taken while the sender writes is only torn data, never undefined
+    /// behaviour.
+    fn copy(&self, len: usize) -> Vec<u8> {
+        let base = self.view.Value.cast::<u8>().cast_const();
+        (0..len.min(self.len))
+            // SAFETY: `i < self.len`, and the view is `self.len` readable bytes (the
+            // region `VirtualQuery` reported, which a read-only view of the section
+            // spans), mapped until `self` drops. A volatile read of a `u8` makes no
+            // assumption about other writers, and every `u8` is valid.
+            .map(|i| unsafe { std::ptr::read_volatile(base.add(i)) })
+            .collect()
     }
 }
 
 impl Drop for Mapping {
     fn drop(&mut self) {
-        // SAFETY: unmapped exactly once, before the handle closes; no `bytes()` borrow
-        // outlives `self`.
+        // SAFETY: unmapped exactly once, before the handle closes; nothing borrows the
+        // view (`copy` returns owned bytes).
         unsafe {
             let _ = UnmapViewOfFile(self.view);
         }
@@ -239,7 +256,8 @@ enum Lock {
 }
 
 impl Lock {
-    fn take(name: &str) -> Self {
+    /// Takes the mutex `name`, waiting up to `wait_ms` for it.
+    fn take(name: &str, wait_ms: u32) -> Self {
         // SAFETY: plain call; the name is a valid wide string for its duration.
         let Ok(handle) =
             (unsafe { OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, &HSTRING::from(name)) })
@@ -247,7 +265,7 @@ impl Lock {
             return Self::Absent;
         };
         let handle = Handle(handle);
-        if waited(&handle, LOCK_MS) {
+        if waited(&handle, wait_ms) {
             Self::Held(handle)
         } else {
             Self::TimedOut
@@ -308,7 +326,7 @@ impl SpoutStream {
         gpu: &CaptureGpu,
         premultiplied: bool,
     ) -> Result<Self, PlatformError> {
-        if matches!(read_info(name)?, Read::Gone) {
+        if matches!(read_info(name, LOCK_MS, true)?, Read::Gone) {
             return Err(PlatformError::NotFound {
                 kind: "Spout sender",
                 id: name.to_owned(),
@@ -333,6 +351,7 @@ impl SpoutStream {
             ring: None,
             srgb: !premultiplied,
             failing_since: None,
+            counting: false,
         };
         let on_thread = Arc::clone(&shared);
         let thread = std::thread::Builder::new()
@@ -421,6 +440,8 @@ struct Receiver {
     srgb: bool,
     /// When the texture first failed to open, while it keeps failing.
     failing_since: Option<Instant>,
+    /// Whether the last frame check used a moving frame counter, so polls can be short.
+    counting: bool,
 }
 
 impl Receiver {
@@ -430,7 +451,9 @@ impl Receiver {
                 let _ = self.shared.failure.set(e);
                 return;
             }
-            let interval = if self.count.is_some() {
+            // A counter that reads 0 (not counting yet) copies every poll, so it polls
+            // as a sender without one does.
+            let interval = if self.counting {
                 POLL_COUNTED
             } else {
                 POLL_UNCOUNTED
@@ -441,7 +464,7 @@ impl Receiver {
 
     /// One poll: reads the sender's info, opens a new texture, and copies a new frame.
     fn poll(&mut self) -> Result<(), PlatformError> {
-        let info = match read_info(&self.name)? {
+        let info = match read_info(&self.name, LOCK_MS, false)? {
             Read::Info(info) => info,
             Read::Busy => return Ok(()),
             Read::Gone => {
@@ -480,9 +503,12 @@ impl Receiver {
                 }
             }
         }
-        let Some(count) = self.new_frame() else {
-            return Ok(());
+        let count = match self.new_frame() {
+            Fresh::Stale => return Ok(()),
+            Fresh::Counted(count) => Some(count),
+            Fresh::Uncounted => None,
         };
+        self.counting = count.is_some();
         let Some(opened) = &self.texture else {
             return Ok(());
         };
@@ -566,33 +592,39 @@ impl Receiver {
         })
     }
 
-    /// Whether the sender has a frame not copied yet: `Some` with its count (`None`
-    /// without a frame counter, which is always a new frame), `None` when it hasn't.
-    #[expect(
-        clippy::option_option,
-        reason = "no new frame, or a new frame with or without its count"
-    )]
-    fn new_frame(&self) -> Option<Option<i32>> {
+    /// Whether the sender has a frame not copied yet.
+    fn new_frame(&self) -> Fresh {
         let Some((semaphore, last)) = &self.count else {
-            return Some(None);
+            return Fresh::Uncounted;
         };
         // Take one and give it back: the count before the give is the sender's.
         if !waited(semaphore, 0) {
-            return Some(None);
+            return Fresh::Uncounted;
         }
         let mut count = 0i32;
         // SAFETY: plain call on a live semaphore handle; `count` is a valid out-pointer.
         if unsafe { ReleaseSemaphore(semaphore.0, 1, Some(&mut count)) }.is_err() {
-            return Some(None);
+            return Fresh::Uncounted;
         }
         // A count of 0 is a sender that doesn't count, or hasn't sent its first counted
         // frame (the semaphore starts at 1, and taking one reads one less): copied on
         // every poll, as Spout's own receivers do.
-        if count != 0 && count == *last {
-            return None;
+        match count {
+            0 => Fresh::Uncounted,
+            c if c == *last => Fresh::Stale,
+            c => Fresh::Counted(c),
         }
-        Some(Some(count))
     }
+}
+
+/// What a poll's frame check found.
+enum Fresh {
+    /// The frame counter hasn't moved since the last copy.
+    Stale,
+    /// A new frame, at this count.
+    Counted(i32),
+    /// No usable counter (none, not counting yet, or it failed): every poll is a new frame.
+    Uncounted,
 }
 
 // SAFETY: the D3D11 device is the context's, created multithread-protected; the texture

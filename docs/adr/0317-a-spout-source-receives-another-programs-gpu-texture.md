@@ -51,9 +51,11 @@ through Microsoft's `windows` crate: file mappings, mutexes, semaphores and
    `Unorm` rather than `UnormSrgb`, the format render's premultiplied import samples.
 3. **A hand-written receiver, no Spout library.** `jstream-platform-windows` reads the
    sender list and each sender's info block from Spout's documented layouts, opening each
-   block read-only and closing it again after each read. A block held open would outlive
+   block read-only, copying its bytes out (another process writes them, so they are never
+   borrowed) and closing it again after each read. A block held open would outlive
    its sender and keep the sender's stale entry alive for every other receiver. It uses
-   the same names and lock waits as Spout's own receivers (67 ms). No C or C++ is built,
+   the same names and lock waits as Spout's own receivers (67 ms), except that listing the
+   senders for `capture.targets` waits 5 ms for a lock and then reads without it. No C or C++ is built,
    so R-DEP-002 and lint-deps are unchanged. The only manifest change is the `windows`
    crate's `Win32_Globalization` feature, which decodes a sender's ANSI name.
 4. **The GPU path only, with no CPU copy.** `WgcCapture` dispatches a Spout target to the
