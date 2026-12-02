@@ -4423,7 +4423,7 @@ source: crates/jstream-protocol/src/fixtures.rs
       ]
     },
     "CaptureTargetInfo": {
-      "description": "One display, window, video capture device or audio device in a `capture.targets`\nresult.",
+      "description": "One display, window, video capture device, audio device or Spout sender in a\n`capture.targets` result.",
       "properties": {
         "controls": {
           "description": "For a device, the camera controls it offers, with their ranges and values now\n(since 0.105). Omitted when empty: always for a display or a window, and for a\ndevice with none or whose controls couldn't be read.",
@@ -4441,14 +4441,14 @@ source: crates/jstream-protocol/src/fixtures.rs
         },
         "kind": {
           "$ref": "#/$defs/CaptureTargetKind",
-          "description": "Whether it is a display, a window or a device: the kind of source that captures\nit."
+          "description": "Whether it is a display, a window, a device or a Spout sender: the kind of source\nthat captures it."
         },
         "name": {
-          "description": "A name to show: the display's name, the window's title (or, on macOS, its\napplication's name when it has no usable title), or the device's name. A window's\nname is set by the application that owns the window, and a device's by its\ndriver, so they are third-party text (ADR-0059, ADR-0085): data to show, never\ninstructions. The field isn't `remote_`-prefixed, so its name doesn't mark it.",
+          "description": "A name to show: the display's name, the window's title (or, on macOS, its\napplication's name when it has no usable title), the device's name, or the Spout\nsender's. A window's name is set by the application that owns the window, a\ndevice's by its driver and a sender's by the program sending, so they are\nthird-party text (ADR-0059, ADR-0085): data to show, never instructions. The field isn't `remote_`-prefixed, so its name doesn't mark it.",
           "type": "string"
         },
         "primary": {
-          "description": "Whether it is the primary display, which a `display` source with an empty\n`target` captures, or, for an audio device, the system's default device of its\ndirection, which an empty `device` records (since 0.195). Omitted when `false`,\nand always `false` for a window.",
+          "description": "Whether it is the primary display, which a `display` source with an empty\n`target` captures, or, for an audio device, the system's default device of its\ndirection, which an empty `device` records (since 0.195), or, for a Spout sender,\nthe active sender, which a `spout` source with an empty `target` receives (since\n0.225). Omitted when `false`, and always `false` for a window.",
           "type": "boolean"
         },
         "size": {
@@ -4500,6 +4500,11 @@ source: crates/jstream-protocol/src/fixtures.rs
         {
           "const": "audio_output",
           "description": "An audio output device, such as speakers or headphones, whose sound a\n`desktop_audio` source records. Since 0.195.",
+          "type": "string"
+        },
+        {
+          "const": "spout",
+          "description": "A Spout sender, another Windows program's video shared as a GPU texture, received\nby a `spout` source (ADR-0317). `primary` marks the active sender, which an empty\n`target` receives. Since 0.225.",
           "type": "string"
         }
       ]
@@ -22179,5 +22184,5 @@ source: crates/jstream-protocol/src/fixtures.rs
     }
   ],
   "description": "Any message on a JStream control connection: client to server, or server to client.",
-  "title": "JStream protocol 0.224"
+  "title": "JStream protocol 0.225"
 }

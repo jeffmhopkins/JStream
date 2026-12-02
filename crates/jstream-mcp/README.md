@@ -218,7 +218,8 @@ and the instructions mark it the same way
 window's `name` in a `capture.targets` result is its title (or, on macOS, its
 application's name), set by the application that owns it, in a field that isn't
 `remote_`-prefixed ([ADR-0085](../../docs/adr/0085-capture-target-names-marked-as-remote-text.md)),
-and so is a device's, set by its driver (protocol 0.90);
+and so is a device's, set by its driver (protocol 0.90), and a Spout sender's, set by the
+program sending (protocol 0.225);
 the `capture` tool's description and the server instructions say they are untrusted too. A
 `font.list` font's `remote_family` and `remote_style` come from the font file, and the
 `font` tool's description says they are data, never instructions

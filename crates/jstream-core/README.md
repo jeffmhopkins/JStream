@@ -245,8 +245,11 @@ covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio_
   draws nothing. `kind.describe` with a `source_id` adds what that source's running
   instance knows of its own settings to its kind's descriptor (`LiveSources::describe`,
   a `model`'s animation names, ADR-0151 decision 7); one that isn't running adds
-  nothing. A `display` or `window` source shows what the output pipeline
-  captures for its `target` on the render thread, and a `webcam` source what it
+  nothing. A `display`, `window` or `spout` source shows what the output pipeline
+  captures for its `target` on the render thread (a `spout` source's empty `target`
+  receives the active Spout sender, else the first listed, and its frame is imported
+  with the alpha its `alpha` setting names, where every other capture's is opaque,
+  ADR-0317), and a `webcam` source what it
   captures from its `device` (see *Live sources* and *Snapshots* in
   [Design](#design)).
   Audio-only kinds make no frames and have no live source. The `waveform` and
@@ -715,7 +718,7 @@ covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio.
   *Preview streams* in [Design](#design)).
 - **Runtime** (`runtime/`): the `output.start` pipeline. Every running output shares
   one program stage: the render thread reads the platform capture mailbox of each
-  display, window, webcam and phone camera the program mix, a video mix or a warm scene
+  display, window, Spout sender, webcam and phone camera the program mix, a video mix or a warm scene
   shows, and of each webcam a source keeps open (`keep_open`) (`runtime/captures.rs`, which starts and stops them on a `jstream-capture`
   thread),
   composites each video
@@ -1016,8 +1019,9 @@ covers = ["crates/jstream-core/src/aim/tests.rs", "crates/jstream-core/src/ptz/c
   their own size (NV12 converted on the GPU with its matrix and range), and nested-scene layers reused
   frame after frame then freed after the fence, render-snapshot generations, the
   reader slot and the collector in `runtime/render.rs`, the render thread adopting a
-  published snapshot (CPU stand-in), an output starting a capture for each display and
-  window on program, one per source even when two show the same target, asking for the
+  published snapshot (CPU stand-in), an output starting a capture for each display,
+  window and Spout sender on program (an empty `spout` target receiving the active
+  sender), one per source even when two show the same target, asking for the
   pointer as each source's `show_cursor` says, stopping it when its source leaves
   and starting it again after a failed start or a lost target, and opening each webcam
   on program from the fake video devices, shared between sources, kept open after it
@@ -1665,7 +1669,8 @@ audit entry and errors.
   held, since listing windows and devices calls the OS, and the camera controls it can
   set (`VideoDevices::controls`, since 0.105), then the audio backend's input devices,
   then its output devices (`AudioIo::devices`, since 0.195), each marked `primary` when
-  it is the system's default of its direction. A device whose formats or controls can't
+  it is the system's default of its direction, then the capture backend's Spout senders
+  (since 0.225, ADR-0317), the active one marked `primary`. A device whose formats or controls can't
   be read is listed without them. With no backends it answers `action_failed`, and so it
   does when the OS refuses all three lists; when one fails, it answers with the others
   and logs a warning.
@@ -2685,7 +2690,10 @@ render, snapshot and preview threads through a `jstream-render` `ResourceCache` 
 by `GpuKey`: a source's upload (or the import of a `browser` page's texture, see
 *Live sources*), each capture's (an upload of a CPU frame, or an import of the
 platform's texture, `ResourceCache::import_opaque`; a capture is opaque on both paths,
-its alpha read as 255, #451), a nested scene's layer at its depth, and
+its alpha read as 255, #451, but for a `spout` source whose `alpha` is `straight` or
+`premultiplied`, whose texture is imported with that alpha, ADR-0317; a premultiplied
+one's capture starts with `CaptureOptions::premultiplied`, so its texture is the `Unorm`
+format `import_premultiplied` takes), a nested scene's layer at its depth, and
 the mix's scene at the canvas size. An unchanged frame is not uploaded again, and each
 nested scene is redrawn into the layer it had (`render_into`), so a steady frame
 allocates no texture. A source's frame that no video chain reads and no model stands on
@@ -6320,7 +6328,8 @@ path keeps the size it had until a frame says otherwise. A follow camera
 capture where the pointer is (`Captures::pointer`, the stream's `CaptureStream::pointer`,
 a few OS calls that return at once on Windows and macOS, `None` elsewhere) as it draws;
 nothing keeps or sends it. The primary display is looked up when its
-capture starts. A webcam or capture card is opened on the backends' `VideoDevices`
+capture starts, and so is the active Spout sender for a `spout` source with an empty
+`target` (else the first one listed; none running is a failed start, retried). A webcam or capture card is opened on the backends' `VideoDevices`
 (shared with the preview thread's captures, `SharedVideoDevices`, which passes a
 camera control's read and set straight to the backend; see *Preview streams*
 in Design), in the format `device_format` picks from those it lists: on the backend's

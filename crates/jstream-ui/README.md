@@ -876,8 +876,9 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   descriptions (Display capture's says "A whole monitor or screen.", naming no one
   platform's API; the engine's 3D `model`, beyond the prototype, under Media and web
   with a cube icon, its `model_texture` after it with the image icon (ADR-0300), and
-  its `light` and `reflection_probe` after that with the sparkle icon, placed at 64 × 64; Phone camera, `remote_camera`, under Capture after the video
-  capture device, with a phone icon, placed at 1280 × 720),
+  its `light` and `reflection_probe` after that with the sparkle icon, placed at 64 × 64; Spout input, `spout`, under Capture after the video capture
+  device, with the spout icon, placed at 1920 × 1080 (ADR-0317); Phone camera,
+  `remote_camera`, under Capture after it, with a phone icon, placed at 1280 × 720),
   plus the kinds of placed sources it didn't report, which can be
   placed again but not created, and Scene. A search box above the list narrows it by
   name, description or group (`type_matches`, tested natively), keeping the pick while
@@ -1065,19 +1066,19 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   for a `waveform`'s or `spectrum`'s `audio` is the program mix; a source reference
   restricted to audio, such as their `audio_source`, offers only the sources that
   report audio settings, less `scene` sources, as the engine accepts no other), or capture
-  target list per parameter type. A `capture_target` (a `display` or `window` source's
-  `target`, a `webcam`'s `device`, or an `audio_input`'s or `desktop_audio`'s `device`)
-  lists the targets of its kind that `capture.targets` reports, each by name and size,
-  after "Primary display", "First device listed", "System default input", "System
-  default output" or "None" for the empty value; the audio device that is the system's
+  target list per parameter type. A `capture_target` (a `display`, `window` or `spout`
+  source's `target`, a `webcam`'s `device`, or an `audio_input`'s or `desktop_audio`'s
+  `device`) lists the targets of its kind that `capture.targets` reports, each by name
+  and size, after "Primary display", "First device listed", "System default input",
+  "System default output", "Active sender" or "None" for the empty value; the audio device that is the system's
   default now is marked "default now". A target the source names that isn't
   listed as is but, for a window, has a listed window's key (the part after `;`, which
   finds a window again once it is opened again), else the same part before it (the same
   window, its title changed), else the same key but for its last field, with the others
   known (the same program and class under another title, which the engine takes when no
   window has the old one), shows as that target. Any other one not listed now (a closed window,
-  an unplugged device) shows as "Window not open (<ID>)" or "Device not connected
-  (<ID>)". It asks again each time the field gets focus, so a
+  an unplugged device, a Spout sender that stopped) shows as "Window not open (<ID>)",
+  "Device not connected (<ID>)" or "Sender not running (<ID>)". It asks again each time the field gets focus, so a
   window opened since shows up; until the first list arrives, or while the engine can't
   list targets, it is the ID as text, and a failed refresh keeps the last list. The
   capture fields of one form share one answer. A `capture_format` (a `webcam`'s
@@ -1461,12 +1462,13 @@ depends_on = ["docs/adr/0045-leptos-web-ui.md", "crates/jstream-control/README.m
   field blurs it before pressing OK, so the field's `change` reaches the draft first.
   A double click on
   an item and Properties… in the item menus open it for the item's source; a nested
-  scene's item opens the scene's Properties dialog instead. A display, window or webcam
-  source shows a live picture above the name (`device_preview.rs`, DL-02): a
+  scene's item opens the scene's Properties dialog instead. A display, window, webcam or
+  Spout source shows a live picture above the name (`device_preview.rs`, DL-02): a
   `preview.subscribe` stream of the draft source (`source`, 0.49, small at 15 fps) on a
   channel from the canvas's taps (`canvas/taps.rs`, numbered from 2³¹ so none is the
   canvas's), drawn by the canvas's `Screen`. It follows the settings the capture reads
-  (a webcam's `device`, a display's or window's `target` and `show_cursor`): a change
+  (a webcam's `device`, a display's or window's `target` and `show_cursor`, a Spout
+  source's `target` and `alpha`): a change
   closes the stream and opens the next on a new channel, and closing the dialog closes
   it. A window source with no window picked says to pick one; an engine that refuses or
   ends the stream shows why. A Phone camera source's dialog has Connect a phone above

@@ -387,5 +387,5 @@ finish: builds, runs and decisions go on side by side, and the order is what lan
 <!-- @section
 -->
 
-- Spout2 receiver source (Windows), when wanted; replay buffer.
+- Replay buffer.
 - Virtual microphone (needs a kernel-driver ADR), SRT/WHIP outputs, OBS scene-collection import.
