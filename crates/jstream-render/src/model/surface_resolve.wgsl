@@ -26,9 +26,9 @@ fn fs(@builtin(position) position: vec4<f32>) -> Resolved {
     let px = vec2<i32>(position.xy);
     let count = i32(textureNumSamples(normal_ms));
     var best = 0;
-    var nearest = textureLoad(normal_ms, px, 0).w;
+    var nearest = textureLoad(normal_ms, px, 0).z;
     for (var s = 1; s < count; s++) {
-        let w = textureLoad(normal_ms, px, s).w;
+        let w = textureLoad(normal_ms, px, s).z;
         if w > nearest {
             nearest = w;
             best = s;

@@ -4277,13 +4277,17 @@ fn a_models_surface_marks_where_a_reflection_may_be_replaced() {
         reflection: None,
         probe: None,
     };
-    let targets = [(); 3].map(|()| compositor.layer(WIDTH, HEIGHT).expect("a layer"));
+    let targets = std::array::from_fn::<_, 3, _>(|n| {
+        compositor
+            .surface_layer(WIDTH, HEIGHT, n)
+            .expect("a surface layer")
+    });
     let surface = [&targets[0], &targets[1], &targets[2]];
     compositor.clear_surface(surface).expect("it clears");
     compositor
         .draw_model_surface(&at(boxed(80.0, 50.0, 60.0), Lighting::Scene), surface)
         .expect("the surface draws");
-    let reflected = read_layer(compositor, &targets[2]);
+    let reflected = read_layer(compositor, &targets[0]);
     assert_eq!(
         reflected.pixel(80, 50).expect("inside")[3],
         255,
@@ -4294,10 +4298,12 @@ fn a_models_surface_marks_where_a_reflection_may_be_replaced() {
         0,
         "no model there"
     );
+    // Its normal, folded onto the octahedron (ADR-0311), is (0, 0) facing the viewer,
+    // with its 1 / w beside it.
     let normal = read_layer(compositor, &targets[0]);
     let centre = normal.pixel(80, 50).expect("inside");
     assert!(
-        centre[3] > 0 && centre[2] > 200,
+        centre[0] < 40 && centre[1] < 40 && centre[2] > 0,
         "faces the viewer: {centre:?}"
     );
 
@@ -4307,7 +4313,7 @@ fn a_models_surface_marks_where_a_reflection_may_be_replaced() {
     compositor
         .draw_model_surface(&at(front, Lighting::Studio), surface)
         .expect("the surface draws");
-    let reflected = read_layer(compositor, &targets[2]);
+    let reflected = read_layer(compositor, &targets[0]);
     assert_eq!(
         reflected.pixel(80, 50).expect("inside")[3],
         0,
@@ -4320,7 +4326,7 @@ fn a_models_surface_marks_where_a_reflection_may_be_replaced() {
     );
     // Cleared, nothing is marked.
     compositor.clear_surface(surface).expect("it clears");
-    let reflected = read_layer(compositor, &targets[2]);
+    let reflected = read_layer(compositor, &targets[0]);
     assert_eq!(reflected.pixel(80, 50).expect("inside")[3], 0, "cleared");
 }
 
@@ -4353,7 +4359,11 @@ fn a_surface_drawn_with_the_layer_merges_as_a_second_draw_would() {
         probe: None,
     };
     let make = |compositor: &mut Compositor| {
-        [(); 3].map(|()| compositor.layer(WIDTH, HEIGHT).expect("a layer"))
+        std::array::from_fn::<_, 3, _>(|n| {
+            compositor
+                .surface_layer(WIDTH, HEIGHT, n)
+                .expect("a surface layer")
+        })
     };
     let back = at(boxed(80.0, 50.0, 60.0), Lighting::Scene);
     let mut near = boxed(80.0, 50.0, 30.0);
@@ -4401,7 +4411,7 @@ fn a_surface_drawn_with_the_layer_merges_as_a_second_draw_would() {
             );
         }
     }
-    let reflected = read_layer(compositor, merged[2]);
+    let reflected = read_layer(compositor, merged[0]);
     assert_eq!(
         reflected.pixel(80, 50).expect("inside")[3],
         0,
@@ -4456,7 +4466,11 @@ fn a_surface_reads_the_live_texture_its_layer_shows() {
         probe: None,
     };
     let make = |compositor: &mut Compositor| {
-        [(); 3].map(|()| compositor.layer(WIDTH, HEIGHT).expect("a layer"))
+        std::array::from_fn::<_, 3, _>(|n| {
+            compositor
+                .surface_layer(WIDTH, HEIGHT, n)
+                .expect("a surface layer")
+        })
     };
     let alone = make(compositor);
     let alone = [&alone[0], &alone[1], &alone[2]];
@@ -4684,7 +4698,11 @@ fn a_multisampled_surface_matches_the_single_sampled_one_inside() {
     let mut drawn = Vec::new();
     for samples in [1, 4] {
         assert_eq!(compositor.set_model_antialiasing(samples), samples);
-        let beside = [(); 3].map(|()| compositor.layer(WIDTH, HEIGHT).expect("a layer"));
+        let beside = std::array::from_fn::<_, 3, _>(|n| {
+            compositor
+                .surface_layer(WIDTH, HEIGHT, n)
+                .expect("a surface layer")
+        });
         let colour = compositor.layer(WIDTH, HEIGHT).expect("a layer");
         compositor
             .draw_model_with_surface(&draw, &colour, [&beside[0], &beside[1], &beside[2]])
@@ -5245,7 +5263,11 @@ fn turning_model_options_off_frees_their_targets() {
         probe: None,
     };
     let layer = compositor.layer(WIDTH, HEIGHT).expect("a layer");
-    let beside = [(); 3].map(|()| compositor.layer(WIDTH, HEIGHT).expect("a layer"));
+    let beside = std::array::from_fn::<_, 3, _>(|n| {
+        compositor
+            .surface_layer(WIDTH, HEIGHT, n)
+            .expect("a surface layer")
+    });
     let surface = [&beside[0], &beside[1], &beside[2]];
     let tick = std::cell::Cell::new(0);
     let plain = |compositor: &mut Compositor| {
@@ -5550,7 +5572,11 @@ fn a_multisampled_shared_surface_matches_the_single_sampled_one_inside() {
         if compositor.set_model_antialiasing(samples) != samples {
             return;
         }
-        let beside = [(); 3].map(|()| compositor.layer(WIDTH, HEIGHT).expect("a layer"));
+        let beside = std::array::from_fn::<_, 3, _>(|n| {
+            compositor
+                .surface_layer(WIDTH, HEIGHT, n)
+                .expect("a surface layer")
+        });
         let colour = compositor.layer(WIDTH, HEIGHT).expect("a layer");
         compositor
             .draw_shared_models_over_with_surface(
@@ -6175,7 +6201,11 @@ fn a_batch_of_surface_draws_is_one_submit_and_draws_the_same() {
         probe: None,
     };
     let make = |compositor: &mut Compositor| {
-        [(); 3].map(|()| compositor.layer(WIDTH, HEIGHT).expect("a layer"))
+        std::array::from_fn::<_, 3, _>(|n| {
+            compositor
+                .surface_layer(WIDTH, HEIGHT, n)
+                .expect("a surface layer")
+        })
     };
     let back = at(boxed(80.0, 50.0, 60.0), Lighting::Scene);
     let mut near = boxed(80.0, 50.0, 30.0);
@@ -6243,7 +6273,7 @@ fn a_batch_of_surface_draws_is_one_submit_and_draws_the_same() {
             assert_eq!(a, b, "layer {n} at ({x}, {y}): one by one, then batched");
         }
     }
-    let reflected = read_layer(compositor, merged[2]);
+    let reflected = read_layer(compositor, merged[0]);
     assert_eq!(
         reflected.pixel(80, 50).expect("inside")[3],
         0,
@@ -6254,7 +6284,7 @@ fn a_batch_of_surface_draws_is_one_submit_and_draws_the_same() {
         255,
         "the merged one is there"
     );
-    let only = read_layer(compositor, batched[2]);
+    let only = read_layer(compositor, batched[0]);
     assert_eq!(only.pixel(80, 50).expect("inside")[3], 0, "the nearer wins");
 }
 
@@ -6611,6 +6641,78 @@ fn a_shared_pass_drawn_onto_its_sky_matches_the_sky_composited_first() {
                 );
             }
         }
+    }
+}
+
+/// #1989 with ADR-0311: a shared pass drawn onto a packed sky with a surface buffer
+/// draws at one sample and at four (its sky fill names the surface layers' own
+/// formats), and the surface holds the models where they are and nothing where only
+/// the sky shows.
+#[test]
+fn a_shared_pass_onto_a_packed_sky_writes_its_surface_buffer() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let camera = SceneCamera::framing(canvas());
+    let cube = compositor.upload_model(&coloured_cube()).expect("uploads");
+    let sky = compositor.packed_layer(WIDTH, HEIGHT).expect("a layer");
+    let draw = crate::SkyDraw {
+        environment: crate::Environment {
+            sky: Color::rgb(0.2, 0.4, 0.9),
+            horizon: Color::rgb(0.8, 0.8, 0.9),
+            ground: Color::rgb(0.3, 0.3, 0.3),
+            intensity: 1.0,
+            turn_deg: 0.0,
+            tilt_deg: 0.0,
+            roll_deg: 0.0,
+            image: None,
+        },
+        camera,
+        stars: 0.0,
+        star_brightness: 1.0,
+        opacity: 1.0,
+        deep: crate::DeepSky::NONE,
+        warp: 0.0,
+        travel: 0.0,
+        dropping: 0.0,
+        pictures: [None; crate::MAX_SKY_PICTURES],
+    };
+    compositor.draw_sky(&draw, &sky).expect("the sky draws");
+    let lights = [ambient(1.0)];
+    let shared = turned_pair(&cube, camera).map(|mut model| {
+        model.draw.lighting = Lighting::Scene;
+        model.draw.lights = Some(&lights[..]);
+        model.reflects = true;
+        model
+    });
+    for samples in [1, 4] {
+        if compositor.set_model_antialiasing(samples) != samples {
+            continue;
+        }
+        let targets = std::array::from_fn::<_, 3, _>(|n| {
+            compositor
+                .surface_layer(WIDTH, HEIGHT, n)
+                .expect("a surface layer")
+        });
+        let surface = [&targets[0], &targets[1], &targets[2]];
+        compositor.clear_surface(surface).expect("it clears");
+        let within = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+        compositor
+            .draw_shared_models_under_sky(&within, &shared, Some(surface), &[&sky])
+            .expect("the models draw onto their sky");
+        // The BRDF layer's alpha is the roughness: written where a model is, 0 where
+        // only the sky shows.
+        let brdf = read_layer(compositor, &targets[1]);
+        let written = |x, y| brdf.pixel(x, y).expect("inside")[3] > 0;
+        assert!(
+            written(40, 50) && written(120, 50),
+            "the models write their surface at {samples} samples"
+        );
+        assert!(
+            !written(2, 2),
+            "the sky leaves the surface empty at {samples} samples"
+        );
     }
 }
 

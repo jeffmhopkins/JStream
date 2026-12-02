@@ -38,14 +38,14 @@ fn fs(in: VsOut) -> Merged {
     let size = vec2<i32>(textureDimensions(normal_layer));
     let texel = clamp(vec2<i32>(in.uv * vec2<f32>(size)), vec2<i32>(0), size - vec2<i32>(1));
     let normal = textureLoad(normal_layer, texel, 0);
-    if normal.w <= 0.0 {
+    if normal.z <= 0.0 {
         discard;
     }
     var out: Merged;
     out.normal = normal;
     out.brdf = textureLoad(brdf_layer, texel, 0);
     out.reflected = textureLoad(reflected_layer, texel, 0);
-    out.depth = normal.w / (1.0 + normal.w);
+    out.depth = normal.z / (1.0 + normal.z);
     return out;
 }
 
@@ -58,8 +58,8 @@ fn fs_depth(in: VsOut) -> @builtin(frag_depth) f32 {
     let size = vec2<i32>(textureDimensions(normal_layer));
     let texel = clamp(vec2<i32>(in.uv * vec2<f32>(size)), vec2<i32>(0), size - vec2<i32>(1));
     let normal = textureLoad(normal_layer, texel, 0);
-    if normal.w <= 0.0 {
+    if normal.z <= 0.0 {
         discard;
     }
-    return normal.w / (1.0 + normal.w);
+    return normal.z / (1.0 + normal.z);
 }

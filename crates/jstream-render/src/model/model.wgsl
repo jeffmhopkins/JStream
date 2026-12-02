@@ -984,9 +984,20 @@ fn fs_depth(in: VsOut) -> @location(0) vec4<f32> {
 
 // What a screen-space reflection reads of the nearest opaque surface (ADR-0170 decision
 // 4), where `fs_depth` would write its view depth: the shading normal in the viewing
-// frame and 1 / w; the BRDF and the roughness; the environment's reflection as `fs`
-// added it and whether one found on screen may replace it. All zero where nothing
-// that may be replaced is: past the camera, or under half opaque.
+// frame folded into two values (`oct_encode`), 1 / w and whether a reflection found on
+// screen may replace the environment's; the BRDF and the roughness; the environment's
+// reflection as `fs` added it (ADR-0311). All zero where nothing that may be replaced
+// is: past the camera, or under half opaque.
+// A unit normal folded onto the octahedron and flattened into two values in -1..1
+// (ADR-0311), as the surface buffer's first layer holds it.
+fn oct_encode(n: vec3<f32>) -> vec2<f32> {
+    let m = n / (abs(n.x) + abs(n.y) + abs(n.z));
+    if m.z >= 0.0 {
+        return m.xy;
+    }
+    return (vec2<f32>(1.0) - abs(m.yx)) * select(vec2<f32>(-1.0), vec2<f32>(1.0), m.xy >= vec2<f32>(0.0));
+}
+
 struct Surface {
     normal: vec4<f32>,
     brdf: vec4<f32>,
@@ -1003,9 +1014,9 @@ fn surface_of(shaded: Shaded, in: VsOut) -> Surface {
         out.reflected = vec4<f32>(0.0);
         return out;
     }
-    out.normal = vec4<f32>(shaded.n, 1.0 / w);
+    out.normal = vec4<f32>(oct_encode(shaded.n), 1.0 / w, shaded.reflects);
     out.brdf = vec4<f32>(shaded.brdf, shaded.roughness);
-    out.reflected = vec4<f32>(shaded.reflected, shaded.reflects);
+    out.reflected = vec4<f32>(shaded.reflected, 1.0);
     return out;
 }
 
@@ -1049,13 +1060,13 @@ struct SurfaceOut {
 @fragment
 fn fs_surface(in: VsOut, @builtin(front_facing) front_facing: bool) -> SurfaceOut {
     let surface = surface_of(shade(in, front_facing, false), in);
-    if surface.normal.w <= 0.0 {
+    if surface.normal.z <= 0.0 {
         discard;
     }
     var out: SurfaceOut;
     out.normal = surface.normal;
     out.brdf = surface.brdf;
     out.reflected = surface.reflected;
-    out.depth = surface_depth(surface.normal.w);
+    out.depth = surface_depth(surface.normal.z);
     return out;
 }

@@ -10,7 +10,7 @@
 //! sample of each texel.
 
 use crate::gpu::Gpu;
-use crate::image::LAYER_FORMAT;
+use crate::image::{LAYER_FORMAT, surface_formats};
 
 use super::DEPTH_FORMAT;
 
@@ -79,6 +79,9 @@ struct Set {
     drawn: Drawn,
     used: u64,
     surface_used: u64,
+    /// The bytes a texel of each sample of its surface buffer's three takes, in their
+    /// formats on this device ([`surface_formats`]).
+    surface_texel: u64,
 }
 
 impl Targets {
@@ -125,6 +128,10 @@ impl Targets {
                         drawn,
                         used: now,
                         surface_used: now,
+                        surface_texel: surface_formats(gpu)
+                            .iter()
+                            .map(|&format| super::texel_bytes(format))
+                            .sum(),
                     },
                 );
             }
@@ -134,13 +141,13 @@ impl Targets {
         if let Some(resolve) = surface {
             set.surface_used = now;
             if set.drawn.surface.is_none() {
-                let views = std::array::from_fn(|_| {
+                let views = std::array::from_fn(|n| {
                     target(
                         gpu,
                         "jstream-render-model-msaa-surface",
                         size,
                         samples,
-                        LAYER_FORMAT,
+                        surface_formats(gpu)[n],
                     )
                 });
                 let bind = resolve.bind(gpu, &views);
@@ -184,9 +191,15 @@ impl Targets {
             .iter()
             .map(|set| {
                 let texels = u64::from(set.size.0) * u64::from(set.size.1) * u64::from(set.samples);
-                let layers = if set.drawn.surface.is_some() { 4 } else { 1 };
+                let surface = if set.drawn.surface.is_some() {
+                    set.surface_texel
+                } else {
+                    0
+                };
                 texels
-                    * (layers * super::texel_bytes(LAYER_FORMAT) + super::texel_bytes(DEPTH_FORMAT))
+                    * (super::texel_bytes(LAYER_FORMAT)
+                        + surface
+                        + super::texel_bytes(DEPTH_FORMAT))
             })
             .sum()
     }
@@ -252,10 +265,12 @@ impl SurfaceResolve {
             label: Some("jstream-render-model-surface-resolve"),
             source: wgpu::ShaderSource::Wgsl(SOURCE.into()),
         });
-        let plain = Some(wgpu::ColorTargetState {
-            format: LAYER_FORMAT,
-            blend: None,
-            write_mask: wgpu::ColorWrites::ALL,
+        let plain = surface_formats(gpu).map(|format| {
+            Some(wgpu::ColorTargetState {
+                format,
+                blend: None,
+                write_mask: wgpu::ColorWrites::ALL,
+            })
         });
         let desc = wgpu::RenderPipelineDescriptor {
             label: Some("jstream-render-model-surface-resolve"),
@@ -273,7 +288,7 @@ impl SurfaceResolve {
                 module: &shader,
                 entry_point: Some("fs"),
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
-                targets: &[plain.clone(), plain.clone(), plain],
+                targets: &plain,
             }),
             multiview_mask: None,
             cache: None,
