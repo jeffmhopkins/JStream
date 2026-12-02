@@ -47,7 +47,9 @@ struct Light {
 // material as authored. A shared scene pass multiplies it here, because the
 // model is not composited as its own layer afterwards. y is 1 for a model in a shared
 // pass that writes a surface buffer without reflecting its scene: where it is nearest,
-// the buffer holds no surface, as if it had been cleared there.
+// the buffer holds no surface, as if it had been cleared there. z is which see-through
+// fragments a depth draw keeps (`fs_depth`); a shadow map's passes its caster's opacity,
+// held to 1, in x.
 struct ItemFade {
     opacity: vec4<f32>,
 }
@@ -1030,7 +1032,10 @@ fn fs_velocity(in: VsOut) -> @location(0) vec4<f32> {
 // half. The pipeline keeps the larger value, so the nearest thing wins. Only a model seen
 // with perspective (a camera) is drawn here. A model's own layer keeps this limit
 // (ADR-0263 decision 1): its depth is what cards behind faint glass are tested against.
-// Drawn for a shadow map (`item.opacity.z`), a blended fragment is hashed instead.
+// `item.opacity.z` says otherwise (`DepthAlpha`): 1, a shadow map's, keeps a fragment
+// where its alpha times the caster's opacity (`item.opacity.x`) is above the texel's
+// noise (ADR-0303 decision 4, ADR-0315 decision 1); 2, a floor mirror's, keeps every
+// fragment that shows (ADR-0315 decision 2).
 @fragment
 fn fs_depth(in: VsOut) -> @location(0) vec4<f32> {
     if below_floor(in.seen) {
@@ -1042,23 +1047,30 @@ fn fs_depth(in: VsOut) -> @location(0) vec4<f32> {
     var alpha = 1.0;
     if mode > 0.5 {
         let base = material.base * textureSample(base_tex, tex_sampler, base_uv(in.uv)) * in.color;
-        if mode > 1.5 && frame.item.opacity.z > 0.5 {
-            // A shadow map's blended caster (ADR-0303 decision 4): kept where its alpha is
-            // above the texel's noise, so the map's filter shades about that fraction.
-            alpha = select(0.0, 1.0, base.a > pixel_noise(in.clip.xy));
-        } else if mode > 1.5 {
+        if mode > 1.5 {
             alpha = base.a;
         } else if base.a < material.flags.y {
             alpha = 0.0;
         }
     }
+    let keep = frame.item.opacity.z;
+    var kept = alpha >= 0.5;
+    if keep > 1.5 {
+        kept = alpha >= SEEN_ALPHA;
+    } else if keep > 0.5 {
+        kept = alpha * frame.item.opacity.x > pixel_noise(in.clip.xy);
+    }
     let p = frame.params.x;
     let w = (p - in.seen.z) / max(p, 1e-6);
-    if alpha < 0.5 || p <= 0.0 || w <= 0.0 {
+    if !kept || p <= 0.0 || w <= 0.0 {
         discard;
     }
     return vec4<f32>(1.0 / w, 0.0, 0.0, 1.0);
 }
+
+// The least alpha a floor mirror's view depth keeps (ADR-0315 decision 2): one step of an
+// 8-bit picture, so a texel too faint to show leaves the depth to what is behind it.
+const SEEN_ALPHA: f32 = 1.0 / 255.0;
 
 // What a screen-space reflection reads of the nearest opaque surface (ADR-0170 decision
 // 4), where `fs_depth` would write its view depth: the shading normal in the viewing
