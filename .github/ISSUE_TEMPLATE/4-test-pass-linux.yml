@@ -126,6 +126,17 @@ body:
     validations:
       required: true
   - type: dropdown
+    id: vcam
+    attributes:
+      label: Virtual camera
+      description: "Load v4l2loopback (the testing guide says how), start the virtual camera and pick it in a video-call app."
+      options:
+        - Worked
+        - Failed
+        - Could not try
+    validations:
+      required: true
+  - type: dropdown
     id: stop
     attributes:
       label: Graceful stop
