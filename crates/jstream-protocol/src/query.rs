@@ -1692,8 +1692,8 @@ pub struct SceneOptions {
     /// it is still placed at the canvas's size (or its `size`, since 0.223), so a
     /// resolution of another shape changes only how many texels each way stand for it. Its own and its
     /// source's video filters work in these pixels, as they do in any other source's.
-    /// A 3D scene and the program scene are drawn with the canvas's pixels whatever it
-    /// says. Omitted for none, the default: the scene is drawn with as many pixels as it
+    /// The program scene is drawn with the canvas's pixels whatever it says, and a 3D
+    /// scene with as many pixels in its box's shape (ADR-0316). Omitted for none, the default: the scene is drawn with as many pixels as it
     /// is shown with, up to the canvas's (ADR-0249), or with its `size`'s pixels when it
     /// has one. A keyframe scene is drawn as its parent, which decides it, so
     /// `scene.set_options` refuses it there.
@@ -1706,8 +1706,9 @@ pub struct SceneOptions {
     /// 4096 ([`SCENE_RESOLUTION_SIDES`]); it may be larger than the canvas. Its items are
     /// laid out on the canvas as before, and what lies outside the box is not shown where
     /// it is nested. It is drawn with this many pixels unless `resolution` says otherwise.
-    /// The program scene, a scene a projector or monitor shows by itself, and a 3D scene
-    /// are drawn over the whole canvas whatever it says. Omitted for none, the default:
+    /// A nested 3D scene's camera sees the same box (ADR-0316). The program scene and a
+    /// scene a projector or monitor shows by itself are drawn over the whole canvas
+    /// whatever it says. Omitted for none, the default:
     /// the whole canvas. A keyframe scene has its parent's, so `scene.set_options`
     /// refuses it there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
