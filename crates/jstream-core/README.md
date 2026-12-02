@@ -3217,7 +3217,13 @@ a layer's pose before its camera and the frame's drawn depth (`layer_pose`, by l
 time, canvas size, and its image's extent for a 3D group's child only), a scene's lights
 before a camera sees them (`scene_lights`; a billboard light still turns to face each
 view), an environment light's sky without its picture (`environment_at`), and which
-rigged models were posed on the GPU (`pose`). The scene pass, its models, its view depth,
+rigged models were posed on the GPU (`pose`), and how a driven item's modifiers change
+its model's materials (`model_drives`, by the item's drives and the time; an item with
+none skips the lookup). A model's live textures aren't kept: a later chain of the same
+composition may draw their pictures again. The vectors each draw of a scene's models
+gathers its drives, textures, probes and shared models into are kept on `Chains`
+(`frame::Scratch`), emptied rather than let go, so a frame doesn't allocate them again.
+The scene pass, its models, its view depth,
 its shadow maps, its floor mirror, its surface buffer and its probe faces read them in
 place of working them out again; each is worked out the first time it is asked for, so
 what draws first still draws first (`a_floor_mirrors_shared_models_in_one_pass` checks
