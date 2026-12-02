@@ -12,16 +12,16 @@ enforces them; this page names the control and where it lives.
 | Asset | Why it matters | Where it lives |
 |---|---|---|
 | Stream keys | Anyone holding one can broadcast as the user's channel | The OS credential store only ([R-SEC-001](RULES.md#R-SEC-001)): Windows Credential Manager, the macOS Keychain, the Secret Service on Linux, else a user-only plaintext file (see [Secrets](#secrets)) |
+| YouTube refresh token | Manages the user's channel | The OS credential store; access tokens stay in memory |
 | Control token | Full control of the engine, by design, including the use of every stream key | The daemon's token file; the desktop app's is in memory and new at each start, or with `--mcp` a user-only file in its data folder |
 | Paired device tokens | The control token's power | A digest in the devices file beside the token file; the device's own copy; a browser's in a cookie |
 | Program and preview video | The preview is what the user chose not to broadcast yet | Engine memory, the virtual camera's shared textures, `video.snapshot` |
 | Local files | Asset and recording paths reach the file system | Wherever the user, or a token holder, points them |
 | The machine itself | Native plugins, OS decoders and a browser engine run in or beside the engine | |
 
-No telemetry leaves the machine, and logs and crash reports stay local ([R-SEC-004](RULES.md#R-SEC-004)). The desktop
-app's update check is not telemetry: it reads GitHub's public releases list only when the user picks Help › Check for
-updates, or at launch when the user has turned that setting on (off by default). It sends no body, token or version,
-its user agent is the fixed word `JStream`, and it downloads nothing (`apps/jstream-desktop/src/updates.rs`).
+No telemetry leaves the machine; logs and crash reports stay local ([R-SEC-004](RULES.md#R-SEC-004)). The desktop
+app's update check reads GitHub's public releases list only when asked, or at launch if the user turned that on. It
+sends no body, token or version and downloads nothing (`apps/jstream-desktop/src/updates.rs`).
 
 <a id="attackers"></a>
 ## Who we defend against
@@ -53,8 +53,6 @@ its user agent is the fixed word `JStream`, and it downloads nothing (`apps/jstr
           LAN inputs (JTunnel, PTZ) ─────────┘   cast output ─► one Cast device (LAN)
 ```
 
-Each arrow into the engine crosses a boundary; the sections below take them in turn.
-
 <a id="server"></a>
 ## Control server
 
@@ -74,28 +72,30 @@ Each arrow into the engine crosses a boundary; the sections below take them in t
 - The token and devices files, logs and crash reports are created user-only (`0600`, or a protected Windows DACL set
   at creation). An existing token or devices file others can read is refused, never repaired.
 
-**Network access** is a second listener, off by default, turned on with the daemon's `--lan` or the desktop app's
-"Allow devices on my network". The app saves that switch only through its own window's command, never through the
-control API, so no agent, plugin or paired device can turn it on; turning it off closes the listener and ends its
-sessions at once. It is:
+**Network access** is a second listener, off by default, turned on with the daemon's `--lan` or a desktop setting the
+app saves only by its own window's command, never the control API, so no agent, plugin or paired device can turn it
+on. Turning it off closes it and ends its sessions at once. It is:
 - **TLS only** (rustls on the ring provider, TLS 1.3 and 1.2). Plain HTTP gets no answer.
 - **Self-signed and trusted by fingerprint**: an ECDSA P-256 key made on the host, kept user-only, never logged or
   renewed silently. The host shows its SHA-256 fingerprint beside the pairing code; a native client pins it after the
   person compares it, a browser keeps no pin.
 - **Device tokens only.** The control token and the host UI's token are refused there. `Host` must name the
-  certificate or the address the connection arrived on.
+  certificate or the arrival address, `Origin` (if sent) must be `https://` and that host, and extra origins don't
+  apply.
 - **Bounded on its own**: a separate connection pool, so the network can't use up the host UI's.
 - **Every interface by default**, on a fixed port, so also on public Wi-Fi or a VPN; `--lan-bind` picks one address.
   It is announced on mDNS unless turned off (see [Pairing](#pairing)).
 
-**PTZ.** Only the host's own configuration adds a camera or opens a controller endpoint, never the protocol, and only
-on LAN addresses. Anything but VISCA from those addresses is dropped; a controller can only drive its scene camera.
+**PTZ.** Only the host's own configuration adds a camera or opens a controller endpoint (bound to one LAN address with
+an allowlist), never the protocol. Anything not from a listed camera or allowed controller, or not VISCA, is dropped;
+a controller can only drive its scene camera.
 
 **Accepted:**
 - The token is full access with no tiers, and doesn't expire or rotate (delete the file and restart for a new one).
   There is no lockout: 256 bits can't be guessed, and a lockout would let any local process shut out real clients.
 - A browser given the control token at the `Basic` prompt holds it until closed. The macOS and Linux tester launchers
-  put it on the clipboard for two minutes, where any app the user runs can read it.
+  put it on the clipboard for two minutes (on Linux a clipboard manager may keep it longer), where any app the user
+  runs can read it.
 - A host on the LAN that spoofs an allowed PTZ controller's address can move that endpoint's scene camera.
 
 <a id="pairing"></a>
@@ -144,8 +144,8 @@ the camera or microphone; probing the LAN.
   and DNS rebinding. The Linux helper's end-to-end tests check it
   (`crates/jstream-browser/tests/linux_page/local_network.rs`).
 - Permission requests (camera, microphone, screen, prompts) are refused, except local network access the policy
-  already allows. The helper never focuses a page. The control server refuses a page's WebSocket upgrade by its
-  `Origin`, and no page is ever handed the control token.
+  already allows. The helper never focuses a page, though Chromium grants some permissions without asking (a gap). The
+  control server refuses a page's WebSocket upgrade by its `Origin`, and no page is ever handed the control token.
 - The engine learns only a load's error code and HTTP status from the helper, never page text.
 - The only scripts JStream runs in a page are its custom CSS and a kind's built-in script compiled into JStream, which
   no setting, call or page can set.
@@ -162,7 +162,6 @@ one way, and the helper drops every message a renderer sends. The Sources panel 
   folder the user owns, so code already running as the user can swap a binary in during the one `sudo` the tester
   approves. A root-owned install location, when Linux gets a package, removes it.
 
-
 <a id="files"></a>
 ## Files and decoders
 
@@ -176,7 +175,7 @@ root; a recording overwriting a file; a path that makes Windows contact a remote
   decoders are memory-safe Rust.
 - Recordings must be absolute, local paths that are not a DOS device name, are written to a new `.part` file, and are
   moved into place without ever replacing an existing file (`crates/jstream-outputs/src/record/recorder.rs`).
-- The collection file and the audit log are created user-only, and an existing audit log that others can read is
+- The collection file and the audit log are created user-only; on Windows an existing audit log others can read is
   refused.
 - Fuzz targets (`fuzz/`) cover the protocol, kind settings, collection loading, image and font decoding, AMF0, H.264,
   HEVC, AV1, AAC, the muxers, JTunnel and the cast channel. The scheduled `fuzz` workflow runs them nightly and files
@@ -184,7 +183,6 @@ root; a recording overwriting a file; a path that makes Windows contact a remote
 
 **Accepted:** a token holder may read any file the user can, as an image or font, and write recordings anywhere the
 user can. That follows from full access.
-
 
 <a id="plugins"></a>
 ## Plugins
@@ -206,8 +204,7 @@ disabled until a person re-enables it. No grant lets a plugin create or retarget
 **WGSL.** Validation doesn't bound run time. The engine survives a lost GPU device (outputs repeat their last frame
 meanwhile) and quarantines the effects blamed for it, by shader digest, until a person re-enables them. Where the GPU
 has timestamp queries, an effect over half the frame budget on the program stage is quarantined before a reset.
-**Accepted:** without timestamp queries, for a shader that hangs at once, and on the preview, only the loss guard
-holds.
+Without timestamp queries, for a shader that hangs at once, and on the preview, only the loss guard holds (a gap).
 
 <a id="mcp"></a>
 ## MCP agents
@@ -239,8 +236,8 @@ client.
 
 **Controls:**
 - Keys and refresh tokens live in the OS credential store. Where an app has no store, `set_key` fails rather than fall
-  back to a file (Linux's fallback below aside). Secret types print `***` and are zeroed on drop. The collection never
-  holds a key, and target URLs that could carry one (user info, query, fragment) are refused.
+  back to a file (Linux's fallback below aside). Secret types print `***` and are zeroed on drop. Target URLs whose
+  user info, query or fragment could carry a key are refused.
 - RTMPS and the YouTube API verify TLS with the OS roots; nothing turns it off. Server text has the key replaced.
 - A key is bound to its server: pointing an output at another scheme, host or port, or deleting it, removes its key
   first, and a start already past that check opens the target it checked. A retarget never sends the old key to the
@@ -250,13 +247,14 @@ client.
 - `secrets_are_redacted` and its siblings test that no key reaches a log, reply, event, audit line or crash report.
 
 **Accepted:**
+- A key pasted into the URL's path (`rtmp://host/app/<key>`) can't be told from an application name, so it is stored
+  in the collection as the URL.
 - Plain `rtmp://` to another machine sends the key in the clear, since some ingest servers offer nothing else. Each
   start logs a warning and `output.status` reports `cleartext`; loopback is exempt.
 - **Linux fallback.** Where no Secret Service is reachable, keys go to `~/.config/jstream/secrets`, **plaintext at
   rest**. It is written `0600` in a `0700` folder, refused if a symlink, another user's, or readable by others, and
   the daemon warns at startup while it holds a secret. Secrets move to the keyring, and the file is deleted, once one
   is reachable. A locked keyring fails the call; it never falls back.
-
 
 <a id="vcam"></a>
 ## Virtual camera
@@ -295,14 +293,14 @@ JStream announcing itself or sending somewhere it shouldn't.
   channels only once the person turns on "Use this sender's MIDI", off by default, and a held press is let go when
   that switch goes off or the sender goes quiet.
 - A sender's state (DAW JSON under keys) is bounded in key form, size, depth and count, lands in live data that
-  clients only read and plugins can't, and runs nothing. The person can turn it off per sender.
+  clients only read and plugins can't, and runs nothing. It is on once a sender is accepted, and can be turned off.
+- A second socket joins the mDNS group on UDP 5353 to hear senders, sends nothing, and reads a bounded amount.
 - Discovered senders are listed (names as remote text, bounded) and trusted with nothing. Nothing the socket receives
   reaches the protocol.
 
 **Accepted:** a host on the LAN that spoofs an accepted sender's address and port can inject audio, or notes into what
 its MIDI sources draw. An accepted sender learns the names bound to its params unless its state switch is off. A host
 on the LAN can list made-up senders, which a person accepts only by picking one.
-
 
 <a id="cast"></a>
 ## Cast output
@@ -319,7 +317,6 @@ media server reaching anything but the stream; a host answering for the device; 
 
 **Accepted:** the program crosses the LAN unencrypted while a cast is live, and the device isn't authenticated.
 
-
 <a id="gaps"></a>
 ## Known gaps
 
@@ -328,7 +325,9 @@ Each is a GitHub issue; the area names the section. Severity is this model's est
 | Issue | Area | Gap | Severity |
 |---|---|---|---|
 | [#2074](https://github.com/jeffmhopkins/JStream/issues/2074) | Files | Media files are parsed by native OS code inside the engine | Medium |
+| [#2107](https://github.com/jeffmhopkins/JStream/issues/2107) | Plugins | A WGSL shader can still reset the GPU where the GPU-time guard doesn't reach | Medium |
 | [#2082](https://github.com/jeffmhopkins/JStream/issues/2082) | Browser | An opaque frame made by a third-party frame in a local file page gets the page's access | Low |
+| [#2108](https://github.com/jeffmhopkins/JStream/issues/2108) | Browser | Permissions Chromium grants without a prompt bypass the helper's handler | Low |
 | [#2079](https://github.com/jeffmhopkins/JStream/issues/2079) | Browser | A granted page running alone in its renderer is unchecked | Low |
 | [#2080](https://github.com/jeffmhopkins/JStream/issues/2080) | Browser | Local Network Access for service workers and `ws://` is untested | Low |
 | [#2075](https://github.com/jeffmhopkins/JStream/issues/2075) | Secrets | No lasting UI warning for Linux's plaintext fallback | Low |
@@ -348,3 +347,4 @@ browser helper on Windows and macOS) are lines in the [Windows](https://github.c
 A change that adds a listener, a helper process, a file input, a plugin kind or a source of third-party text updates
 the matching section and files an issue for any gap it leaves ([R-DOC-004](RULES.md#R-DOC-004)). When a gap's issue
 closes, its row goes.
+
