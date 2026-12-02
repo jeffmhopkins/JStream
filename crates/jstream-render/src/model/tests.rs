@@ -7183,3 +7183,47 @@ fn cards_are_drawn_between_the_transparent_primitives() {
         "the glass alone is blue: {glass_only:?}"
     );
 }
+
+/// ADR-0303 decision 3: a faded item's copy of the scene depth is kept while faded items
+/// draw, counted with the model targets, and let go once no pass has drawn one for
+/// `IDLE_TICKS` ticks.
+#[test]
+fn a_faded_items_depth_copy_is_counted_and_let_go_once_idle() {
+    let Some(mut opened) = open() else {
+        return;
+    };
+    let compositor = &mut opened.compositor;
+    let camera = SceneCamera::framing(canvas());
+    let cube = compositor.upload_model(&coloured_cube()).expect("uploads");
+    let layer = compositor.layer(WIDTH, HEIGHT).expect("a layer");
+    let whole = turned_pair(&cube, camera);
+    let mut faded = turned_pair(&cube, camera);
+    faded[0].opacity = 0.5;
+    assert_eq!(compositor.set_model_antialiasing(1), 1);
+    compositor
+        .draw_shared_models_over(&layer, &whole)
+        .expect("the models draw");
+    compositor.end_tick();
+    let baseline = compositor.held_for_models().0;
+    compositor
+        .draw_shared_models_over(&layer, &faded)
+        .expect("the models draw");
+    compositor.end_tick();
+    assert_eq!(
+        compositor.held_for_models().0,
+        baseline + u64::from(WIDTH) * u64::from(HEIGHT) * 4,
+        "the depth copy is counted while faded items draw"
+    );
+    // Only whole models from now on: the copy goes once idle.
+    for _ in 0..=IDLE_TICKS {
+        compositor
+            .draw_shared_models_over(&layer, &whole)
+            .expect("the models draw");
+        compositor.end_tick();
+    }
+    assert_eq!(
+        compositor.held_for_models().0,
+        baseline,
+        "the depth copy is let go once idle"
+    );
+}

@@ -4601,8 +4601,6 @@ impl std::fmt::Debug for Compositor {
     }
 }
 
-/// `camera` seen on `scene`'s canvas, or [`RenderError::Invalid`] for a camera the
-/// collection would refuse.
 /// The shared pass's steps for `order`, transparent primitives and faded items far to
 /// near (`usize::MAX` in `prims` marks a faded item, drawn with `faded_prims` of its
 /// model), in runs of one model's primitives.
@@ -4681,6 +4679,8 @@ fn card_order(scene: &Scene<'_>) -> Result<Option<CardOrder>, RenderError> {
     Ok(Some((keys, end)))
 }
 
+/// `camera` seen on `scene`'s canvas, or [`RenderError::Invalid`] for a camera the
+/// collection would refuse.
 fn view_of(
     camera: jstream_protocol::SceneCamera,
     scene: &Scene<'_>,

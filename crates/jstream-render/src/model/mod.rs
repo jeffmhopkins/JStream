@@ -1441,7 +1441,8 @@ pub(crate) struct ModelRuntime {
     depth_only: wgpu::RenderPipeline,
     /// The depth a faded item of a shared pass draws over, a copy of its scene depth
     /// (ADR-0303 decision 3): made again when that depth's size or samples change.
-    faded_depth: Option<wgpu::TextureView>,
+    /// With the tick it was last used, so [`Self::trim`] lets go of it once idle.
+    faded_depth: Option<(wgpu::TextureView, u64)>,
     /// [`Self::depth_only`] with a depth test of its own ([`DEPTH_TEST_FORMAT`]), which
     /// [`Self::draw_depths`] draws with.
     depth_tested: wgpu::RenderPipeline,
@@ -4777,7 +4778,8 @@ impl ModelRuntime {
     }
 
     /// Advances the tick what this keeps is stamped with to `now`, and lets go of the
-    /// depth buffers, multisampled targets, surface depth and frame bind group (with
+    /// depth buffers, multisampled targets, surface depth, faded items' depth copy and
+    /// frame bind group (with
     /// the shadow maps and pictures it holds) no draw has used for more than `idle`
     /// ticks: a pass turned off, a model removed or a size no longer drawn frees its
     /// memory within a bounded time rather than when something else pushes it out.
@@ -4794,6 +4796,13 @@ impl ModelRuntime {
             self.surface_depth = None;
         }
         if self
+            .faded_depth
+            .as_ref()
+            .is_some_and(|(_, used)| !fresh(*used))
+        {
+            self.faded_depth = None;
+        }
+        if self
             .shadow_bind
             .as_ref()
             .is_some_and(|(.., used)| !fresh(*used))
@@ -4804,7 +4813,8 @@ impl ModelRuntime {
         self.smoothing.trim(now, idle);
     }
 
-    /// The bytes of the depth buffers and multisampled targets kept, and whether a
+    /// The bytes of the depth buffers (a faded item's copy of the scene depth among
+    /// them) and multisampled targets kept, and whether a
     /// surface depth and a frame bind group are, for tests and the GPU memory log.
     pub(crate) fn held(&self) -> (u64, bool, bool) {
         let depth: u64 = self
@@ -4817,8 +4827,15 @@ impl ModelRuntime {
             .iter()
             .map(|(w, h, ..)| u64::from(*w) * u64::from(*h) * texel_bytes(DEPTH_TEST_FORMAT))
             .sum();
+        let faded: u64 = self.faded_depth.as_ref().map_or(0, |(view, _)| {
+            let kept = view.texture();
+            u64::from(kept.width())
+                * u64::from(kept.height())
+                * u64::from(kept.sample_count())
+                * texel_bytes(kept.format())
+        });
         (
-            depth + tested + self.msaa.held_bytes() + self.smoothing.held_bytes(),
+            depth + tested + faded + self.msaa.held_bytes() + self.smoothing.held_bytes(),
             self.surface_depth.is_some(),
             self.shadow_bind.is_some(),
         )
@@ -4861,12 +4878,13 @@ impl ModelRuntime {
     /// The depth a faded item of a shared pass draws over ([`SharedStep::Faded`]), of
     /// `scene`'s size, samples and format, which the pass copies `scene` into.
     fn faded_depth(&mut self, gpu: &Gpu, scene: &wgpu::Texture) -> wgpu::TextureView {
-        if let Some(view) = self.faded_depth.as_ref().filter(|view| {
+        if let Some((view, used)) = self.faded_depth.as_mut().filter(|(view, _)| {
             let kept = view.texture();
             kept.size() == scene.size()
                 && kept.sample_count() == scene.sample_count()
                 && kept.format() == scene.format()
         }) {
+            *used = self.now;
             return view.clone();
         }
         let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
@@ -4880,7 +4898,7 @@ impl ModelRuntime {
             view_formats: &[],
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        self.faded_depth = Some(view.clone());
+        self.faded_depth = Some((view.clone(), self.now));
         view
     }
 

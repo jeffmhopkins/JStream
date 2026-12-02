@@ -120,12 +120,13 @@ for blending and fixes the faults above where it can.
   sides. A tinted window casts a partial shadow. A card behind glass is seen through it.
 - **Harder:** a faded item costs a render pass, a copy of the scene depth and a prepass
   of its own, for as long as it is faded (at 1080p, 8 MB copied at one sample and 33 MB
-  at 4). A scene of N faded items has N more render passes than its opaque phases. A
+  at 4); the copy is kept while faded items draw and let go once none has for a while. A scene of N faded items has N more render passes than its opaque phases. A
   double-sided blended primitive is drawn twice. At one sample a cutout edge is dithered
   over one pixel, which shows without the temporal pass. A hashed shadow's edge is
   grainy where the filter's disc is small. Where cards are drawn between them, the
-  transparent steps are drawn at one sample after the pass is resolved and smoothed:
-  a glass edge over an opaque one is stepped, a card between two runs of them costs a
+  transparent steps are drawn at one sample after the pass is resolved and smoothed, so
+  neither the samples nor the post-process anti-aliasing (FXAA) reach them: a glass edge
+  over an opaque one is stepped, a card between two runs of them costs a
   render pass and a submit of its own, and under the temporal pass or depth of field a
   card still draws over glass in front of it.
 - **Unchanged:** the scene depth a card tests (a blended or faded fragment writes none),
