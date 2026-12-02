@@ -7212,17 +7212,23 @@ mod tests {
             ((6, 6), [187, 197, 235, 255]),
             ((8, 9), [187, 197, 235, 255]),
         ];
-        // Within 4 of each channel: another adapter rounds the SSR resolve a few levels
-        // apart (Windows CI drew (32, 35) as [250, 9, 23]).
+        // Within 6 of each channel: another adapter rounds the SSR resolve a few levels
+        // apart, more so where it keeps the reflected light in the narrow Rg11b10Ufloat
+        // layer (ADR-0311), whose blue has five bits of mantissa (Windows CI drew
+        // (32, 35) as [250, 9, 23] before it, [251, 9, 25] with it). Every pixel off is
+        // named at once.
+        let mut off_golden = Vec::new();
         for ((x, y), want) in golden {
             for (picture, name) in [(&reflected, "reflecting"), (&lone, "not reflecting")] {
                 let got = picture[pixel(x, y)];
-                assert!(
-                    got.iter().zip(want).all(|(a, b)| a.abs_diff(b) <= 4),
-                    "({x}, {y}) with the small block {name}: {got:?}, was {want:?}"
-                );
+                if !got.iter().zip(want).all(|(a, b)| a.abs_diff(b) <= 6) {
+                    off_golden.push(format!(
+                        "({x}, {y}) with the small block {name}: {got:?}, was {want:?}"
+                    ));
+                }
             }
         }
+        assert!(off_golden.is_empty(), "{}", off_golden.join("; "));
         // The reflections change only the big block's top, under the card: nothing
         // above it, and nothing on the block that doesn't reflect.
         for (picture, without) in [(&reflected, &plain), (&lone, &lone_plain)] {
