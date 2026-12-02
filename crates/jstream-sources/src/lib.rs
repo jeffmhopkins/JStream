@@ -63,8 +63,8 @@ mod youtube_chat;
 pub use audio::{AudioTarget, LATENCY_MS, MAX_SENDER_NAME, Transport};
 pub use browser::opens_browser;
 pub use capture::{
-    CameraControlSetting, CaptureSpec, DeviceFormatWant, fps_centi, webcam_controls, webcam_device,
-    webcam_keeps_open,
+    CameraControlSetting, CaptureSpec, DeviceFormatWant, SpoutAlpha, fps_centi, webcam_controls,
+    webcam_device, webcam_keeps_open,
 };
 pub use channels::{ChannelCell, ChannelLevels, MAX_CHANNEL_CELLS};
 pub use chat::{ChatFeature, FeaturedMessage, MAX_CHAT_LABEL, MAX_CHAT_TEXT};

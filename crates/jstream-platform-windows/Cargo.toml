@@ -62,6 +62,8 @@ windows = { workspace = true, features = [
     "Win32_Devices_FunctionDiscovery",
     "Win32_Devices_Properties",
     "Win32_Foundation",
+    # MultiByteToWideChar: a Spout sender's name, in the ANSI code page (ADR-0317).
+    "Win32_Globalization",
     "Win32_Graphics_Direct3D",
     "Win32_Graphics_Direct3D11",
     "Win32_Graphics_Direct3D12",

@@ -69,7 +69,8 @@ Contents:
   `FrameSync::platform` lets the platform that made a hold recognise it (`None` by
   default). `GpuContext::submit_lock` is the context's `SubmitLock`, which orders the
   submits on its queue around that staging. Frames compare by texture, hold and info.
-- **Capture:** `Capture` (`Send + Sync`) lists displays and windows and starts a
+- **Capture:** `Capture` (`Send + Sync`) lists displays, windows and, on Windows, Spout
+  senders (`CaptureTarget::Spout`, ADR-0317, `primary` for the active sender) and starts a
   `CaptureStream` (`Send`). The backend's capture thread fills a single-slot
   "latest frame" mailbox, as in
   [ARCH › Threads, clock and sync](../../docs/ARCHITECTURE.md#threading), and the render
@@ -283,7 +284,8 @@ Contents:
   as Media Foundation on a Windows N edition) says what the user must install.
 - **Fakes** (`fake.rs`, feature `fake`): deterministic in-memory backends for engine and
   scenario tests ([R-TEST-004](../../docs/RULES.md#R-TEST-004)): `FakeClock` (time moves
-  only when advanced), `FakeCapture`, `FakeAudioIo` (process loopback opens on the
+  only when advanced), `FakeCapture` (one display, and with `with_spout` a Spout sender,
+  `FAKE_SPOUT`), `FakeAudioIo` (process loopback opens on the
   processes a test lists with `set_processes`; `input_targets` says what each open
   input records), `FakeCodecs` (correct timing and
   keyframe pattern, a forced keyframe restarting that pattern, placeholder payloads; the decoder returns frames in presentation
@@ -337,7 +339,9 @@ depends_on = ["docs/ARCHITECTURE.md#crate-map", "docs/ARCHITECTURE.md#gpu-pipeli
 The design for frames that stay on the GPU, which ARCH's pipeline needs (capture → wgpu
 → NV12 → encoder with no CPU copy). The types below are built in this crate, and the
 Windows `GpuInterop` opens the device and encode targets, and Windows capture
-(`WgcCapture::on_gpu`) delivers frames in a ring of shared BGRA textures, as
+(`WgcCapture::on_gpu`) delivers frames in a ring of shared BGRA textures (RGBA for a Spout
+sender that shares RGBA, and `Unorm` rather than `UnormSrgb` when `CaptureOptions::premultiplied`
+asks for premultiplied frames, ADR-0317), as
 **Frame lifetime** below describes. `jstream-render` composites one scene, or a
 transition between two, on that device when the engine has one, sampling capture frames there, and the frames a
 browser source's page paints on it (the engine opens it once and lends it to every

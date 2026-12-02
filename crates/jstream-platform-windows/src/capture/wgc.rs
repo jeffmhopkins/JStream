@@ -15,7 +15,7 @@ use jstream_platform::media::{
 use jstream_platform::nv12::{bgra_to_nv12, even_size};
 use jstream_platform::{
     Capture, CaptureOptions, CaptureStats, CaptureStream, CaptureTarget, CaptureTargetInfo,
-    CursorCapture, GpuContext, PlatformError, PointerPosition, VideoSurface,
+    CursorCapture, DeviceId, GpuContext, PlatformError, PointerPosition, VideoSurface,
 };
 use windows::Foundation::TypedEventHandler;
 use windows::Graphics::Capture::{
@@ -100,8 +100,9 @@ impl WgcCapture {
 }
 
 impl Capture for WgcCapture {
-    /// The displays, then the windows. A display's name is its GDI device name without
-    /// the `\\.\` prefix, such as `DISPLAY1`; a window's is its title.
+    /// The displays, then the windows, then the Spout senders. A display's name is its
+    /// GDI device name without the `\\.\` prefix, such as `DISPLAY1`; a window's is its
+    /// title; a sender's is its name.
     fn targets(&self) -> Result<Vec<CaptureTargetInfo>, PlatformError> {
         let displays = targets::monitors()?.into_iter().map(|m| CaptureTargetInfo {
             target: CaptureTarget::Display(monitor_id(&m.device)),
@@ -117,7 +118,18 @@ impl Capture for WgcCapture {
                 size: w.size,
                 primary: false,
             });
-        Ok(displays.chain(windows).collect())
+        // A Spout list that can't be read leaves the senders out, not the displays.
+        let senders = super::spout::senders().unwrap_or_else(|e| {
+            tracing::warn!(error = %e, "listing Spout senders");
+            Vec::new()
+        });
+        let senders = senders.into_iter().map(|s| CaptureTargetInfo {
+            target: CaptureTarget::Spout(super::spout::sender_id(&s.name)),
+            name: s.name,
+            size: s.size,
+            primary: s.active,
+        });
+        Ok(displays.chain(windows).chain(senders).collect())
     }
 
     fn start(&self, target: &CaptureTarget) -> Result<Box<dyn CaptureStream>, PlatformError> {
@@ -132,6 +144,9 @@ impl Capture for WgcCapture {
         target: &CaptureTarget,
         options: &CaptureOptions,
     ) -> Result<Box<dyn CaptureStream>, PlatformError> {
+        if let CaptureTarget::Spout(id) = target {
+            return self.start_spout(id, options.premultiplied);
+        }
         hold_mta_for_the_process()?;
         let mta = MtaUsage::new()?;
         let resolved = resolve(target)?;
@@ -151,6 +166,31 @@ impl Capture for WgcCapture {
     /// [`WgcCapture::on_gpu`], whichever path this backend is on.
     fn on_context(&self, context: &GpuContext) -> Result<Option<Arc<dyn Capture>>, PlatformError> {
         Ok(Some(Arc::new(Self::on_gpu(context)?)))
+    }
+}
+
+impl WgcCapture {
+    /// Receives the Spout sender `id` names, on the GPU path only (ADR-0317).
+    fn start_spout(
+        &self,
+        id: &DeviceId,
+        premultiplied: bool,
+    ) -> Result<Box<dyn CaptureStream>, PlatformError> {
+        let name = super::spout::parse_sender_id(id).ok_or_else(|| PlatformError::NotFound {
+            kind: "Spout sender",
+            id: id.to_string(),
+        })?;
+        let gpu = self
+            .gpu
+            .as_ref()
+            .ok_or_else(|| PlatformError::Unsupported {
+                what: "receiving Spout on the CPU path: Spout shares GPU textures".into(),
+            })?;
+        Ok(Box::new(super::spout::SpoutStream::start(
+            name,
+            gpu,
+            premultiplied,
+        )?))
     }
 }
 

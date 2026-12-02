@@ -107,7 +107,7 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   item places the source
   ([ADR-0170](../../docs/adr/0170-generic-reflections-and-3d-rendering-switches.md)
   decision 3).
-  `capture()` is `Some` for a `display`, `window`, `webcam` or `remote_camera` source:
+  `capture()` is `Some` for a `display`, `window`, `webcam`, `spout` or `remote_camera` source:
   what the platform captures for it, or for a `remote_camera` that a device sends it
   (a `CaptureSpec`), and `show_cursor()` whether the pointer shows in it
   (`true`, the default, for a webcam and every other source). Its frames come from the
@@ -1031,6 +1031,19 @@ produces its frames. `jstream-core` takes its kinds from `Registry::builtin()`.
   (`webcam_device(kind, settings)` says whose pair: `Some(Some(id))` for the `device`
   named, `Some(None)` for the first device listed, and `None` for any other kind). So a new webcam gets audio settings that follow `when_shown` and a
   master send, as ADR-0028 gives a source with video and audio.
+- `spout` (`capture.rs`, Spout input,
+  [ADR-0317](../../docs/adr/0317-a-spout-source-receives-another-programs-gpu-texture.md)):
+  video another Windows program shares over Spout2, such as TouchDesigner or Resolume,
+  by the `target` setting, the sender's ID as `capture.targets` lists it (a
+  `capture_target` of kind `spout`, protocol 0.225: `spout:` and the sender's name). An
+  empty `target` receives the active sender, else the first one listed. `alpha` (an
+  enum, `opaque` by default) says how the sender's alpha is read: `opaque` ignores it,
+  as every other capture does, `straight` keeps it as it is, and `premultiplied` keeps
+  it for a sender whose colours are already multiplied by it. Like `display` and
+  `window`, it only says what to capture (`CaptureSpec::Spout`, with the `SpoutAlpha`),
+  and the engine receives the sender; a new sender or alpha needs a new source. It has
+  no pointer (`show_cursor` is always true) and no audio. Spout runs on Windows only:
+  elsewhere no sender is listed and the capture never starts.
 - `remote_camera` (`remote_camera.rs`, Phone camera,
   [ADR-0283](../../docs/adr/0283-a-phones-camera-reaches-a-scene-over-the-network-listener.md)):
   a phone's or tablet's camera and microphone, sent over the network listener from its

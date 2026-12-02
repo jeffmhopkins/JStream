@@ -6226,6 +6226,48 @@ source: crates/jstream-core/src/kinds.rs
     ]
   },
   {
+    "kind_id": "spout",
+    "category": "source",
+    "name": "Spout input",
+    "version": 1,
+    "video": true,
+    "audio": false,
+    "params": [
+      {
+        "id": "target",
+        "type": "capture_target",
+        "kind": "spout",
+        "max_len": 1024,
+        "default": "",
+        "label": "Sender",
+        "description": "The ID of the Spout sender to receive, as `capture.targets` lists it (`spout:` and the sender's name). Empty receives the active sender. Spout runs on Windows only.",
+        "live": false
+      },
+      {
+        "id": "alpha",
+        "type": "enum",
+        "options": [
+          {
+            "value": "opaque",
+            "label": "Ignore (opaque)"
+          },
+          {
+            "value": "straight",
+            "label": "Straight"
+          },
+          {
+            "value": "premultiplied",
+            "label": "Premultiplied"
+          }
+        ],
+        "default": "opaque",
+        "label": "Alpha",
+        "description": "How the sender's alpha is read. `opaque` ignores it, so the picture shows as the sender draws it on its own screen. `straight` keeps it, for a sender that sends its colours as they are; `premultiplied` keeps it for one that sends them already multiplied by their alpha, as TouchDesigner does. Picking the wrong one of the two darkens or brightens soft edges.",
+        "live": false
+      }
+    ]
+  },
+  {
     "kind_id": "text",
     "category": "source",
     "name": "Text",

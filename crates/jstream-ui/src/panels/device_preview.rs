@@ -34,7 +34,7 @@ const FPS: u32 = 15;
 /// Whether the dialog shows a picture of the draft for sources of `kind_id`: the
 /// capture kinds. Any other source with a picture shows its saved self.
 pub fn shows(kind_id: &str) -> bool {
-    matches!(kind_id, "display" | "window" | "webcam")
+    matches!(kind_id, "display" | "window" | "webcam" | "spout")
 }
 
 /// What of the draft the picture shows: the settings a capture reads. The name and
@@ -42,6 +42,7 @@ pub fn shows(kind_id: &str) -> bool {
 pub fn captured(kind_id: &str, settings: &Settings) -> Settings {
     let keys: &[&str] = match kind_id {
         "webcam" => &["device"],
+        "spout" => &["target", "alpha"],
         _ => &["target", "show_cursor"],
     };
     Settings(
@@ -359,7 +360,7 @@ mod tests {
 
     #[test]
     fn only_capture_kinds_show_a_picture() {
-        assert!(shows("display") && shows("window") && shows("webcam"));
+        assert!(shows("display") && shows("window") && shows("webcam") && shows("spout"));
         assert!(!shows("color") && !shows("image") && !shows("browser"));
     }
 
@@ -375,6 +376,13 @@ mod tests {
             captured("window", &draft),
             settings(json!({"target": "w-1", "show_cursor": false}))
         );
+        let draft = settings(json!({"target": "spout:TD", "alpha": "straight", "x": 3}));
+        assert_eq!(
+            captured("spout", &draft),
+            settings(json!({"target": "spout:TD", "alpha": "straight"}))
+        );
+        // An empty sender receives the active one: nothing to hint.
+        assert_eq!(hint("spout", &Settings::new()), None);
     }
 
     #[test]
