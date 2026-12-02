@@ -1,4 +1,4 @@
-//! WGSL effect packs in the engine (ADR-0035, ADR-0025 › Effect packs): the packs
+//! WGSL effect packs in the engine: the packs
 //! folder watched with `jstream-effects`' [`PackWatcher`], each loaded effect a
 //! `video_filter` kind in `kind.list`, and drawn by the chains like a built-in kind
 //! ([`crate::chain`]).
@@ -187,7 +187,7 @@ pub(crate) struct Update {
     /// Kinds added or changed, with their new descriptors.
     pub(crate) described: Vec<KindDescriptor>,
     /// The effect or shader source of each `described` kind, whose renames move stored
-    /// settings to the new version (#1353, #1412, ADR-0025 › Versioning a kind).
+    /// settings to the new version (*Versioning a kind*).
     pub(crate) migrations: BTreeMap<String, Migration>,
     /// Every loaded effect that draws from now on: the quarantined ones left out.
     pub(crate) effects: PackEffects,

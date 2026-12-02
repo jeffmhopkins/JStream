@@ -579,7 +579,7 @@ impl EncodeFlights {
 }
 
 /// Encode targets the render thread converts one feed into. A target is written again
-/// only once the ring holds its only clone (`jstream-platform` README › GPU frames):
+/// only once the ring holds its only clone (see the GPU frame types in `jstream_platform`'s rustdoc):
 /// every frame queued from it has been read or dropped. A session queues up to
 /// [`SessionOptions::input_capacity`] frames and its encoder reads one more, so with
 /// one session keeping up there is always a free target; when none is free, the tick's
@@ -5069,7 +5069,8 @@ fn render_loop(job: RenderJob) {
         };
     }
     // The held frames, the compositor and the streams all use the context's device: they
-    // go before the context, as its platform state requires (README › GPU frames).
+    // go before the context, as its platform state requires (see the GPU frame
+    // types in `jstream_platform`'s rustdoc).
     captures.release_frames();
     drop(frames);
     drop(draw);
@@ -5093,7 +5094,8 @@ fn render_loop(job: RenderJob) {
 /// device) and puts the new compositor in place of the old one, which goes on the render
 /// thread: it is owned there and never shared, so it is not the collector's to free
 /// (R-RT-003). The context itself stays until the render loop ends, after the captures
-/// have stopped, as its platform state requires (README › GPU frames).
+/// have stopped, as its platform state requires (see the GPU frame types in
+/// `jstream_platform`'s rustdoc).
 ///
 /// A lost device (#349) starts one too, at once: on the context it leaves the GPU path as
 /// above, and on the render thread's own device it opens the compositor on a new one

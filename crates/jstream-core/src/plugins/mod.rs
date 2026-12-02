@@ -45,7 +45,7 @@
 //!   source's audio chain the input's `filters::Chain` owns it (see `audio_sources`). On
 //!   the master stage's audio chain or an output's, the program stage's
 //!   `jstream-audio-sources` thread owns it (`filters::ClapHosts`), and the routing puts
-//!   the filter on its host's block once that is ready (see the crate README's Audio routing): on the
+//!   the filter on its host's block once that is ready (*Audio routing* in `audio.rs`): on the
 //!   master bus's copy of the mixer's master chain, and on each other bus that feeds an
 //!   output (an output tap reads it) its copy on a host of that bus's own.
 //!   A bus's copy delays its dry signal by the filter's latency while its host starts
