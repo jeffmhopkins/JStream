@@ -3,7 +3,9 @@
 //! joints, the upper of which bends it back and forth, with one morph target that swells
 //! its middle, weighed in and out by the same clip. Every vertex is skinned and morphed
 //! in every pass that draws it, which is the cost #1986 step 3 would move into one pass a
-//! frame. Written as a binary glTF, the smallest file the loader takes for it.
+//! frame. Written as a binary glTF, the smallest file the loader takes for it. Its still
+//! twin (`--tubes`) is the same mesh with neither rig nor morph target, to measure
+//! against.
 
 use serde_json::{Value, json};
 
@@ -20,8 +22,9 @@ const BEND: f32 = 0.7;
 /// How far the morph target pushes the middle ring out, in model units.
 const SWELL: f32 = 0.12;
 
-/// The model as a `.glb`.
-pub fn glb() -> Vec<u8> {
+/// The model as a `.glb`: rigged and morphed when `moving`, else the same mesh with
+/// neither, standing still.
+pub fn glb(moving: bool) -> Vec<u8> {
     let mut bin = Vec::new();
     let mut views = Vec::new();
     let mut accessors = Vec::new();
@@ -120,7 +123,7 @@ pub fn glb() -> Vec<u8> {
         &f32s(&[0.0, 1.0, 0.0]),
         json!({"componentType": 5126, "count": 3, "type": "SCALAR"}),
     );
-    let doc = json!({
+    let mut doc = json!({
         "asset": {"version": "2.0", "generator": "jstream xtask perf3d"},
         "scene": 0,
         "scenes": [{"nodes": [0, 1]}],
@@ -156,7 +159,22 @@ pub fn glb() -> Vec<u8> {
         "bufferViews": views,
         "accessors": accessors,
     });
-    let mut doc = doc;
+    if !moving {
+        for key in ["skins", "animations"] {
+            doc.as_object_mut().map(|doc| doc.remove(key));
+        }
+        doc["nodes"] = json!([{"mesh": 0}]);
+        doc["scenes"] = json!([{"nodes": [0]}]);
+        let mesh = &mut doc["meshes"][0];
+        mesh.as_object_mut().map(|mesh| mesh.remove("weights"));
+        let primitive = &mut mesh["primitives"][0];
+        primitive.as_object_mut().map(|p| p.remove("targets"));
+        for attribute in ["JOINTS_0", "WEIGHTS_0"] {
+            primitive["attributes"]
+                .as_object_mut()
+                .map(|a| a.remove(attribute));
+        }
+    }
     while !bin.len().is_multiple_of(4) {
         bin.push(0);
     }
@@ -192,7 +210,7 @@ mod tests {
     /// The file is a binary glTF whose chunks add up to its length.
     #[test]
     fn the_rigged_model_is_a_whole_glb() {
-        let glb = super::glb();
+        let glb = super::glb(true);
         let word = |at: usize| u32::from_le_bytes(glb[at..at + 4].try_into().expect("4 bytes"));
         assert_eq!(&glb[..4], b"glTF");
         assert_eq!(word(8) as usize, glb.len());
@@ -205,8 +223,19 @@ mod tests {
         assert_eq!(&glb[24 + text..28 + text], b"BIN\0");
         assert_eq!(28 + text + bin, glb.len());
         assert_eq!(doc["buffers"][0]["byteLength"], bin);
-        if let Some(path) = std::env::var_os("JSTREAM_DUMP_RIGGED") {
-            std::fs::write(path, &glb).expect("dumped");
-        }
+    }
+
+    /// The still tube has no rig, morph target or clip, and keeps its mesh.
+    #[test]
+    fn the_still_tube_has_neither_rig_nor_morph() {
+        let glb = super::glb(false);
+        let text = u32::from_le_bytes(glb[12..16].try_into().expect("4 bytes")) as usize;
+        let doc: serde_json::Value =
+            serde_json::from_slice(&glb[20..20 + text]).expect("its JSON parses");
+        assert!(doc.get("skins").is_none() && doc.get("animations").is_none());
+        let primitive = &doc["meshes"][0]["primitives"][0];
+        assert!(primitive.get("targets").is_none());
+        assert!(primitive["attributes"].get("JOINTS_0").is_none());
+        assert!(primitive["attributes"].get("POSITION").is_some());
     }
 }

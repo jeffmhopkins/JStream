@@ -156,6 +156,7 @@ cargo xtask perf3d --each-extra --canvas 1920x1080                     # each ex
 cargo xtask perf3d --each-extra --still --post-aa temporal             # a camera held still
 cargo xtask perf3d --lone --still --canvas 1920x1080                   # one model, no floor
 cargo xtask perf3d --rigged                                            # rigged, morphed models
+cargo xtask perf3d --tubes                                             # the same mesh, still
 cargo xtask perf3d --write-baseline xtask/perf/models/baseline-lavapipe.toml
 ```
 
@@ -204,10 +205,12 @@ its own unless it shares as ADR-0290 says; the `full_few` state then hides nothi
 (`perf/rigged.rs`, written into the run folder as `rigged.glb`): 2,352 vertices weighed
 between two joints, the upper of which bends it, and a morph target that swells its
 middle, both played by its `flex` clip, each model at its own speed. Every vertex is then
-skinned and morphed in every pass that draws it, which is what #1986 step 3 weighs. None
-of the four is a scene a baseline holds, so none can be given with `--check` or
-`--write-baseline`. `--still` and `--post-aa` measured #1868 on the 780M, and `--lone`
-measured ADR-0290.
+skinned and morphed in every pass that draws it, which is what #1986 step 3 weighs.
+`--tubes` shows the same mesh with neither rig nor morph target, standing still, so the
+two runs' difference is the cost of skinning and morphing, and of posing a rig each
+frame. None of the five is a scene a baseline holds, so none can be given with `--check` or
+`--write-baseline`. `--still` and `--post-aa` measured #1868 on the 780M, `--lone`
+measured ADR-0290, and `--rigged` against `--tubes` measured #1986 step 3.
 
 Each row has the program's frames a second, its CPU frame time (mean and p95), its GPU
 time a frame (each program unit's `gpu_ms` over the frames it ran in, added up) and where

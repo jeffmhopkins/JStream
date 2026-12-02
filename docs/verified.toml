@@ -9255,7 +9255,7 @@ stamp = { hash = "b3:335639140afddd29", by = "agent:claude", note = "Switch scen
 stamp = { hash = "b3:deafc942594334d1", by = "agent:streamdeck-thread", note = "new section: re-read against the plugin's manifest, inspector, actions, client and tests; the daemon and plugin tests pass against jstream-daemon --lan" }
 
 ["PERF-SUITE#models"."body"]
-stamp = { hash = "b3:ad96e036b3e8dfb2", by = "agent:claude", note = "Re-read the 3D benchmark section against the re-recorded lavapipe baseline (states from the perf-3d artifact of 80e1a4d) and the leak gate raised to 224 MB; the leak paragraph now says why aa4/aa8 hold ~150-166 MB once since ADR-0264, and that a return to MemoryUsage blocks is still caught" }
+stamp = { hash = "b3:d5acbb709e93affa", by = "agent:claude", note = "Added --rigged (every model the generated rigged, morphed tube from perf/rigged.rs, written to the run folder) and --tubes (the same mesh still, neither rig nor morph), refused with --check/--write-baseline as the other scene options are; checked against parse, scene_edits and rigged::glb." }
 
 ["PERF-SUITE#models"."file:.github/workflows/perf3d.yml"]
 stamp = { hash = "b3:133b49a9930dc55a", by = "agent:ci-backlog", note = "perf3d.yml now runs on a PR only with the bench label; the CI sentence says so, and the rest (scenes, switches, baseline, summary/report) is unchanged by the workflow edit | kept from the merged side: New section: re-read against models.rs (scene, nine states, row fields, checks and their defaults), the baseline file and perf3d.yml" }
@@ -9264,7 +9264,7 @@ stamp = { hash = "b3:133b49a9930dc55a", by = "agent:ci-backlog", note = "perf3d.
 stamp = { hash = "b3:45ad7bd77405b36b", by = "agent:claude", note = "Re-read the 3D benchmark section against the re-recorded lavapipe baseline (states from the perf-3d artifact of 80e1a4d) and the leak gate raised to 224 MB; the leak paragraph now says why aa4/aa8 hold ~150-166 MB once since ADR-0264, and that a return to MemoryUsage blocks is still caught" }
 
 ["PERF-SUITE#models"."file:xtask/src/perf/models.rs"]
-stamp = { hash = "b3:704c7233de9e427e", by = "agent:claude-perf3d", note = "Added --lone to the examples and the flags paragraph (one model, no floor or floor reflection, full_few hides nothing, not with --check or --write-baseline), matching parse, scene_edits and the visibility guard in models.rs" }
+stamp = { hash = "b3:b69e3c161ef62f1d", by = "agent:claude", note = "Added --rigged (every model the generated rigged, morphed tube from perf/rigged.rs, written to the run folder) and --tubes (the same mesh still, neither rig nor morph), refused with --check/--write-baseline as the other scene options are; checked against parse, scene_edits and rigged::glb." }
 
 ["PERF-SUITE#runner"."body"]
 stamp = { hash = "b3:83bf1bfb3a1f87f6", by = "agent:claude", note = "Step 5 now says the process columns come from /proc on Linux and PowerShell (Get-Process, Win32_Process) on Windows, blank elsewhere, matching client::process; the rest of the runner steps are unchanged by this diff." }
@@ -9276,10 +9276,13 @@ stamp = { hash = "b3:df0c7bc5d7765f2b", by = "agent:claude-perf-suite", note = "
 stamp = { hash = "b3:5b870a1b0a607a65", by = "agent:claude", note = "Step 5 now says the process columns come from /proc on Linux and PowerShell (Get-Process, Win32_Process) on Windows, blank elsewhere, matching client::process; the rest of the runner steps are unchanged by this diff. | merge: #1887 added perf3d's models.rs under xtask/src/perf and a 3D benchmark section; the runner steps are unchanged and step 5's process columns still match client::process. | kept from the merged side: Re-read the runner against the Daemon::start env parameter and build's daemon features, both empty for perf; models.rs is the 3D benchmark, described in its own section; nothing the runner does changed" }
 
 ["PERF-SUITE#runner"."file:xtask/src/perf/mod.rs"]
-stamp = { hash = "b3:0d9145a62ef4fca3", by = "agent:claude", note = "Re-read the runner against the Daemon::start env parameter and build's daemon features, both empty for perf; models.rs is the 3D benchmark, described in its own section; nothing the runner does changed" }
+stamp = { hash = "b3:659a81d856adbaa5", by = "agent:claude", note = "Re-read against perf3d's new rigged.rs and --rigged/--tubes options: the runner (cargo xtask perf) is unchanged and still holds; the options are perf3d's, documented under models." }
 
 ["PERF-SUITE#runner"."file:xtask/src/perf/models.rs"]
-stamp = { hash = "b3:704c7233de9e427e", by = "agent:claude-perf3d", note = "models.rs gained --lone and skips an empty visibility batch; the runner section is about cargo xtask perf, not perf3d, and holds" }
+stamp = { hash = "b3:b69e3c161ef62f1d", by = "agent:claude", note = "Re-read against perf3d's new rigged.rs and --rigged/--tubes options: the runner (cargo xtask perf) is unchanged and still holds; the options are perf3d's, documented under models." }
+
+["PERF-SUITE#runner"."file:xtask/src/perf/rigged.rs"]
+stamp = { hash = "b3:e4523198ba506c6f", by = "agent:claude", note = "Re-read against perf3d's new rigged.rs and --rigged/--tubes options: the runner (cargo xtask perf) is unchanged and still holds; the options are perf3d's, documented under models." }
 
 ["PERF-SUITE#runner"."file:xtask/src/perf/scene.rs"]
 stamp = { hash = "b3:30a9997dd377dd46", by = "agent:claude-perf-suite", note = "re-read after B1: the commit only drops three #[allow]s on casts (and a let-and-return); no behaviour the section describes changed" }
