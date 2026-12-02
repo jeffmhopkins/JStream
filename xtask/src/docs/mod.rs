@@ -6,6 +6,7 @@ mod crates;
 pub(crate) mod generate;
 mod govern;
 pub(crate) mod parse;
+mod reference;
 mod summary;
 mod test_list;
 
@@ -73,8 +74,8 @@ fn load(root: &Path) -> Result<Loaded> {
 }
 
 /// Rewrites every `@generated` block from its source, as `docs generate` does: the
-/// decision records' status banners and index, and the UI features summary. Returns what
-/// was written and the problems that stopped a block.
+/// decision records' status banners and index, the UI features summary and the reference
+/// pages. Returns what was written and the problems that stopped a block.
 pub(crate) fn write_generated(root: &Path) -> Result<generate::Generated> {
     let l = load(root)?;
     let mut g = generate::generate(&l.docs);
@@ -82,7 +83,13 @@ pub(crate) fn write_generated(root: &Path) -> Result<generate::Generated> {
     g.files
         .extend(ui.map(|(path, line, text)| (path, Some(line), text)));
     g.problems.extend(problems);
+    let (pages, problems) = reference::generate(root, &l.files, &l.docs);
+    g.files.extend(pages);
+    g.problems.extend(problems);
     for (path, _, text) in &g.files {
+        if let Some(dir) = root.join(path).parent() {
+            std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+        }
         std::fs::write(root.join(path), text).with_context(|| format!("writing {path}"))?;
     }
     Ok(g)
@@ -117,6 +124,7 @@ pub(crate) fn check_repo(root: &Path) -> Result<Vec<Diag>> {
     diags.extend(check::check(&repo));
     diags.extend(generate::check(&l.docs));
     diags.extend(summary::check(&l.docs));
+    diags.extend(reference::check(root, &l.files, &l.docs));
     diags.sort();
     diags.dedup();
     Ok(diags)
