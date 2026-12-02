@@ -4989,12 +4989,14 @@ enum Caster {
         crop: Crop,
         opacity: f32,
     },
-    /// A model: which upload, where its item places it, and its pose.
+    /// A model: which upload, where its item places it, its pose, and its item's
+    /// opacity, which sets how much of a shadow it casts (ADR-0315 decision 1).
     Model {
         model: jstream_render::SeenModel,
         geometry: ItemGeometry,
         lighting: jstream_media::model::Lighting,
         pose: Option<Arc<[jstream_media::model::rig::Mat4]>>,
+        opacity: f32,
     },
 }
 
@@ -5024,7 +5026,7 @@ fn casters_of(
         (shot, pass),
         (at, canvas, camera),
         live,
-        true,
+        DepthKind::Shadow,
     )
     .into_iter()
     .map(|drawn| Caster::Model {
@@ -5032,6 +5034,7 @@ fn casters_of(
         geometry: drawn.geometry,
         lighting: drawn.shown.lighting,
         pose: drawn.shown.pose.clone(),
+        opacity: drawn.opacity,
     });
     cards.chain(models).collect()
 }
@@ -12516,7 +12519,12 @@ fn draw_view_depth(
         return Ok(None);
     };
     compositor.render_view_depth(drawn, target)?;
-    let casters = from.is_some_and(|(_, casters, _)| casters);
+    // Which depth this is: the scene's own, a light's shadow map or a floor's mirror.
+    let kind = match from {
+        None => DepthKind::View,
+        Some((_, true, _)) => DepthKind::Shadow,
+        Some((_, false, _)) => DepthKind::Mirror,
+    };
     let mut batch: Vec<(jstream_render::ModelDepth<'_>, &jstream_sources::ShownModel)> = Vec::new();
     for DepthModel {
         model,
@@ -12532,7 +12540,7 @@ fn draw_view_depth(
         (shot, pass),
         (at, canvas, camera),
         live,
-        casters,
+        kind,
     ) {
         // Through the scene's own camera, a model whose depth layer its item carries is
         // already there: `render_view_depth` wrote that layer, as the pass tests it.
@@ -12585,13 +12593,20 @@ fn draw_view_depth(
             reflection: None,
             probe: None,
         };
-        // A light's shadow map keeps a blended caster's fragments by a hash of their
-        // alpha, so it casts a partial shadow (ADR-0303 decision 4).
+        // A light's shadow map keeps a caster's fragments by a hash of their alpha and
+        // its item's opacity, so glass and a faded model cast a partial shadow (ADR-0303
+        // decision 4, ADR-0315 decision 1). A floor's mirror keeps every fragment that
+        // shows, so faint glass is reflected (ADR-0315 decision 2).
+        let alpha = match kind {
+            DepthKind::View => jstream_render::DepthAlpha::Half,
+            DepthKind::Shadow => jstream_render::DepthAlpha::Hashed { opacity },
+            DepthKind::Mirror => jstream_render::DepthAlpha::Seen,
+        };
         batch.push((
             jstream_render::ModelDepth {
                 draw,
                 blended_only: in_scene_depth,
-                hashed: casters,
+                alpha,
             },
             shown,
         ));
@@ -12714,7 +12729,7 @@ fn draw_surface(
         (shot, pass),
         (at, canvas, camera),
         live,
-        false,
+        DepthKind::View,
     )
     .into_iter()
     .filter(|drawn| drawn.shown.lighting == Lighting::Scene && drawn.shown.reflections)
@@ -12840,7 +12855,8 @@ fn draw_surface_models(
 
 /// The models `pass` shows that write a view depth at `at`, each with what it shows and
 /// where its item places it through `camera`: every model whose layer is drawn this
-/// frame at least half opaque, as a card writes depth, and with `casters` only those
+/// frame at least half opaque, as a card writes depth; for a shadow map or a floor's
+/// mirror (`kind`) every model drawn at all (ADR-0315), and for a shadow map only those
 /// that cast shadows (ADR-0151 decision 3). The flag is whether its item carries the
 /// model's depth layer ([`Item::depth`]), drawn with it through `camera`.
 fn depth_models<'a>(
@@ -12848,7 +12864,7 @@ fn depth_models<'a>(
     (shot, pass): (&'a Shot, &'a Pass),
     (at, canvas, camera): (MediaTime, FrameSize, SceneCamera),
     live: &LiveParams,
-    casters: bool,
+    kind: DepthKind,
 ) -> Vec<DepthModel<'a>> {
     let size = [canvas.width() as f32, canvas.height() as f32];
     let mut models = Vec::new();
@@ -12860,8 +12876,8 @@ fn depth_models<'a>(
         let Some((scene_id, item_id)) = layer.image.boxed_item() else {
             continue;
         };
-        // A model under half opaque leaves the depth to what is behind it, as a card
-        // does. Its pose doesn't wait for its layer: a model with effects has its
+        // A model under half opaque leaves the view depth to what is behind it, as a
+        // card does. Its pose doesn't wait for its layer: a model with effects has its
         // effects' output only once its chain has run, after the first model of the
         // frame drew the shadow maps (#1674).
         let Some(item) = layer_pose(
@@ -12877,7 +12893,14 @@ fn depth_models<'a>(
         let Placement::Layer(geometry) = item.placement else {
             continue;
         };
-        if item.opacity < 0.5 {
+        // A shadow map and a floor's mirror take a fainter one too, as much as it shows
+        // (ADR-0315).
+        let least = if kind == DepthKind::View {
+            0.5
+        } else {
+            f32::MIN_POSITIVE
+        };
+        if item.opacity < least {
             continue;
         }
         let Some(source) = shot
@@ -12898,7 +12921,7 @@ fn depth_models<'a>(
             continue;
         };
         // A shadow map leaves out a model that casts none (ADR-0151 decision 3).
-        if casters && !shown.casts_shadows {
+        if kind == DepthKind::Shadow && !shown.casts_shadows {
             continue;
         }
         models.push(DepthModel {
@@ -12913,6 +12936,19 @@ fn depth_models<'a>(
         });
     }
     models
+}
+
+/// Which view depth [`depth_models`] lists the models of.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum DepthKind {
+    /// The scene's own through its camera: a model at least half opaque.
+    View,
+    /// A light's shadow map: a model that casts shadows, at any opacity, which a hash
+    /// turns into how much of a shadow it casts (ADR-0315 decision 1).
+    Shadow,
+    /// A floor's mirror: a model at any opacity, as faint as it shows (ADR-0315
+    /// decision 2).
+    Mirror,
 }
 
 /// A model [`depth_models`] lists: its upload and what it shows, where its item places

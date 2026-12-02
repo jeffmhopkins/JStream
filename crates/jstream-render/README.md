@@ -257,8 +257,8 @@ and calls this crate.
   the back faces of one-sided surfaces, which that pass culls
   (`a_blended_depth_draw_leaves_out_the_opaque_primitives`).
   `draw_models_depth(models, target)` adds many models' depth at once, each a
-  `ModelDepth` (its draw, whether only its blended primitives are drawn, and whether it
-  is `hashed`), in one
+  `ModelDepth` (its draw, whether only its blended primitives are drawn, and its
+  `DepthAlpha`: which see-through fragments it keeps), in one
   render pass of one submit, each with its own slot of the frame uniform, so a view depth
   or a shadow map of many models is one submit, not one a model (#1983); more models
   than the frame uniform's slots take a pass and a submit a slotful. The draws in that
@@ -268,11 +268,17 @@ and calls this crate.
   tie the buffer can't tell apart is resolved as before, and the result is the same as
   one model at a time (`many_models_depth_draws_in_one_submit_as_one_at_a_time`). An
   opaque material's `fs_depth` samples no texture, as its alpha is 1 whatever it holds.
-  A `hashed` model is drawn into a light's shadow map: a blended fragment is kept where its
-  alpha is above the map texel's interleaved gradient noise rather than at half alpha or
-  more, so the map's filtered lookup shades about that fraction of a receiver and a faint
-  window casts a light shadow ([ADR-0303](../../docs/adr/0303-see-through-3d-surfaces-are-drawn-by-their-kind-of-alpha.md)
-  decision 4, `a_shadow_map_keeps_a_faint_caster_in_part`).
+  `DepthAlpha::Half` keeps a blended fragment at half alpha or more, as a view depth does.
+  A `DepthAlpha::Hashed` model is drawn into a light's shadow map: a fragment is kept where
+  its alpha (a blended material's, else 1) times its item's opacity, held to 1, is above
+  the map texel's interleaved gradient noise, so the map's filtered lookup shades about
+  that fraction of a receiver: a faint window casts a light shadow and a faded model part
+  of its own ([ADR-0303](../../docs/adr/0303-see-through-3d-surfaces-are-drawn-by-their-kind-of-alpha.md)
+  decision 4, [ADR-0315](../../docs/adr/0315-a-faded-model-casts-part-of-a-shadow-and-faint-glass-is-mirrored.md) decision 1,
+  `a_shadow_map_keeps_a_faint_caster_in_part`, `a_shadow_map_keeps_a_faded_caster_in_part`).
+  `DepthAlpha::Seen`, a floor mirror's view depth, keeps every fragment of at least 1/255
+  alpha, so the floor filter finds a depth under faint glass ([ADR-0315](../../docs/adr/0315-a-faded-model-casts-part-of-a-shadow-and-faint-glass-is-mirrored.md) decision 2,
+  `a_mirror_depth_keeps_faint_glass`).
   `draw_model_and_depth(draw, target, surface, depth)` draws the model's layer and
   replaces `depth` with the same view depth without drawing the model again
   (`model/depth_resolve.rs`): the layer's pass keeps the depth it tested, whose clip
