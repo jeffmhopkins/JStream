@@ -940,8 +940,12 @@ covers = ["crates/jstream-core/src/activity.rs", "crates/jstream-core/src/audio.
   waits or frees a copy; a session on the GPU path is read back for it only then. The
   probe thread decodes the packets with the platform's decoder (NV12, software
   preferred), meets each picture with its reference by `pts` in microseconds, whichever
-  arrives first (16 of each wait at most), and measures PSNR and SSIM as NV12; it
-  disarms the tap before it drops the channel. It answers within ten seconds, or fails.
+  arrives first (16 of each wait at most: the oldest references, since Media
+  Foundation's H.264 decoder holds about 38 pictures back, and the newest pictures; a
+  reference older than a picture already decoded goes, #2046), and measures PSNR and
+  SSIM as NV12; it disarms the tap before it drops the channel. It answers within ten
+  seconds, or fails with what it got (packets, decoded pictures, references, and the
+  times still unmatched).
 
 <a id="contents-tests"></a>
 ## Contents: tests
