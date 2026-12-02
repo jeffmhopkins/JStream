@@ -20,7 +20,13 @@ fn sky_dir(uv: vec2<f32>) -> vec3<f32> {
 // Where in the panorama the direction `d` is: the inverse of `sky_dir`. `d` need not be
 // unit length; a zero direction is straight ahead.
 fn sky_uv(d: vec3<f32>) -> vec2<f32> {
-    let n = select(vec3<f32>(0.0, 0.0, -1.0), normalize(d), dot(d, d) > 0.0);
+    // Straight ahead is returned outright rather than worked out with atan2 and asin,
+    // whose approximations put it a little off on some GPUs (WARP), and normalize is
+    // never asked for a zero vector.
+    if dot(d, d) <= 0.0 {
+        return vec2<f32>(0.5, 0.5);
+    }
+    let n = normalize(d);
     let u = 0.5 + atan2(n.x, -n.z) / 6.28318530718;
     let v = 0.5 - asin(clamp(n.y, -1.0, 1.0)) / 3.14159265359;
     return vec2<f32>(u, v);
