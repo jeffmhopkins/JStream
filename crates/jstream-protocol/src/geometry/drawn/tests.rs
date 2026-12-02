@@ -1,5 +1,5 @@
 //! The drawn polygon and the inverse map against ADR-0022's point formula, and the cases
-//! spike S5 checked (`spikes/s5-3d`): a turned item's perspective-correct texture
+//! that matter for 3D drawing: a turned item's perspective-correct texture
 //! coordinates, a box reaching behind the viewer, and an item seen edge-on.
 
 use super::{DrawnPolygon, DrawnVertex, LocalPoint, NEAR_W};
@@ -135,7 +135,7 @@ fn barycentric(triangle: &[DrawnVertex; 3], at: CanvasPoint) -> Option<[f32; 3]>
     inside.then_some([l0, l1, l2])
 }
 
-/// Spike S5's scenario A: an item turned 50° with a perspective of 700. Interpolating
+/// Scenario A: an item turned 50° with a perspective of 700. Interpolating
 /// the texture coordinate with each vertex's `w` lands on the source point the formula
 /// places there; with `w = 1` (affine) it is far off.
 #[test]
@@ -200,7 +200,7 @@ fn fill_is_clipped_to_the_box() {
     assert_eq!(drawn.vertices()[2].uv, [1.0, 0.875]);
 }
 
-/// Spike S5's scenario B: tilted toward the viewer and pushed forward, the top edge is
+/// Scenario B: tilted toward the viewer and pushed forward, the top edge is
 /// behind the viewer. ADR-0022's four corners can't draw it; the clipped polygon draws
 /// the near part, and the cut runs along the near plane.
 #[test]
