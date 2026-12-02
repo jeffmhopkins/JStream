@@ -8,7 +8,7 @@
 # JSTREAM_NO_BROWSER=1 skips the clipboard and the browser, and prints the UI's URL
 # (the mac-install workflow uses it).
 #
-# Docs: docs/runbooks/mac-testing.md#script
+# Docs: docs/guide/build-from-source.md#installers
 
 set -euo pipefail
 
