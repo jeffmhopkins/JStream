@@ -1144,7 +1144,9 @@ The wire format, versioning, error codes and compatibility policy are designed i
   and absolute path; `source.sizes` (protocol 0.40) → each source's current
   size, runtime state ([ADR-0022](adr/0022-item-transform-and-canvas.md) §4), and a
   3D model's depth (0.157, [ADR-0107](adr/0107-3d-models.md) decision 8) and a media
-  file's length once known (`duration_ms`, 0.177);
+  file's length once known (`duration_ms`, 0.177), its named objects (0.198) and its
+  named materials' textures (0.222,
+  [ADR-0300](adr/0300-a-models-textures-are-layers-of-their-own.md));
   `activity.list` (protocol 0.51) → the engine's last 100 audit entries, each with a
   sentence saying what it did ([ADR-0083](adr/0083-activity-log-over-the-protocol.md));
   `profile.get` (protocol 0.73, [ADR-0103](adr/0103-per-item-performance-profile.md)) →
@@ -1416,7 +1418,7 @@ depends_on = ["docs/adr/0006-mcp-full-access.md", "docs/RULES.md#R-API-002", "do
   and one-shot jolts that
   `item.trigger_motion` fires, the light and framing filters (bloom, glow, vignette, scanlines), the hologram effect, borders
   and how to stack them, layering light, masks and reflections, which blending space to pick, 3D sets through a scene camera, 3D models with a live
-  texture or a reflection, a camera
+  texture, a file's own texture filtered and layered as a scene, or a reflection, a camera
   that sways or follows the pointer, and
   checking each step with `video.snapshot`), since what an agent
   builds is only as good as its choices

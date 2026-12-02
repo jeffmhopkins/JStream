@@ -14,7 +14,7 @@ use crate::{
     ClientMessage, Command, CommandClass, Crop, DeleteTarget, DropCounts, Edit, EngineLoad,
     EntityKind, ErrorResponse, Event, EventMessage, FilterChain, FilterChains, FilterId,
     FilterInfo, FilterOwner, Finite32, FitMode, Hello, IdempotencyKey, ItemGeometry, ItemId,
-    ItemInfo, ItemTransform, MasterInfo, ModelObject, MotionCurve, MotionMeasure,
+    ItemInfo, ItemTransform, MasterInfo, MaterialTexture, ModelObject, MotionCurve, MotionMeasure,
     MotionMidiControl, OutputHealth, OutputId, OutputInfo, OutputKind, OutputState,
     OutputStatsInfo, PROTOCOL_VERSION, PlacementForm, ProtocolError, Query, QueryResult,
     RecordContainer, Request, RequestId, Response, Rev, RtmpTarget, SceneId, SceneInfo, SceneRole,
@@ -4162,6 +4162,7 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
                     depth: None,
                     duration_ms: None,
                     objects: Vec::new(),
+                    textures: Vec::new(),
                     error: None,
                     warning: None,
                 },
@@ -4171,6 +4172,7 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
                     depth: None,
                     duration_ms: None,
                     objects: Vec::new(),
+                    textures: Vec::new(),
                     error: None,
                     warning: None,
                 },
@@ -4194,6 +4196,13 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
                             max: [0.55, 0.25, 0.7],
                         },
                     ],
+                    textures: vec![MaterialTexture {
+                        material: "glaze".into(),
+                        size: PixelSize {
+                            width: 1024,
+                            height: 1024,
+                        },
+                    }],
                     error: None,
                     warning: None,
                 },
@@ -4206,6 +4215,7 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
                     depth: None,
                     duration_ms: Some(12_480),
                     objects: Vec::new(),
+                    textures: Vec::new(),
                     error: None,
                     warning: None,
                 },
@@ -4215,6 +4225,7 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
                     depth: None,
                     duration_ms: None,
                     objects: Vec::new(),
+                    textures: Vec::new(),
                     error: Some(
                         "asset `models/ship.fbx` is not a model JStream can draw: it is an \
                          FBX file, not glTF. The model source reads glTF 2.0 only: a .glb \
@@ -4234,6 +4245,7 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
                     depth: Some(512),
                     duration_ms: None,
                     objects: Vec::new(),
+                    textures: Vec::new(),
                     error: None,
                     warning: Some(
                         "The file's morph targets are not drawn: JStream doesn't read them."
@@ -5205,6 +5217,7 @@ pub(crate) fn events() -> Vec<Event> {
         depth: None,
         duration_ms: None,
         objects: Vec::new(),
+        textures: Vec::new(),
         error: None,
         warning: None,
     });
@@ -5214,6 +5227,7 @@ pub(crate) fn events() -> Vec<Event> {
         depth: None,
         duration_ms: None,
         objects: Vec::new(),
+        textures: Vec::new(),
         error: None,
         warning: None,
     });
@@ -5223,6 +5237,7 @@ pub(crate) fn events() -> Vec<Event> {
         depth: None,
         duration_ms: None,
         objects: Vec::new(),
+        textures: Vec::new(),
         error: Some("asset `models/ship.glb` could not be read: no file is there (it may have been moved, renamed or deleted)".into()),
         warning: None,
     });
@@ -5235,6 +5250,7 @@ pub(crate) fn events() -> Vec<Event> {
         depth: None,
         duration_ms: Some(184_000),
         objects: Vec::new(),
+        textures: Vec::new(),
         error: None,
         warning: None,
     });
@@ -5250,6 +5266,13 @@ pub(crate) fn events() -> Vec<Event> {
             name: "body".into(),
             min: [0.0, 0.0, 0.0],
             max: [1.0, 1.0, 1.0],
+        }],
+        textures: vec![MaterialTexture {
+            material: "glaze".into(),
+            size: PixelSize {
+                width: 1024,
+                height: 1024,
+            },
         }],
         error: None,
         warning: None,

@@ -300,6 +300,7 @@ ADR's `@doc` block by `cargo xtask docs generate`; never edit it by hand
 | [ADR-0297](0297-shadertoy-cube-maps-mouse-and-keys.md) | Shadertoy cube maps, mouse and keys | accepted | agent |  |
 | [ADR-0298](0298-a-scene-can-be-drawn-with-pixels-of-its-own.md) | A nested scene can be drawn with pixels of its own | accepted | agent |  |
 | [ADR-0299](0299-a-project-file-changes-only-when-saved.md) | A project file changes only when it is saved | accepted | agent |  |
+| [ADR-0300](0300-a-models-textures-are-layers-of-their-own.md) | A model's textures are layers of their own | accepted | agent |  |
 | [ADR-0301](0301-shader-sources-take-shadertoy-glsl-passes.md) | Shader sources take Shadertoy GLSL passes | accepted | agent |  |
 | [ADR-0302](0302-a-shader-library-in-the-shader-editor.md) | A shader library in the shader editor | accepted | agent |  |
 | [ADR-0304](0304-shaders-read-the-song-and-a-daws-data.md) | Shaders read the song's position and a DAW's data | accepted | agent |  |

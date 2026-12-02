@@ -54,6 +54,7 @@ pub mod screenshot;
 pub mod session;
 pub mod settings;
 pub mod store;
+pub mod texture_layers;
 pub mod ui_scale;
 pub mod ui_settings;
 pub mod updates;
