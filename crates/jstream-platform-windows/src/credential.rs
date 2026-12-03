@@ -40,8 +40,6 @@
 //!   bytes on drop, prints as `Secret("***")` and isn't `Clone`; a stored blob that
 //!   isn't UTF-8 is refused as `Unsupported`, without naming it. The copy Windows returns is zeroed before
 //!   `CredFree`. Nothing here logs, and errors carry no secret or its length.
-//!
-//! Docs: docs/ARCHITECTURE.md#persistence
 
 use std::fmt;
 #[cfg(any(windows, test))]

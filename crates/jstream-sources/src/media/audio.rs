@@ -281,7 +281,7 @@ impl Feed {
             // a looping file's picture outlasting its sound before the next play. The
             // position steps over it, so the mixer hears a gap where it falls. A flagged
             // discontinuity there would not re-anchor at once, the stamp being off the
-            // line the mixer fitted, but some 400 ms later, as a second hole (#445).
+            // line the mixer fitted, but some 400 ms later, as a second hole.
             let silence = self
                 .next
                 .map(|next| stamp - next)

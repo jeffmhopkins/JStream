@@ -1,6 +1,6 @@
-// Depth of field on a model's layer (ADR-0165). Shared by its first five passes: the camera's
+// Depth of field on a model's layer. Shared by its first five passes: the camera's
 // focus as a `w` (`focus_px / f`), its far blur and the largest blur, both in the layer's
-// pixels (canvas pixels, fewer when the layer is drawn smaller, ADR-0197). A view depth texel
+// pixels (canvas pixels, fewer when the layer is drawn smaller). A view depth texel
 // holds `1 / w = f / D`, 0 where the model isn't; there the circle of confusion is 0 and
 // the pixel is infinitely far.
 
@@ -12,7 +12,7 @@ struct Params {
 
 @group(0) @binding(4) var<uniform> p: Params;
 
-// The largest blur radius a layer can have, in its pixels: ADR-0108's cap, 64 canvas
+// The largest blur radius a layer can have, in its pixels: the camera's cap, 64 canvas
 // pixels. `p.max_blur` is the layer's own, which is never larger.
 const MAX_BLUR: f32 = 64.0;
 // Pixels on a side of a tile the reach is kept per.

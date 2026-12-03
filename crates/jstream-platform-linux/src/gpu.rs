@@ -1,4 +1,4 @@
-//! GPU interop on Linux (`jstream-platform` README › GPU frames, ADR-0060 §3, ADR-0004):
+//! GPU interop on Linux (`jstream_platform` crate docs › GPU frames):
 //! the engine's wgpu device on Vulkan, with DMA-BUF import where the driver has it, so
 //! the ScreenCast portal's PipeWire frames reach the compositor without a CPU copy.
 //!
@@ -210,8 +210,8 @@ impl GpuInterop for LinuxGpu {
         }
         // So the compositor can time effect-pack passes on this device (#349) and stamp a
         // frame's spans without a pass (`spans.rs` in jstream-render), draw models with
-        // every sample count the adapter can (ADR-0242), upload a model's compressed
-        // textures as they are (ADR-0269), and pack a sky's bake (ADR-0270).
+        // every sample count the adapter can, upload a model's compressed
+        // textures as they are, and pack a sky's bake.
         required_features |= adapter.features()
             & (wgpu::Features::TIMESTAMP_QUERY
                 | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS
@@ -221,7 +221,7 @@ impl GpuInterop for LinuxGpu {
         let (device, queue) = ready(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("jstream"),
             required_features,
-            // The engine's one allocator hint, as every device it opens takes (ADR-0272).
+            // The engine's one allocator hint, as every device it opens takes.
             memory_hints: jstream_platform::memory_hints(),
             ..Default::default()
         }))

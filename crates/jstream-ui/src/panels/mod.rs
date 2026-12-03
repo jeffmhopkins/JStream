@@ -6,8 +6,6 @@
 //! over them. They read the
 //! shared state from [`Studio`](crate::store::Studio) context and call the engine through the open session from
 //! [`SessionContext`](crate::app::SessionContext); the mixer reads its own state.
-//!
-//! Docs: crates/jstream-ui/README.md#design
 
 pub mod add_source;
 pub mod agent;

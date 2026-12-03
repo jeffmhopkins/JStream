@@ -121,8 +121,8 @@ fn audio_sources_follow_the_collection_into_the_mixer() {
     let control = connected(&engine);
 
     // A collection without audio sources records nothing: the default microphone and
-    // desktop audio are sources of their own, which a new collection starts with
-    // (ADR-0276), so nothing is heard that the Mixer doesn't show.
+    // desktop audio are sources of their own, which a new collection starts with,
+    // so nothing is heard that the Mixer doesn't show.
     block_on(control.call(output_call("yt", true))).expect("output.start");
     assert_eq!(output_state(&control, "yt"), OutputState::Active);
     assert_eq!(inputs(&audio), names(&[]));
@@ -201,7 +201,7 @@ fn audio_sources_follow_the_collection_into_the_mixer() {
     );
 
     // Deleting a source removes its input; deleting the last leaves nothing recording,
-    // the microphone and desktop audio included (ADR-0276).
+    // the microphone and desktop audio included.
     batch(&control, Batch::single(delete("game"))).expect("delete game");
     assert!(eventually(|| inputs(&audio)
         == names(&[
@@ -489,7 +489,7 @@ fn a_media_files_sound_is_mixed_while_the_program_shows_it() {
     ));
     assert_eq!(metered(&mut events), ["clip"]);
 
-    // Its input runs the source's audio filters (ADR-0026): a gain of -60 dB brings its
+    // Its input runs the source's audio filters: a gain of -60 dB brings its
     // metered peak down a thousandfold, and removing the filter brings the level back.
     // The mixer runs as the fake device takes blocks, here silence from the microphone
     // and desktop, so the peak is the file's.
@@ -1280,7 +1280,7 @@ fn master_clap() -> Edit {
     }
 }
 
-/// A CLAP filter on the master chain (ADR-0035, ADR-0080) gets its own plugin host,
+/// A CLAP filter on the master chain gets its own plugin host,
 /// started by the program stage's audio thread, and runs on the host's block once it is
 /// ready; removing the filter stops the host.
 #[test]
@@ -1316,7 +1316,7 @@ fn a_master_clap_filter_runs_on_a_host() {
 }
 
 /// An output on a bus other than the master (`output.set_audio_buses`) taps that bus,
-/// and the bus runs a master CLAP filter on a host of its own (ADR-0086): two hosts, one
+/// and the bus runs a master CLAP filter on a host of its own: two hosts, one
 /// per bus that feeds an output. Stopping that output stops the bus's host only, while
 /// the stream on the master runs on; disabling the filter stops the other.
 #[test]
@@ -1397,7 +1397,7 @@ fn a_master_clap_filter_runs_one_host_per_bus_that_feeds_an_output() {
     std::fs::remove_dir_all(&dir).expect("cleaned up");
 }
 
-/// #989: a compressor keyed on another source (ADR-0028) is resolved where the program
+/// #989: a compressor keyed on another source is resolved where the program
 /// stage reconciles its inputs. A key source whose ID sorts after the keyed source's
 /// resolves in the same pass, since the chains run once every input is open; and when
 /// the key source reopens on a new mixer input, the compressor is rebuilt on that input.
@@ -1492,7 +1492,7 @@ fn a_keyed_compressor_follows_its_key_sources_input() {
     block_on(control.call(output_call("yt", false))).expect("output.stop");
 }
 
-/// A JTunnel sender on loopback, for `network_audio` (ADR-0122): waits for the
+/// A JTunnel sender on loopback, for `network_audio`: waits for the
 /// receiver's subscribe, then sends one 2 ms frame of 24-bit PCM.
 fn jtunnel_sender() -> std::net::UdpSocket {
     let socket = std::net::UdpSocket::bind("127.0.0.1:0").expect("a socket");
@@ -1568,7 +1568,7 @@ fn a_network_audio_source_records_an_accepted_jtunnel_sender_once_it_is_heard() 
     block_on(control.call(output_call("yt", false))).expect("output.stop");
 }
 
-/// ADR-0147: an accepted sender's MIDI clock becomes the `tempo.*` shared values, which
+/// An accepted sender's MIDI clock becomes the `tempo.*` shared values, which
 /// every client reads with `values.list`, credited to the client `engine`.
 #[test]
 fn a_jtunnel_senders_clock_publishes_the_tempo_values() {
@@ -1664,7 +1664,7 @@ fn without_jtunnel_a_network_audio_source_is_unavailable() {
     block_on(control.call(output_call("yt", false))).expect("output.stop");
 }
 
-/// ADR-0123 §3: `jtunnel.senders` answers `on: false` while the receiver is off, then
+/// `jtunnel.senders` answers `on: false` while the receiver is off, then
 /// lists the senders that answer its mDNS query, and `jtunnel.senders_changed` says
 /// when the list changes.
 #[test]
@@ -1791,7 +1791,7 @@ fn a_jtunnel_setting_applies_live_with_no_restart() {
     assert_eq!(on(), Some(true));
 }
 
-/// ADR-0171 decisions 1 and 2: an accepted sender's state ("Use this sender's state" is
+/// An accepted sender's state ("Use this sender's state" is
 /// on by default) is what `data.list` and `data.get` read.
 #[test]
 fn a_jtunnel_senders_state_is_read_with_data_list_and_data_get() {
@@ -1859,7 +1859,7 @@ fn a_jtunnel_senders_state_is_read_with_data_list_and_data_get() {
     assert_eq!(engine.jtunnel_stats().map(|s| s.state), Some(1));
 }
 
-/// ADR-0304 decision 1: a sender's `clock` state key is the engine's tempo, so the
+/// A sender's `clock` state key is the engine's tempo, so the
 /// `tempo.*` values follow a DAW that sends no MIDI clock, and a bar counts its time
 /// signature's quarter notes.
 #[test]
@@ -1917,7 +1917,7 @@ fn a_jtunnel_senders_daw_clock_is_the_tempo() {
     assert_eq!(values.get("tempo.bar"), Some(&json!(12)), "{values:?}");
 }
 
-/// The next names packet (ADR-0181) `sender` receives, as each slot's name; subscribes
+/// The next names packet `sender` receives, as each slot's name; subscribes
 /// between are skipped.
 fn next_names(sender: &std::net::UdpSocket) -> Vec<String> {
     let mut buf = [0; jstream_jtunnel::wire::MAX_PACKET_BYTES];
@@ -1941,7 +1941,7 @@ fn next_names(sender: &std::net::UdpSocket) -> Vec<String> {
     panic!("no names packet");
 }
 
-/// ADR-0181: what reads a sender's `params` key names its modulation params after what
+/// What reads a sender's `params` key names its modulation params after what
 /// it drives: an item's source and property, a scene's camera property, a value
 /// binding's target. A reader naming the sender wins a slot over one for any sender; a
 /// disabled one names nothing; the names go beside each keepalive, and an empty list
@@ -2004,7 +2004,7 @@ fn what_reads_a_senders_params_names_them_on_the_sender() {
         settings: Settings::new(),
         duplicated_from: None,
     };
-    // Channels (ADR-0183) that read a Mod are named after themselves: by name, or by
+    // Channels that read a Mod are named after themselves: by name, or by
     // their ID as words when they have none.
     let mut power = jstream_protocol::ChannelInfo::new("power");
     power.name = "Stage Power".into();

@@ -8,7 +8,8 @@ use std::fmt;
 ///
 /// It follows semver independently of the app (R-API-001), at 0.x as after 1.0: an
 /// addition bumps `minor` and old clients keep working; removing or renaming anything
-/// bumps `major`, needs an ADR, and needs a minor release that deprecates it first.
+/// bumps `major`, needs a recorded decision (R-ARCH-004), and needs a minor release that
+/// deprecates it first.
 pub const PROTOCOL_VERSION: ProtocolVersion = ProtocolVersion {
     major: 0,
     minor: 225,
@@ -51,17 +52,20 @@ mod tests {
         ProtocolVersion { major, minor }
     }
 
-    /// The README's version paragraph opens on the current number, so every bump rewrites
-    /// that one line with its own reason. Two PRs that take the same number then conflict
-    /// in git, and the second to land has to take the next one
-    /// (docs/runbooks/waves.md#protocol).
+    /// The changelog's top entry is the current number, so every bump adds its line in the
+    /// same place. Two PRs that take the same number then conflict in git, and the second
+    /// to land has to take the next one (docs/process/branches.md#protocol).
     #[test]
-    fn the_readme_opens_on_the_current_version() {
-        let readme = include_str!("../README.md");
-        let opening = format!("`PROTOCOL_VERSION` is {PROTOCOL_VERSION} because ");
+    fn the_changelog_opens_on_the_current_version() {
+        let changelog = include_str!("../CHANGELOG.md");
+        let top = changelog
+            .lines()
+            .find(|line| line.starts_with("- **"))
+            .expect("CHANGELOG.md has an entry");
+        let opening = format!("- **{PROTOCOL_VERSION}**: ");
         assert!(
-            readme.lines().any(|line| line.starts_with(&opening)),
-            "README.md#versions must open with \"{opening}\" and give this bump's reason"
+            top.starts_with(&opening),
+            "CHANGELOG.md's top entry must open with \"{opening}\" and say what this version changed"
         );
     }
 

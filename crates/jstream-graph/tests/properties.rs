@@ -7,7 +7,7 @@
 //!   each scene, source and encoder profile is refused exactly when something still
 //!   refers to it and changes nothing when refused; a scene's or source's refusal names
 //!   every referrer as a blocker. Hotkey bindings are never blockers: a delete that
-//!   applies takes the bindings naming its target with it (ADR-0040 §3), so none dangles.
+//!   applies takes the bindings naming its target with it, so none dangles.
 //!
 //! Edits are drawn from small ID pools, so they often hit existing objects, collide with
 //! them or miss them, with names, numbers and settings values drawn freely. The seed is

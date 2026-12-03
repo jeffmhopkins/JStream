@@ -1,5 +1,5 @@
 //! [`VaapiH264Decoder`]: H.264 decoding on the GPU through VA-API's VLD entry point, for
-//! media files (ADR-0072 (b)). The planner (`media::h264::dpb`) says what each picture
+//! media files. The planner (`media::h264::dpb`) says what each picture
 //! references and when it is output; this module hands the GPU the parameters
 //! (`h264_dec`) and the slices, and reads the decoded pictures back as NV12.
 //!

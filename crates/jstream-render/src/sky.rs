@@ -1,4 +1,4 @@
-//! A 3D scene's sky backdrop (ADR-0167): its environment light's sky drawn behind the
+//! A 3D scene's sky backdrop: its environment light's sky drawn behind the
 //! scene, infinitely far away, through the scene's camera.
 //!
 //! Each canvas pixel shows the sky along its ray from the camera, so the backdrop turns
@@ -9,7 +9,7 @@
 //!
 //! The nebulae and the galaxy band are dozens of noise octaves a direction, and depend
 //! only on the direction and the sky's seed. So they are baked once per seed into two
-//! cube maps ([`Bake`], ADR-0174), and a frame's sky reads them: a turning camera, a
+//! cube maps ([`Bake`]), and a frame's sky reads them: a turning camera, a
 //! warp and a change of colour or amount all cost a few texture reads a pixel.
 //!
 //! What is left still costs a full-canvas pass, and depends only on where the camera
@@ -30,7 +30,7 @@ use wgpu::util::DeviceExt;
 /// The most a star layer's brightness setting scales its stars.
 pub const MAX_STAR_BRIGHTNESS: f32 = 8.0;
 
-/// A sky backdrop to draw (ADR-0167): a scene's environment light, the camera it is seen
+/// A sky backdrop to draw: a scene's environment light, the camera it is seen
 /// through, and its stars.
 #[derive(Clone, Copy, Debug)]
 pub struct SkyDraw<'a> {
@@ -58,15 +58,15 @@ pub struct SkyDraw<'a> {
     /// than fade. 1 while it drops, easing to 0 as it arrives at a setting above 0, so a
     /// drop to a cruise doesn't snap.
     pub dropping: f32,
-    /// The pictures pinned in the sky over everything else it draws (ADR-0188), bottom
+    /// The pictures pinned in the sky over everything else it draws, bottom
     /// first, each over those before it.
     pub pictures: [Option<SkyPicture<'a>>; MAX_SKY_PICTURES],
 }
 
-/// The most pictures one backdrop pins in its sky at once (ADR-0198).
+/// The most pictures one backdrop pins in its sky at once.
 pub const MAX_SKY_PICTURES: usize = 4;
 
-/// A flat picture pinned in a backdrop's sky, infinitely far away (ADR-0188): a planet or
+/// A flat picture pinned in a backdrop's sky, infinitely far away: a planet or
 /// a nebula to arrive at. It covers the sky, the nebulae and the stars behind it where it
 /// is opaque, at the sky's intensity, and fades as the deep sky does at warp.
 #[derive(Clone, Copy, Debug)]
@@ -84,7 +84,7 @@ pub struct SkyPicture<'a> {
     pub opacity: f32,
 }
 
-/// A backdrop's nebulae and galaxy band (ADR-0167), drawn over its sky, under its stars.
+/// A backdrop's nebulae and galaxy band, drawn over its sky, under its stars.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DeepSky {
     /// How much nebula, 0 (none) to 1.
@@ -137,7 +137,7 @@ impl SkyDraw<'_> {
 pub(crate) struct SkyRuntime {
     pipeline: wgpu::RenderPipeline,
     /// [`Self::pipeline`] into a packed layer ([`crate::image::PACKED_LAYER_FORMAT`]),
-    /// where the device can draw one (ADR-0311).
+    /// where the device can draw one.
     packed_pipeline: Option<wgpu::RenderPipeline>,
     layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
@@ -187,7 +187,7 @@ struct Kept {
     values: [u32; VALUES],
     /// The sky's picture and its generation when it was read, for a sky with one.
     picture: Option<(Weak<AtomicU64>, u64)>,
-    /// The pictures pinned in it (ADR-0188) and their generations, where it has them.
+    /// The pictures pinned in it and their generations, where it has them.
     pinned: [Option<(Weak<AtomicU64>, u64)>; MAX_SKY_PICTURES],
 }
 
@@ -286,7 +286,7 @@ struct Baker {
     packed: bool,
 }
 
-/// One seed's nebulae and galaxy band (ADR-0174), as cube maps of [`BAKE_FACE`] read
+/// One seed's nebulae and galaxy band, as cube maps of [`BAKE_FACE`] read
 /// along a direction of the sky. They hold shapes only: the nebulae's colours and
 /// amount, the band's brightness and the light's intensity scale what is read, so one
 /// bake serves every setting of its seed.
@@ -567,7 +567,7 @@ impl SkyRuntime {
                     },
                     count: None,
                 },
-                // The pictures pinned in the sky (ADR-0188).
+                // The pictures pinned in the sky.
                 pinned_entry(7),
                 pinned_entry(8),
                 pinned_entry(9),
@@ -766,7 +766,7 @@ impl SkyRuntime {
                 detail: "the target is not a layer this compositor made".into(),
             });
         };
-        // A packed layer holds no alpha, so only a fully opaque sky goes in one (ADR-0311).
+        // A packed layer holds no alpha, so only a fully opaque sky goes in one.
         let packed_target = target.texture().format() == crate::image::PACKED_LAYER_FORMAT;
         if packed_target && (self.packed_pipeline.is_none() || sky.opacity < 1.0) {
             return Err(RenderError::Invalid {
@@ -975,7 +975,7 @@ impl SkyRuntime {
     }
 }
 
-/// The layout entry of pinned picture texture `binding` (ADR-0188).
+/// The layout entry of pinned picture texture `binding`.
 fn pinned_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         binding,

@@ -1,10 +1,10 @@
 //! The LAN ranges JStream's sockets outside the TLS listener may talk to: JTunnel's
-//! senders and PTZ heads (ADR-0123 §2, ADR-0146 §8). One predicate, so both follow the
+//! senders and PTZ heads. One predicate, so both follow the
 //! maintainer's ranges.
 
 use std::net::IpAddr;
 
-/// Whether `ip` is on the LAN as ADR-0123 §2 counts it: loopback, the private IPv4
+/// Whether `ip` is on the LAN as LAN inputs count it: loopback, the private IPv4
 /// ranges (10/8, 172.16/12, 192.168/16) and IPv4 link-local (169.254/16). For IPv6 only
 /// loopback (`::1`) counts, and an IPv4 address mapped into IPv6 counts as itself.
 #[must_use]
@@ -37,7 +37,7 @@ mod tests {
         ] {
             assert!(is_lan(lan.parse().unwrap()), "{lan}");
         }
-        // IPv6 beyond loopback is outside ADR-0123's ranges, unique local and
+        // IPv6 beyond loopback is outside those ranges, unique local and
         // link-local included.
         for wan in [
             "8.8.8.8",

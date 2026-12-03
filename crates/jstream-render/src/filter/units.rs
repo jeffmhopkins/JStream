@@ -1,8 +1,7 @@
 //! A built-in filter's pixel-unit settings count in its input's extent, the size the
-//! image is placed at ([`Image::extent`], ADR-0073), not in its texels (#1680,
-//! docs/adr/0211-a-filters-pixel-settings-count-in-its-inputs-extent.md). An image can hold fewer
-//! texels than its extent (a model's layer drawn smaller while the GPU is short of time,
-//! ADR-0197) or more (a source drawn sharp for an item that shows it enlarged), so before
+//! image is placed at ([`Image::extent`]), not in its texels. An image can
+//! hold fewer texels than its extent (a model's layer drawn smaller while the GPU is
+//! short of time) or more (a source drawn sharp for an item that shows it enlarged), so before
 //! a pass draws, each such setting is multiplied by the input's texels per extent pixel
 //! along its axis, and the pass sees settings in texels. Its reach ([`super::Pass::reach`])
 //! and everything it draws then count in texels too.
@@ -11,7 +10,13 @@
 //! lists, except those [`UNSCALED`] names. Depth-aware kinds count in their scene's
 //! pixels and draw over its canvas-sized composite, so they are not listed; nor are an
 //! effect pack's filters and shader sources, whose parameters the engine can't tell
-//! apart.
+//! apart. A border's frame corner counts in the frame image's pixels and is left alone. A
+//! test fails on a pixel parameter that is neither scaled nor named as counting in
+//! something else.
+//!
+//! So [`super::Pass::reach`] counts in texels, from the scaled settings;
+//! [`super::outset`] in extent pixels, as the settings do; and an item effects layer's pad
+//! in texels. The scale is worked out again only when it changes.
 
 use std::collections::BTreeMap;
 use std::sync::OnceLock;

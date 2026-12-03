@@ -2,7 +2,7 @@
 //! passes to `/DELAYLOAD` is in `jstream.exe`'s delay-import table, and none of them is in
 //! its import table, so a Windows without Media Foundation still starts the app and its
 //! window can say what is missing, and a Windows 10 without `MFCreateVirtualCamera`
-//! still starts it (apps/jstream-desktop/README.md#design). The list is the one
+//! still starts it (apps/jstream-desktop/README.md#map). The list is the one
 //! `build.rs` uses (`media_foundation.rs`), so the two can't drift. It reads the PE
 //! headers itself, because `dumpbin` is only on the path inside a Visual Studio
 //! developer prompt; the reader is the daemon's (its `tests/delay_load.rs`).

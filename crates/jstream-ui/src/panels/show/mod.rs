@@ -8,8 +8,6 @@
 //! part of the show in view. What the panel draws is [`model`]; how time sits on screen is
 //! [`time`]. Every button, key and click that drives the runner goes through
 //! [`ShowPanel::send`], one [`Command`] each.
-//!
-//! Docs: crates/jstream-ui/README.md#design
 
 pub mod drop;
 pub mod edit;

@@ -1,5 +1,5 @@
 //! Devices asking to pair, answered by the person on the host instead of with a code
-//! ([ADR-0235](../../../docs/adr/0235-pair-a-device-by-approving-it-on-the-host.md)).
+//! ([D-031](../../../docs/DECISIONS.md#D-031)).
 //!
 //! `POST /api/v1/pair/ask` ([`PAIR_ASK_PATH`](crate::PAIR_ASK_PATH), `pair.rs`) opens an
 //! ask with [`Asks::open`]: every admitted session hears `pairing.asked`, and the request

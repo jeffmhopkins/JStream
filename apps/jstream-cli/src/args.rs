@@ -1,5 +1,11 @@
-//! The command line: a small hand-rolled parser (apps/jstream-cli/README.md#design says
-//! why there is no parser crate).
+//! The command line: a small hand-rolled parser.
+//!
+//! There is no parser crate because the grammar is small and the part that matters most,
+//! a sequence of fixed-arity edits named by their protocol command names, wouldn't fit a
+//! derive-based parser: it would be a trailing list of raw strings parsed by hand anyway.
+//! A crate would add a dependency tree for the few global options and the help text. The
+//! parser is pure (`&[String]` in, a typed [`Invocation`] out), so the environment and
+//! the token file are read by the connector, not here.
 //!
 //! Shape: `jstream-cli [global options] <command> [command options] [arguments]`. Global
 //! options come before the command. Edits are named by their protocol command names
@@ -225,7 +231,7 @@ pub enum Command {
     /// Apply a batch of edits.
     Edit(Batch),
     /// `scene warm <id> --wait`: run `scene.warm`, then wait until `studio.get` or a
-    /// `studio.warm_changed` reports the scene ready (ADR-0288).
+    /// `studio.warm_changed` reports the scene ready.
     WarmAndWait(SceneId),
     /// Print events, stopping after `count` if given.
     Events {

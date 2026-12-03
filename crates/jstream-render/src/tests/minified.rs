@@ -1,4 +1,4 @@
-//! Goldens for a source drawn small in 2D (#1217): a camera or test card in a box much
+//! Goldens for a source drawn small in 2D: a camera or test card in a box much
 //! smaller than its frame. Drawn with one bilinear level such an item skips texels and
 //! loses its fine detail; drawn from a mip chain it is close to the box-filtered image of
 //! the same texels, the CPU reference [`super::three_d`] builds, which is what the source

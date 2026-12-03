@@ -1,6 +1,6 @@
-//! 3D model uploads made off the render thread (ADR-0177).
+//! 3D model uploads made off the render thread.
 //!
-//! A model's upload copies its meshes and textures, up to ADR-0107's cap, which is far
+//! A model's upload copies its meshes and textures, up to the model size cap, which is far
 //! more than a tick's work (R-RT-002). So the program stage's render thread only asks
 //! for one here and draws the model from the frame its upload is back: the
 //! `jstream-models` thread makes it, on the compositor's device
@@ -226,7 +226,7 @@ mod tests {
 
     use super::*;
 
-    /// ADR-0177 decision 3: an upload the thread was refused is reported for that
+    /// An upload the thread was refused is reported for that
     /// version from then on and never asked for again; a new version is.
     #[test]
     fn a_refused_upload_is_not_asked_for_again_until_the_model_changes() {

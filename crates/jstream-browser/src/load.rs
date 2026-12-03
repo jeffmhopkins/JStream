@@ -1,6 +1,6 @@
 //! What a page's last load says about it: the sentence a page that didn't load
 //! reports, from the numbers the helper sends ([`ToEngine::Loaded`]'s CEF error code and
-//! HTTP status), so the helper sends no text and no URL (ADR-0048).
+//! HTTP status), so the helper sends no text and no URL.
 //!
 //! [`ToEngine::Loaded`]: crate::wire
 

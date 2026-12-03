@@ -1,177 +1,100 @@
-//! `cargo xtask docs for <path>` (docs/DOCS.md#back-references): what governs a file.
-//!
-//! - **Sections** whose `covers` match the path (retired docs excluded).
-//! - **Rules** whose `applies_to` match it (retired rules excluded).
-//! - **ADRs**, not superseded, cited by any of: a matched section's `depends_on`, a Markdown
-//!   link inside a matched section or rule, or the `Docs:` line of the file or its crate root.
-//!
-//! The path need not be tracked yet, so it works for files about to be created.
+//! `cargo xtask docs for <path>`: the rules whose `applies_to` match a file, and the
+//! README of the crate that owns it. The path need not be tracked yet, so it works for
+//! files about to be created.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
-use std::path::Path;
 
-use super::backrefs::{crates, docs_line, owner};
-use super::check::normalize;
-use super::hash::glob_set;
+use super::crates::{crates, owner};
 use super::parse::Doc;
 
-/// What governs one path, as `path#anchor` (sections, rules) and `path` (ADRs).
+/// What governs one path.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Governing {
-    pub(crate) sections: BTreeSet<String>,
-    pub(crate) rules: BTreeSet<String>,
-    pub(crate) adrs: BTreeSet<String>,
+    /// Rules, as `(path#id, heading)`.
+    pub(crate) rules: BTreeSet<(String, String)>,
+    /// The owning crate's README, when it has one.
+    pub(crate) readme: Option<String>,
 }
 
-/// String values of `key` in a metadata table.
-fn strings(meta: Option<&toml::Table>, key: &str) -> Vec<String> {
-    meta.and_then(|m| m.get(key))
-        .and_then(|v| v.as_array())
-        .map(|a| {
-            a.iter()
-                .filter_map(|x| x.as_str().map(str::to_owned))
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-/// Whether any of `globs` matches `path`. Invalid globs never match; `docs check`
-/// reports them.
-fn matches(globs: &[String], path: &str) -> bool {
-    !globs.is_empty() && glob_set(globs).is_ok_and(|s| s.is_match(path))
-}
-
-/// The repo path a Markdown link in `doc` points at, without its fragment.
-fn link_target(doc: &Doc, dest: &str) -> Option<String> {
-    let file = dest.split('#').next()?;
-    if file.is_empty() || file.contains("://") {
-        return None;
-    }
-    let dir = Path::new(&doc.path).parent()?;
-    normalize(&dir.join(file))
+/// Whether any of a rule's `applies_to` globs matches `path`. Invalid globs never match;
+/// `docs check` reports them.
+fn applies(meta: &toml::Table, path: &str) -> bool {
+    meta.get("applies_to")
+        .and_then(toml::Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(toml::Value::as_str)
+        .filter_map(|g| globset::Glob::new(g).ok())
+        .any(|g| g.compile_matcher().is_match(path))
 }
 
 /// Computes what governs `path`, given the parsed docs and the tracked files.
-pub(crate) fn governing(root: &Path, docs: &[Doc], files: &[String], path: &str) -> Governing {
-    let by_path: BTreeMap<&str, &Doc> = docs.iter().map(|d| (d.path.as_str(), d)).collect();
+pub(crate) fn governing(docs: &[Doc], files: &[String], path: &str) -> Governing {
     let mut g = Governing::default();
-    let mut cited: BTreeSet<String> = BTreeSet::new();
-
-    for doc in docs
-        .iter()
-        .filter(|d| d.meta_str("status") != Some("retired"))
-    {
-        let mut ranges: Vec<(usize, usize)> = Vec::new();
-        for s in &doc.sections {
-            if matches(&strings(s.meta.as_ref(), "covers"), path) {
-                g.sections.insert(format!("{}#{}", doc.path, s.anchor));
-                cited.extend(
-                    strings(s.meta.as_ref(), "depends_on")
-                        .into_iter()
-                        .map(|d| d.split('#').next().unwrap_or_default().to_owned()),
-                );
-                // `body` is 0-based; link lines are 1-based.
-                ranges.push((s.body.0 + 1, s.body.1));
-            }
-        }
+    for doc in docs {
+        let lines: Vec<&str> = doc.text.lines().collect();
         for r in &doc.rules {
-            let m = r.meta.as_ref();
-            let retired =
-                m.and_then(|m| m.get("status")).and_then(|v| v.as_str()) == Some("retired");
-            if !retired && matches(&strings(m, "applies_to"), path) {
-                g.rules.insert(format!("{}#{}", doc.path, r.id));
-                // A rule's text runs to the next anchor.
-                let end = doc
-                    .anchors
-                    .iter()
-                    .map(|(_, l)| *l)
-                    .find(|&l| l > r.line)
-                    .unwrap_or(usize::MAX);
-                ranges.push((r.line, end));
-            }
-        }
-        for link in &doc.links {
-            if ranges.iter().any(|&(a, b)| (a..=b).contains(&link.line))
-                && let Some(t) = link_target(doc, &link.dest)
-            {
-                cited.insert(t);
+            let Some(meta) = &r.meta else { continue };
+            let retired = meta.get("status").and_then(toml::Value::as_str) == Some("retired");
+            if !retired && applies(meta, path) {
+                let heading = lines
+                    .get(r.line.wrapping_sub(1))
+                    .map_or("", |l| l.trim_start_matches('#').trim());
+                g.rules
+                    .insert((format!("{}#{}", doc.path, r.id), heading.to_owned()));
             }
         }
     }
-
-    // `Docs:` lines of the file itself and of its crate root.
     let crates = crates(files);
     let dirs: Vec<&str> = crates.iter().map(|(d, _)| *d).collect();
-    let mut code = vec![path.to_owned()];
-    if let Some(dir) = owner(path, &dirs)
-        && let Some((_, r)) = crates.iter().find(|(d, _)| *d == dir)
-    {
-        code.push((*r).to_owned());
-    }
-    for f in code {
-        if let Ok(text) = std::fs::read_to_string(root.join(&f))
-            && let Some((_, refs)) = docs_line(&text)
-        {
-            cited.extend(
-                refs.iter()
-                    .map(|r| r.split('#').next().unwrap_or_default().to_owned()),
-            );
-        }
-    }
-
-    g.adrs = cited
-        .into_iter()
-        .filter(|p| {
-            by_path
-                .get(p.as_str())
-                .is_some_and(|d| d.is_adr() && d.meta_str("status") != Some("superseded"))
-        })
-        .collect();
+    g.readme = owner(path, &dirs)
+        .map(|d| format!("{d}/README.md"))
+        .filter(|r| files.contains(r));
     g
 }
 
-/// A human label for a reference: the heading of a section or rule, or a doc's title.
-fn label(r: &str, by_path: &BTreeMap<&str, &Doc>) -> Option<String> {
-    let (file, anchor) = r.split_once('#').map_or((r, None), |(f, a)| (f, Some(a)));
-    let doc = by_path.get(file)?;
-    let Some(anchor) = anchor else {
-        return doc.meta_str("title").map(str::to_owned);
-    };
-    let line = doc
-        .sections
-        .iter()
-        .find(|s| s.anchor == anchor)
-        .map(|s| s.line)
-        .or_else(|| doc.rules.iter().find(|x| x.id == anchor).map(|x| x.line))?;
-    let heading = doc.text.lines().nth(line.checked_sub(1)?)?;
-    Some(heading.trim_start_matches('#').trim().to_owned())
-}
-
 /// Renders the report printed by `docs for`.
-pub(crate) fn render(path: &str, g: &Governing, docs: &[Doc]) -> String {
-    let by_path: BTreeMap<&str, &Doc> = docs.iter().map(|d| (d.path.as_str(), d)).collect();
-    let mut out = format!("What governs {path}:\n");
-    let lists: [(&str, &BTreeSet<String>); 3] = [
-        ("Sections (covers)", &g.sections),
-        ("Rules (applies_to)", &g.rules),
-        ("ADRs", &g.adrs),
-    ];
-    for (title, items) in lists {
-        let _ = writeln!(out, "\n{title}:");
-        if items.is_empty() {
-            out.push_str("  (none)\n");
+pub(crate) fn render(path: &str, g: &Governing) -> String {
+    let mut out = format!("What governs {path}:\n\nRules (applies_to):\n");
+    if g.rules.is_empty() {
+        out.push_str("  (none)\n");
+    }
+    for (r, heading) in &g.rules {
+        let _ = writeln!(out, "  {r}  ({heading})");
+    }
+    out.push_str("\nCrate README:\n");
+    match &g.readme {
+        Some(r) => {
+            let _ = writeln!(out, "  {r}");
         }
-        for i in items {
-            match label(i, &by_path) {
-                Some(t) => {
-                    let _ = writeln!(out, "  {i}  ({t})");
-                }
-                None => {
-                    let _ = writeln!(out, "  {i}");
-                }
-            }
-        }
+        None => out.push_str("  (none)\n"),
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::docs::parse::parse;
+
+    #[test]
+    fn lists_matching_active_rules_and_the_crate_readme() {
+        let rules = "<a id=\"R-A-001\"></a>\n### R-A-001: One\n<!-- @rule\nstatus = \"active\"\napplies_to = [\"crates/a/**\"]\n-->\n\n<a id=\"R-A-002\"></a>\n### R-A-002: Two\n<!-- @rule\nstatus = \"retired\"\napplies_to = [\"**\"]\n-->\n\n<a id=\"R-A-003\"></a>\n### R-A-003: Three\n<!-- @rule\nstatus = \"active\"\napplies_to = [\"apps/**\"]\n-->\n";
+        let docs = [parse("docs/RULES.md", rules, &mut Vec::new())];
+        let files: Vec<String> = [
+            "crates/a/Cargo.toml",
+            "crates/a/README.md",
+            "crates/a/src/lib.rs",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        let g = governing(&docs, &files, "crates/a/src/new.rs");
+        let ids: Vec<&str> = g.rules.iter().map(|(r, _)| r.as_str()).collect();
+        assert_eq!(ids, ["docs/RULES.md#R-A-001"]);
+        assert_eq!(g.readme.as_deref(), Some("crates/a/README.md"));
+        let text = render("crates/a/src/new.rs", &g);
+        assert!(text.contains("R-A-001: One"), "{text}");
+        assert_eq!(governing(&docs, &files, "docs/x.md"), Governing::default());
+    }
 }

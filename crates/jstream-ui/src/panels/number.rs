@@ -1,14 +1,12 @@
-//! The number field the panels share (spec-panels.md G10): a value with a unit, which
+//! The number field the panels share: a value with a unit, which
 //! takes typed text, arrow keys, its − and + steppers and a pointer drag across it or
 //! its caption. It sends one value per change: on Enter or blur for
 //! typed text, per press for a stepper or an arrow key, and once on release for a drag,
 //! so each is one edit and one undo step. While a drag is under way, a field given
 //! `live` also hands it the dragged value at most once per animation frame (#1734), so
 //! the output or a dialog's draft can follow the drag before the release sends it: the
-//! Inspector sends those values as a gesture's `live.set` (ADR-0032), a dialog puts them
+//! Inspector sends those values as a gesture's `live.set`, a dialog puts them
 //! in its draft.
-//!
-//! Docs: docs/UI-FEATURES.md#theme, crates/jstream-ui/README.md#design
 
 use jstream_control::protocol::ParamType;
 use leptos::ev;
@@ -162,7 +160,7 @@ pub fn into_draft(
     }
 }
 
-/// How a kind descriptor's number parameter (ADR-0025) is shown as a [`NumberField`]:
+/// How a kind descriptor's number parameter is shown as a [`NumberField`]:
 /// its step, decimal places and range.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct NumberSpec {
@@ -295,7 +293,7 @@ pub fn NumberField(
     /// The largest value sent.
     #[prop(default = 100_000.0)]
     max: f64,
-    /// Marks the field as something a control can be mapped onto (UI-FEATURES VC-04):
+    /// Marks the field as something a control can be mapped onto:
     /// a right-click or a mapping-mode drag on it names it by the mark's ID, and the
     /// mark's amount shows as a tag on the field.
     #[prop(optional, into)]

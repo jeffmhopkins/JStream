@@ -1,4 +1,4 @@
-// A multisampled model's surface (ADR-0242 decision 3), resolved into its three layers:
+// A multisampled model's surface, resolved into its three layers:
 // at each texel, every target takes the one sample whose 1 / w is the largest, the
 // nearest surface the texel's samples saw, so no normal, BRDF or depth is a blend of two
 // surfaces or of a surface and nothing, as `surface_merge.wgsl` needs. A texel none of

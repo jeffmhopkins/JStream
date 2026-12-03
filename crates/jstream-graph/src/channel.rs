@@ -1,4 +1,4 @@
-//! Channels (ADR-0183): the `channel.set` and `channel.delete` edits.
+//! Channels: the `channel.set` and `channel.delete` edits.
 //!
 //! A channel is a named value, 0 to 1, that the engine follows and keeps; the collection
 //! holds only its definition. `channel.set` checks its shape and that its `channel`
@@ -13,7 +13,7 @@ use jstream_protocol::{ChannelInfo, Edit, EntityKind, MAX_CHANNELS, ProtocolErro
 use std::collections::BTreeMap;
 
 impl Graph {
-    /// Every channel (ADR-0183), ordered by ID.
+    /// Every channel, ordered by ID.
     pub fn channels(&self) -> impl ExactSizeIterator<Item = &ChannelInfo> {
         self.state.channels.values()
     }
@@ -25,7 +25,7 @@ impl Graph {
 }
 
 impl State {
-    /// The channel with `channel_id`, if the collection holds it (ADR-0183).
+    /// The channel with `channel_id`, if the collection holds it.
     pub fn channel(&self, channel_id: &str) -> Option<&ChannelInfo> {
         self.channels.get(channel_id)
     }

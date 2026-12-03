@@ -6,8 +6,6 @@
 //! machine, and the engine is not. A file picked under the collection folder is stored
 //! as a `collection` path; any other file is an `absolute` one. App assets are the
 //! app's own files, so that root offers no button.
-//!
-//! Docs: crates/jstream-ui/README.md#design
 
 use crate::host::{ConnectedEngine, has_browse, own_engine};
 use jstream_control::protocol::AssetRoot;

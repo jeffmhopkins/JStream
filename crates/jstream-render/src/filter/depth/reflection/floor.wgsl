@@ -1,4 +1,4 @@
-// Floor reflection (ADR-0151 decision 4), drawn with the shader-source prelude for its
+// Floor reflection, drawn with the shader-source prelude for its
 // four textures: the picture; the scene's view depth (red: 1 / w = f / D, 0 where
 // nothing was drawn); the scene drawn through its camera mirrored in the floor, as a
 // right-handed camera, so its x runs the other way about the principal point; and that
@@ -25,7 +25,7 @@ struct Params {
     // xy: the principal point; z: the floor's height; w: strength.
     view: vec4<f32>,
     // x: fade; y: blur radius; zw: the mirror's texels per picture pixel, each way
-    // (ADR-0310: a blurred one is drawn at half the canvas).
+    // (a blurred one is drawn at half the canvas).
     look: vec4<f32>,
 }
 

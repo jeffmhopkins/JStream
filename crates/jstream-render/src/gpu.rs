@@ -1,5 +1,46 @@
 //! Opening a wgpu device. The platform's [`GpuContext`](jstream_platform::GpuContext) is
-//! preferred; this module is the path when interop is absent.
+//! preferred; this module is the path when interop is absent (the fakes, CI, a headless
+//! machine). `Compositor::on_context` does not search: it uses the context it is given.
+//!
+//! **Backends.** Vulkan, DX12 and Metal, on one `wgpu` pin. No GLES: lavapipe covers Linux
+//! without an EGL stack. Instance flags start empty and read the environment, so a debug
+//! build does not need the Khronos validation layer; `WGPU_VALIDATION` still opts in.
+//!
+//! **Adapter order.** With [`OpenOptions::hardware`] (the default, which the engine's
+//! render, snapshot and preview threads, the tests and the benchmarks use): on Windows a
+//! D3D12 hardware adapter first, since the platform's capture, interop and encoders are
+//! D3D11 and D3D12 and wgpu's own pick may be Vulkan (one that won't open is logged and
+//! skipped, and so is WARP); then, everywhere, the high-performance adapter, then the
+//! software adapter, then [`RenderError::NoAdapter`]. A hardware device that refuses to
+//! open falls back to the software adapter, and the error names both when that fails too.
+//! With [`OpenOptions::headless`]: the fallback adapter first (lavapipe, WARP), then any
+//! adapter. So a machine with no GPU still runs, on lavapipe or WARP. On Linux the software
+//! adapter is Mesa's lavapipe: without it there is no adapter at all, and the error ends
+//! with [`NO_ADAPTER_HINT`](crate::NO_ADAPTER_HINT), which names the package to install.
+//!
+//! **Features.** The device asks for `TIMESTAMP_QUERY` and
+//! `TIMESTAMP_QUERY_INSIDE_ENCODERS` (GPU time of pack passes and frame units, the second
+//! so a stamp is a bare write), `TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES`,
+//! `TEXTURE_COMPRESSION_BC` (a model's textures uploaded as the loader compressed them) and
+//! `RG11B10UFLOAT_RENDERABLE` (packed layers), each only when the adapter has it, as the
+//! platform crates' devices do, and no other optional feature. It takes
+//! `jstream_platform::memory_hints`: allocator blocks of 8 to 16 MiB, so a large target
+//! gets memory of its own that goes back when it is freed, rather than staying reserved in
+//! a large block other textures moved into.
+//!
+//! **A lost device** (a driver reset after a hang, a removed GPU). Every compositor sets
+//! wgpu's device-lost callback and uncaptured-error handler on its device (one of each per
+//! device, so compositors on one context share them through its watch). wgpu's default
+//! handler panics on every uncaptured error, and a lost device raises them on each later
+//! call, so the handler keeps the first error instead (`Compositor::take_error`), and
+//! `render` fails with `RenderError::Uncaptured` while one is pending. Nothing on a lost
+//! device comes back: the caller opens a new compositor. The next poll of a lost device
+//! frees every buffer made on it, mapped ones too, so a read of a mapped buffer holds a
+//! per-device lock and reads nothing once the device is lost. A deliberate loss goes
+//! through `Compositor::destroy_device`, which records it first.
+//!
+//! [`submits_on_this_thread`] counts the submits this crate made on the calling thread,
+//! for `profile.get`: each submit costs its thread a fixed time in wgpu and the driver.
 
 use std::cell::Cell;
 use std::future::Future;
@@ -30,7 +71,7 @@ impl OpenOptions {
     /// A hardware adapter first (the high-performance one when there are several),
     /// then the software adapter, so a machine with no GPU still runs; a hardware
     /// adapter whose device won't open falls back to software as well. The default: on
-    /// WARP a 720p program ran at about 10 fps (#433).
+    /// WARP a 720p program ran at about 10 fps.
     pub const fn hardware() -> Self {
         Self { software: false }
     }
@@ -54,7 +95,7 @@ pub(crate) struct Gpu {
     /// whole buffer (the ingest pass) is held to as well as `max_buffer_size`.
     pub max_storage_binding: u64,
     /// Whether the device is a software rasterizer (llvmpipe, WARP), which pays for a
-    /// clear texel by texel, where a GPU clears a whole target for little (#1449).
+    /// clear texel by texel, where a GPU clears a whole target for little.
     pub software: bool,
     /// The platform context the device came from, or `None` for a device of its own.
     pub context: Option<ContextKey>,
@@ -119,13 +160,13 @@ impl Faults {
 /// (a driver reset after a hang, Windows' TDR, a removed GPU), and every resource made
 /// on it afterwards is invalid, so each later use is an uncaptured error. wgpu reports
 /// the loss itself on a later poll, so the errors can come first, and a panic there
-/// would end the render thread instead of letting it open a new device (#349). The
+/// would end the render thread instead of letting it open a new device. The
 /// first error is kept for [`crate::Compositor::take_error`] and logged once until it is
 /// taken, which `render` does each frame.
 ///
 /// wgpu keeps one callback and one handler per device. The compositor is the only code
 /// that sets them: on its own device, and once per platform context, whose compositors
-/// (the program stage, the preview, snapshots: ADR-0117 §5) share that watch
+/// (the program stage, the preview, snapshots) share that watch
 /// ([`GpuContext::watch`]), so each of them sees the context's loss.
 fn watch(device: &wgpu::Device) -> Arc<Faults> {
     let faults = Arc::new(Faults::default());
@@ -187,7 +228,7 @@ fn context_shared(ctx: &GpuContext) -> (Arc<Faults>, Arc<Built>) {
 /// Why `ctx`'s device was lost, as its compositors' shared watch saw it (polling the
 /// device once, without waiting), or `None` while it is usable. The watch is installed
 /// here if no compositor has been opened on the context yet. The engine asks this before
-/// lending a context it opened earlier again (ADR-0117 §5).
+/// lending a context it opened earlier again.
 pub fn context_lost(ctx: &GpuContext) -> Option<String> {
     let faults = Arc::clone(&Shared::of(ctx)?.faults);
     if faults.lost.get().is_none() {
@@ -198,7 +239,7 @@ pub fn context_lost(ctx: &GpuContext) -> Option<String> {
 
 /// Whether any wgpu backend offers an adapter, hardware or software, without opening a
 /// device. A host checks it at startup to warn that compositing will fail
-/// ([`NO_ADAPTER_HINT`](crate::error::NO_ADAPTER_HINT), #1073) before the first frame
+/// ([`NO_ADAPTER_HINT`](crate::error::NO_ADAPTER_HINT)) before the first frame
 /// is asked for.
 pub fn adapter_available() -> bool {
     let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
@@ -233,7 +274,7 @@ pub(crate) fn count_submit() {
 /// with the write of its span's first timestamp and the submit closes it with the
 /// second, so the span rides in the work's own command buffer: every encoder a frame
 /// uses is one more the device keeps in its pool, each holding the most commands it
-/// ever recorded (#1916), so a span costs no encoders of its own.
+/// ever recorded, so a span costs no encoders of its own.
 pub(crate) struct WorkEncoder {
     encoder: wgpu::CommandEncoder,
     span: Option<OpenSpan>,
@@ -321,7 +362,7 @@ impl Gpu {
             wgpu::Instance::new(desc)
         };
         // On Windows a hardware adapter is D3D12 first: the platform's capture, interop
-        // and encoders are D3D11/D3D12, and wgpu's own pick there was Vulkan (#433). A
+        // and encoders are D3D11/D3D12, and wgpu's own pick there was Vulkan. A
         // D3D12 device that won't open goes on to the other backends, and so does WARP
         // (the D3D12 pick when there is no D3D12 GPU), so a GPU reachable only through
         // another backend still comes first.
@@ -373,11 +414,11 @@ impl Gpu {
     fn from_adapter(adapter: wgpu::Adapter) -> Result<Self, RenderError> {
         let (device, queue) = ready(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("jstream-render"),
-            // The engine's one allocator hint, as every device it opens takes (ADR-0272).
+            // The engine's one allocator hint, as every device it opens takes.
             memory_hints: jstream_platform::memory_hints(),
-            // Times effect-pack passes where the adapter can (#349, `timer.rs`), stamps
+            // Times effect-pack passes where the adapter can (`timer.rs`), stamps
             // a frame's spans without a pass (`spans.rs`), and draws models with every
-            // sample count it can (ADR-0242).
+            // sample count it can.
             required_features: adapter.features()
                 & (wgpu::Features::TIMESTAMP_QUERY
                     | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS
@@ -531,7 +572,7 @@ mod tests {
     }
 
     /// A hardware device that won't open falls back to the software one, and an error
-    /// names both when neither opens (#437 B1).
+    /// names both when neither opens.
     #[test]
     fn a_hardware_device_that_fails_falls_back_to_software() {
         assert!(matches!(or_software(Ok(1), || Ok(2)), Ok(1)));

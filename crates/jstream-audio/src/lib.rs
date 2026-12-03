@@ -5,8 +5,27 @@
 //! master and up to 15 more, each with its chain and fader) in fixed-size blocks stamped
 //! on the engine clock with their latency compensated, and meters inputs and buses. On
 //! each bus that feeds an output it runs the master chain, and output taps give an output
-//! its own chain after it (ADR-0080's audio half). Layer 2: no I/O, no platform code;
+//! its own chain after it. Layer 2: no I/O, no platform code;
 //! inputs plug into the `jstream-platform` audio handler.
+//!
+//! **Time line.** Engine frame `n` is media time `n / rate` on the media clock, with
+//! `rate` the engine rate (48 kHz by default). Each input is resampled so that the audio
+//! it captured at media time `t` lands on engine frame `t · rate`, so inputs line up with
+//! each other and with anything else stamped on the clock, and no device is the master.
+//!
+//! **Limits.** 64 inputs, [`MAX_BUSES`] buses (the master included), 16 output taps, and 8
+//! filters and 100 ms of latency per chain. [`Mixer::latency_frames`] is the chains'
+//! latency the mixer compensates, and each block's `pts` is its first frame minus it.
+//! Errors are [`AudioError`], none of whose variants allocates.
+//!
+//! **Threads.** Everything that runs on a real-time thread is in `rt`: each input's audio
+//! thread calls [`InputProducer::push_packet`], the mixer thread calls [`Mixer::poll`],
+//! and a bus monitor's output device thread runs its [`MonitorPlayer`]. None of them
+//! allocates, locks, blocks or logs after setup (R-RT-001); what they share is rings and
+//! atomics, and what they release is freed on a collector thread (R-RT-003). Nothing here
+//! catches a panic: the thread boundaries that call in do (R-RT-006). The platform's audio
+//! thread stops its stream and reports the panic; `jstream-core`'s mixer thread treats a
+//! panic in [`Mixer::poll`] as fatal and takes the pipeline down.
 //!
 //! ```
 //! use jstream_audio::{Mixer, MixerConfig};
@@ -27,8 +46,6 @@
 //! }
 //! # Ok::<(), jstream_audio::AudioError>(())
 //! ```
-//!
-//! Docs: docs/ARCHITECTURE.md#crate-map, crates/jstream-audio/README.md#purpose, crates/jstream-audio/README.md#realtime, crates/jstream-audio/README.md#meters, crates/jstream-audio/README.md#filters, docs/adr/0028-audio-model-v2.md, docs/adr/0080-program-master-and-output-chains-v2.md, docs/adr/0014-media-clock.md
 
 #![forbid(unsafe_code)]
 

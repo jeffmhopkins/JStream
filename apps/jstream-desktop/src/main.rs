@@ -4,7 +4,7 @@
 //! Linux built with the `webkitgtk` feature (WebKitGTK); elsewhere the binary only says
 //! to use the daemon.
 //!
-//! Docs: apps/jstream-desktop/README.md#usage
+//! Docs: apps/jstream-desktop/README.md#purpose
 
 #![forbid(unsafe_code)]
 // A release build is a windowed app, with no console window behind it.
@@ -50,7 +50,7 @@ fn main() -> ExitCode {
             create,
         );
         // A native crash is not a panic. On Windows the same folder also gets a
-        // minidump (ADR-0258), installed before logging so a crash there still
+        // minidump, installed before logging so a crash there still
         // leaves a dump.
         #[cfg(windows)]
         {

@@ -1,17 +1,14 @@
-//! What the Sequence panel's Add lane search offers beside the channels (A13, SQ-01):
+//! What the Sequence panel's Add lane search offers beside the channels:
 //! "Settings (makes a channel)", every live number setting of the scene's sources and
 //! their filters and each audio source's fader, and "Switches", every on/off setting of
 //! the same, whether each of their filters runs (#1819), each audio source's mute and
-//! whether each of the scene's items shows (ADR-0207, #1707). Picking one makes a channel the setting follows ([ADR-0183] decision 5),
+//! whether each of the scene's items shows (#1707). Picking one makes a channel the setting follows,
 //! or reuses the channel it follows already, and gives that channel a lane.
 //!
-//! A switch lane is an ordinary lane whose points all use the `hold` curve at 0 or 1
-//! ([ADR-0184] decision 1): it is drawn as bars where it is on, off before the first,
+//! A switch lane is an ordinary lane whose points all use the `hold` curve at 0 or 1:
+//! it is drawn as bars where it is on, off before the first,
 //! and edited as bars (`insert_bar`, `drag_bar`) written back as points (`bar_points`),
 //! so editing one never makes it a curve.
-//!
-//! [ADR-0183]: ../../../../docs/adr/0183-virtual-control-channels.md
-//! [ADR-0184]: ../../../../docs/adr/0184-sequences-lanes-and-triggers.md
 
 use crate::panels::learn::{FADER_THROW, fraction, param_range};
 use crate::store::Collection;
@@ -173,7 +170,7 @@ pub fn offers(
     out
 }
 
-/// Whether each of `scene`'s items shows, a switch each (ADR-0207): its placement in
+/// Whether each of `scene`'s items shows, a switch each: its placement in
 /// `scene`, a keyframe scene's own when `scene` is one. An item is named by its source,
 /// numbered when more than one of the scene's items would read the same.
 fn visibility(collection: &Collection, scene: &SceneId) -> Vec<Offer> {

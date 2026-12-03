@@ -4,7 +4,7 @@ Go-live smoke test: drives a local jstream-daemon through creating an RTMP outpu
 its key, going live, sampling stats.tick, taking a snapshot and stopping.
 
 .DESCRIPTION
-The steps and what each one checks are in docs/runbooks/go-live.md (Smoke script). By
+The steps and what each one checks are in docs/guide/build-from-source.md#smoke. By
 default it streams to a local RTMP sink (an ffmpeg listen process) with a throwaway key,
 so it needs no real stream key. On Windows and Linux the daemon really encodes and
 publishes, and the script checks it. Linux needs an H.264 encoder for that (VA-API, or
@@ -488,11 +488,11 @@ try {
     }
 
     # Stop the daemon: SIGINT where there is one (a graceful stop, checked); on Windows a
-    # process outside the console can't be sent Ctrl-C, so it is ended (runbook step 7).
+    # process outside the console can't be sent Ctrl-C, so it is ended (docs/guide/headless.md#live, step 6, checks that by hand).
     if ($daemonProc -and -not $daemonProc.HasExited) {
         if ($OnWindows) {
             Stop-Native $daemonProc
-            Add-Result 'SKIP' 'daemon stop' 'ended (the graceful stop is checked by hand, runbook step 7)'
+            Add-Result 'SKIP' 'daemon stop' 'ended (the graceful stop is checked by hand, headless guide step 6)'
         } else {
             & kill -INT $daemonProc.Id
             if ($daemonProc.WaitForExit(15000) -and $daemonProc.ExitCode -eq 0 -and $daemonOut.Result -match '(?m)^stopped') {

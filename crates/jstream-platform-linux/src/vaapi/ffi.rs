@@ -1,5 +1,5 @@
-//! libva's H.264, HEVC and AV1 encode structs, its H.264, VP8, VP9 and AV1 decode structs
-//! (ADR-0072), and their constants, hand-written (ADR-0060 §8).
+//! libva's H.264, HEVC and AV1 encode structs, its H.264, VP8, VP9 and AV1 decode structs,
+//! and their constants, hand-written.
 //!
 //! Each struct mirrors its C declaration field for field, `#[repr(C)]`, with C bitfield
 //! unions as one `u32` (or `u16`) that `h264` and `hevc` pack. They were checked against

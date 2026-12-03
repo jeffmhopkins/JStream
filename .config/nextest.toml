@@ -1,5 +1,5 @@
 # cargo-nextest's settings. CI's Windows `test` job runs the workspace's tests with nextest,
-# split across runners (after-review.yml, ADR-0248). `cargo test` doesn't read this file.
+# split across runners (after-review.yml, D-132). `cargo test` doesn't read this file.
 
 # One GPU test at a time on a runner. The packages below open compositors on WARP or
 # lavapipe, and each serializes its GPU tests inside its own test binary (`gpu_lock`,

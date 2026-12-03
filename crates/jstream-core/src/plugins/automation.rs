@@ -1,4 +1,4 @@
-//! WASM automation plugins (ADR-0069, ADR-0075, ADR-0076), run on `jstream-plugin-wasm`'s
+//! WASM automation plugins, run on `jstream-plugin-wasm`'s
 //! host.
 //!
 //! `plugin.install` loads a package's module and `plugin.enable` loads it again after
@@ -16,10 +16,119 @@
 //! A grant never gives more than the package's manifest asks for ([`Request`],
 //! R-SEC-003), and a package whose manifest asks for more than it did when a person last
 //! granted it is disabled as `needs_grant` until a person grants it again, a grant
-//! acknowledging the request `plugin.list` last showed that person's client (ADR-0090).
+//! acknowledging the request `plugin.list` last showed that person's client.
 //! Once the host names a folder ([`open_dir`]), the installed plugins and their grants
 //! are saved in [`PLUGINS_FILE`] there after every change, and loaded again when it is
 //! opened.
+//!
+//! # WASM plugins
+//!
+//! The engine runs WASM automation plugins on `jstream-plugin-wasm`'s host, in process,
+//! under the limits and grants. With a plugin folder, it saves them.
+//!
+//! - **Package.** `plugin.install`'s `path` is an absolute directory on the engine's
+//!   machine holding `plugin.wasm` and, optionally, `manifest.json`, a JSON object. Its
+//!   `name`, a string, is the plugin's own text: `plugin.state_changed` carries it as
+//!   `remote_name`, made plain as a CLAP plugin's name is (`kinds::plugin_text`: control
+//!   and bidirectional formatting characters become spaces, trimmed, cut to 128
+//!   characters), and none when nothing is left. A name read from `plugins.json` is made
+//!   plain the same way. What it asks for (`Request`) is its `classes` (capability
+//!   classes), `hosts` (as `scheme://host:port`) and `folders` (true for folders a person
+//!   picks), each optional. Other manifest fields are ignored. Like the ABI, the layout is
+//!   version 0.
+//! - **Install.** It fails with `invalid_argument` for a grant whose `problem` names a
+//!   field (`grant.hosts.0`), that names a folder this OS doesn't read as absolute
+//!   (`grant.folders.0`), or that gives more than the manifest asks for (a class, host or
+//!   folders on `grant.classes.N`, `grant.hosts.N` or `grant.folders.0`; `read` is every
+//!   plugin's), and on `path` for a relative path, a directory without a readable
+//!   `plugin.wasm`, a manifest that isn't a JSON object, has a `name` that isn't a string,
+//!   or asks for an unknown class, a host `problem` refuses or a `folders` that isn't true
+//!   or false, or a module that isn't a plugin (not WASM, an import besides the ABI's, no
+//!   `memory` export). It fails with `already_exists` for an ID in use, and `action_failed`
+//!   when the module's `start` function traps or runs past its limits; a failed install
+//!   leaves no plugin. Otherwise the plugin is enabled when the call returns, and
+//!   `plugin.state_changed` (`enabled`) says so. The first install makes the host, whose
+//!   epoch ticker runs from then on.
+//! - **Threads.** Each run of a plugin has a `jstream-plugin` thread that loads the module,
+//!   within the host's load deadline while the install or enable waits, and then runs it. A
+//!   plugin that exports `on_event` gets every engine event, in order, through a
+//!   subscription of its own: a `jstream-plugin-events` thread moves each into the host's
+//!   queue (at most 1,000, then `events.dropped`) and nudges the plugin's thread, which
+//!   hands them over one invocation at a time. One that doesn't export it gets none. Events
+//!   that arrive while it loads wait in the queue until its entry is running and
+//!   `plugin.state_changed` (`enabled`) is out, so a plugin that faults on its first event
+//!   is disabled like any other, after it was enabled. Both threads hold the engine weakly,
+//!   so installed plugins don't keep it alive: when it ends, its event streams close and
+//!   the threads end.
+//! - **Session.** A plugin's calls go through a session of its own, registered as the
+//!   client `plugin:<id>`, which the audit log names. The host grants it every command and
+//!   answers a refusal with `forbidden` (`Refusals::Forbidden`); the session checks each
+//!   call against the plugin's grant (`PluginGrant::check`: its classes, a hotkey's bound
+//!   action, and the hosts and folders a source's or filter's settings reach) and answers
+//!   `forbidden` without reaching the engine for one outside it. So a call outside the
+//!   grant counts against the cap of 50 commands a second, which the host checks first. A
+//!   call past the cap is `forbidden` too, and neither stops the plugin. `plugin.grant`
+//!   replaces the grant the running plugin's next call is checked against, refusing one
+//!   that gives more than the manifest asks for as an install does. Ending a run ends the
+//!   session, as a disconnect does.
+//! - **Disabling.** A plugin that traps, runs out of fuel, runs past its deadline or grows
+//!   its memory or table past the cap while handling an event is disabled: its subscription
+//!   closes, its instance drops, a warning is logged, `plugins.json` is saved, and then
+//!   `plugin.state_changed` carries `disabled` with `cpu_limit` (fuel or the deadline),
+//!   `memory_limit` (a cap; the host makes growing past one a trap, `Error::MemoryLimit`)
+//!   or `trap` (anything else). The engine never re-enables it. Since the save comes before
+//!   the event, no save from that run lands after a client that saw the event has rewritten
+//!   the file. `plugin.enable` reads the package again and loads it as an install does,
+//!   answering `action_failed` if that fails, which leaves it disabled; for a running
+//!   plugin it succeeds and changes nothing. `plugin.grant` and `plugin.enable` fail with
+//!   `not_found` for a plugin that isn't installed.
+//! - **Removing.** `plugin.uninstall` takes the plugin's entry out of the registry, cuts
+//!   its grant to `read` at once (its session shares the grant, so a call it is still
+//!   making can't edit), closes a running one's subscription and drops its handles, saves
+//!   `plugins.json` without it, and then sends `plugin.uninstalled`, saving first as a
+//!   disable does. Its thread ends once the invocation it is in returns, and its session
+//!   with it; a fault after that finds no entry to disable, and a run under the same ID
+//!   installed again has another run number. A plugin still `Starting` is refused with
+//!   `action_failed`, since the install or enable loading it would find its entry gone, or
+//!   a new one under the same ID. Its package is left on disk. It fails with `not_found`
+//!   for a plugin that isn't installed, as an engine without the `wasm-plugins` feature
+//!   answers.
+//! - **Updates.** Each load of a package (`plugin.enable`, and the start of a saved plugin)
+//!   compares what its manifest asks for with what it asked for when a person last granted
+//!   the plugin, at install or with `plugin.grant`. One that asks for more stays disabled
+//!   as `needs_grant` (`plugin.state_changed` says so when the reason changes), and
+//!   `plugin.enable` answers `action_failed` naming what is new; a `plugin.grant`
+//!   acknowledges what `plugin.list` last showed its client (`Entry::seen`, forgotten when
+//!   the session ends, never saved), or what it asks for now from a client that never
+//!   listed it, and the plugin can be enabled after it. An update another client's
+//!   `plugin.enable` loaded since that list isn't acknowledged, so one that asks for more
+//!   still waits as `needs_grant`. One that asks for less has its grant narrowed to match.
+//!   A running plugin keeps the module it loaded.
+//! - **Saving.** `open_plugin_dir(dir)` creates `dir` if missing and reads its
+//!   `plugins.json` (`PLUGINS_FILE`, version 0): each plugin's ID, package, grant, name,
+//!   request, what it asked for when last granted, and its disabled reason, if any. The
+//!   host calls it once the engine is built, after `with_backends`: a plugin it loads keeps
+//!   a handle to the engine as it is then, and one opened earlier would act on an engine
+//!   without its media host. A second call is logged and ignored. A saved grant is checked
+//!   as `plugin.grant` checks one, and a plugin whose grant fails it (an edited file) loses
+//!   the grant and waits as `needs_grant`. Each saved as enabled is loaded as
+//!   `plugin.enable` loads it, and one that no longer loads stays disabled as `trap` (or
+//!   `needs_grant`), with the cause in the log. From then on the file is replaced
+//!   atomically (`collection::write_atomically`, user-only) after every install, failed
+//!   install, grant, enable and disable; a failed save is logged at `error`, and the next
+//!   change saves again. A file that can't be read, or of a version it doesn't know, is
+//!   logged at `error` and left as it is, and nothing is loaded or saved that run. Without
+//!   a plugin folder, the installed plugins last for the run.
+//! - **Listing.** `plugin.list` (`automation::list`) answers from the registry with no
+//!   collection lock held: each plugin's state and reason, its manifest's name, its package
+//!   path, what its manifest asks for as last read (`Request`, as `PluginRequest`) and its
+//!   grant. It notes that request as what the calling client was shown. A plugin being
+//!   installed, or started with the saved plugins, is listed as enabled; one being enabled
+//!   keeps the reason it was disabled for until it loads (`Run::Starting` holds it). Built
+//!   without `wasm-plugins`, the engine lists none, from the collection's query match
+//!   (`plugin_list_is_empty_until_a_plugin_is_installed`).
+//! - **Not yet:** a private data folder per plugin, deferred until the file imports a
+//!   plugin would need to use it are designed.
 
 use crate::engine::{Engine, Executed, WeakEngine};
 use crate::events::{self, QueueRef, Subscription};
@@ -58,7 +167,7 @@ pub(crate) const MODULE_FILE: &str = "plugin.wasm";
 /// The manifest in a plugin's package, which may be left out.
 pub(crate) const MANIFEST_FILE: &str = "manifest.json";
 
-/// The file in the plugin folder that holds the installed plugins (ADR-0076).
+/// The file in the plugin folder that holds the installed plugins.
 pub(crate) const PLUGINS_FILE: &str = "plugins.json";
 
 /// The version of [`PLUGINS_FILE`]'s layout this engine reads and writes.
@@ -134,7 +243,7 @@ struct Package {
     request: Request,
 }
 
-/// What a plugin's manifest asks for (ADR-0076): capability classes, network hosts, and
+/// What a plugin's manifest asks for: capability classes, network hosts, and
 /// whether it wants folders a person picks. A person's grant may give less, never more,
 /// since R-SEC-003 lets a plugin reach only what its manifest declares and the person
 /// grants. `read` is every plugin's, asked for or not.
@@ -344,7 +453,7 @@ fn install(
 }
 
 /// Replaces `plugin_id`'s grant for `client_id`. The person granted it knowing what
-/// `plugin.list` last showed their client (#978, ADR-0090): if another client's
+/// `plugin.list` last showed their client: if another client's
 /// `plugin.enable` loaded an update since, that update isn't acknowledged, so one that
 /// asks for more than they saw still waits as `needs_grant`. A client that never listed
 /// it acknowledges what it asks for now.
@@ -532,7 +641,7 @@ fn disabled(
     });
 }
 
-/// Opens the plugin folder `dir` for `engine` (ADR-0076): reads the plugins saved in its
+/// Opens the plugin folder `dir` for `engine`: reads the plugins saved in its
 /// [`PLUGINS_FILE`], loads each that was enabled, and saves every change from then on.
 /// A missing folder or file is created. A file that can't be read or isn't one this
 /// version reads is logged and left as it is, and nothing is loaded or saved this run,
@@ -703,7 +812,7 @@ fn read_package(package: &Path) -> Result<Package, ProtocolError> {
     })
 }
 
-/// A manifest's name and what it asks for (ADR-0076): a JSON object whose `name` is a
+/// A manifest's name and what it asks for: a JSON object whose `name` is a
 /// string, `classes` capability classes, `hosts` hosts as `scheme://host:port`, and
 /// `folders` whether it wants folders a person picks, each optional. Fields it doesn't
 /// know are ignored, so a later version can add some. The error completes "its manifest
@@ -994,7 +1103,7 @@ struct PluginControl {
     client_id: ClientId,
     grant: Arc<Mutex<PluginGrant>>,
     next_request: AtomicU64,
-    /// Never used: previews are under "never" in ADR-0069's table.
+    /// Never used: previews are never asked about (docs/DECISIONS.md#D-122).
     previews: SessionPreviews,
 }
 
@@ -1069,7 +1178,7 @@ pub(crate) fn tests_control(engine: &Engine, plugin_id: &str, grant: PluginGrant
 
 impl Drop for PluginControl {
     /// Ends the plugin's session: its history and open gestures go, as when a client
-    /// disconnects (ADR-0032).
+    /// disconnects.
     fn drop(&mut self) {
         if let Some(engine) = self.engine.upgrade() {
             engine.forget_client(&self.client_id);

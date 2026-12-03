@@ -1,13 +1,11 @@
-//! "Keep ready" (how many warm scenes) on the Settings dialog's General page (`settings.rs`, ADR-0117 §7):
+//! "Keep ready" (how many warm scenes) on the Settings dialog's General page (`settings.rs`):
 //! how many scenes besides the program the engine keeps warm, so showing one starts
 //! nothing. The Preview scene is always one of them. It reads the number from
 //! `studio.get` each time the page opens and sets it with `studio.set_warm`; the engine
 //! keeps it on its machine, whatever collection is open. An engine older than 0.115
 //! reports none, and the control hides. Beside it, "Memory limit" sets the
-//! limit on what the warm scenes are estimated to hold on the GPU (`gpu_mib`,
-//! ADR-0150), hidden from an engine older than 0.117.
-//!
-//! Docs: crates/jstream-ui/README.md#design, docs/UI-FEATURES.md#header
+//! limit on what the warm scenes are estimated to hold on the GPU (`gpu_mib`),
+//! hidden from an engine older than 0.117.
 
 use crate::app::SessionContext;
 use crate::dialog::Info;

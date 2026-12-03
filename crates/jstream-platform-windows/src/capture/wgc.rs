@@ -170,7 +170,7 @@ impl Capture for WgcCapture {
 }
 
 impl WgcCapture {
-    /// Receives the Spout sender `id` names, on the GPU path only (ADR-0317).
+    /// Receives the Spout sender `id` names, on the GPU path only.
     fn start_spout(
         &self,
         id: &DeviceId,

@@ -1,4 +1,4 @@
-// Asking before a new agent connects (ADR-0131): the mock daemon runs as the desktop app
+// Asking before a new agent connects: the mock daemon runs as the desktop app
 // does with `--mcp`, the browser with the UI's own token and an "agent" with the agents'
 // control token over a raw WebSocket. The agent's `hello` waits until the person answers
 // the prompt, and the Settings dialog shows the setting and the approved list.

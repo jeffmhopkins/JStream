@@ -1,7 +1,7 @@
 //! The preview canvas: the selected scene's items as boxes over the preview, with
-//! selection, drag, resize, rotate and snapping on their geometry (ADR-0022), crop by
+//! selection, drag, resize, rotate and snapping on their geometry, crop by
 //! dragging (in crop mode, or with Alt), each finished gesture sent as one undoable
-//! edit, and undo and redo (ADR-0032) from the keyboard. The scene and the selected item
+//! edit, and undo and redo from the keyboard. The scene and the selected item
 //! are the shared [`Studio`] selection, so the canvas, the sources list and the
 //! properties form show the same ones. A keyframe scene shows its parent's items at its
 //! overrides under the keyframe banner, and its drags send the keyframe's live values
@@ -14,8 +14,6 @@
 //! scene and of the shown scene otherwise, decoded into a `<canvas>` ([`preview`], [`screen`]). Pure
 //! logic lives in [`transform`], [`crop`], [`snap`], [`model`] and [`preview`], which are tested
 //! natively; this module is the Leptos component that wires them to the page.
-//!
-//! Docs: crates/jstream-ui/README.md#canvas
 
 pub mod camera;
 pub mod crop;
@@ -75,7 +73,7 @@ const CROP_HANDLE_SIZE: f32 = 12.0;
 const GUIDE: &str = "#ff4fd8";
 /// The outline of an item under the pointer.
 const HOVER: &str = "rgba(138,180,255,0.6)";
-/// The object of the sole selected model item picked in the Sources panel (ADR-0268),
+/// The object of the sole selected model item picked in the Sources panel,
 /// with what its gizmo and box need: its model's source and settings, its box at rest in
 /// fractions of the model's, and its pose as shown.
 #[derive(Clone, Debug, PartialEq)]
@@ -212,7 +210,7 @@ enum Action {
     },
     /// Moves, scales or rotates every selected item.
     Group(GroupGesture),
-    /// Moves a 3D scene's camera (ADR-0094): orbits it about its target, turns it where
+    /// Moves a 3D scene's camera: orbits it about its target, turns it where
     /// it stands, slides it across the picture or dollies it, as `kind` says. Alt-drag
     /// orbits and Alt+Shift-drag dollies; in camera mode each mouse button does what
     /// [`camera::CameraControls`] binds it to. The move stays unsaved until Save (#1809).
@@ -254,8 +252,8 @@ enum Action {
         /// The camera the scene was seen through at the press.
         view: CameraView,
     },
-    /// Drags a handle of the gizmo of a model's object picked in the Sources panel
-    /// (ADR-0268): slides its offset along one of the model's axes, or turns it by one of
+    /// Drags a handle of the gizmo of a model's object picked in the Sources panel:
+    /// slides its offset along one of the model's axes, or turns it by one of
     /// its angles, live through its model's `object_poses` setting.
     ObjectGizmo(Box<ObjectDrag>),
     /// Draws a marquee from `from`: the items it touches are selected, with `base`.
@@ -363,7 +361,7 @@ pub fn Canvas() -> impl IntoView {
     // scene, its stored camera when asked, and the camera it was drawn through.
     let drawn_read = RwSignal::new(None::<(SceneId, Option<SceneCamera>, Option<SceneCamera>)>);
     // Camera mode: in a 3D scene every drag and the wheel move the camera, and nothing
-    // is selected or moved (docs/UI-FEATURES.md#canvas).
+    // is selected or moved.
     let camera_mode = RwSignal::new(false);
     // Camera mode's mouse bindings, kept in this browser.
     let camera_controls = RwSignal::new(load_camera_controls());
@@ -379,7 +377,7 @@ pub fn Canvas() -> impl IntoView {
     let gizmo_over = RwSignal::new(None::<gizmo::Handle>);
     let gizmo_drag = RwSignal::new(None::<(gizmo::Handle, f64)>);
     // An object's pose while its gizmo drags it, and after the drop until the collection
-    // has it (ADR-0268): the item, the object's name and its pose.
+    // has it: the item, the object's name and its pose.
     let object_live = RwSignal::new(None::<(ItemId, String, Pose)>);
     // The object picked in the Sources panel, while its model item is the only one
     // selected.
@@ -512,7 +510,7 @@ pub fn Canvas() -> impl IntoView {
         PreviewState::Starting
     });
     // What the canvas did with its preview pictures, reported to the engine
-    // (`preview.report`, ADR-0132): each time it shows its waiting text or why it has
+    // (`preview.report`): each time it shows its waiting text or why it has
     // no picture counts once.
     let tally = crate::views::ViewTally::default();
     {
@@ -604,7 +602,7 @@ pub fn Canvas() -> impl IntoView {
     // channel and one preview stream on it, and draw its frames. Frames of a dialog's
     // own picture go to its tap.
     let stream = StoredValue::new_local(None::<preview::Stream>);
-    // The rate the live view asks for: the collection's base rate (ADR-0119).
+    // The rate the live view asks for: the collection's base rate.
     let live_fps = Memo::new(move |_| {
         studio
             .collection
@@ -727,7 +725,7 @@ pub fn Canvas() -> impl IntoView {
             switch(next.clone(), next.on_next_channel());
         });
     };
-    // Turns the live preview off or on (CV-19). Off closes the open stream and moves
+    // Turns the live preview off or on. Off closes the open stream and moves
     // `stream` to the next channel, so a late frame of the closed one is never drawn
     // and the in-flight switch, if any, opens nothing. On opens that stream, which
     // `switch` and `reshow` kept showing what the canvas shows meanwhile.
@@ -787,7 +785,7 @@ pub fn Canvas() -> impl IntoView {
             }
         });
     };
-    // Another scene shown: the stream shows it (CV-03), once what the canvas wants has
+    // Another scene shown: the stream shows it, once what the canvas wants has
     // held for `preview::SETTLE`. Should the selection run ahead of the program in a
     // switch, `wanted` goes program, the scene, program again: settling keeps the
     // program stream through it, and its transition plays without a stall (#1205).
@@ -867,7 +865,7 @@ pub fn Canvas() -> impl IntoView {
     // collection has them.
     // A drag's commit names its gesture's scene, and ends the gesture if its live
     // values opened one; a commit that can't be sent or fails cancels the gesture, so
-    // the output doesn't keep the dragged geometry (ADR-0032).
+    // the output doesn't keep the dragged geometry.
     let commit = move |placed: Vec<(ItemId, ItemGeometry)>,
                        crops: Vec<(ItemId, Crop)>,
                        scene: Option<SceneId>,
@@ -1105,7 +1103,7 @@ pub fn Canvas() -> impl IntoView {
         Picture::of(geometry, size, latest_crop(current, id))
     };
     // The camera a 3D scene is seen through as the canvas shows it, the dragged one
-    // first (ADR-0094); `None` in a 2D scene.
+    // first; `None` in a 2D scene.
     let seen_in = move |current: &Layout| -> Option<CameraView> {
         let camera = camera_preview.with_untracked(|p| {
             drawn_read.with_untracked(|read| {
@@ -1595,7 +1593,7 @@ pub fn Canvas() -> impl IntoView {
         event.prevent_default();
         let selection = selected_boxes(&current);
         let shift = event.shift_key();
-        // A locked item in the selection gives it no handles (ADR-0096).
+        // A locked item in the selection gives it no handles.
         let held = selection.iter().any(|(id, _)| current.is_locked(id));
         // Alt-drag in a 3D scene orbits its camera, with Shift dollies it.
         if event.alt_key()
@@ -2042,7 +2040,7 @@ pub fn Canvas() -> impl IntoView {
                 return;
             }
             // An object's pose commits as one `source.set_settings`, ending the gesture its
-            // live values opened: one undo step (ADR-0268).
+            // live values opened: one undo step.
             Action::ObjectGizmo(drag) => {
                 let ObjectDrag { picked, pose, .. } = *drag;
                 let gesture = live.with_value(Clone::clone);
@@ -2230,7 +2228,7 @@ pub fn Canvas() -> impl IntoView {
             }
         }
         match key.as_str() {
-            // Ctrl+D duplicates as a reference, Ctrl+Shift+D as a clone (KB-04).
+            // Ctrl+D duplicates as a reference, Ctrl+Shift+D as a clone.
             "d" | "D" if command => {
                 if !in_keyframe()
                     && let (Some(cx), Some((scene, items))) = (item_cx, chosen_here())
@@ -2261,7 +2259,7 @@ pub fn Canvas() -> impl IntoView {
                 }
                 cx.remove(&items);
             }
-            // Ctrl+C copies the selection, Ctrl+V pastes into the shown scene (KB-05).
+            // Ctrl+C copies the selection, Ctrl+V pastes into the shown scene.
             "c" | "C" if command => {
                 if let (Some(p), Some((scene, items))) = (pasting, chosen_here()) {
                     p.copy_items(&scene, &items);
@@ -2528,8 +2526,8 @@ pub fn Canvas() -> impl IntoView {
     };
 
     // The boxes to draw: the collection's, with the dragged or pending ones replaced.
-    // A model's bounds go with its box (ADR-0107 decision 8), and a 3D group's children
-    // (ADR-0164 decision 6), placed through the box as it is shown.
+    // A model's bounds go with its box, and a 3D group's children,
+    // placed through the box as it is shown.
     type Shown = (ItemId, String, ItemGeometry, bool, camera::Shape);
     let shown = move || -> Vec<Shown> {
         let pending = preview.get();
@@ -2592,7 +2590,7 @@ pub fn Canvas() -> impl IntoView {
         let (width, height) = canvas_size();
         format!("0 0 {width} {height}")
     };
-    // The box a scene with a size of its own is where it is nested (ADR-0306), outlined
+    // The box a scene with a size of its own is where it is nested, outlined
     // under the item boxes, with what is outside it dimmed.
     let size_box = move || {
         let scene = layout.with(|l| l.as_ref().and_then(|l| shown_scene(l).cloned()))?;
@@ -2604,7 +2602,7 @@ pub fn Canvas() -> impl IntoView {
                 Some(_) => c.parent_of(&scene.scene_id)?,
                 None => scene,
             };
-            // A 3D scene's camera sees the same box where it is nested (ADR-0316).
+            // A 3D scene's camera sees the same box where it is nested.
             decides.options.size.map(|size| (size.width, size.height))
         })?;
         let x = (f64::from(width) - f64::from(w)) / 2.0;
@@ -3011,7 +3009,7 @@ pub fn Canvas() -> impl IntoView {
         })
     };
 
-    // The box of the object picked in the Sources panel, at its pose as shown (ADR-0268).
+    // The box of the object picked in the Sources panel, at its pose as shown.
     let picked_box = move || {
         let picked = picked_object.get()?;
         let view = seen_now()?;
@@ -3850,7 +3848,7 @@ async fn run_preview(
         }
     };
     let Some(first) = current() else { return };
-    // Off (CV-19), the canvas opens its stream when the preview is turned on; the
+    // Off, the canvas opens its stream when the preview is turned on; the
     // channel is still read, for the taps' frames.
     if state.try_get_untracked() != Some(PreviewState::Off) {
         tally.opened();

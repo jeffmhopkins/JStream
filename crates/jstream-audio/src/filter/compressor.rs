@@ -77,7 +77,7 @@ impl CompressorParams {
 ///
 /// The detector reads the larger channel's absolute level of each frame, of the input
 /// or, with [`process_keyed`](AudioFilter::process_keyed) and
-/// [`with_key`](Self::with_key), of the key (ADR-0028's sidechain, for ducking). The
+/// [`with_key`](Self::with_key), of the key (a sidechain, for ducking). The
 /// static curve's gain reduction is smoothed in dB with the attack and release time
 /// constants, then applied with the makeup gain to both channels.
 ///

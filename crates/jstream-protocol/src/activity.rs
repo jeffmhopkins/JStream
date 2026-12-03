@@ -1,4 +1,4 @@
-//! The activity log (0.51, ADR-0083): what each client did, as the engine's audit log
+//! The activity log (0.51): what each client did, as the engine's audit log
 //! records it, with a sentence the engine writes for people to read.
 
 use crate::id::ClientId;

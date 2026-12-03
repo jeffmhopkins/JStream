@@ -28,7 +28,7 @@ pub enum ClapError {
     #[error("the plugin file has no plugin with id {0:?}")]
     NoSuchPlugin(String),
     /// The plugin isn't an audio effect (an instrument or a note effect, say), which
-    /// ADR-0035 leaves out.
+    /// JStream doesn't host.
     #[error("the plugin is not an audio effect")]
     NotAnEffect,
     /// The factory returned no plugin, or the plugin's `init` returned false.

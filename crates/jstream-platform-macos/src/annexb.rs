@@ -1,4 +1,4 @@
-//! The platform-independent half of the VideoToolbox encoder (ADR-0063 §6): converting
+//! The platform-independent half of the VideoToolbox encoder: converting
 //! what a `VTCompressionSession` emits into the engine's packets, and its inputs from the
 //! engine's frames.
 //!

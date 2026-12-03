@@ -1,7 +1,7 @@
 //! The JTunnel wire format and discovery records, for receiving a DAW's audio and MIDI
-//! over the network (docs/adr/0122-controller-input-midi-and-one-binding-system.md).
+//! over the network.
 //!
-//! Docs: crates/jstream-jtunnel/README.md#purpose, docs/ARCHITECTURE.md#crate-map, docs/adr/0122-controller-input-midi-and-one-binding-system.md
+//! Docs: crates/jstream-jtunnel/README.md#purpose, docs/ARCHITECTURE.md#crate-map, docs/DECISIONS.md#D-082
 //!
 //! JTunnel is a CLAP plugin that sends a DAW track's audio and MIDI to other JTunnel
 //! instances on the LAN, in small UDP datagrams, and finds them with mDNS. JStream
@@ -16,7 +16,7 @@
 //!   skipped.
 //! - [`SysexAssembler`]: whole SysEx messages from their pieces, all or nothing.
 //! - [`StateAssembler`]: a sender's whole state messages from their pieces, per key, all
-//!   or nothing, with a resend told apart and a new stream ID seen (ADR-0171).
+//!   or nothing, with a resend told apart and a new stream ID seen.
 //! - [`SeqTracker`]: which frames are new, which are redundant copies, and how many never
 //!   came.
 //! - [`SenderClock`]: the sender's clock against the media clock, from the earliest

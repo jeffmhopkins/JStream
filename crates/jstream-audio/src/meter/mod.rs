@@ -1,11 +1,10 @@
 //! Broadcast meters, as pure DSP over interleaved stereo blocks: the true-peak meter
 //! ([`TruePeakMeter`], ITU-R BS.1770 Annex 2, 4× oversampled) and the loudness meter
 //! ([`LoudnessMeter`], BS.1770 K-weighting with momentary, short-term and gated integrated
-//! loudness). ADR-0028 puts them on the mixer thread, so each allocates its fixed-size
+//! loudness). They are meant for the mixer thread, so each allocates its fixed-size
 //! state in its constructor and nothing after that allocates, locks or blocks (R-RT-001).
-//! Wiring them into the mixer's meters and the meter stream comes with the audio protocol.
-//!
-//! Docs: crates/jstream-audio/README.md#meters, docs/adr/0028-audio-model-v2.md
+//! The mixer doesn't run them: `jstream-core`'s mixer thread runs them on the master block
+//! the mixer returns.
 
 mod kweight;
 mod loudness;

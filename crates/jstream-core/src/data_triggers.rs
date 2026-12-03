@@ -1,11 +1,10 @@
-//! Data triggers as the engine runs them
-//! ([ADR-0202](../../../docs/adr/0202-live-data-triggers-and-note-learn.md)): a
+//! Data triggers as the engine runs them: a
 //! `binding.set` whose trigger is one field of a JTunnel sender's live data meeting a
 //! condition runs its action, as a MIDI binding does (`action_bindings.rs`).
 //!
 //! The `jstream-values` thread ticks it right after the MIDI bindings. Each tick reads
 //! each data trigger's field from the engine's [`LiveData`], which holds only the state of
-//! senders whose state the person uses (ADR-0171 decision 1), so a sender with "Use this
+//! senders whose state the person uses, so a sender with "Use this
 //! sender's state" off fires nothing.
 //!
 //! - **`equals`, `rises` and `falls`** fire when their condition starts to hold, and
@@ -21,8 +20,6 @@
 //!   over if its condition still holds; a `changes` held back is dropped.
 //! - A press whose action has a release is held until its condition stops, or until
 //!   its binding is changed or removed.
-//!
-//! Docs: docs/adr/0202-live-data-triggers-and-note-learn.md
 
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};

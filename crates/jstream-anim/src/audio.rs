@@ -1,6 +1,5 @@
-//! Audio-reactive modifiers ([ADR-0100](../../../docs/adr/0100-audio-reactive-motion-modifiers.md)):
-//! how a measure of a bus or a source becomes a modifier's value. Each step is a pure
-//! function, so a client previews what the engine draws:
+//! Audio-reactive modifiers: how a measure of a bus or a source becomes a modifier's value.
+//! Each step is a pure function, so a client previews what the engine draws:
 //!
 //! 1. [`Audio::normalize`] maps a measure onto `0..=1`: a level in dBFS between the
 //!    floor and the ceiling, or an onset as it is.

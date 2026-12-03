@@ -1,28 +1,16 @@
-<!-- @doc
-id = "UI-DESIGN"
-title = "UI design language"
-kind = "normative"
-status = "active"
-review_every = "90d"
--->
-
 # UI design language
 
 One look for the web UI's menus, dialogs and secondary panels, so that each new screen
 follows these rules instead of making its own. The main window's layout, the header bar,
-the canvas and the Scenes and Sources panels keep their own prototype styling, but for
-the shared menu style of their right-click menus ([spec-workspace](../design/ui-prototype/spec-workspace.md),
-[spec-panels](../design/ui-prototype/spec-panels.md)). This page governs everything
+the canvas and the Scenes and Sources panels keep their own styling, but for the shared
+menu style of their right-click menus. This page governs everything
 those panels open, and every other panel. Where OBS has an answer that fits, follow it.
 Where JStream works differently, or has a better answer, these rules win.
 
 <a id="colour"></a>
 ## Colour roles
-<!-- @section
-covers = ["crates/jstream-ui/style.css"]
--->
 
-The palette is the prototype's: near-black surfaces and one blue accent. Each colour has
+The palette is near-black surfaces and one blue accent. Each colour has
 one job, and a screen uses only these tokens from `style.css`.
 
 | Role | Token | Use |
@@ -59,14 +47,11 @@ keyframes violet (`--show-loop`, `--show-keyframe`), the armed spot light blue
 colours in turn (`--show-clip-c0` to `c4`, and the Run view's strip `--show-seg-0` to
 `4`), and overlay, sequence and audio clips have their own (`--show-overlay`,
 `--show-seq`, `--show-audio`). A stack of keyframes or cues counts the rest of it on a
-tint of its own colour (`--show-keyframe-count`, `--show-event-count`). A pausing bookmark's line is dashed and one that plays
-through is solid, so the difference isn't colour alone.
+tint of its own colour (`--show-keyframe-count`, `--show-event-count`). A pausing
+bookmark's line is dashed and one that plays through is solid, so the difference isn't colour alone.
 
 <a id="buttons"></a>
 ## Buttons
-<!-- @section
-covers = ["crates/jstream-ui/style.css"]
--->
 
 - **Primary** (`button.primary`): solid accent, white text. At most one per view, and
   the rightmost button of a dialog's footer.
@@ -93,9 +78,6 @@ covers = ["crates/jstream-ui/style.css"]
 
 <a id="menus"></a>
 ## Menus
-<!-- @section
-covers = ["crates/jstream-ui/style.css", "crates/jstream-ui/src/menu.rs"]
--->
 
 The header's menus and the right-click menus are one family:
 
@@ -132,11 +114,8 @@ The header's menus and the right-click menus are one family:
 
 <a id="type"></a>
 ## Type
-<!-- @section
-covers = ["crates/jstream-ui/style.css"]
--->
 
-- IBM Plex Sans throughout ([ADR-0077](adr/0077-bundle-ibm-plex-fonts.md)): 15 px
+- IBM Plex Sans throughout ([D-027](DECISIONS.md#D-027)): 15 px
   semibold for dialog and page titles, 13 px for body text and controls, 12 px for
   labels and help, 11 px for eyebrows.
 - **Eyebrow**: every section header inside a dialog, a panel body or a menu is 11 px,
@@ -148,9 +127,6 @@ covers = ["crates/jstream-ui/style.css"]
 
 <a id="controls"></a>
 ## Controls and lists
-<!-- @section
-covers = ["crates/jstream-ui/style.css"]
--->
 
 - Selects, checkboxes and radios are drawn by `style.css`, never by the platform:
   a select with its own chevron, a 14 px checkbox with a 4 px radius that fills with
@@ -164,9 +140,6 @@ covers = ["crates/jstream-ui/style.css"]
 
 <a id="tabs"></a>
 ## Tabs
-<!-- @section
-covers = ["crates/jstream-ui/style.css"]
--->
 
 Two levels, and never two rows of underlined tabs one under the other:
 
@@ -185,9 +158,6 @@ Two levels, and never two rows of underlined tabs one under the other:
 
 <a id="dialogs"></a>
 ## Dialogs
-<!-- @section
-covers = ["crates/jstream-ui/style.css", "crates/jstream-ui/src/dialog.rs"]
--->
 
 - Three widths: small (`--dialog-s`, 440 px) for a question or a short form, medium
   (`--dialog-m`, 600 px) for a one-column form, and large (`--dialog-l`, 860 px) for two
@@ -223,9 +193,6 @@ covers = ["crates/jstream-ui/style.css", "crates/jstream-ui/src/dialog.rs"]
 
 <a id="forms"></a>
 ## Forms
-<!-- @section
-covers = ["crates/jstream-ui/style.css", "crates/jstream-ui/src/panels/properties.rs"]
--->
 
 The property grid, as OBS's Properties lay a source's settings out:
 
@@ -267,16 +234,13 @@ The property grid, as OBS's Properties lay a source's settings out:
   and Y), each field's short caption sits just before its box, and a drag on the caption
   scrubs too. A pair leaves a 20 px gap between its fields, where Size's link sits, so
   every pair lines up; in an Inspector narrower than 440 px the row's label sits above
-  its pair, so each field keeps room for a four-digit number. Every numeric input, in a panel, Settings, a dialog, a trigger
-  form or a kind's settings form, is this field, never a browser number input (#1734);
+  its pair, so each field keeps room for a four-digit number. Every numeric input, in a
+  panel, Settings, a dialog, a trigger form or a kind's settings form, is this field, never a browser number input;
   a slider keeps one beside it. A choice among a few fixed values (a frame rate divisor,
   the UI scale's steps) stays a select or a stepped control of its own.
 
 <a id="copy"></a>
 ## Copy
-<!-- @section
-covers = ["crates/jstream-ui/style.css", "crates/jstream-ui/src/dialog.rs"]
--->
 
 - A setting has at most one helper line: 12 px `--dim`, under its control, saying what
   the person needs to decide. The rest goes behind an (i) beside the label or control

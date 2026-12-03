@@ -1,7 +1,7 @@
 //! The network listener's state as the request handlers read it: whether it is open, the
 //! gate's rules for it, and what `pairing.start` tells a device. The host opens and
-//! closes the listener while the server runs (`NetworkSwitch`, ADR-0104 decision 1 as
-//! amended by ADR-0234), so every request reads this instead of a value fixed at bind.
+//! closes the listener while the server runs (`NetworkSwitch`), so
+//! every request reads this instead of a value fixed at bind.
 //!
 //! - **Open**, the gate admits device tokens on the listener's side and the server pairs
 //!   devices, whatever `ServerConfig::pairing` says; `pairing.start` names the listener's

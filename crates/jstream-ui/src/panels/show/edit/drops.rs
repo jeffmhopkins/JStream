@@ -3,8 +3,6 @@
 //! file manager (a browser's drop with a URI list). Each drop is one undo step: a scene
 //! is one `show.set`; files are one batch that makes their scenes or sources
 //! ([`super::super::drop`]) and then sets the show.
-//!
-//! Docs: crates/jstream-ui/README.md#design
 
 use super::super::ShowPanel;
 use super::super::drop::{DropIds, DropTarget, DroppedFile, plan_drop, source_for};

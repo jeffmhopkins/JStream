@@ -1,11 +1,11 @@
-//! `scanlines`: the CRT and monitor-screen look for any overlay, lower third or screen
-//! (#1406). Horizontal dark lines, optionally rolling, a red and blue fringe, animated
+//! `scanlines`: the CRT and monitor-screen look for any overlay, lower third or screen.
+//! Horizontal dark lines, optionally rolling, a red and blue fringe, animated
 //! grain and a flicker, all on the engine's animation clock, so two machines draw the
 //! same frame at the same time. Coverage is kept, so a transparent pixel stays
 //! transparent.
 //!
 //! The lines count in the pixels the filter draws: on a source chain the source's, on an
-//! item or a scene chain (ADR-0065) what that level shows. The time-driven parts (the
+//! item or a scene chain what that level shows. The time-driven parts (the
 //! roll, the grain's seed and the flicker) are worked out on the CPU in `f64` from the
 //! clock, never from the shader's day-wrapped `frame.time`.
 

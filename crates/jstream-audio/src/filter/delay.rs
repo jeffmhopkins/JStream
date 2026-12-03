@@ -1,15 +1,15 @@
-//! An audio delay: a deliberate shift (ADR-0028, D15), with its ring buffer allocated
+//! An audio delay: a deliberate shift, with its ring buffer allocated
 //! at its maximum when it is built.
 
 use super::{AudioFilter, check, check_rate, finite, ms_to_frames};
 use crate::AudioError;
 
-/// The longest delay a [`Delay`] can be built for, ms (ADR-0028's audio delay filter).
+/// The longest delay a [`Delay`] can be built for, ms (the audio delay filter).
 pub const MAX_DELAY_MS: f32 = 5000.0;
 
 /// Delays audio by a set time, up to a maximum fixed when it is built.
 ///
-/// Per ADR-0028 a delay is a deliberate shift, not latency: [`latency_frames`] is 0, so
+/// A delay is a deliberate shift, not latency: [`latency_frames`] is 0, so
 /// the mixer doesn't compensate it away, and the mixer stamps the output later by
 /// [`delay_frames`](Self::delay_frames). A change of delay jumps the read position at
 /// once (the frames in between are skipped or repeated); settings changes rebuild the

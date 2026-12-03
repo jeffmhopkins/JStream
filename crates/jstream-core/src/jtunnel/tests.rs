@@ -281,7 +281,7 @@ fn free_port() -> u16 {
         .port()
 }
 
-/// ADR-0123 §3: the mDNS listener shares its port, as the system's own responder holds
+/// The mDNS listener shares its port, as the system's own responder holds
 /// 5353 beside it, and two receivers on one machine can both listen.
 #[test]
 fn the_mdns_listener_shares_its_port() {
@@ -294,7 +294,7 @@ fn the_mdns_listener_shares_its_port() {
     );
 }
 
-/// ADR-0123 §3: JTunnel answers a query, and announces, to the mDNS group rather than to
+/// JTunnel answers a query, and announces, to the mDNS group rather than to
 /// the asker, so a receiver that discovers on a group lists what arrives on the group's
 /// port from a LAN address's mDNS port, and drops the rest uncounted. Linux only: the
 /// answer comes from 127.0.0.2 at the group's port, which only Linux sets up.
@@ -351,7 +351,7 @@ fn senders_announced_on_the_group_are_listed() {
     assert!(eventually(|| receiver.heard().is_empty()));
 }
 
-/// ADR-0123 §3: the receiver asks for senders from its own socket (a legacy unicast
+/// The receiver asks for senders from its own socket (a legacy unicast
 /// query), lists those that answer with whether they are accepted, drops one on its
 /// goodbye, says when the list changed, and keeps the list bounded.
 #[test]
@@ -653,7 +653,7 @@ fn a_second_input_is_refused_and_a_stopped_one_told_why() {
     assert!(failed(&third), "the stopped receiver's input reports it");
 }
 
-/// ADR-0253: an Opus stream, JTunnel's default, plays its audio and feeds its MIDI, each
+/// An Opus stream, JTunnel's default, plays its audio and feeds its MIDI, each
 /// frame decoded once though every packet carries the one before it again.
 #[test]
 fn an_opus_stream_plays_and_feeds_its_midi() {
@@ -675,8 +675,8 @@ fn an_opus_stream_plays_and_feeds_its_midi() {
     .expect("a receiver");
     let (_, to) = sender.next();
     let mut encoder = OpusEncoder::new(48_000, 2, Application::Audio).expect("an encoder");
-    // A controller, not a note: a held note is let go once the sender falls silent
-    // (ADR-0207), which may be before the check below.
+    // A controller, not a note: a held note is let go once the sender falls silent,
+    // which may be before the check below.
     let cc: &[u8] = &[0xB0, 20, 77];
     // Coded before any is sent, and sent on JTunnel's own 5 ms schedule on the stepped
     // clock: each frame arrives in its turn, as from a sender keeping time.
@@ -788,7 +788,7 @@ fn ipv4_addresses_match_mapped_or_not() {
     ));
 }
 
-/// ADR-0142 §2: a sender's MIDI reaches its own MIDI input and the every-input one, from a
+/// A sender's MIDI reaches its own MIDI input and the every-input one, from a
 /// MIDI-only stream that no source records, stamped on the media clock.
 #[test]
 fn a_senders_midi_feeds_its_midi_input_without_a_source() {
@@ -834,11 +834,11 @@ fn a_senders_midi_feeds_its_midi_input_without_a_source() {
     assert_eq!(midi.any().held(0, 60), 100);
     assert!(eventually(|| receiver.stats().midi == 4));
     // Each frame it plays keeps the sender alive, MIDI or not, so a press it holds stays
-    // held while it is linked (ADR-0207).
+    // held while it is linked.
     assert!(eventually(|| keys.alive_ms().is_some_and(|at| at
         >= first_ms
         && keys.last_ms().is_some_and(|last| at > last))));
-    // Its clock runs the input's tempo (ADR-0142 §3).
+    // Its clock runs the input's tempo.
     let tempo = keys.tempo().expect("a tempo from the sender's clock");
     assert!(tempo.playing);
     assert_eq!(midi.any().tempo(), Some(tempo));
@@ -916,7 +916,7 @@ fn piece<'a>(
     }
 }
 
-/// ADR-0171 decision 1: an accepted sender's state is used by default, and counted and
+/// An accepted sender's state is used by default, and counted and
 /// dropped while "Use this sender's state" is off for it.
 #[test]
 fn a_senders_state_is_dropped_while_its_switch_is_off() {
@@ -942,7 +942,7 @@ fn a_senders_state_is_dropped_while_its_switch_is_off() {
     assert_eq!(receiver.stats().malformed, 0);
 }
 
-/// ADR-0171 decisions 1 and 2: with the switch on, as it is once a sender is accepted,
+/// With the switch on, as it is once a sender is accepted,
 /// whole messages reach the live data
 /// under the sender's name, a piece at a time or at once; a message that isn't JSON is
 /// counted; a new stream forgets the old one; a stopped receiver forgets them all.
@@ -976,8 +976,7 @@ fn a_senders_state_reaches_the_live_data_once_its_switch_is_on() {
         data.get("Bitwig", "transport").as_deref(),
         Some(&serde_json::json!({"playing": true}))
     );
-    // A reader naming no sender reads it: with one sender received, the live one
-    // (ADR-0221).
+    // A reader naming no sender reads it: with one sender received, the live one.
     assert_eq!(
         data.get_from(None, "transport"),
         data.get("Bitwig", "transport")
@@ -1044,7 +1043,7 @@ fn an_expired_key_comes_back_with_its_next_resend() {
     assert_eq!(receiver.stats().state, 2);
 }
 
-/// ADR-0221: a source with no sender named records the first accepted one, the
+/// A source with no sender named records the first accepted one, the
 /// desktop app's one live sender.
 #[test]
 fn an_unnamed_sender_is_the_first_accepted() {
@@ -1137,7 +1136,7 @@ fn a_burst_of_state_arrives_whole() {
     assert_eq!(data.list()[0].1.len(), count);
 }
 
-/// ADR-0304 decision 1: a `clock` message is a tempo reading, its beat moved back by the
+/// A `clock` message is a tempo reading, its beat moved back by the
 /// lead while it plays, its bar the time signature's quarter notes; one JStream can't use
 /// is none.
 #[test]

@@ -12,7 +12,7 @@
 //! pipeline's collector thread to be freed (R-RT-003).
 //!
 //! Beside the snapshot sits the render parameter channel: the live values of open
-//! gestures ([`LiveParams`], ADR-0032), published the same way whenever they change.
+//! gestures ([`LiveParams`]), published the same way whenever they change.
 //! The render thread reads it after the snapshot on every tick, so a live value is drawn
 //! from the next tick with no new snapshot.
 
@@ -33,16 +33,16 @@ use crate::runtime::pipeline::{PictureInput, VideoTap};
 use crate::runtime::vcam::VcamTap;
 use crate::snapshot::{CaptureKey, Frame, GpuKey, LiveParams, Shot};
 
-/// What each monitored scene draws (ADR-0117 §6): the scenes a preview stream shows,
+/// What each monitored scene draws: the scenes a preview stream shows,
 /// planned after the program, which the program stage's render thread draws as extra
 /// mixes.
 pub(crate) type SceneShots = BTreeMap<SceneId, Arc<RenderSnapshot>>;
 
-/// The 3D models the warm scenes' sources show (ADR-0177 decision 5), which the program stage's
+/// The 3D models the warm scenes' sources show, which the program stage's
 /// render thread keeps uploaded.
 pub(crate) type WarmModels = BTreeMap<SourceId, Arc<jstream_media::model::Model>>;
 
-/// The still images the warm scenes' sources show (ADR-0212), each under the key the
+/// The still images the warm scenes' sources show, each under the key the
 /// program stage uploads it at, which the program stage's render thread keeps uploaded
 /// ([`crate::snapshot::keep_warm_stills`]).
 pub(crate) type WarmStills = Vec<(GpuKey, Frame)>;
@@ -95,12 +95,12 @@ pub(crate) struct RenderHub {
     live: ArcSwap<LiveParams>,
     /// The monitored scenes' snapshots, published with each plan that changes them.
     scenes: ArcSwap<SceneShots>,
-    /// The captures of the warm scenes (ADR-0117 §7), kept running beside the program's,
+    /// The captures of the warm scenes, kept running beside the program's,
     /// published when the warm scenes or what they capture change.
     warm: ArcSwap<BTreeSet<CaptureKey>>,
-    /// The models the warm scenes' sources show (ADR-0177 decision 5), published when they change.
+    /// The models the warm scenes' sources show, published when they change.
     warm_models: ArcSwap<WarmModels>,
-    /// The stills the warm scenes' sources show (ADR-0212), published when they change.
+    /// The stills the warm scenes' sources show, published when they change.
     warm_stills: ArcSwap<WarmStills>,
     /// The generation the render thread adopted last, or [`STOPPED`] / [`STARTING`].
     adopted: AtomicU64,
@@ -234,7 +234,7 @@ impl RenderHub {
 
     /// Whether the render thread has adopted `generation` or a later one, or is not
     /// adopting snapshots at all (stopped, or never started). The control side polls
-    /// this to release a gesture's live values (ADR-0032); the render thread never waits
+    /// this to release a gesture's live values; the render thread never waits
     /// for it.
     ///
     /// The fence pairs with the one in [`RenderReader::start`]: the caller published
@@ -498,7 +498,7 @@ pub(crate) enum Garbage {
     /// A monitor's feed the mixer thread let go of, once its device closed: it holds
     /// the monitor's ring and its closed flag.
     Monitor(MonitorRoute),
-    /// The profile totals (ADR-0103) or drawn cameras the render thread's meter
+    /// The profile totals or drawn cameras the render thread's meter
     /// replaced; a reader may still hold them.
     Profile(crate::profile::Retired),
 }

@@ -1,4 +1,4 @@
-// Ambient occlusion, first pass (ADR-0151 decision 5). The input is the scene's view
+// Ambient occlusion, first pass. The input is the scene's view
 // depth: red holds 1 / w = f / D, 0 where nothing was drawn. A pixel's point in the
 // camera's space is ((px - c) D / f, D), with c the canvas centre, x right, y down and
 // D along the view. Its normal comes from its neighbours, each side taking the nearer

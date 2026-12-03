@@ -1,5 +1,4 @@
-//! Still images whose decoded pixels are held only while a draw needs them
-//! (ADR-0117 §2, #1139).
+//! Still images whose decoded pixels are held only while a draw needs them.
 //!
 //! A shot names a [`ShownStill`] in place of a frame
 //! ([`Frame::from_still`](crate::snapshot::Frame::from_still)). Once the program
@@ -12,7 +11,7 @@
 //! later draw ([`Still::frame`]), which keeps drawing the texture it has meanwhile.
 //! So that a cut to a warm scene never finds neither (#1737), the program stage also
 //! uploads each warm scene's still it holds no texture of before any mix draws it,
-//! asking for its pixels the same way when they are gone (ADR-0212,
+//! asking for its pixels the same way when they are gone (
 //! [`keep_warm_stills`](crate::snapshot::keep_warm_stills)).
 //!
 //! The render thread only reads and sets atomics here, and wakes the thread with

@@ -1,4 +1,4 @@
-// The Settings dialog's Plugins page (WA1): the installed WASM automation plugins,
+// The Settings dialog's Plugins page: the installed WASM automation plugins,
 // the install dialog, and the grant dialog that offers what a manifest asks for. The mock
 // engine runs no plugins, so the page's WebSocket is routed: `plugin.list`,
 // `plugin.install`, `plugin.grant`, `plugin.enable` and `plugin.uninstall` are answered here from a list the

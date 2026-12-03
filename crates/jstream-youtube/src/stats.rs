@@ -1,13 +1,13 @@
-//! Audience stats (ADR-0041 §3, kept by ADR-0058): a live broadcast's concurrent viewers
+//! Audience stats: a live broadcast's concurrent viewers
 //! and likes, read with `videos.list`, and the chat rate, derived from the chat the
 //! engine already polls.
 //!
 //! These are reads only. The engine polls [`LiveClient::audience_stats`] at
-//! [`STATS_INTERVAL`] (a low fixed rate, ADR-0041 §5) and reports the result; this
+//! [`STATS_INTERVAL`] (a low fixed rate) and reports the result; this
 //! crate keeps no timer. [`ChatRate`] counts the messages each chat poll returns and
 //! gives messages per minute over the last [`CHAT_RATE_WINDOW`].
 //!
-//! Docs: crates/jstream-youtube/README.md#purpose, docs/adr/0058-youtube-sign-in-with-a-jstream-client.md
+//! Docs: crates/jstream-youtube/README.md#purpose, docs/DECISIONS.md#D-012
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -18,8 +18,8 @@ use crate::http::{Body, Method};
 use crate::live::{Page, first, non_empty, u64_or_string};
 use crate::{LiveClient, Scope, YoutubeError};
 
-/// How often the engine polls [`LiveClient::audience_stats`]: a low fixed rate
-/// (ADR-0041 §5). Each call costs one unit of the day's quota.
+/// How often the engine polls [`LiveClient::audience_stats`]: a low fixed rate.
+/// Each call costs one unit of the day's quota.
 pub const STATS_INTERVAL: Duration = Duration::from_secs(60);
 
 /// The window [`ChatRate`] counts messages over.
@@ -82,7 +82,7 @@ struct Statistics {
 impl LiveClient {
     /// The audience of broadcast `broadcast_id` (a broadcast's ID is its video's), with
     /// `videos.list`, for the engine to poll at [`STATS_INTERVAL`] while live. Needs
-    /// [`Scope::Readonly`], which JStream's one `youtube` sign-in covers (ADR-0041 §4).
+    /// [`Scope::Readonly`], which JStream's one `youtube` sign-in covers.
     ///
     /// # Errors
     /// [`YoutubeError::NotFound`] when there is no video with that ID;

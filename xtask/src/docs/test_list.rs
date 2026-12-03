@@ -1,6 +1,6 @@
 //! The workspace's tests as `cargo test -- --list` names them, read from the source
 //! without building, so that `docs check` can resolve `test:` entries in `enforced_by`
-//! (docs/DOCS.md#rules).
+//! (docs/process/docs.md#rules).
 //!
 //! A test is a `fn` with an attribute whose path ends in `test`, with or without
 //! arguments (`#[test]`, `#[tokio::test(flavor = "…")]`), declared directly in a module,

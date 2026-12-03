@@ -1,4 +1,4 @@
-//! The Mappings panel (UI-FEATURES MP-01 and MP-02): everything that is mapped, in one
+//! The Mappings panel: everything that is mapped, in one
 //! dock panel with two tabs.
 //!
 //! - **Mappings**: every mapping grouped by source: each channel (a named Mod shown as
@@ -12,8 +12,6 @@
 //!
 //! The rows come from [`crate::mapping_index`]; live values from `channel.values` and
 //! [`crate::live_sources`], read while the panel is open.
-//!
-//! Docs: crates/jstream-ui/README.md#design, docs/UI-FEATURES.md#mappings
 
 use crate::app::SessionContext;
 use crate::dock::PanelId;
@@ -31,7 +29,7 @@ use jstream_control::protocol::{ChannelValueInfo, Edit, MotionCurve, MotionKind}
 use leptos::prelude::*;
 use std::collections::HashMap;
 
-/// How many Mods a JTunnel sender has (ADR-0181).
+/// How many Mods a JTunnel sender has.
 const MOD_SLOTS: u8 = live_sources::MOD_COUNT as u8;
 
 /// A source's value now, 0 to 1, if it can be read: a MIDI control change, a Mod, or a
@@ -1029,7 +1027,7 @@ fn ModGrid(sender: String, has_mods: bool, feed: RwSignal<Feed>, mode: Armed) ->
 }
 
 /// The Triggers tab: every key and MIDI trigger with each action it runs (the Settings
-/// page's list, ADR-0208), then what starts and stops each sequence.
+/// page's list), then what starts and stops each sequence.
 #[component]
 fn TriggersTab() -> impl IntoView {
     view! {

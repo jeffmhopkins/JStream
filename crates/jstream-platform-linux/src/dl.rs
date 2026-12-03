@@ -1,4 +1,4 @@
-//! Run-time loading of system libraries (ADR-0060 §8).
+//! Run-time loading of system libraries.
 //!
 //! A backend names the library's sonames and the package that ships it; a missing
 //! library becomes [`PlatformError::MissingComponent`] with that remedy, never a build
@@ -51,7 +51,7 @@ impl SystemLibrary {
     }
 
     /// Loads the library file at `path`: Cisco's OpenH264 binary, which JStream
-    /// downloads itself rather than finding on the system (ADR-0140).
+    /// downloads itself rather than finding on the system.
     ///
     /// # Safety
     /// Loading runs the library's initialisers. The caller must have checked that `path`

@@ -8,7 +8,7 @@ use crate::GpuFrame;
 /// encoder and the virtual-camera sink take, and what a decoder returns.
 ///
 /// A frame is either in system memory or in a texture shared with the platform (the GPU
-/// path of docs/adr/0004-wgpu-with-native-interop.md). The enum is `#[non_exhaustive]`;
+/// path, described on [`GpuFrame`]). The enum is `#[non_exhaustive]`;
 /// a consumer that meets a variant it can't handle reports
 /// [`PlatformError::Unsupported`](crate::PlatformError::Unsupported).
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -1,5 +1,4 @@
-//! Device cameras: what feeds each `remote_camera` source
-//! ([ADR-0283](../../../docs/adr/0283-a-phones-camera-reaches-a-scene-over-the-network-listener.md)).
+//! Device cameras: what feeds each `remote_camera` source.
 //!
 //! A session attaches to a source with `camera.attach` and gets a channel. It then sends
 //! the device's pictures (H.264 access units in Annex B form) and sound (16-bit PCM at
@@ -25,7 +24,7 @@
 //!   clock as it arrives. The engine records it as the source's own audio, so it has a
 //!   strip in the Mixer like any source's sound.
 //!
-//! - **Camera controls** (ADR-0289): the device reports what its camera offers
+//! - **Camera controls**: the device reports what its camera offers
 //!   ([`Cameras::report`]), kept while it feeds the source, and follows the source's
 //!   `camera_controls` setting: its value as the device attached, then each change
 //!   ([`Cameras::sync_controls`], `camera.apply_controls`).
@@ -33,6 +32,51 @@
 //! Ingesting never takes the collection lock: it runs on the server's connection
 //! threads, once per picture and once per 10 ms of sound. The feeds' lock is a leaf,
 //! and no event is emitted while it is held.
+//!
+//! # Device cameras
+//!
+//! A `remote_camera` source shows a phone's or tablet's camera. `Cameras` (`cameras.rs`,
+//! one per engine, on `Shared`) holds a feed for each such source a device has sent to: its
+//! newest picture, its sound and which session feeds it.
+//!
+//! - **Attach.** `camera.attach { source_id, audio_channels }` checks the source is a
+//!   `remote_camera` and answers a fresh channel number and the `CameraFormat` its settings
+//!   ask for (`jstream_sources::remote_camera_format`); with its `microphone` off, the feed
+//!   takes no sound. One session feeds a source at a time: another session's attach takes
+//!   it over, and the one it displaced gets `camera.detached` with the reason.
+//!   `camera.detach`, the session's end, and the source's deletion (`Cameras::forget`)
+//!   detach it.
+//! - **Frames.** The session's binary frames (`Control::send_binary`, which the server
+//!   calls for each binary WebSocket message) go to `Cameras::ingest`, which refuses any
+//!   kind but `camera_video` and `camera_audio`, any picture codec but H.264, and a payload
+//!   over `MAX_CAMERA_FRAME_BYTES`, and drops, without an error, a frame on a channel the
+//!   session doesn't feed now (one taken over, say). A picture goes to the feed's
+//!   `jstream-camera` decoder thread through a queue of 8; before the first keyframe, and
+//!   after the queue fills, pictures are dropped until a keyframe, and a full queue emits
+//!   `camera.keyframe` so the page sends one.
+//! - **Decode.** The thread opens `Codecs::received_video_decoder` on the first keyframe
+//!   and decodes each picture to NV12, stamped with the media clock's time when it decoded,
+//!   and keeps the newest. A decode error drops the decoder and asks for a keyframe. A
+//!   platform with no such decoder (Linux, for now) fails the source's capture with that
+//!   problem, which `source.sizes` reports.
+//! - **Picture.** The render thread opens the source's `CaptureSpec::Remote` on the capture
+//!   path (`runtime/captures.rs`), which reads the feed's newest picture as a capture
+//!   stream: nothing until a device first sends, then the last picture, kept when the
+//!   device stops.
+//! - **Sound.** Each `camera_audio` frame is 10 ms of 48 kHz 16-bit PCM pushed to the
+//!   feed's `CameraSound`, stamped on the media clock as it arrives. The engine adds each
+//!   `remote_camera` source's sound to the live sources' audio (`State::own_audio`), so it
+//!   mixes as the source's own, with a strip in the mixer.
+//! - **Camera controls**. `camera.attach`'s answer carries the source's `camera_controls`
+//!   setting (`jstream_sources::remote_camera_controls`), which the feed records as given.
+//!   The feeding session's `camera.report_controls` (checked: at most 32 controls, each
+//!   named once as a setting names one, `min` at most `max`, `step` at least 1) is kept on
+//!   the feed and emitted as `camera.controls_changed` when it changed; `camera.controls`
+//!   reads it. After every applied batch, undo and redo (`State::changed`),
+//!   `Cameras::sync_controls` compares each fed source's setting with what its feed was
+//!   last given and returns a `camera.apply_controls` for each that differs, which the
+//!   engine emits. A feed that ends, or is taken over, with controls reported emits
+//!   `camera.controls_changed` with none.
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};

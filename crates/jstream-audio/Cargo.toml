@@ -1,7 +1,7 @@
 [package]
 name = "jstream-audio"
 version = "0.0.0"
-description = "The JStream real-time audio mixer: adaptive resampling of each input onto the engine time line, a stereo mix bus with per-input gain, and metering."
+description = "The JStream real-time audio mixer: adaptive resampling of each input onto the engine time line, a send matrix into stereo buses with filter chains, the master chain and output taps, and the broadcast meters."
 edition.workspace = true
 license.workspace = true
 repository.workspace = true

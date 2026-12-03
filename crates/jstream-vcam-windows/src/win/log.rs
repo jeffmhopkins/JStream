@@ -1,5 +1,5 @@
 //! The DLL's log. Frame Server has no `tracing` subscriber for us, and the DLL depends only
-//! on layer-0 crates and `windows` (ADR-0020), so it writes its own short lines:
+//! on layer-0 crates and `windows`, so it writes its own short lines:
 //!
 //! - to the debugger (`OutputDebugString`, visible in DebugView), and
 //! - to `JStream\vcam\vcam.log` in the **host account's own** local app data folder. For

@@ -1,4 +1,4 @@
-//! `GET /pair` ([`PAIR_PAGE_PATH`]): the page a browser pairs on (ADR-0047).
+//! `GET /pair` ([`PAIR_PAGE_PATH`]): the page a browser pairs on.
 //!
 //! - **Only on a TLS listener** (`ServerConfig::tls`). Without TLS a browser has no way
 //!   to keep a device token (the cookie is `Secure`), so the path is 404, before any

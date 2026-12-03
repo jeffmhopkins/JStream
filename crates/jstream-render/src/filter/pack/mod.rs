@@ -1,4 +1,4 @@
-//! The single-pass pack (roadmap V1): colour correction, the chroma, colour and luma keys, sharpen, rounded corners with a border, scroll, scanlines, the hologram, vignette, and the full border.
+//! The single-pass pack: colour correction, the chroma, colour and luma keys, sharpen, rounded corners with a border, scroll, scanlines, the hologram, vignette, and the full border.
 //!
 //! Every kind here is one fullscreen draw of the input's size, but sharpen at a radius
 //! above 1, which takes two. The colour kinds
@@ -40,7 +40,7 @@ pub(crate) fn descriptors() -> Vec<KindDescriptor> {
 }
 
 /// How far one of this group's kinds draws past its input at `settings`, px, or `None`
-/// for a kind it doesn't measure (ADR-0136).
+/// for a kind it doesn't measure.
 pub(crate) fn outset(kind_id: &str, settings: &Settings) -> Option<f32> {
     match kind_id {
         border::KIND => Some(border::outset(settings)),

@@ -1,4 +1,4 @@
-//! The 3D rendering switches' file (ADR-0170 decision 1): which costly 3D effects the
+//! The 3D rendering switches' file: which costly 3D effects the
 //! engine draws, as `studio.set_rendering` last set them, kept in the file the host
 //! names (`rendering.json` in the data folder, [`Engine::with_rendering_file`]). Per
 //! machine and never in the collection, so they hold whatever collection is open, as

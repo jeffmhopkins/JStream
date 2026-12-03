@@ -1,5 +1,5 @@
-//! Folders, labels and organisation metadata (ADR-0024 §3 and §4): the `folder.*` and
-//! `label.*` edits, `scene.set_folder`, `scene.set_meta` and `source.set_meta`.
+//! Folders, labels and organisation metadata: the `folder.*` and `label.*` edits,
+//! `scene.set_folder`, `scene.set_meta` and `source.set_meta`.
 //!
 //! None of it changes rendering, switching or nesting, so none of it is a dependency
 //! edge. A folder or label can't be deleted while something sits in or carries it; the
@@ -135,9 +135,8 @@ pub(crate) fn source_meta(source: &Source) -> SourceMeta {
     }
 }
 
-/// Everything that stops deleting folder `id`: the scenes filed in it (display order),
-/// the timelines filed in it (by scene, then ID; ADR-0222), then the folders inside it
-/// (folder order).
+/// Everything that stops deleting folder `id`: the scenes filed in it (display order), the
+/// timelines filed in it (by scene, then ID), then the folders inside it (folder order).
 pub(crate) fn folder_blockers(state: &State, id: &FolderId) -> Vec<Blocker> {
     let scenes = state
         .scenes
@@ -180,8 +179,8 @@ fn filed_timelines<'a>(
     })
 }
 
-/// The scene whose folders can hold scene `si`'s timelines (ADR-0222): its parent for a
-/// keyframe scene, else itself.
+/// The scene whose folders can hold scene `si`'s timelines: its parent for a keyframe
+/// scene, else itself.
 fn family(state: &State, si: usize) -> SceneId {
     let scene = &state.scenes[si];
     scene.variant_of.clone().unwrap_or_else(|| scene.id.clone())
@@ -215,8 +214,8 @@ pub(crate) fn check_folder_owner(
     ))
 }
 
-/// Checks the folder a timeline held by scene `scene_id` names (ADR-0222): one of the
-/// scene's family's folders, or none.
+/// Checks the folder a timeline held by scene `scene_id` names: one of the scene's family's
+/// folders, or none.
 pub(crate) fn check_timeline_folder(
     state: &State,
     scene_id: &SceneId,
@@ -235,8 +234,8 @@ pub(crate) fn check_timeline_folder(
     )
 }
 
-/// Takes the folders that belong to `scene_id` out of `state` (ADR-0222: they go with
-/// their scene) and returns the edits that put them back, in their places.
+/// Takes the folders that belong to `scene_id` out of `state` (they go with their scene)
+/// and returns the edits that put them back, in their places.
 pub(crate) fn remove_scene_folders(
     state: &mut State,
     scene_id: &SceneId,
@@ -284,7 +283,7 @@ pub(crate) fn remove_scene_folders(
 
 /// Everything that stops deleting label `id`: the sources carrying it, by ID, the
 /// scenes carrying it, in display order, the hotkey bindings carrying it, by chord, and
-/// the timelines carrying it, by scene then ID (ADR-0133).
+/// the timelines carrying it, by scene then ID.
 pub(crate) fn label_blockers(state: &State, id: &LabelId) -> Vec<Blocker> {
     let sources = state
         .sources()
@@ -325,10 +324,9 @@ pub(crate) fn label_blockers(state: &State, id: &LabelId) -> Vec<Blocker> {
 }
 
 impl Graph {
-    /// The `label.members` result for label `id` (ADR-0133): the scenes carrying it,
-    /// keyframe scenes among them, in display order; the sources, by ID; the hotkey
-    /// bindings, by chord; and the timelines, by scene then ID. `not_found` if there is
-    /// no such label.
+    /// The `label.members` result for label `id`: the scenes carrying it, keyframe scenes
+    /// among them, in display order; the sources, by ID; the hotkey bindings, by chord; and
+    /// the timelines, by scene then ID. `not_found` if there is no such label.
     pub fn label_members(&self, id: &LabelId) -> Result<QueryResult, ProtocolError> {
         let state = &self.state;
         let label = &state.labels[label_index(state, id)?];
@@ -430,10 +428,9 @@ pub(crate) fn folder_plan(state: &State, id: &FolderId) -> Result<Vec<Edit>, Pro
     Ok(edits)
 }
 
-/// The `delete.plan` edits for label `id`: each source, then each scene, carrying it
-/// keeps its other metadata without it, each hotkey binding and then each timeline
-/// carrying it keeps its other labels (ADR-0133), then the label's delete. `not_found` if there
-/// is no such label.
+/// The `delete.plan` edits for label `id`: each source, then each scene, carrying it keeps
+/// its other metadata without it, each hotkey binding and then each timeline carrying it
+/// keeps its other labels, then the label's delete. `not_found` if there is no such label.
 pub(crate) fn label_plan(state: &State, id: &LabelId) -> Result<Vec<Edit>, ProtocolError> {
     label_index(state, id)?;
     let sources = state
@@ -532,8 +529,8 @@ fn create_folder(
     if state.folder(id).is_some() {
         return Err(already_exists(EntityKind::Folder, id.as_str()));
     }
-    // A scene's folders hold its keyframe scenes and timelines (ADR-0222), so a keyframe
-    // scene, which has neither of its own, has none.
+    // A scene's folders hold its keyframe scenes and timelines, so a keyframe scene, which
+    // has neither of its own, has none.
     if let Some(scene_id) = scene {
         let si = state
             .scene_index(scene_id)
@@ -653,8 +650,8 @@ fn set_folder(
     let si = state
         .scene_index(scene_id)
         .ok_or_else(|| not_found(EntityKind::Scene, scene_id.as_str()))?;
-    // A keyframe scene sits under its parent, so only in one of its parent's folders
-    // (ADR-0222); any other scene only in a folder of the scene list.
+    // A keyframe scene sits under its parent, so only in one of its parent's folders; any
+    // other scene only in a folder of the scene list.
     if let Some(folder_id) = folder_id {
         let owner = state.scenes[si].variant_of.clone();
         check_folder_owner(state, folder_id, owner.as_ref(), at, "folder_id")?;
@@ -1330,9 +1327,9 @@ mod tests {
         assert!(copy.favourite());
     }
 
-    /// ADR-0133: hotkey bindings and timelines carry labels, checked as a source's
-    /// are; `label.members` lists everything carrying one; deleting a label is blocked
-    /// by them and its plan clears them; and a binding's labels go and come back with it.
+    /// Hotkey bindings and timelines carry labels, checked as a source's are;
+    /// `label.members` lists everything carrying one; deleting a label is blocked by them
+    /// and its plan clears them; and a binding's labels go and come back with it.
     #[test]
     fn hotkeys_and_timelines_carry_labels() {
         use jstream_protocol::{

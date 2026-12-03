@@ -24,7 +24,7 @@ fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
     return select(high, low, c <= vec3<f32>(0.04045));
 }
 
-// The decode pass of browser-style blending (ADR-0126 §3): `src` holds the target's
+// The decode pass of browser-style blending: `src` holds the target's
 // premultiplied sRGB-encoded colour, and this writes it back as premultiplied linear
 // light, into an FP16 target. Colour with no alpha is added light, decoded as it is.
 @fragment
@@ -39,12 +39,12 @@ fn fs_decode(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
 @fragment
 fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     // Sampled at the texel's centre with a nearest sampler: the same value a load
-    // gives, and on a software renderer (llvmpipe) much less work (#1449).
+    // gives, and on a software renderer (llvmpipe) much less work.
     let c = textureSampleLevel(src, nearest, pos.xy / vec2<f32>(textureDimensions(src)), 0.0);
     return vec4<f32>(select(vec3<f32>(0.0), c.rgb / c.a, c.a > 0.0), c.a);
 }
 
-// The resolve of a working target the composite left sRGB-encoded (ADR-0126 §3): the
+// The resolve of a working target the composite left sRGB-encoded: the
 // decode above and `fs` in one, with no linear copy of the target between them. `src`
 // holds premultiplied sRGB-encoded colour; the output takes straight linear RGB, which
 // its format encodes on store.
@@ -67,7 +67,7 @@ struct Over {
     // The background as the composite target holds it: premultiplied linear light, or
     // premultiplied sRGB-encoded colour in the encoded space.
     background: vec4<f32>,
-    // x: 1 in the encoded space (ADR-0126 §3), else 0.
+    // x: 1 in the encoded space, else 0.
     encoded: vec4<f32>,
 }
 

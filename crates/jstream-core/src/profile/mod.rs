@@ -1,4 +1,4 @@
-//! `profile.get` (protocol 0.73, ADR-0103): where the engine's time goes, per drawing
+//! `profile.get` (protocol 0.73): where the engine's time goes, per drawing
 //! thread, per unit of drawing work and its owner, per source and per thread.
 //!
 //! The drawing threads time their frames with a [`DrawMeter`] and publish running totals
@@ -9,7 +9,93 @@
 //! the samples for [`MAX_PROFILE_SECONDS`], and answers a window as the difference
 //! between the newest sample and the one from that long ago.
 //!
-//! Docs: crates/jstream-core/README.md#design, docs/adr/0103-per-item-performance-profile.md
+//! # Overview
+//!
+//! **Profile** (`profile/`): `profile.get`, answered outside the collection lock, which it
+//! takes only at the end to copy the warm scenes' estimates (`warm`). The render thread and
+//! the preview hub's thread each time their frames with a `DrawMeter` that
+//! `snapshot::compose_metered` fills: each source's upload, each capture, each video chain
+//! (an item's with its box), each nested scene's pass and the composite, and the phases
+//! they make up, with the readback's wait (`Compositor::readback_wait`) in the finish
+//! phase. The GPU times of one timed frame's units, added up, are also the frame's GPU time
+//! (`DrawMeter::take_gpu_frame`), which the program's draw hands to `resolution::Governor`
+//! (see Runtime); the size it chooses comes back to the meter (`DrawMeter::model_percent`)
+//! and is the drawer's `model_resolution` and, counted over the frames below 100, its
+//! `model_frames_reduced`. A meter keeps its units in maps from frame to frame, so a steady
+//! frame allocates nothing, and publishes running totals once a second through `arc-swap`
+//! (`DrawerSlot`); the render thread's collector frees the totals it replaces. The render
+//! thread also times one frame in four (`GPU_EVERY`) on the GPU, where the device has
+//! timestamp queries: `DrawMeter::begin_gpu` opens it on the compositor
+//! (`Compositor::begin_gpu_frame`), `compose_metered` names each unit as its work starts
+//! (`Compositor::gpu_unit`, by an id the meter gives the unit on its first timed frame),
+//! and the times that come back a frame or two later go into the unit's `gpu_frames` and
+//! `gpu_nanos`, so each unit's `gpu_ms` is its average over the timed frames it ran in and
+//! `gpu_timing` is on once any unit carries one. Inside a unit, the draw names the part of
+//! it that runs (`profile::gpu_part`, `Compositor::gpu_part`): a model's draw
+//! (`draw_model`, or the shared scene pass), with a private layer's view depth read from
+//! the depth its pass tested, a scene's shadow maps (around `draw_shadows`), its view depth
+//! and its surface buffer (the scene pass), and each filter of a chain by its place
+//! (`Chains::run_one`, the first `GPU_PART_FILTERS`; a model source's filters, counted with
+//! its item's effects, are no part). A part's spans come back under the unit's id with the
+//! part in its top bits; the meter adds them to the unit, counting a timed frame once
+//! however many parts it had, and to the part's own totals (`UnitTotals::gpu_parts`), which
+//! `profile.get` reports as the unit's `gpu_parts`. The composite's `gpu_ms` includes the
+//! frame's way out, which the draw names it around: the conversion to NV12 into the
+//! encoders' target and the copy of a readback, each a submit of its own after the
+//! composite's. Its `ms` doesn't: on the CPU those stay in the finish phase. The preview
+//! hub's thread times none. Each drawer also counts the GPU submits its thread made
+//! (`DrawMeter::submitted`, from `jstream_render::submits_on_this_thread` at the end of a
+//! frame), which `profile.get` reports per frame as `submits`. A drawer's meter also
+//! carries the cameras its frame drew each scene's colour pass through, after camera
+//! motion, follow, live aim, a group anchor and autofocus moved them
+//! (`DrawMeter::drew_camera`, `drawn_camera.rs`), and publishes them into its `DrawerSlot`
+//! as one `DrawnCameras` when they change (at most every 50 ms, and every 250 ms while they
+//! don't); the collector frees the set it replaces (`profile::Retired`).
+//! `scene.drawn_camera` reads both drawers' slots outside the collection lock, which it
+//! takes only to check that the scene exists, and answers the most recent camera published
+//! within the last second. The `jstream-sources` thread counts each source's paints and
+//! builds, and the planner each source's look and each plan, and each new GPU frame a
+//! browser page painted that a plan took as a paint of it, in the live sources'
+//! `SourceMeters`. The `Profiler` reads all of them, the threads from the host's
+//! `ThreadCpu` (`Engine::set_thread_cpu`) and the process CPU into a sample on each
+//! `stats.tick` and each `profile.get`, keeps a minute of samples, and answers a window as
+//! the difference between the newest and the one from that long ago. Past the drawers
+//! (`profile/streams.rs`): each running output, and each H.264 preview session, registers a
+//! `StreamMeter` while it runs, whose reader loads its video session's counters
+//! (`jstream-encode`'s `received`, `encoded`, `late`, `encode_nanos`) through a
+//! `StatsHandle` that keeps no session alive, then what it sent and lost after it (the
+//! output's `SentCounters` and drops, the preview stream's queued and refused pictures); a
+//! session reopened, or an output's next run, is a new meter that counts from zero. The
+//! mixer thread sleeps until its next block is due (`Mixer::next_due`, in its sample rate,
+//! rescaled to the clock's time base; at most 4 ms at a time, so a stop or a clock that
+//! jumps is seen soon), not in 1 ms polls. It counts each block and how long its mix took
+//! (the poll that makes it and everything done with it after) into a `MixerMeter` of
+//! relaxed atomics, and the program stage registers it with its master bus's skips; the
+//! audio inputs' underruns and drops are the drop ledger's `AudioInputDrops`, summed with
+//! the ones removed. The clients' views (`profile/views.rs`): `preview.report` is answered
+//! outside the collection lock, which it takes only to read the session's client name, and
+//! keeps each (session, view)'s latest counts in `ViewMeters`, behind a lock of its own, at
+//! most 16 open views a session; counts that fall below the last start the view's next run,
+//! which a window counts from zero. A session's end marks its views ended, and they are
+//! forgotten once no window reaches their last report. Each sample copies them, and a
+//! window lists the views reported since its base, with their growth. The JTunnel
+//! receiver's `network` isn't sampled: the engine adds it to the window's result as the
+//! receiver reads it then, counts since it started (see *JTunnel receiver* in Contents).
+//! The quality probe (`quality.rs`): every output's `Encoders` holds a `ProbeTap`, which
+//! its render-thread tap shares. `quality.probe` checks the call and finds the running
+//! output's session under the locks, subscribes to the session's packets (from the keyframe
+//! the subscription asks for, with no second request) and arms the tap, then answers
+//! `Pending` from a `jstream-quality-probe` thread. While the tap is armed the render
+//! thread copies each frame it pushes to that session, with its `pts`, against credit the
+//! probe grants (four between two of its reads), under a lock it only tries, so it never
+//! waits or frees a copy; a session on the GPU path is read back for it only then. The
+//! probe thread decodes the packets with the platform's decoder (NV12, software preferred),
+//! meets each picture with its reference by `pts` in microseconds, whichever arrives first
+//! (16 of each wait at most: the oldest references, since Media Foundation's H.264 decoder
+//! holds about 38 pictures back, and the newest pictures; a reference older than a picture
+//! already decoded goes), and measures PSNR and SSIM as NV12; it disarms the tap before it
+//! drops the channel. It answers within ten seconds, or fails with what it got (packets,
+//! decoded pictures, references, and the times still unmatched).
 
 pub(crate) mod meter;
 pub(crate) mod streams;
@@ -167,7 +253,7 @@ struct Sample {
     views: BTreeMap<ViewKey, ViewReading>,
 }
 
-/// The engine's profiler (ADR-0103). Lives in the engine's shared state; every lock in it
+/// The engine's profiler. Lives in the engine's shared state; every lock in it
 /// is its own, never taken with the collection lock held except [`SourceMeters`]'s and
 /// the plan's, which nothing holds while taking another.
 pub(crate) struct Profiler {
@@ -253,7 +339,7 @@ impl Profiler {
         streams::add_mixer(&self.mixer, source)
     }
 
-    /// Records a session's `preview.report` (ADR-0132).
+    /// Records a session's `preview.report`.
     ///
     /// # Errors
     /// `invalid_argument` on `view` for a session's 17th view.

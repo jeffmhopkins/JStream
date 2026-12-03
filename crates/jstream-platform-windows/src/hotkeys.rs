@@ -1,6 +1,5 @@
 //! Global hotkeys: the desktop app hears the collection's bound chords while another
-//! application has the focus ([ADR-0112](../../../docs/adr/0112-assignable-camera-zoom-bindings.md)
-//! §5 and §6).
+//! application has the focus.
 //!
 //! Each chord is registered with `RegisterHotKey`, the OS's single-chord API, so the
 //! process never sees any other key. Registration belongs to the thread that made it, so
@@ -13,7 +12,7 @@
 //! keyboard layout's virtual key at registration; the rest have fixed virtual keys. Both
 //! tables and the chord parsing are pure and tested on every platform.
 //!
-//! A wheel chord (`Ctrl+WheelUp`, ADR-0112 §3) has no `RegisterHotKey`: it is heard by a
+//! A wheel chord (`Ctrl+WheelUp`) has no `RegisterHotKey`: it is heard by a
 //! low-level mouse hook (`WH_MOUSE_LL`), which the listener thread installs only while a
 //! wheel chord is set, and removes when none is. The desktop host sets a wheel chord only
 //! while a follow camera is live (§5), so the hook is there only then. A turn whose
@@ -23,8 +22,6 @@
 //! platform.
 //!
 //! [`set`]: GlobalHotkeys::set
-//!
-//! Docs: crates/jstream-platform-windows/README.md#purpose
 
 /// How a chord's key reaches a virtual key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

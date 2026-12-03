@@ -1,4 +1,4 @@
-//! The canvas in a 3D scene (ADR-0094): its boxes drawn and hit through the scene's
+//! The canvas in a 3D scene: its boxes drawn and hit through the scene's
 //! camera, a drag that moves an item in its own depth plane, and the orbit and dolly
 //! drags that move the camera.
 //!
@@ -6,16 +6,13 @@
 //! it, and it does so through the same `jstream-protocol` functions the compositor
 //! uses (`drawn_polygon_seen`, clipped to the near plane as the compositor clips it,
 //! `CameraView::depth_of` and `CameraView::on_plane`). An item that shows a 3D model is
-//! outlined and hit by the model's bounds instead (ADR-0107 decision 8): its box extruded
-//! by the model's depth, through `ItemGeometry::solid_outline`. A 3D group (ADR-0164
-//! decision 6) is outlined by the hull of its children as they are placed through the
+//! outlined and hit by the model's bounds instead: its box extruded
+//! by the model's depth, through `ItemGeometry::solid_outline`. A 3D group
+//! is outlined by the hull of its children as they are placed through the
 //! group item's pose (`GroupPose`), hit inside any child's outline, and dragged by its
 //! own item's geometry. The item under the pointer shows each model's bounds as a box in
 //! the scene, its twelve edges through the camera (`bounds_edges`), rather than that
 //! outline.
-//!
-//! Docs: crates/jstream-ui/README.md#canvas, docs/adr/0094-scene-cameras.md,
-//! docs/adr/0111-camera-up-at-the-poles.md, docs/adr/0164-3d-groups-share-their-scenes-space.md
 
 use crate::canvas::transform::Point;
 use jstream_control::protocol::{
@@ -122,9 +119,9 @@ pub enum Shape {
     /// Its box, as the compositor draws it.
     #[default]
     Box,
-    /// The bounds of the 3D model it shows (ADR-0107 decision 8).
+    /// The bounds of the 3D model it shows.
     Model(SolidBounds),
-    /// A 3D group's children (ADR-0164 decisions 2 and 6): each child's geometry in the
+    /// A 3D group's children: each child's geometry in the
     /// group's own pixels with its own shape, placed through the group item's pose on a
     /// group canvas of `canvas`. Never empty: a group with nothing drawn is a [`Shape::Box`].
     Group {
@@ -248,7 +245,7 @@ fn hull(mut points: Vec<Point>) -> Vec<Point> {
 /// For an item that shows a model ([`Shape::Model`]), the outline of the model's bounds
 /// as the item places them: the hull of their eight corners, `None` when one is behind
 /// the camera. For a 3D group ([`Shape::Group`]), the hull of its children's outlines as
-/// they are placed through the group item's pose (ADR-0164 decision 6), `None` when none
+/// they are placed through the group item's pose, `None` when none
 /// of them is seen.
 pub fn polygon(geometry: &ItemGeometry, shape: &Shape, view: &CameraView) -> Option<Vec<Point>> {
     if !matches!(shape, Shape::Group { .. }) {
@@ -268,8 +265,8 @@ pub fn polygon(geometry: &ItemGeometry, shape: &Shape, view: &CameraView) -> Opt
 
 /// How far along the viewing axis the item is where `point` hits it, or `None` when it
 /// misses: a box or model by its outline at its own depth, a 3D group by whichever of its
-/// children's outlines is nearest there, since each child is sorted on its own
-/// (ADR-0164 decision 3), never by the gaps between them. With depth sorting off every
+/// children's outlines is nearest there, since each child is sorted on its own,
+/// never by the gaps between them. With depth sorting off every
 /// hit is at depth 0.
 fn hit_depth(
     geometry: &ItemGeometry,
@@ -351,8 +348,8 @@ fn box_edges(
     Some(edges)
 }
 
-/// The edges of every model's bounds an item draws, as a 3D box through the camera
-/// (ADR-0107 decision 8), as SVG path data: one box for a model item, one for each model
+/// The edges of every model's bounds an item draws, as a 3D box through the camera,
+/// as SVG path data: one box for a model item, one for each model
 /// a 3D group places. `None` when the item draws no model, or a model's box reaches
 /// behind the camera, so the caller outlines it as before.
 pub fn bounds_edges(geometry: &ItemGeometry, shape: &Shape, view: &CameraView) -> Option<String> {
@@ -429,7 +426,7 @@ fn model_to_scene(
     })
 }
 
-/// The gizmo frame of one object of a model item at `pose` (ADR-0268): its posed centre
+/// The gizmo frame of one object of a model item at `pose`: its posed centre
 /// in the scene, and the model's axes as the item places them. `None` when the item
 /// draws no single model or the placement isn't valid.
 pub fn object_frame(
@@ -452,7 +449,7 @@ pub fn object_frame(
     super::gizmo::Frame::object(origin, axes, pose.rotation)
 }
 
-/// The edges of one object's box at `pose` (ADR-0268), turned and moved as the engine
+/// The edges of one object's box at `pose`, turned and moved as the engine
 /// draws the object, as SVG path data like [`object_edges`]. `None` when a corner is
 /// behind the camera or the placement isn't valid.
 pub fn posed_object_edges(
@@ -1477,7 +1474,7 @@ mod tests {
         assert_eq!(path.matches('M').count(), 24, "{path}");
     }
 
-    /// ADR-0164 decision 6 (#1596): a 3D group is outlined by the hull of its children as
+    /// A 3D group is outlined by the hull of its children as
     /// its item places them, so the outline follows a drag of the item's own geometry; a
     /// point on a child hits it at that child's depth, and the gap between them falls
     /// through to what is behind.

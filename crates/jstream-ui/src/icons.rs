@@ -1,8 +1,5 @@
-//! The prototype's stroke icons (`Panel.dc.html`'s `ICONS`, with its `EYE_ON`, `EYE_OFF`
-//! and `OUT_ICON` and the search box's and filter button's): 24 × 24, one path each,
+//! The UI's stroke icons: 24 × 24, one path each,
 //! drawn with a 1.8 stroke and round caps and joins by the `icon` class.
-//!
-//! Docs: docs/UI-FEATURES.md#theme
 
 use leptos::prelude::*;
 
@@ -74,16 +71,16 @@ pub fn path(name: &str) -> &'static str {
         "funnel" => "M4 5h16l-6 7v6l-4 2v-8z",
         "close" => "M6 6l12 12 M18 6L6 18",
         "reset" => "M4 12a8 8 0 1 0 2.3-5.6 M4 4v5h5",
-        // A MIDI socket: controller learn (ADR-0178).
+        // A MIDI socket: controller learn.
         "midi" => {
             "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M7 12h.01 M17 12h.01 M8.5 8h.01 M15.5 8h.01 M12 6.5h.01 M10 17h4"
         }
-        // The panels' tool bars (UI-FEATURES SC-11, OB-10), drawn for JStream.
+        // The panels' tool bars, drawn for JStream.
         "headphones" => "M4 15v-3a8 8 0 0 1 16 0v3 M4 14h4v6H4z M16 14h4v6h-4z",
         "plus" => "M12 5v14 M5 12h14",
-        // A key cap: the keys that mute or talk (ADR-0207).
+        // A key cap: the keys that mute or talk.
         "key" => "M4 6h16v12H4z M7 9h.01 M10 9h.01 M13 9h.01 M16 9h.01 M8 14h8",
-        // A sequence (ADR-0184): a lane rising through its points.
+        // A sequence: a lane rising through its points.
         "sequence" => "M3 18l5-7 4 3 5-8 4 4",
         "trash" => "M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13 M10 11v6 M14 11v6",
         "gear" => {

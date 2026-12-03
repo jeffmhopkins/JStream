@@ -1,4 +1,4 @@
-//! The `chat_message` source: the featured live chat message (ADR-0041 §2), drawn as
+//! The `chat_message` source: the featured live chat message, drawn as
 //! plain text. A [`ChatFeature`] in the [`Context`] holds the message; whoever reads the
 //! chat sets it, and every `chat_message` source made from that context draws it.
 
@@ -46,7 +46,7 @@ pub struct FeaturedMessage {
     pub amount: Option<String>,
 }
 
-/// The featured message slot: runtime state, not part of the collection (ADR-0041 §2).
+/// The featured message slot: runtime state, not part of the collection.
 /// Clones share the slot.
 #[derive(Clone, Debug, Default)]
 pub struct ChatFeature(Arc<Slot>);

@@ -199,7 +199,7 @@ fn showing_it_again_restarts_it_when_asked() {
     assert_eq!(shown(&mut keeps, 300), 7, "it plays on");
 }
 
-/// `source.restart` (ADR-0115) plays the file from its start whatever `restart_on_show`.
+/// `source.restart` plays the file from its start whatever `restart_on_show`.
 #[test]
 fn a_restart_plays_it_from_the_start() {
     let (dir, fake) = setup("restart-call", clip());
@@ -329,7 +329,7 @@ fn no_file_shows_one_transparent_pixel_and_the_file_is_not_live() {
 }
 
 /// The `file` parameter takes the audio and video files the platform plays, `.m4a`
-/// among them (#428), and refuses others.
+/// among them, and refuses others.
 #[test]
 fn the_file_parameter_takes_media_extensions() {
     let registry = Registry::builtin();
@@ -712,7 +712,7 @@ fn a_file_with_only_audio_plays_it_and_loops_seamlessly() {
     assert!(resumed.ms < 60_700, "{resumed:?}");
 }
 
-/// #446: a decoder that hands over a second of sound at once (as an MP3 file did on
+/// A decoder that hands over a second of sound at once (as an MP3 file did on
 /// Windows) is still handed on only shortly ahead of the timeline, with continuous
 /// positions and no discontinuity across the block seam. Handed on whole, its
 /// end overwrote its start in the mixer input's ring before it was heard, so each
@@ -848,7 +848,7 @@ fn a_looping_file_shows_its_first_frame_again_once_the_sound_ends() {
     assert_eq!(fake.stats().seeks, seeks + 1, "only the loop's seek");
 }
 
-/// #445: where a looping file's sound ends before its picture, the silence until the
+/// Where a looping file's sound ends before its picture, the silence until the
 /// next play is a gap in the device position, which the mixer fills where it falls,
 /// not a discontinuity it re-anchors at some 400 ms later as a second hole.
 #[test]

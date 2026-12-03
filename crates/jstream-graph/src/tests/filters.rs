@@ -1,6 +1,6 @@
-//! Filter chains (ADR-0026): the `filter.*` edits, their checks and inverses, duplicate
-//! and delete, references in filter settings, and the collection file; and the master's
-//! and outputs' audio chains (ADR-0080).
+//! Filter chains: the `filter.*` edits, their checks and inverses, duplicate and delete,
+//! references in filter settings, and the collection file; and the master's and outputs'
+//! audio chains.
 
 use super::{
     add, apply_err, apply_ok, blocker, blockers, builtin, fixture, graph, invalid_reason, kinds,
@@ -485,9 +485,9 @@ fn output(id: &str) -> FilterOwner {
     }
 }
 
-/// The master stage and an output have audio chains of their own (ADR-0080): their
-/// filters apply, report and undo like a source's, keep IDs per owner, survive a save,
-/// and come back with a deleted output.
+/// The master stage and an output have audio chains of their own: their filters apply,
+/// report and undo like a source's, keep IDs per owner, survive a save, and come back with
+/// a deleted output.
 #[test]
 fn the_master_and_outputs_have_audio_chains() {
     let mut g = fixture();
@@ -551,10 +551,10 @@ fn the_master_and_outputs_have_audio_chains() {
     assert_eq!(g.state(), &before);
 }
 
-/// The master stage and every output, the virtual camera included, have a video chain
-/// (ADR-0080): its filters apply, undo and survive a save, an output with one gets its
-/// own encoder session even while every filter is off, and a deleted output brings its
-/// video filters back with it.
+/// The master stage and every output, the virtual camera included, have a video chain: its
+/// filters apply, undo and survive a save, an output with one gets its own encoder session
+/// even while every filter is off, and a deleted output brings its video filters back with
+/// it.
 #[test]
 fn the_master_and_outputs_have_video_chains() {
     let mut g = fixture();
@@ -819,8 +819,8 @@ fn a_filter_of_a_missing_kind_loads_and_saves_as_it_was() {
     let saved: Value = serde_json::from_str(&loaded.to_collection_json()).expect("valid JSON");
     assert_eq!(saved["master"], master["master"]);
 
-    // A scene's filter and an item's effect of a missing kind keep their kind version
-    // (ADR-0065), and a keyframe scene still has none of its own, whatever the kind.
+    // A scene's filter and an item's effect of a missing kind keep their kind version, and
+    // a keyframe scene still has none of its own, whatever the kind.
     let mut g = fixture();
     apply_ok(
         &mut g,
@@ -900,9 +900,9 @@ fn move_item(item: &str, scene: &str) -> Edit {
     }
 }
 
-/// A scene's filters and an item's effects (ADR-0065): video chains that apply, report
-/// and undo like a source's, refuse an audio chain, an audio kind and a keyframe scene,
-/// and keep filter IDs per owner.
+/// A scene's filters and an item's effects: video chains that apply, report and undo like a
+/// source's, refuse an audio chain, an audio kind and a keyframe scene, and keep filter IDs
+/// per owner.
 #[test]
 fn scene_filters_and_item_effects_apply_report_and_undo() {
     let mut g = fixture();
@@ -1134,9 +1134,9 @@ fn references_in_scene_filters_and_effects_are_edges_of_the_scene() {
     apply_ok(&mut g, edits);
 }
 
-/// A source's audio filter keyed on another source (ADR-0028's sidechain key, a
-/// compressor's `key`) is an edge of its source: keying a source on itself, or two
-/// sources on each other, is a cycle, and the key blocks deleting the source it names.
+/// A source's audio filter keyed on another source (a sidechain key, a compressor's `key`)
+/// is an edge of its source: keying a source on itself, or two sources on each other, is a
+/// cycle, and the key blocks deleting the source it names.
 #[test]
 fn a_sidechain_key_is_an_edge_of_its_source() {
     let mut kinds = kinds();
@@ -1195,7 +1195,7 @@ fn a_sidechain_key_is_an_edge_of_its_source() {
 /// A filter loaded while its kind was missing follows the kind's renames once the kind
 /// is described, from the version the file recorded, and takes a default for what it
 /// lacks, keeping a key the kind doesn't declare; one saved by a newer version stays as
-/// it is (#1353, ADR-0025 › Versioning a kind).
+/// it is (#1353).
 #[test]
 fn upgrade_moves_loaded_filters_through_renames() {
     let mut g = graph();

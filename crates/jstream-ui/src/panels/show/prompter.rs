@@ -4,8 +4,6 @@
 //!
 //! Where the text is after so many seconds of reading is a pure function
 //! ([`scroll_top`]), tested natively; the component only measures and sets `scrollTop`.
-//!
-//! Docs: crates/jstream-ui/README.md#design
 
 /// The teleprompter's settings: the operator's own, never in the collection.
 #[derive(Clone, Copy, Debug, PartialEq)]

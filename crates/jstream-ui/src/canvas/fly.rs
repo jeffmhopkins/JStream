@@ -7,8 +7,6 @@
 //! of held keys puts the camera. The canvas (`mod.rs`) holds the keys, runs the frames
 //! and commits the flight as one undo step once the camera rests, as it commits a wheel
 //! turn.
-//!
-//! Docs: crates/jstream-ui/README.md#canvas, docs/adr/0094-scene-cameras.md
 
 use crate::canvas::camera::{self, Shape};
 use jstream_control::protocol::{Canvas, ItemGeometry, SceneCamera, SolidBounds, Vec3};

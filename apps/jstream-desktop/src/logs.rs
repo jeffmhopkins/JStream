@@ -8,7 +8,7 @@
 //! so it never inherits a shared folder's access. A kept log is renamed, which keeps its
 //! access; on Unix it is also set to `0600`, in case an older build left it readable.
 //!
-//! Docs: apps/jstream-desktop/README.md#usage
+//! Docs: apps/jstream-desktop/README.md#purpose
 
 use std::fs::{self, File};
 use std::io::{self, Write};

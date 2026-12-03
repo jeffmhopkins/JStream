@@ -1,4 +1,4 @@
-// Sky helpers for shader sources (ADR-0307): a source drawn as an equirectangular
+// Sky helpers for shader sources: a source drawn as an equirectangular
 // panorama, which an environment light reads as its sky, finds each pixel's direction
 // with `sky_dir` and draws what is seen that way. They are the inverse of how the sky
 // backdrop and a model's reflections read a panorama, so what a shader draws toward a

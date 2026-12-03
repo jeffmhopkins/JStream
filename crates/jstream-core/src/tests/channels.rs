@@ -1,4 +1,4 @@
-//! Channels (ADR-0183): a note or an action drives a channel, `channel.values` reports
+//! Channels: a note or an action drives a channel, `channel.values` reports
 //! it, and a value binding's `amount` scales by it.
 
 use super::{batch, block_on, connected, edits, query};
@@ -103,7 +103,7 @@ fn a_note_and_the_actions_drive_a_channel() {
         level(&control)
     );
     let midi = engine.midi_inputs();
-    // Its MIDI may move things (ADR-0123 §3).
+    // Its MIDI may move things.
     midi.set_bindable(["Pads"].map(String::from));
     let note = |on: bool| {
         jstream_midi::Message::parse(&[if on { 0x90 } else { 0x80 }, 36, 100]).expect("a note")
@@ -200,7 +200,7 @@ fn an_amount_scales_a_binding_by_its_channel() {
         level(&control)
     );
     let midi = engine.midi_inputs();
-    // Its MIDI may move things (ADR-0123 §3).
+    // Its MIDI may move things.
     midi.set_bindable(["Bitwig"].map(String::from));
     let cc = |v: u8| jstream_midi::Message::parse(&[0xB0, 7, v]).expect("a CC");
     midi.push("Bitwig", 0, &cc(0));

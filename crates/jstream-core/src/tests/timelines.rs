@@ -1,4 +1,4 @@
-//! Timelines (ADR-0115) through `InProcessControl`: `timeline.set` stores timed cues in
+//! Timelines through `InProcessControl`: `timeline.set` stores timed cues in
 //! a scene, `timeline.play` fires them on the animation clock as the actions they hold,
 //! `timeline.seek` runs only the state cues before where it starts, and deleting a
 //! timeline stops it and takes the hotkeys bound to it.
@@ -666,7 +666,7 @@ fn a_late_tick_still_fires_a_cue_before_the_timeline_ends() {
     assert!(!playing_ids(&control).iter().any(|id| id == "b"), "b ended");
 }
 
-/// ADR-0133's done-when: label two keyframe scenes, the hotkeys that switch to them and
+/// End to end: label two keyframe scenes, the hotkeys that switch to them and
 /// a timeline, and `label.members` shows them together; changing the preset of both
 /// keyframes is one batch, which one undo takes back.
 #[test]
@@ -892,7 +892,7 @@ fn a_late_tick_sends_an_end_before_a_later_restart() {
     assert!(playing_ids(&control).iter().any(|id| id == "b"));
 }
 
-/// On a held clock (ADR-0172), a step that passes a cue fires it before `clock.step`
+/// On a held clock, a step that passes a cue fires it before `clock.step`
 /// returns, so the next snapshot of a frame-by-frame render shows it.
 #[test]
 fn a_clock_step_past_a_cue_fires_it_before_it_returns() {

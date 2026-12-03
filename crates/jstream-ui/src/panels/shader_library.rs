@@ -1,4 +1,4 @@
-//! The shader library (ADR-0302): built-in shaders a person starts a custom shader filter
+//! The shader library: built-in shaders a person starts a custom shader filter
 //! or a shader source from, sorted into categories, and their own shaders saved under
 //! User.
 //!
@@ -21,8 +21,6 @@
 //! Picking an entry copies its text into the shader being edited: the pack the filter or
 //! source already has is written again, so the canvas shows it a moment later, and the
 //! filter's or source's settings keep their values wherever a setting keeps its ID.
-//!
-//! Docs: docs/UI-FEATURES.md#filters, docs/adr/0302-a-shader-library-in-the-shader-editor.md
 
 use crate::app::SessionContext;
 use crate::panels::custom_shader::{self, Mode};
@@ -455,7 +453,7 @@ pub fn with_name(text: &str, name: &str) -> String {
 }
 
 /// What a shader source that hears audio hears: its `audio` and `audio_source`
-/// settings (ADR-0093) as one choice.
+/// settings as one choice.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Hears {
     /// Neither set: the program mix.

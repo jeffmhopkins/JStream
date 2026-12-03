@@ -1,4 +1,4 @@
-//! A full hardware session limit fails the start (ADR-0080 §3, #443 case 2): while any
+//! A full hardware session limit fails the start (#443 case 2): while any
 //! output holds a hardware video session, a new session opens with `require`, and a
 //! refusal is `hardware_session_limit` naming the holders, never a silent fallback to
 //! software. `avoid` still opens software, and with no hardware session open `prefer`
@@ -389,7 +389,7 @@ fn a_second_hardware_session_opens_under_the_limit() {
 }
 
 /// With no hardware session open, `prefer` still falls back to software when hardware
-/// refuses (ADR-0031, #443 case 1): `yt` gets no hardware session, so `rec` isn't held
+/// refuses (#443 case 1): `yt` gets no hardware session, so `rec` isn't held
 /// to `require` either.
 #[test]
 fn prefer_falls_back_when_no_hardware_session_is_open() {

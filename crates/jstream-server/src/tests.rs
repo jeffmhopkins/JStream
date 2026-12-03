@@ -51,7 +51,7 @@ struct Harness {
     tls: bool,
     /// The serving task: done once `serve_with_shutdown` has returned.
     serving: Option<tokio::task::JoinHandle<Result<(), crate::ServerError>>>,
-    /// The switch for the network listener (ADR-0104, ADR-0234).
+    /// The switch for the network listener.
     #[cfg(feature = "tls")]
     switch: crate::NetworkSwitch,
 }
@@ -773,7 +773,7 @@ fn expect_too_large(message: ServerMessage, id: Option<&str>, size: usize) {
     }
 }
 
-/// ADR-0074: `welcome` advertises the request limit; a message just over it is refused
+/// `welcome` advertises the request limit; a message just over it is refused
 /// with `too_large` and its request ID, and is never forwarded; the next request on the
 /// same connection is answered.
 #[test]
@@ -830,7 +830,7 @@ fn a_message_over_the_request_limit_is_refused_and_the_connection_stays_open() {
     }
 }
 
-/// ADR-0074: a batch carrying two full (2 MiB) CLAP states is refused with `too_large`
+/// A batch carrying two full (2 MiB) CLAP states is refused with `too_large`
 /// and changes nothing; the same states, one filter per batch, apply.
 #[test]
 fn a_batch_with_two_full_plugin_states_is_refused_and_changes_nothing() {
@@ -892,7 +892,7 @@ fn a_batch_with_two_full_plugin_states_is_refused_and_changes_nothing() {
     assert_eq!(after["result"]["rev"], 4);
 }
 
-/// ADR-0074: a message over the frame limit closes the connection with close code 1009
+/// A message over the frame limit closes the connection with close code 1009
 /// (message too big). This also pins how the session tells that read error from others
 /// (`session::over_frame_limit`).
 #[test]
@@ -1822,8 +1822,7 @@ fn raw_hello() -> String {
 
 /// A client that completed its handshake and then stops reading, so its WebSocket layer
 /// answers none of the server's pings, is closed with code 1008 once the liveness
-/// timeout has passed, and its session is dropped, which expires its live-value gestures
-/// (ADR-0032).
+/// timeout has passed, and its session is dropped, which expires its live-value gestures.
 #[test]
 fn a_client_that_never_answers_pings_is_closed() {
     let harness = start_with(&MockEngine::new(), quick_liveness);
@@ -2389,7 +2388,7 @@ fn mcp_refuses_malformed_requests() {
     assert_eq!(reply.json()["error"]["code"], -32700, "{}", reply.body);
 }
 
-/// ADR-0074 §5: a body over the request limit, up to the frame limit, is answered with
+/// A body over the request limit, up to the frame limit, is answered with
 /// a JSON-RPC error whose `data.code` is `too_large`, carrying the body's `id`, and is
 /// never handled: no session opens and the engine sees no call.
 #[test]
@@ -2912,7 +2911,7 @@ fn a_websocket_upgrade_accepts_the_token_as_a_subprotocol() {
     }
 }
 
-// Pairing (ADR-0044).
+// Pairing.
 
 impl Harness {
     /// POSTs `body` as JSON to the pairing path on a new connection, with `headers`
@@ -2999,7 +2998,7 @@ fn wrong_code(code: &str) -> String {
     }
 }
 
-/// ADR-0044 end to end: an authenticated client starts pairing, a device trades the code
+/// Pairing end to end: an authenticated client starts pairing, a device trades the code
 /// for its own token, connects with it as itself, and a revoke closes it and locks it out.
 #[test]
 fn a_paired_device_connects_with_its_own_token_until_revoked() {
@@ -3336,7 +3335,7 @@ fn stream_keys_are_never_echoed_or_logged() {
     }
 }
 
-// The browser pairing page and the device cookie (ADR-0047).
+// The browser pairing page and the device cookie.
 
 /// A server with the UI and `ServerConfig::tls` on, as if it were reached over TLS. The
 /// test still speaks plain HTTP to it.
@@ -3382,7 +3381,7 @@ impl Harness {
     }
 }
 
-/// ADR-0047: without TLS there is no pairing page, the UI's `401` links to nothing, and
+/// Without TLS there is no pairing page, the UI's `401` links to nothing, and
 /// a browser exchange is refused without using up an attempt.
 #[test]
 fn without_tls_there_is_no_pairing_page_or_cookie() {
@@ -3415,7 +3414,7 @@ fn without_tls_there_is_no_pairing_page_or_cookie() {
     assert_eq!(reply.header("set-cookie"), None);
 }
 
-/// ADR-0047: on a TLS listener `GET /pair` is a fixed page served without a token,
+/// On a TLS listener `GET /pair` is a fixed page served without a token,
 /// after the `Host` and `Origin` checks, under the UI's nonce policy; the UI's `401`
 /// links to it, and the UI's fallback never serves the path.
 #[test]
@@ -3507,7 +3506,7 @@ fn on_tls_the_pairing_page_is_served_without_a_token() {
 }
 
 /// The value of the `__Host-jstream_device` cookie a `Set-Cookie` line sets, after
-/// checking it has every attribute ADR-0047 names.
+/// checking it has every attribute the device cookie needs.
 fn set_device_cookie(set_cookie: Option<&str>) -> String {
     let Some(line) = set_cookie else {
         panic!("no Set-Cookie");
@@ -3534,7 +3533,7 @@ fn set_device_cookie(set_cookie: Option<&str>) -> String {
     token.to_owned()
 }
 
-/// ADR-0047 end to end: a browser exchange answers the device ID only and sets the
+/// The browser pairing exchange end to end: it answers the device ID only and sets the
 /// token as the cookie; the cookie then admits the browser to the UI and its WebSocket,
 /// as that device, only on same-origin or typed requests, only once per request, never
 /// for the control token, and not after a revoke. Nothing logs the cookie.
@@ -3604,7 +3603,7 @@ fn a_browser_pairs_into_a_cookie_that_admits_it_until_revoked() {
         );
 
         // The UI's WebSocket, as the device; as Chromium sends it, with its own
-        // `Origin` and no `Sec-Fetch-Site` (ADR-0285), too.
+        // `Origin` and no `Sec-Fetch-Site`, too.
         assert!(harness.cookie_upgrade(&cookie, Some("same-origin")).is_ok());
         assert!(harness.cookie_upgrade(&cookie, None).is_ok());
         assert_eq!(
@@ -3642,7 +3641,7 @@ fn a_browser_pairs_into_a_cookie_that_admits_it_until_revoked() {
     assert!(!logged.contains(TOKEN), "{logged}");
 }
 
-// ---- Agent approval (ADR-0131) ----
+// ---- Agent approval ----
 
 /// The host UI's own token in the approval tests.
 const UI_TOKEN: &str = "ui-token-4567";

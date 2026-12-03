@@ -1,4 +1,4 @@
-//! PipeWire audio (ADR-0060 §4): a connection to the user's PipeWire daemon that reads
+//! PipeWire audio: a connection to the user's PipeWire daemon that reads
 //! the registry into a [`Graph`], and the audio streams that run on it.
 //!
 //! Each [`Connection`] has its own `pw_thread_loop`, PipeWire's own thread, and its

@@ -1,16 +1,14 @@
-//! What a control is mapped onto (UI-FEATURES VC-03, VC-04): a setting a value binding
-//! drives (ADR-0178), or one of an item's placement properties, which motion modifiers
-//! drive (ADR-0099, ADR-0171). The Map control dialog and mapping mode write either
+//! What a control is mapped onto: a setting a value binding
+//! drives, or one of an item's placement properties, which motion modifiers
+//! drive. The Map control dialog and mapping mode write either
 //! through [`MapTarget`], so both kinds map the same way.
 //!
 //! Either kind takes one mapping per source, and each mapping is an offset or an
-//! override (ADR-0203). An offset adds to what is stored, so any number of them stack:
+//! override. An offset adds to what is stored, so any number of them stack:
 //! its ends are how far it moves the value, which [`ItemUnit`] says how to show for a
 //! property. An override is the value itself, and a target keeps one: a setting's is
 //! the binding named after it ([`learn_id`]), so the control button and older
 //! collections agree on it. A mapping can be bypassed without being removed.
-//!
-//! Docs: docs/UI-FEATURES.md#automation, docs/adr/0178-value-bindings-drive-any-number.md
 
 use crate::panels::learn::learn_id;
 use crate::panels::map_control::{ends, same_source};

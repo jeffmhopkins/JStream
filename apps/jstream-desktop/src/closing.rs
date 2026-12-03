@@ -1,4 +1,4 @@
-//! Closing the main window while the open project has unsaved changes (ADR-0299): the
+//! Closing the main window while the open project has unsaved changes: the
 //! window stays open and the page asks the person Save, Don't save or Cancel
 //! (`jstream-ui`'s `project::UnsavedDialog`), then answers through the `answer_close`
 //! command.
@@ -15,7 +15,7 @@
 //!   Quitting the app another way (macOS's Quit, the system shutting down) isn't held:
 //!   the engine keeps the changes and the next start restores them.
 //!
-//! Docs: apps/jstream-desktop/README.md#design
+//! Docs: apps/jstream-desktop/README.md#map
 
 use jstream_core::Engine;
 use std::sync::Weak;

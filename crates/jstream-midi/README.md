@@ -1,39 +1,35 @@
-<!-- @doc
-id = "CRATE-jstream-midi"
-title = "jstream-midi"
-kind = "normative"
-status = "active"
-review_every = "90d"
--->
-
 # jstream-midi
 
 <a id="purpose"></a>
 ## Purpose
-<!-- @section
-covers = ["crates/jstream-midi/src/**"]
-depends_on = ["docs/ARCHITECTURE.md#crate-map/jstream-midi"]
--->
 
-Layer-0 MIDI model for controller input
-([ADR-0122](../../docs/adr/0122-controller-input-midi-and-one-binding-system.md)).
-Every MIDI input, a JTunnel stream or a local port, produces its types. No I/O, no
-allocation, no locks and no dependencies, so an input thread can run it on every event.
+The MIDI 1.0 model for controller input. Every MIDI input, a JTunnel stream or a local
+port, produces its types: messages parsed from bytes, and a tempo tracker that turns MIDI
+clock and transport messages into BPM, beat and bar on the media clock. It is layer 0 and
+must never do I/O, allocate, lock or gain a dependency, so an input thread can run it on
+every event. The details of each type are in its rustdoc (`cargo doc -p jstream-midi`).
 
-Contents:
-- `Message`: a MIDI 1.0 channel voice, system common or real-time message, parsed from
-  exactly its bytes (`Message::parse`) and written back (`to_bytes`). A note-on with
-  velocity 0 parses as a note-off. SysEx, running status and the undefined status bytes
-  are refused with a `ParseError`: transports carry SysEx in their own framing and
-  deliver whole messages. `message_len` gives a status byte's message length.
-- `Channel`: 0 to 15 on the wire, shown 1 to 16.
-- `Tempo`: MIDI clock (24 per quarter note), start, stop, continue and song position,
-  each with its media-clock time in nanoseconds, become a `TempoNow`: BPM averaged over
-  the last beat of clocks, whether the clock and the transport run, and the beat and bar
-  (at the meter the tracker was made with), carried between clocks at the tempo but never
-  past the next clock's position. `time_of_beat` and `next_bar_at` extrapolate when a
-  beat or the next bar line lands. It follows the MIDI specification: the clock after
-  start plays position 0, stop holds the position, song position is taken only while
-  stopped, and the tempo is measured from clocks whether or not the transport plays.
+<a id="map"></a>
+## Map
 
-`tests/no_alloc.rs` checks that parsing and the tracker allocate nothing.
+| File | What it holds |
+|---|---|
+| `src/lib.rs` | The crate root, with a worked example |
+| `src/message.rs` | `Message`, `Channel`, `message_len` and `ParseError`: one message from exactly its bytes, and back |
+| `src/tempo.rs` | `Tempo` and `TempoNow`: clock, start, stop, continue and song position to BPM, beat and bar |
+
+<a id="invariants"></a>
+## Invariants
+
+- Parsing and the tempo tracker allocate nothing: `tests/no_alloc.rs`
+  ([R-RT-001](../../docs/RULES.md#R-RT-001)).
+- SysEx, running status and undefined status bytes are refused, not guessed: transports
+  carry SysEx in their own framing and deliver whole messages.
+- The tracker follows the MIDI specification: the clock after start plays position 0, stop
+  holds the position, and song position is taken only while stopped.
+
+<a id="testing"></a>
+## Testing
+
+`cargo test -p jstream-midi`: unit tests beside the code, the doc example, and
+`tests/no_alloc.rs`. Nothing needs hardware.

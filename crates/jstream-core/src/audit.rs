@@ -1,6 +1,6 @@
 //! The audit log: one entry for every batch, undo, redo and action the engine executes,
-//! naming who sent it, what it was, the `rev` before and after, and how it ended
-//! (ADR-0006, ADR-0013, ADR-0032). Live values are logged once per gesture, never per
+//! naming who sent it, what it was, the `rev` before and after, and how it ended.
+//! Live values are logged once per gesture, never per
 //! `live.set`: a committed gesture through its batch, and a cancelled or expired one in
 //! an entry of its own.
 //!
@@ -12,7 +12,88 @@
 //! not block: [`AuditFile`] hands entries over a bounded channel to its own writer
 //! thread, which appends JSON lines to a size-capped file.
 //!
-//! Docs: crates/jstream-core/README.md#design, docs/adr/0006-mcp-full-access.md, docs/RULES.md#R-SEC-001
+//! # Audit log
+//!
+//! Every agent action goes to the audit log (ARCH › MCP). `Engine::execute` records one
+//! `AuditEntry` for each batch, undo, redo and action, failed ones included, and none for
+//! queries: the time, `client_id`, the client's name from its latest `hello`
+//! (`client_name`, cut to 128 bytes; `client_id`s restart at `client_1` with the engine, so
+//! the name is what says which agent acted across restarts), the session's `request_id`,
+//! the call (`batch`, `history.undo`, `history.redo` or the action's name), a batch's edits
+//! by name in order, an action's `output_id` or `scene_id` (`scene.switch`,
+//! `studio.set_preview`, `scene.warm`, `scene.cool`), the `rev` before and after, the
+//! result (`ok` or the error code), and `replayed` for a batch, undo or redo whose
+//! idempotency key had already been applied. It holds no argument of any call: no names,
+//! settings, URLs or keys, so `output.set_key` records only that action on that output
+//! (R-SEC-001). The `rev` before is read just before the call; an applied batch, undo or
+//! redo reports its own `rev` minus one, so another client's batch landing in between does
+//! not skew it, and a failed call or an action reports the same `rev` twice. The
+//! `request_id` is the in-process session's (`req_N`); for a WebSocket client the server
+//! maps its own wire ID to it, so the entry can't yet be matched to the ID the client sent.
+//! The engine keeps each client's name for its lifetime, as it keeps the IDs.
+//!
+//! Every entry also carries a `summary`, one English sentence written from the collection
+//! under the same lock as the `rev` before, so a deleted object keeps its name and a gain
+//! or opacity setter says what it changed from ("Mic gain −1.5 → −3.0 dB") while a mute or
+//! visibility setter says which way it set it ("Muted “Mic”"); a batch is led by its
+//! delete, if any, else its first edit, "and N more changes". The sentence names objects
+//! and gives numeric, on/off and enum values only, never settings, targets or keys, and is
+//! not written to `audit.jsonl`; the in-memory copy keeps at most 256 characters of it. The
+//! engine keeps the last 100 entries with their sentences in memory (`activity_log.rs`),
+//! whether or not the host gave a sink, and answers `activity.list` from them; a restarted
+//! engine starts empty. An edit or action the sentence table doesn't name reads as its
+//! command name. A controller binding reads by its trigger ("Bound MIDI note 36 on channel
+//! 10 from Pads to scene switch"), a clear naming one action by it ("Unbound scene switch
+//! from F8"), a channel by its name ("Set channel “Lights” to 50% over 0.8 s", "Switched
+//! channel “Power” off"), and a `source.seek` by its source and its point in tenths of a
+//! second, cut rather than rounded ("Played “Clip” from 83.4 s"). A `source.mute` or
+//! `bus.mute` says which way it sets the mute, read before it runs ("Muted “Mic”", "Unmuted
+//! bus “Music”"). An action a MIDI binding runs gets no entry, as a timeline's cue gets
+//! none: it runs on the `jstream-values` thread, not as a call, and the `binding.set` that
+//! bound it has one. A timeline's cues get no entry of their own: the `timeline.play` or
+//! `timeline.seek` that started it has one, and `timeline.cue_fired` reports each cue.
+//!
+//! Live values are logged once per gesture, never per `live.set`: `live.set` and
+//! `live.cancel` get no entry of their own. A committed gesture's entry is its batch's. A
+//! gesture that ends without a commit gets one entry: `call` `live.cancel` with the
+//! cancelling request's `request_id`, or `live.ended` with no `request_id` when it expired
+//! with its session, plus `gesture_id`, `outcome` (`cancelled` or `expired`) and, in
+//! `edits`, the setters it held a value for, one per parameter, without the values. Its
+//! `rev` before and after are the same.
+//!
+//! A timeline that a `starts` or `stops` trigger or the end of a `delay_ms` plays or stops
+//! gets no entry of its own either: the call or edit that set it up has one, and
+//! `timeline.changed` reports the play.
+//!
+//! `values.set` gets no entry either, nor an `activity.list` line: a shared value is data
+//! for pages, not a change to the studio, and may be set many times a second (Shared
+//! values). Nor does `preview.report`: it carries a client view's counts once a second, and
+//! only `profile.get` reads them. Nor does `preview.request_keyframe`, a client's decoder
+//! catching up, which changes nothing in the studio, nor `preview.set_view`, an editor's
+//! view of a scene, which changes nothing in the studio either and may move many times a
+//! second.
+//!
+//! `AuditSink` is a trait because the host chooses the sink (a file in the data directory,
+//! memory in tests, its own view in a UI), the same kind of host-injection seam as
+//! `DropSource`.
+//!
+//! The sink is behind its own mutex, taken only to clone the handle, and `record` is called
+//! after the call completes, with no engine lock held. A sink must not block: `AuditFile`
+//! (`audit.rs`) sends entries over a bounded channel (1024 entries) to its writer thread,
+//! and when that is full counts what it drops; the next line written is
+//! `{"time":…,"dropped":n}`. The writer appends one JSON line per entry to `audit.jsonl` in
+//! the directory the host names (the data directory, ARCH › Persistence), creating it
+//! user-only: mode `0600` on Unix, a protected DACL for SYSTEM and the user on Windows
+//! (`jstream_platform_windows::create_private_file`). On Windows an existing `audit.jsonl`
+//! whose owner or DACL lets other users in is refused with `PermissionDenied`, so opening
+//! the `AuditFile` fails and names why. When a line would take it past 8 MiB (or the limit
+//! given to `with_limit`) it is renamed to `audit.1.jsonl`, replacing the previous one, so
+//! the log stays under about twice the limit. A write error is logged at `warn` and loses
+//! the entry; it never fails the call. Dropping the `AuditFile` writes what is queued and
+//! joins the thread. Times are UTC, RFC 3339 to the millisecond, formatted without a date
+//! crate.
+//!
+//! `jstream-daemon` injects an `AuditFile` in its log directory (see `jstream-daemon`).
 
 use crate::gesture::Ended;
 use crate::lock;
@@ -70,7 +151,7 @@ pub struct AuditEntry {
     /// A batch whose idempotency key this client had already used: it got the `rev` it
     /// produced the first time, and nothing was applied again.
     pub replayed: bool,
-    /// One English sentence saying what the call did, for the activity log (ADR-0083):
+    /// One English sentence saying what the call did, for the activity log:
     /// names and numeric, on/off or enum values only. Not written to the audit file,
     /// whose lines keep to names, IDs, revisions and error codes.
     pub summary: String,
@@ -135,7 +216,7 @@ impl AuditEntry {
 
 /// Where the engine sends its audit entries. The host injects one with
 /// [`Engine::with_audit`](crate::Engine::with_audit); without one, nothing is recorded
-/// beyond the in-memory activity log (ADR-0083).
+/// beyond the in-memory activity log.
 ///
 /// `record` is called on the thread that executed the call, with no engine lock held.
 /// It must return quickly and must not call back into the engine.
@@ -346,7 +427,7 @@ fn dropped_line(time: SystemTime, dropped: u64) -> String {
 
 /// The engine's side: the sink, if any, behind a lock taken only to clone it, so a sink
 /// is never called under an engine lock. Whether or not there is one, every entry also
-/// goes to the activity log (ADR-0083).
+/// goes to the activity log.
 #[derive(Default)]
 pub(crate) struct Audit {
     sink: Mutex<Option<Arc<dyn AuditSink>>>,
@@ -360,9 +441,9 @@ impl Audit {
     /// Whether `call` is one the log records: a batch, an undo or redo, or an action
     /// other than `live.set` and `live.cancel`, whose gestures are logged when they end,
     /// and `values.set`, which carries data, not a change to the studio, and may come
-    /// many times a second (ADR-0102 decision 7), `preview.report`, a view's counts
-    /// once a second (ADR-0132), `preview.request_keyframe`, a decoder catching up, and
-    /// `preview.set_view`, an editor's view moving many times a second (ADR-0267).
+    /// many times a second, `preview.report`, a view's counts
+    /// once a second, `preview.request_keyframe`, a decoder catching up, and
+    /// `preview.set_view`, an editor's view moving many times a second.
     pub(crate) fn records(call: &Call) -> bool {
         match call {
             Call::Action {

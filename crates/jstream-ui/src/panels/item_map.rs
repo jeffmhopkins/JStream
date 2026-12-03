@@ -1,14 +1,12 @@
-//! Mapping a control onto an item's placement (UI-FEATURES VC-05): the Inspector's
+//! Mapping a control onto an item's placement: the Inspector's
 //! position, size, rotation and opacity fields as targets of the Map control dialog and
 //! of mapping mode. A mapping is a motion modifier on the item that reads the source and
-//! adds its offset to the property (ADR-0099, ADR-0171), one per source, so several
+//! adds its offset to the property, one per source, so several
 //! sources can move one property and one source many.
 //!
 //! [`ItemMapper`] is made once per item shown. It gives each field its [`MapMark`],
 //! takes the right-click and the mapping-mode drag that name one of its fields, and
 //! draws the field's menu.
-//!
-//! Docs: docs/UI-FEATURES.md#automation, docs/adr/0171-live-data-from-a-daw-drives-scenes.md
 
 use crate::app::SessionContext;
 use crate::live_sources::reader_name;

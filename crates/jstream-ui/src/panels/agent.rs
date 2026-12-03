@@ -1,4 +1,4 @@
-//! The Agent activity panel (AG-01, ADR-0083): what agents connected to the engine did,
+//! The Agent activity panel: what agents connected to the engine did,
 //! newest first, as the engine's activity log (`activity.list`) says. Each row is the
 //! client's name and how long ago, in mono, over the engine's sentence for the call.
 //!
@@ -11,8 +11,6 @@
 //! undo history and audit log are untouched, and the panel goes on showing only what
 //! agents do after it. The mark lives for the workspace (`ActivityCleared`), so switching
 //! tabs or moving the panel keeps the list cleared; reconnecting shows the log again.
-//!
-//! Docs: docs/adr/0083-activity-log-over-the-protocol.md, docs/UI-FEATURES.md#live-panels
 
 use crate::app::SessionContext;
 use crate::icons::Icon;
@@ -29,7 +27,7 @@ use std::time::Duration;
 /// How often the panel asks for new entries while it is shown.
 const POLL: Duration = Duration::from_secs(5);
 
-/// The prefix a paired browser's calls carry in the log (ADR-0044).
+/// The prefix a paired browser's calls carry in the log.
 const DEVICE_PREFIX: &str = "device:";
 
 /// Whether `client_name` is an agent's, not one of JStream's own UIs or its global hotkeys.
@@ -61,7 +59,7 @@ pub fn meta(entry: &ActivityEntry, now_ms: u64) -> String {
     line
 }
 
-/// The entries in runs that happened about the same time, as [`ago`] words it (C22):
+/// The entries in runs that happened about the same time, as [`ago`] words it:
 /// each run's heading ("9 min ago") and its entries, in the order given (newest first).
 pub fn by_time(entries: Vec<ActivityEntry>, now_ms: u64) -> Vec<(String, Vec<ActivityEntry>)> {
     let mut runs: Vec<(String, Vec<ActivityEntry>)> = Vec::new();

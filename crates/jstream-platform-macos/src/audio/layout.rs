@@ -171,10 +171,10 @@ pub(crate) struct StreamPlan {
 /// preferred stereo pair (`kAudioDevicePropertyPreferredChannelsForStereo`, 1-based
 /// channel numbers across all its buffers), or its first two channels when it names no
 /// valid pair. The other channels are not mixed in, so this is a selection, not the
-/// downmix the `jstream-platform` README proposes for other layouts, and a 5.1 input is
+/// downmix `jstream_platform`'s conventions ask for other layouts, and a 5.1 input is
 /// recorded or played as its preferred pair too: the pair Core Audio itself uses for
-/// stereo. When playing, the other channels get silence. Nothing is resampled (ADR-0014
-/// leaves that to the engine).
+/// stereo. When playing, the other channels get silence. Nothing is resampled (that is
+/// the engine's job).
 ///
 /// # Errors
 /// [`PlatformError::Unsupported`] for a device without channels in that direction.

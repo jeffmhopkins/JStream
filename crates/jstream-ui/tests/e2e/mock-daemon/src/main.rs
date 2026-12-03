@@ -7,8 +7,6 @@
 //! ```text
 //! jstream-ui-e2e --ui-dir crates/jstream-ui/dist --token <token>
 //! ```
-//!
-//! Docs: docs/ARCHITECTURE.md#crate-map, crates/jstream-ui/tests/e2e/README.md#harness
 
 #![forbid(unsafe_code)]
 
@@ -33,9 +31,9 @@ struct Args {
     ui_dir: PathBuf,
     /// The control token; the browser presents it as its `Basic` password.
     token: String,
-    /// With it, the agents' control token, and `token` the UI's own (ADR-0131).
+    /// With it, the agents' control token, and `token` the UI's own.
     agent_token: Option<String>,
-    /// The PTZ cameras the mock lists, by name (`--ptz-camera`, repeatable; ADR-0146).
+    /// The PTZ cameras the mock lists, by name (`--ptz-camera`, repeatable).
     ptz_cameras: Vec<String>,
 }
 
@@ -210,7 +208,7 @@ async fn main() -> Result<()> {
         .map_err(|error| format!("seeding the mock engine: {error}"))?;
 
     // With `--agent-token`, the server asks before a new agent connects, as the desktop
-    // app does with `--mcp` (ADR-0131): the agents' token is the control token, and the
+    // app does with `--mcp`: the agents' token is the control token, and the
     // browser's is the UI's own.
     let mut config = match args.agent_token {
         None => ServerConfig::new(Token::new(args.token)?),

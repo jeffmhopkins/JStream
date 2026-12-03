@@ -1,10 +1,8 @@
-//! A drag's live values on their way to the engine (ADR-0032, #747): while a box is
+//! A drag's live values on their way to the engine (#747): while a box is
 //! dragged, the program output follows it through `live.set`, and the drop commits
 //! the gesture in one undoable batch, or Escape cancels it. The calls go one at a time,
 //! in order, so the commit never overtakes the `live.set` that opened its gesture, and
 //! the values that arrive while one is in flight collapse into the latest.
-//!
-//! Docs: crates/jstream-ui/README.md#canvas, docs/adr/0032-live-edits-and-undo.md
 
 use super::model::{self, CanvasError};
 use crate::app::SessionContext;
@@ -36,9 +34,9 @@ struct State {
     scene_id: SceneId,
     /// The newest values not yet sent.
     latest: Option<Values>,
-    /// The newest camera not yet sent, for an orbit or dolly (ADR-0094).
+    /// The newest camera not yet sent, for an orbit or dolly.
     latest_camera: Option<SceneCamera>,
-    /// The newest other live edits not yet sent: a model's object poses (ADR-0268).
+    /// The newest other live edits not yet sent: a model's object poses.
     latest_edits: Option<Vec<Edit>>,
     end: Option<End>,
     /// Whether a call is in flight.

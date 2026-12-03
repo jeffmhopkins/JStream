@@ -36,7 +36,7 @@ pub struct PluginInfo {
 }
 
 impl PluginInfo {
-    /// Whether the plugin declares itself an audio effect, the only kind ADR-0035 hosts.
+    /// Whether the plugin declares itself an audio effect, the only kind JStream hosts.
     pub fn is_audio_effect(&self) -> bool {
         let effect = CLAP_PLUGIN_FEATURE_AUDIO_EFFECT.to_bytes();
         self.features.iter().any(|f| f.as_bytes() == effect)
@@ -98,7 +98,7 @@ impl Library {
     /// Loads the plugin file at `path` and initialises its entry.
     ///
     /// Loading a native library runs its initialisers: this is the step that trusts the
-    /// file (ADR-0035 §4). Only the plugin host calls it, never the engine.
+    /// file. Only the plugin host calls it, never the engine.
     ///
     /// # Errors
     /// [`ClapError::Load`] when the file can't be loaded, [`ClapError::NoEntry`] when it

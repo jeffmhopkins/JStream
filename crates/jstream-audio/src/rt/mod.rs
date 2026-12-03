@@ -5,8 +5,6 @@
 //! The audio thread and the mixer share a ring and atomics. Adding or removing an
 //! input is a lock-free command the mixer applies between blocks, and a ring whose
 //! last real-time reference is released is freed on the collector thread (R-RT-003).
-//!
-//! Docs: docs/ARCHITECTURE.md#threading, crates/jstream-audio/README.md#realtime
 
 pub(crate) mod bus;
 pub(crate) mod chain;

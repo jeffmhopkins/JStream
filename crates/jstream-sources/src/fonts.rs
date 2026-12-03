@@ -1,4 +1,4 @@
-//! The fonts installed on this machine, for `font.list` (ADR-0092): every font file in
+//! The fonts installed on this machine, for `font.list`: every font file in
 //! the OS's font folders that parses, with the family and style its name table gives,
 //! so a UI can offer them for a text source's `font` setting, which names one by its
 //! absolute path.

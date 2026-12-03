@@ -1,16 +1,18 @@
-//! Mips for a source placed in 3D (ADR-0050 decision 5).
+//! Mips for a source placed in 3D.
 //!
 //! A source with a 3D placement gets a chain of its own: `Rgba16Float`, premultiplied
-//! linear like an upload, with every level down to 1×1. The composite pass samples it
+//! linear like an upload, with every level down to 1×1. With compact textures on, the
+//! chain is `Rgba8UnormSrgb` instead, written by the same passes; it holds light past 1 as
+//! 1, so a reflected panorama's chain is always full. The composite pass samples it
 //! with trilinear filtering and 16× anisotropy, clamped to what the adapter offers. The
 //! chain lives on the [`Image`] and goes with it, so a source never placed in 3D has none.
 //!
 //! A chain is built from the item's crop, not the whole source ([`Region`]): level 0 is
 //! the cropped texels, so no coarser level averages a texel past the crop into the
 //! item's edge, and clamping to the chain's edge keeps the anisotropic footprint inside
-//! it too (#641). An image keeps one chain per crop it is drawn with.
+//! it too. An image keeps one chain per crop it is drawn with.
 //!
-//! A 2D item drawn small samples a chain too (#1217): one whose canvas pixel spans more
+//! A 2D item drawn small samples a chain too: one whose canvas pixel spans more
 //! than `MINIFIED` texels along an axis aliases with one bilinear tap. When it spans
 //! `2^k` or more along both, the sampler never reads the levels finer than `k`, so its
 //! chain starts `k` levels down ([`Mips::skip`], at most [`MAX_SKIP`]): level 0 is the
@@ -59,7 +61,7 @@ impl Region {
         }
     }
 
-    /// The region, given in an image's extent (the size it is placed at, ADR-0073), in
+    /// The region, given in an image's extent (the size it is placed at), in
     /// its texels: an image drawn with more pixels than its extent has more texels per
     /// source pixel. Widened outwards to whole texels and kept inside the texture, so the
     /// chain holds every texel the crop shows.
@@ -302,7 +304,7 @@ pub(crate) struct Mips {
     /// What the composite pass binds: the whole chain and the anisotropic sampler.
     pub(crate) bind_group: wgpu::BindGroup,
     /// The whole chain, for a pass that binds it with a sampler of its own (a model's
-    /// live texture, ADR-0107 decision 5), and its texture, which tells chains apart.
+    /// live texture), and its texture, which tells chains apart.
     pub(crate) whole: (wgpu::Texture, wgpu::TextureView),
     /// The source texels the chain is built from.
     region: Region,

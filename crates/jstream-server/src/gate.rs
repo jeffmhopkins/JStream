@@ -1,5 +1,5 @@
-//! The checks every request passes before a session starts (R-SEC-002, ADR-0006,
-//! ADR-0044, ADR-0047): `Host`, then `Origin`, then the control token or a device token.
+//! The checks every request passes before a session starts
+//! (R-SEC-002): `Host`, then `Origin`, then the control token or a device token.
 //!
 //! - **`Host`** must name the server: a loopback name or the bound address with the bound
 //!   port, or a configured extra. This defeats DNS rebinding, where a page on an
@@ -23,12 +23,12 @@
 //!   only the token's BLAKE3 digest; the presented value is hashed too and the two
 //!   digests are compared in constant time, so the compare reveals nothing about the
 //!   token (see `Token::matches`).
-//! - **Device tokens** (ADR-0044) are presented the same three ways, and checked against
+//! - **Device tokens** are presented the same three ways, and checked against
 //!   the paired devices' digests the same way (`Devices::admit`). The request is then
 //!   admitted as that device ([`Credential::Device`]). A device token travels only over
 //!   loopback or TLS, so one is accepted only while the server listens on a loopback
 //!   address or on a TLS listener; anywhere else, only the control token gets in.
-//! - **The device cookie** (ADR-0047) is a fourth way, for a device token only and only
+//! - **The device cookie** is a fourth way, for a device token only and only
 //!   on a TLS listener: `__Host-jstream_device=<token>` in `Cookie`, which a browser that
 //!   paired on the pairing page holds. It is read only when the request has neither
 //!   `Authorization` nor an offered token subprotocol, and only that exact name (never a
@@ -39,7 +39,7 @@
 //!   pages on another port of the host or on a sibling subdomain, to which the browser
 //!   also sends the cookie. A WebSocket handshake with no `Sec-Fetch-Site` (Chromium
 //!   sends none on one) passes instead when its `Origin` is exactly the listener's own,
-//!   never a configured extra (ADR-0285). A use that renews the device's lapse, at most once a day,
+//!   never a configured extra. A use that renews the device's lapse, at most once a day,
 //!   says so (`renew_cookie` in [`Credential::Device`]), and the response re-sets the
 //!   cookie with a fresh `Max-Age` ([`renew_cookie`]).
 //! - **`POST /api/v1/pair`** and, on a TLS listener, **`GET /pair`** are the requests
@@ -85,7 +85,7 @@ const DEFAULT_PORT: u16 = 80;
 /// The default port of the `https` and `wss` schemes, for a TLS listener.
 const DEFAULT_TLS_PORT: u16 = 443;
 
-/// The cookie a paired browser holds its device token in (ADR-0047). The `__Host-`
+/// The cookie a paired browser holds its device token in. The `__Host-`
 /// prefix makes the browser keep it to this exact host name, over HTTPS, with `Path=/`.
 pub(crate) const DEVICE_COOKIE: &str = "__Host-jstream_device";
 
@@ -153,8 +153,7 @@ pub(crate) enum Refusal {
     Origin,
     /// The control token is missing or wrong.
     Token,
-    /// The control token, presented to the network listener, which never accepts it
-    /// (ADR-0104 §3).
+    /// The control token, presented to the network listener, which never accepts it.
     NetworkControlToken,
     /// The server already has as many connections open as it allows.
     Full,
@@ -174,12 +173,12 @@ pub(crate) enum Refusal {
 /// What admitted a request: the control token, or a paired device's token.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Credential {
-    /// The control token (ADR-0006).
+    /// The control token.
     Control,
-    /// The host UI's own token (`ServerConfig::ui_token`, ADR-0131 §2): the control
+    /// The host UI's own token (`ServerConfig::ui_token`): the control
     /// token's access, never held for approval.
     Ui,
-    /// A device token (ADR-0044).
+    /// A device token.
     Device {
         /// The device.
         id: DeviceId,
@@ -294,7 +293,7 @@ pub(crate) struct Gate {
     hosts: Vec<String>,
     /// Lowercase `scheme://host[:port]` values, besides `http://<accepted host>`.
     extra_origins: Vec<String>,
-    /// The network listener's side, while it is open (ADR-0104). The host opens and
+    /// The network listener's side, while it is open. The host opens and
     /// closes it while serving (`NetworkSwitch`), so it is read per request.
     network: Arc<NetworkState>,
     /// `ServerConfig::pairing`. The server also pairs devices while its network listener
@@ -304,7 +303,7 @@ pub(crate) struct Gate {
     failures: Mutex<Failures>,
 }
 
-/// What the gate accepts on the network listener (ADR-0104 §2, §3): TLS, its own port,
+/// What the gate accepts on the network listener (§3): TLS, its own port,
 /// the names its certificate carries or the address a connection arrived on, and device
 /// tokens only.
 pub(crate) struct NetworkSide {
@@ -521,8 +520,7 @@ impl Gate {
     }
 
     /// Checks a request's headers: `Host`, `Origin`, then the token, and says which
-    /// credential the token is. On the network listener the control token is refused
-    /// (ADR-0104 §3).
+    /// credential the token is. On the network listener the control token is refused.
     pub(crate) fn check_on(&self, headers: &HeaderMap, on: On) -> Result<Credential, Refusal> {
         let open = self.network.side();
         let side = self.side(on, open.as_deref());
@@ -545,7 +543,7 @@ impl Gate {
             };
         }
         // The host UI's token is the host's alone, as the control token is: the network
-        // listener refuses it too (ADR-0104 §3, ADR-0131 §2).
+        // listener refuses it too.
         if self.ui_token.as_ref().is_some_and(|ui| ui.matches(&token)) {
             return if side.control {
                 Ok(Credential::Ui)
@@ -581,7 +579,7 @@ impl Gate {
         } else {
             // Chromium sends no `Sec-Fetch-Site` on a WebSocket handshake, but every
             // browser sends `Origin` on one: there, `Origin` exactly the listener's own
-            // (never a configured extra) stands in for it (ADR-0285).
+            // (never a configured extra) stands in for it.
             is_websocket_upgrade(headers) && self.own_origin(headers, side) == Some(true)
         };
         if !same_origin {
@@ -717,7 +715,7 @@ fn device_cookie(headers: &HeaderMap) -> Cookie<'_> {
     found
 }
 
-/// The `Set-Cookie` value that hands a browser its device token (ADR-0047): kept to this
+/// The `Set-Cookie` value that hands a browser its device token: kept to this
 /// host over HTTPS, unreadable by scripts, sent only on same-site requests, for the 30
 /// days of the device's lapse. `None` for a value that isn't letters and digits, which
 /// the server's own tokens (hex digits) always are.
@@ -958,7 +956,7 @@ pub(crate) mod tests {
         devices.pair(&code, name, now).expect("paired").1
     }
 
-    /// ADR-0044: a device token gets in the same three ways as the control token, as
+    /// A device token gets in the same three ways as the control token, as
     /// that device, and only while the server listens on loopback.
     #[test]
     fn device_tokens_admit_their_device_on_loopback_only() {
@@ -1029,7 +1027,7 @@ pub(crate) mod tests {
         );
     }
 
-    /// A gate on a TLS listener (ADR-0047) on loopback port 4455, with one paired device,
+    /// A gate on a TLS listener on loopback port 4455, with one paired device,
     /// and that device's token.
     fn tls_gate() -> (Gate, String) {
         let Ok(token) = Token::new("t0ken") else {
@@ -1057,7 +1055,7 @@ pub(crate) mod tests {
         headers(&pairs)
     }
 
-    /// ADR-0047: on a TLS listener the `__Host-jstream_device` cookie admits its device,
+    /// On a TLS listener the `__Host-jstream_device` cookie admits its device,
     /// on a same-origin or typed request, among other cookies, without `Origin` too.
     #[test]
     fn the_device_cookie_admits_its_device_on_tls() {
@@ -1093,7 +1091,7 @@ pub(crate) mod tests {
         assert_eq!(gate.check(&control), Ok(Credential::Control));
     }
 
-    /// ADR-0047: a cookie-admitted request must say it is same-origin or typed; a
+    /// A cookie-admitted request must say it is same-origin or typed; a
     /// same-site page on another port or a sibling subdomain, a cross-site one, and a
     /// browser that sends no `Sec-Fetch-Site` are refused.
     #[test]
@@ -1120,7 +1118,7 @@ pub(crate) mod tests {
         assert_eq!(gate.check(&twice), Err(Refusal::CookieSite));
     }
 
-    /// ADR-0285: Chromium sends no `Sec-Fetch-Site` on a WebSocket handshake, so there
+    /// Chromium sends no `Sec-Fetch-Site` on a WebSocket handshake, so there
     /// `Origin` exactly the listener's own stands in for it. Not on any other request,
     /// not without `Origin`, not for a configured extra origin, and never when a
     /// `Sec-Fetch-Site` is present and says another site.
@@ -1167,7 +1165,7 @@ pub(crate) mod tests {
         assert_eq!(gate.check(&other_port), Err(Refusal::Origin));
     }
 
-    /// ADR-0285: a configured extra origin passes the `Origin` check on the host's own
+    /// A configured extra origin passes the `Origin` check on the host's own
     /// listener, but never stands in for `Sec-Fetch-Site` on the cookie.
     #[test]
     fn an_extra_origin_never_carries_the_cookie_on_a_handshake() {
@@ -1189,7 +1187,7 @@ pub(crate) mod tests {
         assert_eq!(gate.check(&headers), Err(Refusal::CookieSite));
     }
 
-    /// ADR-0047: a request carrying the cookie twice, on one line or two, is refused, so
+    /// A request carrying the cookie twice, on one line or two, is refused, so
     /// a cookie planted beside the real one can't pick which counts.
     #[test]
     fn a_repeated_device_cookie_is_refused() {
@@ -1207,7 +1205,7 @@ pub(crate) mod tests {
         assert!(Refusal::CookieRepeated.is_credential() && Refusal::CookieSite.is_credential());
     }
 
-    /// ADR-0047: the cookie carries device tokens only. The control token in it, a wrong
+    /// The cookie carries device tokens only. The control token in it, a wrong
     /// token, and the same token under another name (a plain `jstream_device`, or the
     /// name in another case) are refused.
     #[test]
@@ -1229,7 +1227,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// ADR-0047: the cookie is read only when neither `Authorization` nor a token
+    /// The cookie is read only when neither `Authorization` nor a token
     /// subprotocol is present, so a wrong one of those is not rescued by it.
     #[test]
     fn the_cookie_is_read_only_without_another_credential() {
@@ -1258,7 +1256,7 @@ pub(crate) mod tests {
         assert!(matches!(gate.check(&plain), Ok(Credential::Device { .. })));
     }
 
-    /// ADR-0047: without TLS the cookie is never read, even on loopback.
+    /// Without TLS the cookie is never read, even on loopback.
     #[test]
     fn without_tls_the_cookie_is_ignored() {
         let Ok(token) = Token::new("t0ken") else {
@@ -1318,7 +1316,7 @@ pub(crate) mod tests {
         assert!(matches!(wide.check(&map), Ok(Credential::Device { .. })));
     }
 
-    /// The cookie the server sets has every attribute ADR-0047 names, and a renewal
+    /// The cookie the server sets has every attribute the device cookie needs, and a renewal
     /// re-sets the presented value only when the credential asks for it.
     #[test]
     fn the_cookie_is_host_only_secure_http_only_and_strict() {

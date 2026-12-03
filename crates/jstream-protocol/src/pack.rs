@@ -1,5 +1,4 @@
-//! Effect packs written over the protocol (0.72,
-//! [ADR-0097](../../../docs/adr/0097-agents-write-effect-packs.md)): the files a
+//! Effect packs written over the protocol (0.72): the files a
 //! `pack.write` carries, and what `pack.list` and `pack.read` answer.
 
 use schemars::JsonSchema;
@@ -10,7 +9,7 @@ pub const MAX_PACK_FILES: usize = 64;
 
 /// The most bytes a `pack.write`'s `files` take as sent: each path and each file's text
 /// or base64, as JSON strings, escapes included. With the request's envelope, the whole
-/// message stays under the 4 MiB request limit (ADR-0074).
+/// message stays under the 4 MiB request limit.
 pub const MAX_PACK_WRITE_BYTES: usize = 3 << 20;
 
 /// The most bytes one image of a pack takes, decoded: what `pack.write` accepts, and the

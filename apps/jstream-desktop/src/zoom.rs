@@ -6,7 +6,7 @@
 //! The page reaches it through `setZoom` on `__JSTREAM_DESKTOP__` (`bootstrap.rs`), and
 //! the `zoom` capability grants it to the main window only.
 //!
-//! Docs: apps/jstream-desktop/README.md#design
+//! Docs: apps/jstream-desktop/README.md#map
 
 /// The smallest zoom the page may ask for: the UI scale's smallest step, 50 %.
 pub const MIN: f64 = 0.5;

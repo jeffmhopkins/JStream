@@ -1,12 +1,10 @@
-//! Pointer gestures on item boxes (ADR-0022): mapping the page to canvas pixels, hit
+//! Pointer gestures on item boxes: mapping the page to canvas pixels, hit
 //! tests, and the move, resize and rotate that a drag applies to an item's geometry.
 //!
 //! Everything here works on the box alone (`center`, `size`, `rotation_deg`), which
-//! ADR-0022 says is enough for handles, hit tests and snapping: no source size is
+//! is enough for handles, hit tests and snapping: no source size is
 //! needed. Rotation is clockwise in the y-down canvas, as in `jstream-protocol`'s
 //! placement formula, so the overlay and the compositor agree.
-//!
-//! Docs: crates/jstream-ui/README.md#canvas, docs/adr/0022-item-transform-and-canvas.md
 
 use crate::canvas::snap::{Guide, SnapTargets};
 use jstream_control::protocol::{Canvas, Finite32, ItemGeometry, Size, Vec2};

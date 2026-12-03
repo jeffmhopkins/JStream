@@ -1,4 +1,4 @@
-//! Post-process anti-aliasing of a 3D scene's models (ADR-0265): a full-screen pass over
+//! Post-process anti-aliasing of a 3D scene's models: a full-screen pass over
 //! the picture once the models are drawn, alone or after multisampling, which finds edges
 //! by contrast and blends across them.
 //!
@@ -6,6 +6,17 @@
 //! the picture's own layer, so the layer stays the one the scene places. A caller that
 //! resolves a multisampled colour resolves it into [`Smoothing::scratch`] directly;
 //! otherwise [`Smoothing::record_in_place`] copies the layer there first.
+//!
+//! The *temporal* pass instead draws the shared pass at one sample, its clip transform
+//! moved by the frame's Halton (2, 3) offset, with its depth prepass writing each texel's
+//! screen motion. `taa.wgsl` then blends the picture into the target's history (two
+//! pictures read and written in turn, for at most 4 targets) along that motion, clipped
+//! to the neighbourhood's colours. A texel that moved less than a pixel keeps at least
+//! 98 % of its history, and a history's first frames are their running mean, so a still
+//! scene settles rather than shimmering. A non-finite texel reads as nothing, so it can't
+//! turn the history to NaN. A model new to its target keeps no history at its texels that
+//! frame, and a target not drawn on the tick before starts its history again. A model's
+//! own layer, a mirror and a probe's faces are never temporal.
 
 use crate::gpu::Gpu;
 use crate::image::LAYER_FORMAT;
@@ -13,7 +24,7 @@ use crate::image::LAYER_FORMAT;
 const FXAA: &str = include_str!("fxaa.wgsl");
 const TAA: &str = include_str!("taa.wgsl");
 
-/// How many targets keep a temporal history at once (ADR-0266): the program's scene and a
+/// How many targets keep a temporal history at once: the program's scene and a
 /// few others drawn in the same frames.
 const HISTORIES: usize = 4;
 
@@ -25,7 +36,7 @@ const FRAMES_HELD: u32 = 1024;
 /// `taa.wgsl`).
 pub(super) const NO_MOTION: f64 = 60000.0;
 
-/// How a 3D scene's models are smoothed after they are drawn (ADR-0265).
+/// How a 3D scene's models are smoothed after they are drawn.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum PostAntialiasing {
     /// No pass: the models' edges are as their samples left them.
@@ -33,7 +44,7 @@ pub enum PostAntialiasing {
     Off,
     /// Fast approximate anti-aliasing: one pass, a few texel reads where there is an edge.
     Fxaa,
-    /// Temporal anti-aliasing (ADR-0266): the shared scene pass drawn with one sample,
+    /// Temporal anti-aliasing: the shared scene pass drawn with one sample,
     /// its samples moved by a sub-pixel offset each frame, blended into a history of the
     /// frames before at `history` (0 to 1) along each texel's motion. A model's own layer
     /// is not, and keeps its samples.
@@ -315,7 +326,7 @@ impl Smoothing {
         self.record(gpu, encoder, mode, view);
     }
 
-    /// The motion buffer of `size` (ADR-0266), made when the last was another size, and
+    /// The motion buffer of `size`, made when the last was another size, and
     /// recorded cleared to "no model here".
     pub(super) fn velocity(
         &mut self,
@@ -510,7 +521,7 @@ impl Smoothing {
     }
 
     /// Lets go of every temporal history and the motion buffer, when the temporal pass
-    /// is turned off (ADR-0266).
+    /// is turned off.
     fn drop_temporal(&mut self) {
         self.histories.clear();
         self.velocity = None;
@@ -544,7 +555,7 @@ impl Smoothing {
                 .sum::<u64>()
     }
 
-    /// Records the temporal pass over `layer` (ADR-0266): the layer copied into the
+    /// Records the temporal pass over `layer`: the layer copied into the
     /// scratch target, then blended with the history kept under `key` along `velocity`
     /// back into the layer and into the history's other picture, which then holds it.
     /// `history` is the history's weight, 0 to 1, and `tick` the target's pass count.

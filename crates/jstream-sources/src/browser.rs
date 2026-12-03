@@ -1,6 +1,30 @@
-//! The `browser` source (ADR-0021, docs/adr/0021-browser-source.md): a web page or a
+//! The `browser` source: a web page or a
 //! local HTML file rendered off screen by the injected [`BrowserBackend`], with its
 //! audio recorded like a device's.
+//!
+//! The page is the `file` asset (`.html` or `.htm`), else `html` (the page itself, at
+//! most 128 KiB, its CSS and scripts inline), else `url` (`http://` or `https://`);
+//! with none it is blank. It opens at `width` by `height`, capped at `fps` (0 to 60; 0
+//! follows the program's base rate, and the engine opens such a page again when that
+//! rate changes). `css` (at most 64 KiB; the default makes the background transparent)
+//! is live: `update` replaces the page's custom CSS without reloading it.
+//! `restart_on_show` reloads the page each time the program shows it again, transparent
+//! while it reloads. While no mix draws the source its page is hidden, so it stops
+//! painting while its scripts and audio go on, throttled as a background tab's, and its
+//! frames keep the last paint.
+//!
+//! `local_network` (advanced, off by default) lets a page make requests to this
+//! computer and the local network; off, the browser crate's request policy refuses
+//! them. On, it covers the page's own origin only, and only an `https` page (a page
+//! given as `html` is one): Chromium refuses a plain `http` page's local requests. The
+//! page API group (`page_api` and the grants under it, none live, all off by default)
+//! is in [`page_api`](crate::page_api).
+//!
+//! Where the backend paints on the GPU (Windows) the picture is only in `gpu_frame`,
+//! and `frame` is a transparent frame of the page's size. Where it paints on the CPU
+//! (CEF on Linux), `frame` is the latest paint and `next_change` asks again one frame
+//! of `fps` later. With no backend `create` fails with `SourceError::NoBackend`; a
+//! backend's failure is `SourceError::Browser`. Dropping the source closes the page.
 
 use crate::color::frame_size;
 use crate::describe::{asset, kind, param, size};
@@ -32,7 +56,7 @@ pub fn opens_browser(kind: &str) -> bool {
 /// The longest `url` setting, in characters.
 const MAX_URL_CHARS: u32 = 8192;
 
-/// The settings group the page API's grant is shown in (ADR-0102 decision 1).
+/// The settings group the page API's grant is shown in.
 const PAGE_API_GROUP: &str = "Page API";
 
 /// The `browser` kind.
@@ -230,7 +254,7 @@ impl BrowserKind {
                 ParamDescriptor {
                     description: Some(
                         "Also give the page the engine's tempo: the tempo.* shared values, \
-                         and the tempo in jstream.midi()'s reading (ADR-0147)."
+                         and the tempo in jstream.midi()'s reading."
                             .into(),
                     ),
                     warning: Some(
@@ -245,11 +269,11 @@ impl BrowserKind {
                 ParamDescriptor {
                     description: Some(
                         "Also give the page one MIDI input's held notes, controllers and \
-                         latest notes, with jstream.midi() (ADR-0147); its tempo too while \
+                         latest notes, with jstream.midi(); its tempo too while \
                          Tempo is on."
                             .into(),
                     ),
-                    // ADR-0124 §7's warning, word for word.
+                    // The tempo grant's warning, as the decision on it words it.
                     warning: Some(
                         "A page given MIDI sees every note and control on its port.".into(),
                     ),
@@ -276,7 +300,7 @@ impl BrowserKind {
                     description: Some(
                         "Also give the page one JTunnel sender's live DAW data, every key's \
                          newest message, with jstream.data() and a data event for each key \
-                         that changes (ADR-0171)."
+                         that changes."
                             .into(),
                     ),
                     warning: Some(
@@ -334,7 +358,7 @@ impl SourceKind for BrowserKind {
 }
 
 /// The frames a second a page paints: its `fps` setting, or the program's frame rate for
-/// 0 (#1405), at most [`MAX_FPS`].
+/// 0, at most [`MAX_FPS`].
 pub(crate) fn page_fps(settings: &Settings, ctx: &Context) -> Result<u32, SourceError> {
     let fps = setting(settings, "fps")?
         .as_u64()
@@ -483,18 +507,17 @@ struct BrowserSource {
     settings: Settings,
     page: Arc<Page>,
     audio: Arc<dyn SourceAudio>,
-    /// What a page granted the page API was sent (ADR-0102); `None` without a grant.
+    /// What a page granted the page API was sent; `None` without a grant.
     feed: Option<Feed>,
     /// Whether the page was told nothing draws it.
     hidden: bool,
 }
 
 /// An open page, shared by the source and, for a page that paints on the CPU, its
-/// [`Painter`], through which the host takes each new paint without a plan
-/// (ADR-0117 §3).
+/// [`Painter`], through which the host takes each new paint without a plan.
 struct Page {
     page: Mutex<Box<dyn BrowserPage>>,
-    /// Whether it paints on the CPU (CEF on Linux, ADR-0095).
+    /// Whether it paints on the CPU (CEF on Linux).
     on_cpu: bool,
     /// A transparent frame of the page's size.
     blank: Arc<VideoFrame>,
@@ -536,10 +559,10 @@ impl Painter for Page {
 }
 
 impl Source for BrowserSource {
-    /// The page's latest paint where its backend paints on the CPU (CEF on Linux,
-    /// ADR-0095), else a transparent frame of the page's size: the page itself is then
+    /// The page's latest paint where its backend paints on the CPU (CEF on
+    /// Linux), else a transparent frame of the page's size: the page itself is then
     /// only on the GPU ([`gpu_frame`](Source::gpu_frame)), and is never copied to the
-    /// CPU (ADR-0021). Before its first paint it is the transparent frame either way.
+    /// CPU. Before its first paint it is the transparent frame either way.
     fn frame(&mut self, _: MediaTime) -> Result<Arc<VideoFrame>, SourceError> {
         Ok(Painter::frame(&*self.page))
     }
@@ -579,7 +602,7 @@ impl Source for BrowserSource {
         self.page.lock().reload();
     }
 
-    /// Hides the page while nothing draws it, so it stops painting (#1071), and shows it
+    /// Hides the page while nothing draws it, so it stops painting, and shows it
     /// again when something does.
     fn set_drawn(&mut self, drawn: bool) {
         if self.hidden == drawn {

@@ -1,9 +1,8 @@
-//! Scene cameras (ADR-0094): `scene.set_camera`, a keyframe scene's camera override,
-//! and the effective camera a scene draws through; and a scene family's camera motion
-//! and follow camera (ADR-0113): `scene.set_camera_motion` and `scene.set_camera_follow`.
-//! The follow camera is a `follow_pointer` filter on the followed item's effects
-//! (ADR-0120), so `scene.set_camera_follow` is a set of `filter.*` edits on the scene's
-//! items, and its inverse is theirs.
+//! Scene cameras: `scene.set_camera`, a keyframe scene's camera override, and the effective
+//! camera a scene draws through; and a scene family's camera motion and follow camera:
+//! `scene.set_camera_motion` and `scene.set_camera_follow`. The follow camera is a
+//! `follow_pointer` filter on the followed item's effects, so `scene.set_camera_follow` is
+//! a set of `filter.*` edits on the scene's items, and its inverse is theirs.
 
 use crate::apply::{Kinds, invalid, not_found};
 use crate::model::{Scene, State};
@@ -14,7 +13,7 @@ use jstream_protocol::{
 };
 
 /// The built-in source kinds a follow camera can follow: captures that report where
-/// the pointer is (ADR-0113).
+/// the pointer is.
 const FOLLOWABLE_KINDS: [&str; 2] = ["display", "window"];
 
 /// Whether `source_id` is a display or window capture, which a follow camera can follow.
@@ -78,16 +77,16 @@ fn set_camera(
             let (field, reason) = camera_problem(error);
             invalid(at, field, reason)
         })?;
-        // A keyframe of a 2D scene may have a camera of its own (ADR-0128): a Move into
-        // it glides from the 2D side as the framing camera sees it.
+        // A keyframe of a 2D scene may have a camera of its own: a Move into it glides from
+        // the 2D side as the framing camera sees it.
     }
     let old = std::mem::replace(&mut state.scenes[si].camera, camera.copied());
     let mut inverse = vec![Edit::SceneSetCamera {
         scene_id: scene_id.clone(),
         camera: old,
     }];
-    // A parent that had a camera and loses it takes its keyframes' overrides with it
-    // (ADR-0094 §6); a 2D parent's keyframes keep their own (ADR-0128).
+    // A parent that had a camera and loses it takes its keyframes' overrides with it; a 2D
+    // parent's keyframes keep their own.
     if camera.is_none() && old.is_some() && state.scenes[si].variant_of.is_none() {
         // The inverse brings them back after the parent's camera.
         for scene in &mut state.scenes {
@@ -133,8 +132,7 @@ fn family_scene(
     Ok(si)
 }
 
-/// `scene.set_ptz_shots` (ADR-0146 §6): replaces the scene's own shots, a keyframe
-/// scene's included.
+/// `scene.set_ptz_shots`: replaces the scene's own shots, a keyframe scene's included.
 fn set_ptz_shots(
     state: &mut State,
     scene_id: &SceneId,
@@ -167,10 +165,10 @@ fn set_motion(
     }])
 }
 
-/// `scene.set_camera_anchor` (ADR-0164 §5): the family's scene only. Any anchor is
-/// stored: one that names no group item of the scene, or a scene without a camera, is
-/// kept and ignored where the scene is drawn, as it is when it later goes stale, so a
-/// saved or deleted scene's anchor always comes back as it was.
+/// `scene.set_camera_anchor`: the family's scene only. Any anchor is stored: one that names
+/// no group item of the scene, or a scene without a camera, is kept and ignored where the
+/// scene is drawn, as it is when it later goes stale, so a saved or deleted scene's anchor
+/// always comes back as it was.
 fn set_anchor(
     state: &mut State,
     scene_id: &SceneId,
@@ -185,10 +183,10 @@ fn set_anchor(
     }])
 }
 
-/// `scene.set_camera_follow` (ADR-0120): with a follow, puts its numbers on the
-/// followed item's `follow_pointer` filter, turned on (adding one, last in its effects,
-/// when it has none); and removes every other `follow_pointer` filter of the scene's
-/// items. Without one, removes them all. Returns the inverse of those filter edits.
+/// `scene.set_camera_follow`: with a follow, puts its numbers on the followed item's
+/// `follow_pointer` filter, turned on (adding one, last in its effects, when it has none);
+/// and removes every other `follow_pointer` filter of the scene's items. Without one,
+/// removes them all. Returns the inverse of those filter edits.
 fn set_follow(
     state: &mut State,
     kinds: &Kinds,
@@ -309,8 +307,7 @@ fn unused_id(state: &State, item_id: &ItemId) -> FilterId {
 }
 
 /// The edits that put back a deleted scene's camera motion, after its camera, and its
-/// PTZ shots (ADR-0146). Its follow camera comes back with its items' effects
-/// (ADR-0120).
+/// PTZ shots. Its follow camera comes back with its items' effects.
 pub(crate) fn restore(scene: &Scene) -> Vec<Edit> {
     let mut edits = Vec::new();
     if let Some(anchor) = &scene.camera_anchor {
@@ -335,8 +332,8 @@ pub(crate) fn restore(scene: &Scene) -> Vec<Edit> {
 }
 
 impl State {
-    /// The camera `scene` draws through (ADR-0094 §6): its own, or for a keyframe scene
-    /// its override, else its parent's. `None` for a 2D scene.
+    /// The camera `scene` draws through: its own, or for a keyframe scene its override,
+    /// else its parent's. `None` for a 2D scene.
     pub fn effective_camera(&self, scene: &Scene) -> Option<SceneCamera> {
         scene.camera.or_else(|| {
             let parent = scene.variant_of.as_ref()?;
@@ -345,9 +342,9 @@ impl State {
         })
     }
 
-    /// The PTZ shots `scene` sends when it goes on program or preview (ADR-0146 §6): a
-    /// keyframe scene's own, then its parent's for every camera it has none for. Each
-    /// camera once, in that order.
+    /// The PTZ shots `scene` sends when it goes on program or preview: a keyframe scene's
+    /// own, then its parent's for every camera it has none for. Each camera once, in that
+    /// order.
     pub fn effective_ptz_shots(&self, scene: &Scene) -> Vec<PtzShot> {
         let mut shots = scene.ptz_shots.clone();
         if let Some(pi) = scene.variant_of.as_ref().and_then(|p| self.scene_index(p)) {

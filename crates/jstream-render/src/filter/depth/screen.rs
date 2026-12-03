@@ -1,11 +1,11 @@
-//! `screen_space_reflections` (ADR-0170 decision 4): what a 3D scene's surfaces reflect
+//! `screen_space_reflections`: what a 3D scene's surfaces reflect
 //! of what is on screen. The engine puts it first in the video chain of a scene whose
 //! `reflections` is on, while the switch for it is on, and draws the scene's surface
 //! buffer ([`DepthSurface`]) with its view depth for it; no chain lists it. Of a surface
 //! that may have its environment's reflection replaced, one pixel of each block of two
 //! by two follows its reflected ray through the view depth in `steps` steps to what the
-//! picture shows where it hits (`screen/trace.wgsl`, at half the picture's size:
-//! ADR-0189). Each of the surface's pixels then takes what the marched pixels near it on
+//! picture shows where it hits (`screen/trace.wgsl`, at half the picture's size).
+//! Each of the surface's pixels then takes what the marched pixels near it on
 //! the same surface found in place of that reflection, under its own BRDF
 //! (`screen/resolve.wgsl`). Everywhere else, and without a view depth, its camera or a
 //! surface buffer, it passes its input through.
@@ -84,8 +84,7 @@ impl ScreenReflections {
 }
 
 impl Pass for ScreenReflections {
-    /// Timed as packs are: the guard draws the 3D extras cheaper when it runs too long
-    /// (ADR-0247).
+    /// Timed as packs are: the guard draws the 3D extras cheaper when it runs too long.
     fn timed(&self) -> Option<&str> {
         Some(KIND)
     }

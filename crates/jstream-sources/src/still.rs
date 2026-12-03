@@ -1,4 +1,4 @@
-//! A still frame that can be let go of and made again (ADR-0117 §2, #1139).
+//! A still frame that can be let go of and made again.
 //!
 //! A still image's decoded pixels are needed only until the compositor has them on
 //! the GPU, so the host lets go of them then and asks for them again from the file

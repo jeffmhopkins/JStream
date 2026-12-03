@@ -1,4 +1,4 @@
-//! VA-API, loaded at run time (ADR-0060 §6, §8).
+//! VA-API, loaded at run time.
 //!
 //! [`probe_encoders`] opens each DRM render node through libva and lists the H.264,
 //! HEVC and AV1 encode entry points its driver offers, and `VaapiEncoder` is an encode

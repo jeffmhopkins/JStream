@@ -1,4 +1,4 @@
-//! Model goldens (ADR-0107): built-in shapes drawn into a layer and placed with
+//! Model goldens: built-in shapes drawn into a layer and placed with
 //! [`Placement::Layer`], read back and checked pixel by pixel against where the shared
 //! placement ([`jstream_protocol::Solid`]) says each face lands.
 
@@ -79,7 +79,7 @@ fn draw(
     draw_lit(compositor, model, geometry, camera, lighting, None)
 }
 
-/// [`draw`], lit by `lights` (ADR-0143 decision 3).
+/// [`draw`], lit by `lights`.
 fn draw_lit(
     compositor: &mut Compositor,
     model: &Model,
@@ -162,7 +162,7 @@ fn count(snapshot: &Snapshot, colour: [u8; 3]) -> usize {
         .count()
 }
 
-/// ADR-0107 decision 3: in a 2D scene a cube is seen orthographically, straight on, so its
+/// In a 2D scene a cube is seen orthographically, straight on, so its
 /// front face fits the box exactly and nothing else shows.
 #[test]
 fn golden_model_a_cube_in_a_2d_scene_shows_its_front_face_on_the_box() {
@@ -189,7 +189,7 @@ fn golden_model_a_cube_in_a_2d_scene_shows_its_front_face_on_the_box() {
     );
 }
 
-/// ADR-0107 decisions 3 and 6: turned, the cube shows the side that turns toward the
+/// Turned, the cube shows the side that turns toward the
 /// viewer, where the shared placement puts it, and its own depth test hides its back and
 /// the side turned away, which a painter's order would get wrong.
 #[test]
@@ -221,7 +221,7 @@ fn golden_model_a_turned_cube_shows_its_near_side_and_hides_its_far_faces() {
     }
 }
 
-/// ADR-0107 decision 3: seen through a scene camera from above, the near faces (front and
+/// Seen through a scene camera from above, the near faces (front and
 /// top) hide the far ones, and the picture agrees with the shared placement's corners.
 #[test]
 fn golden_model_through_a_camera_the_near_faces_hide_the_far_ones() {
@@ -261,7 +261,7 @@ fn golden_model_through_a_camera_the_near_faces_hide_the_far_ones() {
     assert_near(rgb(&shot, at.0, at.1), FRONT, at);
 }
 
-/// A model's layer knows the box its model can cover (#1070), and so does the depth
+/// A model's layer knows the box its model can cover, and so does the depth
 /// layer drawn beside it, so a scene placing them draws only there: the box is well
 /// inside the layer for a small model, and the scene looks as it does when the layer
 /// is drawn whole. A model whose bounds reach behind the viewer has no box.
@@ -333,7 +333,7 @@ fn a_models_layer_is_bounded_by_its_models_box() {
     assert_eq!(layer.content(), None);
 }
 
-/// ADR-0251: a model drawn into a layer that holds only the part of the canvas its box
+/// A model drawn into a layer that holds only the part of the canvas its box
 /// is in, placed over that part, looks as it does drawn into a layer of the whole
 /// canvas, its depth too; `seen_box` is that box.
 #[test]
@@ -400,7 +400,7 @@ fn a_model_drawn_over_its_part_of_the_canvas_looks_the_same() {
     assert_eq!(a.rgba(), b.rgba(), "the same picture");
 }
 
-/// ADR-0107 decision 3: a flipped placement mirrors the model but still draws its front.
+/// A flipped placement mirrors the model but still draws its front.
 #[test]
 fn golden_model_a_mirrored_cube_still_shows_its_front() {
     let Some(mut opened) = open() else {
@@ -425,7 +425,7 @@ fn golden_model_a_mirrored_cube_still_shows_its_front() {
     }
 }
 
-/// ADR-0107 decision 3: a texture reads upright, (0, 0) at its top-left, on a plane.
+/// A texture reads upright, (0, 0) at its top-left, on a plane.
 #[test]
 fn golden_model_a_textured_plane_reads_upright() {
     let Some(mut opened) = open() else {
@@ -538,7 +538,7 @@ fn golden_model_a_texture_reads_its_set_through_its_transform() {
     check(quadrants(&shot(1, flip_u, true)), [red, green, blue, white]);
 }
 
-/// ADR-0177 decision 1: a model another thread uploaded for a compositor draws as one
+/// A model another thread uploaded for a compositor draws as one
 /// the compositor uploaded itself, and a texture level written in more than one band
 /// (2048 px wide, so four of 512 rows) lands whole.
 #[test]
@@ -587,7 +587,7 @@ fn golden_model_one_uploaded_on_another_thread_draws_the_same() {
     assert_eq!(shot.rgba(), here.rgba(), "uploaded here, it draws the same");
 }
 
-/// ADR-0107 decision 4: the studio key light is above and to the left, so a sphere is
+/// The studio key light is above and to the left, so a sphere is
 /// brighter there than below and to the right; unlit, it is the same everywhere.
 #[test]
 fn golden_model_the_studio_key_light_is_upper_left() {
@@ -628,7 +628,7 @@ fn golden_model_the_studio_key_light_is_upper_left() {
     assert_near(rgb(&flat, 80, 50), [188, 188, 188], (80, 50));
 }
 
-/// ADR-0107 decision 6: a blended material's alpha composites it over what is behind.
+/// A blended material's alpha composites it over what is behind.
 #[test]
 fn golden_model_a_blended_material_is_see_through() {
     let Some(mut opened) = open() else {
@@ -652,7 +652,7 @@ fn golden_model_a_blended_material_is_see_through() {
     assert_near(rgb(&shot, 80, 50), [188, 188, 188], (80, 50));
 }
 
-/// ADR-0050's near plane holds for models: a double-sided floor that runs under the camera
+/// The near plane holds for models: a double-sided floor that runs under the camera
 /// draws its part in front and nothing of the part behind, without failing.
 #[test]
 fn golden_model_the_near_plane_clips_a_floor_under_the_camera() {
@@ -687,7 +687,7 @@ fn golden_model_the_near_plane_clips_a_floor_under_the_camera() {
     assert_near(rgb(&shot, 80, 2), [0, 0, 0], (80, 2));
 }
 
-/// ADR-0107 decision 6: a model's layer sorts with a scene's cards at the model's centre,
+/// A model's layer sorts with a scene's cards at the model's centre,
 /// whatever the stacking order.
 #[test]
 fn golden_model_a_layer_sorts_with_cards_by_the_models_depth() {
@@ -741,7 +741,7 @@ fn golden_model_a_layer_sorts_with_cards_by_the_models_depth() {
     }
 }
 
-/// ADR-0263: two models in one camera are one depth. A rod through a cube hides and is
+/// Two models in one camera are one depth. A rod through a cube hides and is
 /// hidden per pixel whichever centre sorts nearer. A blended rod, an additive rod, and
 /// a faint additive rod show only where they are in front of the cube.
 #[test]
@@ -849,7 +849,7 @@ fn models_in_one_scene_occlude_each_other_per_pixel() {
     }
 }
 
-/// ADR-0263: transparent primitives of two models are sorted together, far to near.
+/// Transparent primitives of two models are sorted together, far to near.
 /// One model has a far red plane and a near blue plane; the other has a green plane
 /// between them. Only that order leaves blue above green above red.
 #[test]
@@ -921,7 +921,7 @@ fn transparent_models_interleave_per_primitive() {
     );
 }
 
-/// ADR-0263 decision 2: a faded item, or an additive one, writes no depth even where
+/// A faded item, or an additive one, writes no depth even where
 /// its materials are opaque. Where it is in front of another model, that model still
 /// shows through it, rather than the backdrop.
 #[test]
@@ -973,9 +973,9 @@ fn a_faded_or_additive_opaque_model_lets_the_model_behind_show() {
     }
 }
 
-/// ADR-0291: a model drawn into a layer of its own, behind its scene's other models, is
+/// A model drawn into a layer of its own, behind its scene's other models, is
 /// hidden where they are nearer, per pixel, and placed untested. A faint blended plume
-/// in front of a hull shows at any alpha, where the composite test of ADR-0256 read a
+/// in front of a hull shows at any alpha, where a composite depth test would read a
 /// fragment under half opaque as far and hid it behind the hull.
 #[test]
 fn a_model_layer_drawn_behind_the_other_models_hides_per_pixel_at_any_alpha() {
@@ -1009,7 +1009,7 @@ fn a_model_layer_drawn_behind_the_other_models_hides_per_pixel_at_any_alpha() {
     };
     let hull_draw = draw(&hull_gpu, boxed(80.0, 50.0, 36.0));
     // Whole and single-sampled; and multisampled, holding a part of the canvas at half
-    // its pixels, as a windowed layer the governor lowered is (ADR-0251, ADR-0197).
+    // its pixels, as a windowed layer the governor lowered is.
     for ((samples, windowed), depth) in [(1, false), (4, true)]
         .into_iter()
         .flat_map(|how| [(how, 24.0_f32), (how, -24.0)])
@@ -1378,7 +1378,7 @@ fn the_shared_pass_leaves_out_a_model_off_its_target() {
 }
 
 /// A clipped shared pass draws its models only inside the clip, cut to the target,
-/// and leaves the rest cleared; with no clip it draws them all again (ADR-0310).
+/// and leaves the rest cleared; with no clip it draws them all again.
 #[test]
 fn a_clipped_shared_pass_draws_only_inside_its_clip() {
     let Some(mut opened) = open() else {
@@ -1420,7 +1420,7 @@ fn a_clipped_shared_pass_draws_only_inside_its_clip() {
     assert_near(rgb(&shot, 120, 50), FRONT, (120, 50));
 }
 
-/// ADR-0263: a card seen through the same camera tests the depth the shared pass wrote.
+/// A card seen through the same camera tests the depth the shared pass wrote.
 /// A nearer model hides it. An item with no camera is not in that space.
 #[test]
 fn a_shared_model_hides_a_farther_card() {
@@ -1574,7 +1574,7 @@ fn rod_pixel(
     (px, rgb(shot, px.0, px.1))
 }
 
-/// Draws every model into one colour and depth target (ADR-0263), then reads that
+/// Draws every model into one colour and depth target, then reads that
 /// target over black. `opacity` and `blend` are the item's.
 fn composite_models(
     compositor: &mut Compositor,
@@ -1621,7 +1621,7 @@ fn composite_models(
     render(compositor, &items)
 }
 
-/// ADR-0107 decision 7 (#1601): a card seen through the camera, drawn after a nearer
+/// A card seen through the camera, drawn after a nearer
 /// model, is hidden where the model is. An item on the screen itself (no camera) is not
 /// in the model's space and is never hidden by it.
 #[test]
@@ -1713,10 +1713,10 @@ fn a_model_from_another_compositor_is_refused() {
     ));
 }
 
-/// ADR-0107 decisions 2 and 3: a normal map's green channel tilts the surface up its
+/// A normal map's green channel tilts the surface up its
 /// texture, toward the key light above, whether or not the placement mirrors the model;
 /// a double-sided surface seen from behind is turned over whole, its tilt with it. Held as
-/// BC5 (ADR-0269), its blue made from its red and green, it lights as it does as RGBA8.
+/// BC5, its blue made from its red and green, it lights as it does as RGBA8.
 #[test]
 fn golden_model_a_normal_map_tilts_the_same_way_mirrored_and_from_behind() {
     let Some(mut opened) = open() else {
@@ -1905,7 +1905,7 @@ fn lit_sphere(compositor: &mut Compositor, lights: &[SceneLight]) -> Snapshot {
     )
 }
 
-/// ADR-0143 decision 3: scene lights replace the studio rig. A point light to the right
+/// Scene lights replace the studio rig. A point light to the right
 /// and in front lights the sphere's right side and leaves its left side dark; with no
 /// light at all, a sphere that emits nothing is black.
 #[test]
@@ -1924,7 +1924,7 @@ fn golden_model_a_point_light_lights_the_side_that_faces_it() {
     assert_near(rgb(&dark, 110, 50), [0, 0, 0], (110, 50));
 }
 
-/// ADR-0143 decision 3: a light's colour tints what it lights.
+/// A light's colour tints what it lights.
 #[test]
 fn golden_model_a_light_colour_tints_the_model() {
     let Some(mut opened) = open() else {
@@ -1936,7 +1936,7 @@ fn golden_model_a_light_colour_tints_the_model() {
     assert!(r > 120 && g < 8 && b < 8, "{:?}", [r, g, b]);
 }
 
-/// ADR-0143 decision 3: past its range a point light lights nothing, and inside it the
+/// Past its range a point light lights nothing, and inside it the
 /// light fades with distance.
 #[test]
 fn golden_model_a_point_light_fades_to_nothing_at_its_range() {
@@ -1967,7 +1967,7 @@ fn golden_model_a_point_light_fades_to_nothing_at_its_range() {
     assert!(near > 30 && near + 30 < unfaded, "{near} against {unfaded}");
 }
 
-/// ADR-0143 decision 3: a spot light lights what is inside its cone and not what is
+/// A spot light lights what is inside its cone and not what is
 /// outside it, and a directional light lights from its aim.
 #[test]
 fn golden_model_a_spot_light_lights_only_inside_its_cone() {
@@ -2033,7 +2033,7 @@ fn golden_model_a_spot_light_lights_only_inside_its_cone() {
     assert_near(rgb(&shot, 140, 50), [0, 0, 0], (140, 50));
 }
 
-/// ADR-0143 decision 3: ambient lights add up and scale the environment light, with no
+/// Ambient lights add up and scale the environment light, with no
 /// direction of their own.
 #[test]
 fn golden_model_ambient_lights_add_up() {
@@ -2048,7 +2048,7 @@ fn golden_model_ambient_lights_add_up() {
     assert_near(rgb(&two, 80, 50), rgb(&doubled, 80, 50), (80, 50));
 }
 
-/// ADR-0143 decision 3: only the first [`MAX_SCENE_LIGHTS`] lights shade a model, and a
+/// Only the first [`MAX_SCENE_LIGHTS`] lights shade a model, and a
 /// light at zero intensity (an item faded out) still takes its slot, so the ninth stays
 /// off while one of the first eight fades. Ambient lights take no slot, and a light with
 /// a non-finite value lights nothing.
@@ -2090,7 +2090,7 @@ fn golden_model_lights_past_the_limit_are_ignored() {
     }
 }
 
-/// ADR-0143 decision 3: lights belong to a 3D scene. Without a camera, and for an unlit
+/// Lights belong to a 3D scene. Without a camera, and for an unlit
 /// model, they are ignored.
 #[test]
 fn golden_model_lights_are_ignored_without_a_camera_or_unlit() {
@@ -2129,7 +2129,7 @@ fn golden_model_lights_are_ignored_without_a_camera_or_unlit() {
     assert_near(rgb(&unlit, 50, 50), [188, 188, 188], (50, 50));
 }
 
-/// ADR-0151 decision 3: a `scene`-lit wall behind a cube, lit by a directional light
+/// A `scene`-lit wall behind a cube, lit by a directional light
 /// from the left, is shadowed where the cube's shadow map puts the cube between it and
 /// the light, and lit elsewhere and without the map; a card's map, drawn as the view
 /// depth draws cards, shadows it the same way.
@@ -2334,7 +2334,7 @@ fn sky_sphere(
     render(compositor, &items)
 }
 
-/// ADR-0151 decision 9: a scene's environment lights a scene-lit model on its own: a
+/// A scene's environment lights a scene-lit model on its own: a
 /// blue sky over a black ground lights the sphere's top blue and leaves its underside
 /// dark; a panorama red above and green below lights the top red and the bottom green;
 /// an ambient light at 0 scales the sky to nothing.
@@ -2452,7 +2452,7 @@ fn golden_model_a_premultiplied_srgb_panorama_decodes_as_an_upload() {
     }
 }
 
-/// ADR-0170 decision 3: a rough surface blurs a panorama's bright points into soft
+/// A rough surface blurs a panorama's bright points into soft
 /// light, not one sharp copy per tap of its blur. A half-rough metal sphere under a
 /// black sky scattered with single bright texels shows the stars as a smooth glow: no
 /// two neighbouring pixels across its middle differ much, though the stars light it.
@@ -2540,7 +2540,7 @@ fn golden_model_a_rough_surface_blurs_a_starry_sky_smoothly() {
     );
 }
 
-/// ADR-0151 decision 4: a model cut at a floor draws nothing at or below it, in its
+/// A model cut at a floor draws nothing at or below it, in its
 /// picture or its view depth, so a scene drawn mirrored in its floor shows only what
 /// stands above it. The cube spans y 30 to 70; a floor at 50 keeps its upper half.
 #[test]
@@ -2596,7 +2596,7 @@ fn golden_model_a_floor_cuts_what_is_below_it() {
     assert_eq!(rgb(&seen, 80, 60)[0], 0, "the lower half has none");
 }
 
-/// ADR-0263 decision 5: a shared pass's scene depth holds a fully drawn model's opaque
+/// A shared pass's scene depth holds a fully drawn model's opaque
 /// primitives, so the view depth draws only its blended ones. The left half of this
 /// model is opaque and the right half blended at alpha 0.8.
 #[test]
@@ -2690,7 +2690,7 @@ fn a_blended_depth_draw_leaves_out_the_opaque_primitives() {
     assert!(!whole.has_blended());
 }
 
-/// ADR-0151 decision 7: a rigged model is drawn where its pose places it. At rest its
+/// A rigged model is drawn where its pose places it. At rest its
 /// one slot is the identity and the cube shows its front; posed half a turn about the
 /// vertical, its back faces the viewer, lit the right way out, in the same box (a pose
 /// never rescales it, since the box fits the rest pose).
@@ -2778,7 +2778,7 @@ fn golden_model_a_pose_turns_a_rigged_model_on_the_gpu() {
     // A palette of another length is ignored.
     compositor.pose_model(&uploaded, &[identity_f32(), identity_f32()]);
     assert_near(rgb(&shoot(compositor), 80, 50), BACK, (80, 50));
-    // One layer drawn again of the same pose is kept; of a new pose, drawn (ADR-0246).
+    // One layer drawn again of the same pose is kept; of a new pose, drawn.
     let layer = compositor.layer(WIDTH, HEIGHT).expect("a layer");
     let draw = ModelDraw {
         model: &uploaded,
@@ -2808,7 +2808,7 @@ fn golden_model_a_pose_turns_a_rigged_model_on_the_gpu() {
     assert!(draw_again(compositor), "a new pose");
 }
 
-/// ADR-0278: a primitive's morph targets are blended in on the GPU by the weights its
+/// A primitive's morph targets are blended in on the GPU by the weights its
 /// palette holds after its slots. A target that pulls the cube's every vertex halfway to
 /// its middle across x and y leaves the front face its full size at weight 0 and a
 /// quarter of it at weight 1, still in the middle.
@@ -2960,7 +2960,7 @@ fn driven_middle(
     rgb(&render(compositor, &items), 80, 50)
 }
 
-/// ADR-0171 decision 4: a draw changes the materials it names, by name or all of them,
+/// A draw changes the materials it names, by name or all of them,
 /// lightening the base colour and scaling the glow, and the next draw that doesn't
 /// drive them shows them as the file has them.
 #[test]
@@ -3049,7 +3049,7 @@ fn a_material_drive_adds_within_ranges_and_nothing_when_it_adds_nothing() {
     });
     assert_eq!(&off[4..7], &[0.0, 0.0, 0.0]);
     // A set strength replaces the multiplier, the last one wins, and drives then add to
-    // it (ADR-0260): 0 turns the glow off, 3 triples it.
+    // it: 0 turns the glow off, 3 triples it.
     let set = |to: f32| super::MaterialDrive {
         set_emissive_strength: Some(to),
         ..none
@@ -3085,7 +3085,7 @@ fn a_material_drive_adds_within_ranges_and_nothing_when_it_adds_nothing() {
     };
     assert_eq!(super::driven_values(&values, "a", &[other]), None);
     // A set colour replaces the base colour in linear, before a drive adds to it, and a
-    // set glow keeps the glow's brightness (ADR-0171 decision 5).
+    // set glow keeps the glow's brightness.
     let red = drive(super::MaterialDrive {
         set_color: Some([1.0, 0.0, 0.0]),
         ..none
@@ -3107,8 +3107,8 @@ fn a_material_drive_adds_within_ranges_and_nothing_when_it_adds_nothing() {
     );
 }
 
-/// A framing camera (ADR-0094 decision 3) with depth of field focused `focus_px` along
-/// its axis and `blur_px` far blur (ADR-0108).
+/// A framing camera with depth of field focused `focus_px` along
+/// its axis and `blur_px` far blur.
 fn focused_camera(focus_px: f32, blur_px: f32) -> SceneCamera {
     SceneCamera {
         focus_px: Finite32::new(focus_px),
@@ -3208,7 +3208,7 @@ fn golden_model_opaque_primitives_show_the_nearest_in_any_order_and_the_first_in
     assert_near(rgb(&first_blue, 80, 50), [0, 0, 255], (80, 50));
 }
 
-/// ADR-0165 decision 2: a model whose surfaces sit at the focus draws as it does with no
+/// A model whose surfaces sit at the focus draws as it does with no
 /// depth of field.
 #[test]
 fn golden_model_in_focus_draws_as_without_depth_of_field() {
@@ -3244,7 +3244,7 @@ fn golden_model_in_focus_draws_as_without_depth_of_field() {
     }
 }
 
-/// ADR-0165 decisions 1 and 2: a model far from the focus is soft. Its light is kept,
+/// A model far from the focus is soft. Its light is kept,
 /// its silhouette spreads past where it was, and its edge ramps over several pixels.
 #[test]
 fn golden_model_out_of_focus_is_soft_and_keeps_its_light() {
@@ -3310,7 +3310,7 @@ fn golden_model_out_of_focus_is_soft_and_keeps_its_light() {
     assert!(sharp_ramp <= 2, "row: {row:?}");
 }
 
-/// ADR-0165 decision 2, occlusion: within one model, a sharp near part keeps its edge
+/// Within one model, a sharp near part keeps its edge
 /// over a soft far part, and a soft near part spreads over a sharp far part.
 #[test]
 fn golden_model_a_near_part_blurs_over_a_far_one_but_never_the_reverse() {
@@ -3366,10 +3366,10 @@ fn golden_model_a_near_part_blurs_over_a_far_one_but_never_the_reverse() {
     let outside = rgb(&on_far, edge as u32 - 3, 50);
     assert!(outside[0] > 40, "the soft block didn't spread: {outside:?}");
     // Past the block's blur, the in-focus slab is untouched. The blur's rim on this row
-    // is at x = 54, and a wide blur's rim is soft by a few pixels (ADR-0193).
+    // is at x = 54, and a wide blur's rim is soft by a few pixels.
     assert_near(rgb(&on_far, 40, 20), rgb(&plain, 40, 20), (40, 20));
 }
-/// ADR-0165: one non-finite pixel in a model's layer (a NaN from a degenerate normal, or a
+/// One non-finite pixel in a model's layer (a NaN from a degenerate normal, or a
 /// channel past the half-float range) stays one pixel. The gather spreads each pixel over
 /// up to 48 others, and the smoothing and the resolve over more, so unchecked it would mark a whole disc of
 /// a defocused model with black dots.
@@ -3439,7 +3439,7 @@ fn golden_model_depth_of_field_keeps_a_non_finite_pixel_to_itself() {
     }
 }
 
-/// ADR-0193: the gather of what spreads wide is drawn at half the layer's size, and a
+/// The gather of what spreads wide is drawn at half the layer's size, and a
 /// blur too slight for that size is still drawn at the layer's own. Stripes one pixel
 /// wide, 0.6 px out of focus, are softened and still there.
 #[test]
@@ -3500,7 +3500,7 @@ fn golden_model_depth_of_field_gathers_at_half_size_and_keeps_a_slight_blur_fine
     );
 }
 
-/// ADR-0165, ADR-0287: a layer the model covers whole stays opaque out of focus, at its
+/// A layer the model covers whole stays opaque out of focus, at its
 /// edges too. The blurred layer of a scene's shared models is placed over the scene, so
 /// a pixel left a percent short of opaque lets a bright backdrop, a sky's stars, speckle
 /// a dark surface. A surface receding through blurs of 1 to 20 px, where the gather
@@ -3555,7 +3555,7 @@ fn golden_model_depth_of_field_leaves_a_covered_layer_opaque() {
     );
 }
 
-/// Draws an unlit white plane with `texture` (ADR-0107 decision 5) and reads it back.
+/// Draws an unlit white plane with `texture` and reads it back.
 fn textured_plane(
     compositor: &mut Compositor,
     texture: Option<super::LiveTexture<'_>>,
@@ -3563,7 +3563,7 @@ fn textured_plane(
     textured_plane_driven(compositor, texture, &[])
 }
 
-/// [`textured_plane`], its materials driven by `materials` (ADR-0171 decision 4).
+/// [`textured_plane`], its materials driven by `materials`.
 fn textured_plane_driven(
     compositor: &mut Compositor,
     texture: Option<super::LiveTexture<'_>>,
@@ -3655,7 +3655,7 @@ fn halves(compositor: &mut Compositor, top: [u8; 4], bottom: [u8; 4]) -> Image {
         .expect("the picture uploads")
 }
 
-/// ADR-0309: a live texture in place of the emissive map glows from the part, at full
+/// A live texture in place of the emissive map glows from the part, at full
 /// strength on a material that doesn't glow, over a black base colour; and leaves the
 /// base colour as it was.
 #[test]
@@ -3688,7 +3688,7 @@ fn golden_model_a_live_emissive_map_glows() {
     assert_near(rgb(&plain, 80, 30), [0, 0, 0], (80, 30));
 }
 
-/// ADR-0309: a live texture in place of the normal map is read as a normal map's image
+/// A live texture in place of the normal map is read as a normal map's image
 /// holds it: a flat one (128, 128, 255) lights the part as no normal map does, and one
 /// tilted shades it otherwise; a base colour picture and a normal map picture on the
 /// same part each take their own map.
@@ -3755,7 +3755,7 @@ fn golden_model_a_live_normal_map_shapes_the_light() {
     );
 }
 
-/// ADR-0107 decision 5: a live texture replaces the base colour of the material it
+/// A live texture replaces the base colour of the material it
 /// names, or of every material, and follows its picture as that changes; one for
 /// another material leaves the model's own, and a picture that isn't there reads
 /// transparent.
@@ -3803,7 +3803,7 @@ fn golden_model_a_live_texture_replaces_the_base_colour() {
         }),
     );
     assert_near(rgb(&missing, 80, 50), [0, 0, 0], (80, 50));
-    // A drive reaches a live-textured material too (ADR-0171 decision 4), and the next
+    // A drive reaches a live-textured material too, and the next
     // draw that doesn't drive it shows the picture as it is.
     let dark = super::MaterialDrive {
         color: -1.0,
@@ -3844,7 +3844,7 @@ fn golden_model_a_live_texture_replaces_the_base_colour() {
     }
 }
 
-/// ADR-0250: a model takes several live textures, each on the parts it names by their
+/// A model takes several live textures, each on the parts it names by their
 /// node's or mesh's name though they share one material, and one that names nothing on
 /// the rest; each records the resolution its own parts need.
 #[test]
@@ -3933,7 +3933,7 @@ fn a_model_shows_a_live_texture_on_each_part_it_names() {
     }
 }
 
-/// ADR-0250: a live texture with a region spans only that part of its parts' texture
+/// A live texture with a region spans only that part of its parts' texture
 /// coordinates: over the plane's lower half, its picture's top half shows above its
 /// bottom half; and its need counts the picture spread over less.
 #[test]
@@ -3983,7 +3983,7 @@ fn a_live_texture_spans_its_region() {
     assert!(spread < whole, "{spread} over its region, {whole} over all");
 }
 
-/// ADR-0249: a live texture's draw records how much of its picture's resolution the
+/// A live texture's draw records how much of its picture's resolution the
 /// model needs where it is drawn largest: a 512² picture over a unit plane drawn 80
 /// pixels wide needs 80 of its 512 texels each way.
 #[test]
@@ -4010,7 +4010,7 @@ fn a_live_texture_records_the_resolution_its_model_needs() {
     assert!((need - 80.0 / 512.0).abs() < 0.01, "{need}");
 }
 
-/// ADR-0107 decision 5: a studio-lit mirror reflects its `reflection` picture in place
+/// A studio-lit mirror reflects its `reflection` picture in place
 /// of the studio gradient, and an unlit model ignores it.
 #[test]
 fn golden_model_a_reflection_replaces_the_studio_environment() {
@@ -4148,7 +4148,7 @@ fn capture(compositor: &mut Compositor, rgba: [u8; 4]) -> crate::Image {
         .expect("the capture renders")
 }
 
-/// ADR-0170 decisions 3 and 5: a mirror inside a probe's box reflects the probe's
+/// A mirror inside a probe's box reflects the probe's
 /// capture in place of the sky; outside every box, and where the capture saw nothing,
 /// the sky shows as without one.
 #[test]
@@ -4188,7 +4188,7 @@ fn golden_model_a_probe_replaces_the_environment_inside_its_box() {
     );
 }
 
-/// ADR-0107 decision 7: a card drawn after a model, but behind it, is hidden where the
+/// A card drawn after a model, but behind it, is hidden where the
 /// model is nearer once the model's layer carries its depth; without the depth the card
 /// is drawn over it, as before. Where the model isn't, the card shows either way.
 #[test]
@@ -4331,7 +4331,7 @@ fn a_second_compositor_on_the_device_makes_no_pipeline_again() {
     assert!(count(&first.1, FRONT) > 100, "the cube shows");
 }
 
-/// An environment's axes undo its item's orientation in ADR-0022's order (ADR-0182): a
+/// An environment's axes undo its item's orientation in the placement's order: a
 /// direction the item's rotation takes `v` to reads the sky at `v`, and a turn alone
 /// spins as the shaders spun it before.
 #[test]
@@ -4346,7 +4346,7 @@ fn an_environments_axes_undo_its_items_turn_tilt_and_roll() {
         roll_deg: roll,
         image: None,
     };
-    // ADR-0022's rotation of `v` by `[rotation, turn, tilt]`: about z, then y, then x.
+    // The placement's rotation of `v` by `[rotation, turn, tilt]`: about z, then y, then x.
     let rotate = |[rotation, turn, tilt]: [f32; 3], [x, y, z]: [f64; 3]| {
         let rad = |d: f32| f64::from(d).to_radians();
         let (s, c) = rad(rotation).sin_cos();
@@ -4404,7 +4404,7 @@ fn read_layer(compositor: &mut Compositor, layer: &crate::Image) -> Snapshot {
         .clone()
 }
 
-/// ADR-0170 decision 4: a scene-lit model's surface buffer holds where it is, facing
+/// A scene-lit model's surface buffer holds where it is, facing
 /// the viewer at its centre, and marks its reflection replaceable; a studio-lit one
 /// still covers the targets, so nothing behind it shows through, but marks nothing; the
 /// nearer of two models wins wherever both are.
@@ -4455,7 +4455,7 @@ fn a_models_surface_marks_where_a_reflection_may_be_replaced() {
         0,
         "no model there"
     );
-    // Its normal, folded onto the octahedron (ADR-0311), is (0, 0) facing the viewer,
+    // Its normal, folded onto the octahedron, is (0, 0) facing the viewer,
     // with its 1 / w beside it.
     let normal = read_layer(compositor, &targets[0]);
     let centre = normal.pixel(80, 50).expect("inside");
@@ -4488,8 +4488,7 @@ fn a_models_surface_marks_where_a_reflection_may_be_replaced() {
 }
 
 /// A model's surface drawn with its layer and merged into its scene's buffer is the
-/// surface a second draw of it gives, and the nearer of two merged models wins
-/// (ADR-0170 decision 4).
+/// surface a second draw of it gives, and the nearer of two merged models wins.
 #[test]
 fn a_surface_drawn_with_the_layer_merges_as_a_second_draw_would() {
     let Some(mut opened) = open() else {
@@ -4582,8 +4581,7 @@ fn a_surface_drawn_with_the_layer_merges_as_a_second_draw_would() {
 }
 
 /// A model's surface drawn on its own reads its live texture as its layer does: a white
-/// metal sphere showing a red picture weighs its reflection by a red BRDF in both
-/// (ADR-0170 decision 4, ADR-0107 decision 5).
+/// metal sphere showing a red picture weighs its reflection by a red BRDF in both.
 #[test]
 fn a_surface_reads_the_live_texture_its_layer_shows() {
     let Some(mut opened) = open() else {
@@ -4658,7 +4656,7 @@ fn a_surface_reads_the_live_texture_its_layer_shows() {
 }
 
 /// [`draw`], into a layer `percent` of the canvas's width and of its height that stands
-/// for the whole canvas (ADR-0197), placed over it.
+/// for the whole canvas, placed over it.
 fn draw_at(
     compositor: &mut Compositor,
     model: &Model,
@@ -4697,7 +4695,7 @@ fn draw_at(
     render(compositor, &items)
 }
 
-/// ADR-0197: a model drawn into a layer with half the canvas's pixels each way, which
+/// A model drawn into a layer with half the canvas's pixels each way, which
 /// stands for the whole canvas, shows where it does at full size: the same inside, and
 /// an edge within two pixels of the sharp one.
 #[test]
@@ -4737,7 +4735,7 @@ fn golden_model_drawn_with_fewer_pixels_shows_in_the_same_place() {
     assert_near(rgb(&half, 10, 10), [0, 0, 0], (10, 10));
 }
 
-/// ADR-0197 with ADR-0165: depth of field on a model drawn with half the pixels blurs
+/// Depth of field on a model drawn with half the pixels blurs
 /// over as much of the picture as at full size, not twice as much.
 #[test]
 fn golden_model_drawn_with_fewer_pixels_is_as_soft_out_of_focus() {
@@ -4779,7 +4777,7 @@ fn blended_reds(shot: &Snapshot) -> usize {
         .count()
 }
 
-/// ADR-0242 decision 1: multisampled, a model's slanted edges are smoothed in its layer,
+/// Multisampled, a model's slanted edges are smoothed in its layer,
 /// each edge texel the model's share of it, and its inside is drawn as without.
 #[test]
 fn golden_model_multisampling_smooths_a_slanted_edge() {
@@ -4808,7 +4806,7 @@ fn golden_model_multisampling_smooths_a_slanted_edge() {
     assert_eq!(blended_reds(&again), before, "off again draws as before");
 }
 
-/// ADR-0242 decision 2: a count the device can't draw steps down to the most it can,
+/// A count the device can't draw steps down to the most it can,
 /// and none is less than one.
 #[test]
 fn a_sample_count_steps_down_to_one_the_device_draws() {
@@ -4825,7 +4823,7 @@ fn a_sample_count_steps_down_to_one_the_device_draws() {
     assert!(matches!(compositor.model_antialiasing(), 4 | 8));
 }
 
-/// ADR-0242 decision 3: multisampled, a model's surface drawn with its layer holds what
+/// Multisampled, a model's surface drawn with its layer holds what
 /// it holds single-sampled inside the model, one sample of each texel resolved, not a
 /// blend, and nothing where the model isn't.
 #[test]
@@ -4989,7 +4987,7 @@ fn a_view_depth_read_from_the_layer_is_the_one_drawn_again() {
 }
 
 /// A model's textures go up as the loader holds them where the device samples BC
-/// textures (ADR-0269): an opaque colour texture as BC1, one with alpha as BC3, a linear
+/// textures: an opaque colour texture as BC1, one with alpha as BC3, a linear
 /// one too, a normal map as BC5, and one left uncompressed (whose sides aren't whole
 /// blocks of 4, or that compression was off for) as RGBA8. A device without BC is given
 /// them all decoded to RGBA8. A compressed texture draws as its texels: a plane of one
@@ -5176,7 +5174,7 @@ fn a_texture_short_of_memory_is_uploaded_without_its_largest_levels() {
 }
 
 /// A model's layer drawn again of the same draw is left as it is, its view depth too,
-/// and holds the same pixels (ADR-0246): neither is marked as changed. A new placement,
+/// and holds the same pixels: neither is marked as changed. A new placement,
 /// a material's drive, another sample count, or a write into the layer since, draws it
 /// again.
 #[test]
@@ -5469,7 +5467,7 @@ fn turning_model_options_off_frees_their_targets() {
         .upload_model(&grey_sphere())
         .expect("the model uploads");
     let lights = [ambient(1.0)];
-    // A draw of the same again leaves the layer as it is (ADR-0246) and uses no
+    // A draw of the same again leaves the layer as it is and uses no
     // targets, so each tick moves the model a pixel.
     let draw = |tick: u64| ModelDraw {
         model: &sphere,
@@ -5574,7 +5572,7 @@ fn turning_model_options_off_frees_their_targets() {
 
 /// Two cubes turned about the view axis, so each shows slanted edges, and far enough
 /// apart that neither's edge meets the other's: the scene of the shared-pass
-/// anti-aliasing tests (ADR-0264).
+/// anti-aliasing tests.
 fn turned_pair<'a>(cube: &'a crate::GpuModel, camera: SceneCamera) -> [SharedModel<'a>; 2] {
     [40.0, 120.0].map(|x| {
         let mut geometry = boxed(x, 50.0, 40.0);
@@ -5616,7 +5614,7 @@ fn edge_texels(shot: &Snapshot) -> usize {
     blended
 }
 
-/// ADR-0264 (#1866): a shared scene pass is drawn at the models' samples, so two models
+/// A shared scene pass is drawn at the models' samples, so two models
 /// in it have soft edges as one model alone in its own layer does, and none at one
 /// sample. Inside the models it is the picture a single-sampled pass draws.
 #[test]
@@ -5679,7 +5677,7 @@ fn a_shared_pass_is_multisampled_at_the_models_samples() {
     }
 }
 
-/// ADR-0264: a multisampled shared pass drawn over what its target holds keeps that
+/// A multisampled shared pass drawn over what its target holds keeps that
 /// picture where no model is, and a card behind a model still tests the scene depth
 /// the pass resolved: the model hides it.
 #[test]
@@ -5758,7 +5756,7 @@ fn a_multisampled_shared_pass_keeps_what_it_draws_over_and_hides_cards() {
     assert_near(rgb(&shot, 70, 50), [255, 255, 255], (70, 50));
 }
 
-/// ADR-0264: a multisampled shared pass's surface buffer resolves to the one a
+/// A multisampled shared pass's surface buffer resolves to the one a
 /// single-sampled pass writes, inside the models and where there are none.
 #[test]
 fn a_multisampled_shared_surface_matches_the_single_sampled_one_inside() {
@@ -5824,7 +5822,7 @@ fn a_multisampled_shared_surface_matches_the_single_sampled_one_inside() {
     }
 }
 
-/// ADR-0265: FXAA over the shared pass softens its edges at one sample and on top of
+/// FXAA over the shared pass softens its edges at one sample and on top of
 /// multisampling, a lone model's own layer too, and leaves the models' insides and the
 /// background as they were.
 #[test]
@@ -5876,7 +5874,7 @@ fn fxaa_softens_the_models_edges_and_nothing_else() {
     }
 }
 
-/// ADR-0266: the temporal pass settles a still scene's edges on their mean coverage over
+/// The temporal pass settles a still scene's edges on their mean coverage over
 /// its jittered frames, keeps the models' insides and the sky as they are, and leaves no
 /// ghost where a model was once it moves.
 #[test]
@@ -5981,7 +5979,7 @@ fn temporal_antialiasing_softens_still_edges_and_leaves_no_ghost() {
 }
 
 /// A frame that draws two temporal targets (two 3D scenes on screen) still gives each
-/// target's models their motion from that target's frame before (ADR-0266): each
+/// target's models their motion from that target's frame before: each
 /// target counts its own passes.
 #[test]
 fn temporal_motion_holds_with_two_targets_a_frame() {
@@ -6020,7 +6018,7 @@ fn temporal_motion_holds_with_two_targets_a_frame() {
 
 /// What the post-process and temporal passes keep (the FXAA scratch target, the motion
 /// buffer and the histories) is let go once no draw has used it for `IDLE_TICKS` ticks,
-/// as the model targets are (ADR-0265, ADR-0266).
+/// as the model targets are.
 #[test]
 fn the_smoothing_targets_are_let_go_once_idle() {
     let Some(mut opened) = open() else {
@@ -6064,7 +6062,7 @@ fn the_smoothing_targets_are_let_go_once_idle() {
 
 /// A target the temporal pass skipped compositor ticks of (its scene hidden while
 /// another drew) starts its history and its models' motion again when it is drawn
-/// again, rather than blend across the gap (ADR-0266); one drawn every tick keeps both.
+/// again, rather than blend across the gap; one drawn every tick keeps both.
 #[test]
 fn a_temporal_target_skipped_a_while_starts_again() {
     let Some(mut opened) = open() else {
@@ -6209,10 +6207,10 @@ fn a_shared_pass_submits_its_steps_together() {
     }
 }
 
-/// #1865: a shared pass records one render pass for each of its phases, not one for
+/// A shared pass records one render pass for each of its phases, not one for
 /// each step: eight opaque models are two (every prepass, then every shading). Fading
 /// every other one adds one for each of the four, which is drawn as one picture over a
-/// copy of the scene depth (ADR-0303 decision 3). Each is still drawn.
+/// copy of the scene depth. Each is still drawn.
 #[test]
 fn a_shared_pass_draws_each_phase_in_one_render_pass() {
     let Some(mut opened) = open() else {
@@ -6267,7 +6265,7 @@ fn a_shared_pass_draws_each_phase_in_one_render_pass() {
     }
 }
 
-/// ADR-0284: a still scene under the temporal pass settles and stays settled: once its
+/// A still scene under the temporal pass settles and stays settled: once its
 /// history has filled, no texel changes by more than 8 levels from one frame to the
 /// next, though each frame's samples move (before the still texels' rule, 338 of the
 /// edges' texels flickered a frame).
@@ -6347,7 +6345,7 @@ fn a_still_scene_under_the_temporal_pass_does_not_shimmer() {
     }
 }
 
-/// ADR-0284: a model left out of its target's passes a while (off the target, as the
+/// A model left out of its target's passes a while (off the target, as the
 /// shared pass leaves such a model out) keeps no history at its texels when it comes
 /// back, though its target's history carries on: a still texel keeps most of its
 /// history, and no motion would read it in place.
@@ -6395,7 +6393,7 @@ fn a_model_back_on_its_target_starts_its_texels_again() {
     assert_eq!(compositor.temporal_models_unseen(), 0, "then it carries on");
 }
 
-/// ADR-0286: a surface buffer's model draws between `begin_model_surfaces` and
+/// A surface buffer's model draws between `begin_model_surfaces` and
 /// `end_model_surfaces` are one submit and give the buffer that drawing them one by one
 /// gives; a merge in the middle of them still lands in its place.
 #[test]
@@ -6593,7 +6591,7 @@ fn a_sun_straight_behind_the_camera_shades_no_nan() {
     assert_eq!(bad, 0, "texels that aren't finite");
 }
 
-/// ADR-0294: a soft shadow narrower than its filter's disc darkens every pixel whose
+/// A soft shadow narrower than its filter's disc darkens every pixel whose
 /// disc it crosses, though the disc's middle and rim miss it. The wall behind a thin
 /// upright bar, lit by a soft directional light, is darker than the light alone at every
 /// pixel of a band beside the bar's hard shadow, with no pixel left at full light.
@@ -6718,7 +6716,7 @@ fn golden_model_a_thin_soft_shadow_darkens_every_pixel_its_disc_crosses() {
     }
 }
 
-/// #1986: a primitive is left out of a view only when its whole box is past one side
+/// A primitive is left out of a view only when its whole box is past one side
 /// of the clip volume, or behind the viewer; one that straddles a side, or reaches in
 /// from behind the viewer, is drawn.
 #[test]
@@ -6768,7 +6766,7 @@ fn a_primitive_is_left_out_only_when_its_box_is_wholly_off_the_view() {
     );
 }
 
-/// #1989: a shared pass drawn onto its sky (`draw_shared_models_under_sky`) draws the
+/// A shared pass drawn onto its sky (`draw_shared_models_under_sky`) draws the
 /// same picture as the sky composited into its layer first and the models drawn over it,
 /// at one sample and at four, with a faded model blended over the sky; and the pass
 /// adds one render pass for the sky to its phases'.
@@ -6867,7 +6865,7 @@ fn a_shared_pass_drawn_onto_its_sky_matches_the_sky_composited_first() {
     }
 }
 
-/// #1989 with ADR-0311: a shared pass drawn onto a packed sky with a surface buffer
+/// A shared pass drawn onto a packed sky with a surface buffer
 /// draws at one sample and at four (its sky fill names the surface layers' own
 /// formats), and the surface holds the models where they are and nothing where only
 /// the sky shows.
@@ -6984,7 +6982,7 @@ fn ridged_cylinder(smooth: f32) -> Model {
     Model::new(shape.primitives().to_vec(), vec![material], textures).expect("the model builds")
 }
 
-/// #1946: a glint on detail a texel wide holds as the model turns. A cylinder whose
+/// A glint on detail a texel wide holds as the model turns. A cylinder whose
 /// roughness map has smooth lines a texel wide turns 0.3° a frame, a third of a pixel
 /// at its front, under a sun. Read a mip level softer (`SHAPING_MIP_BIAS`), the light
 /// over the bloom's threshold changes smoothly from frame to frame, and few pixels pass
@@ -7070,7 +7068,7 @@ fn a_glint_on_detail_a_texel_wide_holds_as_the_model_turns() {
     assert!(blinks < 3.0, "{blinks} pixels a frame light for one frame");
 }
 
-/// #1983: many models' view depth drawn together is one submit, and holds what drawing
+/// Many models' view depth drawn together is one submit, and holds what drawing
 /// each on its own wrote, overlapping ones included (the depth test only rejects what the
 /// blend would not have kept). More models than one pass holds take a submit a slotful.
 #[test]
@@ -7189,7 +7187,7 @@ fn plane_part(color: [f32; 4], z: f32, turned: bool) -> jstream_media::model::Pr
     primitive
 }
 
-/// ADR-0303 decision 3: a faded item with opaque materials is one picture faded, its
+/// A faded item with opaque materials is one picture faded, its
 /// nearest surface only. This model is a far red plane and a near blue one, both
 /// opaque; faded to half, the red behind the blue no longer shows through it.
 #[test]
@@ -7241,7 +7239,7 @@ fn a_faded_model_shows_only_its_nearest_surface() {
     }
 }
 
-/// ADR-0303 decision 3: a double-sided blended material draws its back faces, then its
+/// A double-sided blended material draws its back faces, then its
 /// front faces. This primitive lists a near front face (blue) before a far back face
 /// (red); drawn in index order the red would land over the blue.
 #[test]
@@ -7288,7 +7286,7 @@ fn a_double_sided_blended_material_draws_its_back_faces_first() {
     );
 }
 
-/// ADR-0303 decision 2: a cutout edge drawn multisampled covers part of a pixel, so it
+/// A cutout edge drawn multisampled covers part of a pixel, so it
 /// is soft; at one sample each pixel is the plane's or the backdrop's, as the hash
 /// keeps it or not. The plane's alpha rises from 0 at its left to 1 at its right,
 /// cut at a half, so the cut runs through the middle of a column of texels.
@@ -7413,7 +7411,7 @@ fn depth_kept(compositor: &mut Compositor, material: Material, alpha: crate::Dep
     f64::from(held) / 900.0
 }
 
-/// ADR-0303 decision 4: a shadow map keeps a blended caster's fragments by a hash of
+/// A shadow map keeps a blended caster's fragments by a hash of
 /// their alpha, so about that fraction of its texels hold it, where a view depth keeps
 /// none under half alpha.
 #[test]
@@ -7441,7 +7439,7 @@ fn a_shadow_map_keeps_a_faint_caster_in_part() {
     );
 }
 
-/// ADR-0315 decision 1: a shadow map hashes an opaque caster by its item's opacity, so a
+/// A shadow map hashes an opaque caster by its item's opacity, so a
 /// model faded to 30% casts about 30% of a shadow, and a glass one faded to half casts
 /// about half what it would.
 #[test]
@@ -7497,7 +7495,7 @@ fn a_shadow_map_keeps_a_faded_caster_in_part() {
     );
 }
 
-/// ADR-0315 decision 2: a floor mirror's view depth keeps every blended fragment that
+/// A floor mirror's view depth keeps every blended fragment that
 /// shows, however faint, so the floor filter has a depth for faint glass; a fully clear
 /// one leaves it to what is behind.
 #[test]
@@ -7521,7 +7519,7 @@ fn a_mirror_depth_keeps_faint_glass() {
     assert!(clear < 0.01, "and none of clear glass: {clear}");
 }
 
-/// ADR-0303 decision 5: the cards after a shared pass are drawn between its transparent
+/// The cards after a shared pass are drawn between its transparent
 /// primitives by how far in front of the camera each is. A red card behind a blue glass
 /// plane shows through the glass, tinted; a green card in front of the glass covers it.
 #[test]
@@ -7597,7 +7595,7 @@ fn cards_are_drawn_between_the_transparent_primitives() {
     );
 }
 
-/// ADR-0303 decision 3: a faded item's copy of the scene depth is kept while faded items
+/// A faded item's copy of the scene depth is kept while faded items
 /// draw, counted with the model targets, and let go once no pass has drawn one for
 /// `IDLE_TICKS` ticks.
 #[test]
@@ -7641,7 +7639,7 @@ fn a_faded_items_depth_copy_is_counted_and_let_go_once_idle() {
     );
 }
 
-/// #1986: a primitive's vertex buffer holds its positions, then the rest of each vertex.
+/// A primitive's vertex buffer holds its positions, then the rest of each vertex.
 #[test]
 fn a_primitives_vertices_are_two_streams() {
     let stride = super::VERTEX_STRIDE as usize;
@@ -7654,7 +7652,7 @@ fn a_primitives_vertices_are_two_streams() {
     assert_eq!(&streams[24 + stride - 12..], &interleaved[stride + 12..]);
 }
 
-/// #1986: an opaque primitive no rig or morph target moves draws its depth from its
+/// An opaque primitive no rig or morph target moves draws its depth from its
 /// positions alone, and the shared pass shows it as it shows one that can't: the cube
 /// as a cutout that cuts nothing, drawn through the full pipelines, at one sample and
 /// at four.

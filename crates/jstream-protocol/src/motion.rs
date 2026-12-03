@@ -1,5 +1,4 @@
-//! Motion modifiers on the wire ([ADR-0099](../../../docs/adr/0099-native-motion-modifiers-and-timelines.md)
-//! decision 3, since 0.81).
+//! Motion modifiers on the wire (since 0.81).
 //!
 //! An item, a group's item included, holds an ordered list of at most
 //! [`MAX_MOTION_MODIFIERS`] modifiers ([`MotionModifier`]). Each changes one property
@@ -9,30 +8,27 @@
 //! `1 + value`, and opacity is then clamped to `0..=1`. `item.set_motion` writes the
 //! whole list, and a keyframe scene can override it whole (`OverrideField::Motion`).
 //!
-//! An `audio` modifier ([ADR-0100](../../../docs/adr/0100-audio-reactive-motion-modifiers.md),
-//! since 0.86) follows a measure of a bus or a source instead of the clock: the engine
-//! measures what it hears each frame and follows it with the modifier's attack and
+//! An `audio` modifier (since 0.86) follows a measure of a bus or a source instead of the clock:
+//! the engine measures what it hears each frame and follows it with the modifier's attack and
 //! release.
 //!
 //! Since 0.109 a modifier can drive a number or colour setting of one of the item's own
-//! effects instead of a placement property ([ADR-0138](../../../docs/adr/0138-motion-drives-effect-settings.md)):
+//! effects instead of a placement property:
 //! `property` `effect` with an `effect` target, [`MotionEffect`]. Its value is added to
 //! a number, kept within the range the effect's kind gives it, or to a colour's red,
 //! green and blue as a fraction of full.
 //!
 //! Since 0.145 a modifier can drive a live number or colour setting of the item's
-//! source instead ([ADR-0171](../../../docs/adr/0171-live-data-from-a-daw-drives-scenes.md)
-//! decision 4): `property` `source` with a `source` target, [`MotionSetting`]: a light's
+//! source instead:
+//! `property` `source` with a `source` target, [`MotionSetting`]: a light's
 //! colour and intensity, or, on a model, one material's colours and glow by name.
 //!
-//! A `midi` modifier ([ADR-0168](../../../docs/adr/0168-midi-controllers-drive-motion.md),
-//! since 0.151) follows a MIDI control change, pitch bend or channel pressure instead of
-//! the clock: the controller's value is mapped onto 0 to 1, smoothed over
-//! `smoothing_ms`, bent by `curve` and mapped onto `from..to`, so a fader or a knob
-//! poses an item live, as ADR-0122 decision 1's value bindings describe.
+//! A `midi` modifier (since 0.151) follows a MIDI control change, pitch bend or channel pressure
+//! instead of the clock: the controller's value is mapped onto 0 to 1, smoothed over
+//! `smoothing_ms`, bent by `curve` and mapped onto `from..to`, so a fader or a knob poses an item
+//! live, as a value binding does.
 //!
-//! A `data` modifier ([ADR-0171](../../../docs/adr/0171-live-data-from-a-daw-drives-scenes.md)
-//! decision 3, since 0.160) follows one field of a JTunnel sender's live data the same
+//! A `data` modifier (since 0.160) follows one field of a JTunnel sender's live data the same
 //! way: a number through its `range`, `true` and `false` as 1 and 0, and a text through
 //! its `states` table, so a DAW's transport, clips and meters pose an item. Since 0.164,
 //! on a colour setting it can set the colour instead of lightening it: `color_from`
@@ -45,8 +41,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-/// The most motion modifiers one item, or one scene camera, holds: 32 since 0.167
-/// (ADR-0176 decision 6), 8 before, so a controller can be bound to every property.
+/// The most motion modifiers one item, or one scene camera, holds: 32 since 0.167,
+/// 8 before, so a controller can be bound to every property.
 pub const MAX_MOTION_MODIFIERS: usize = 32;
 
 /// The longest motion modifier ID, in bytes.
@@ -84,22 +80,21 @@ pub enum MotionProperty {
     CropRight,
     /// Source pixels cut from the bottom edge: added, never below 0.
     CropBottom,
-    /// The box's width alone about its centre, since 0.168 (ADR-0178): multiplied by
+    /// The box's width alone about its centre, since 0.168: multiplied by
     /// `1 + value`, after `scale`.
     Width,
     /// The box's height alone about its centre, since 0.168: as `width`.
     Height,
     /// A number or colour setting of one of the item's own effects, which the
-    /// modifier's `effect` names, since 0.109 (ADR-0138): a number has the value added,
+    /// modifier's `effect` names, since 0.109: a number has the value added,
     /// kept within the range the effect's kind gives it and rounded for a whole-number
     /// one; a colour has it added to each of its red, green and blue as a fraction of
     /// full. Not in
     /// [`MotionProperty::ALL`], which lists the placement properties.
     Effect,
-    /// A live number or colour setting of the item's own source, which the modifier's
-    /// `source` names, since 0.145 (ADR-0171 decision 4): changed as an `effect`
-    /// setting is, for how this item draws its source only. Not in
-    /// [`MotionProperty::ALL`].
+    /// A live number or colour setting of the item's own source, which the modifier's `source`
+    /// names, since 0.145: changed as an `effect` setting is, for how this item draws its
+    /// source only. Not in [`MotionProperty::ALL`].
     Source,
     /// A property this version of the protocol doesn't know, from a newer server, so a
     /// 0.81 client can still read `state.get`. Never sent; the engine refuses it in an
@@ -206,7 +201,7 @@ pub enum MotionCurve {
     Unknown,
 }
 
-/// What a `midi` modifier follows (since 0.151, ADR-0168).
+/// What a `midi` modifier follows (since 0.151).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
@@ -218,7 +213,7 @@ pub enum MotionMidiControl {
     PitchBend,
     /// The channel pressure (aftertouch), 0 to 127, as 0 to 1.
     Pressure,
-    /// A note held, since 0.169 (ADR-0183): 1 while the note `controller` names is held
+    /// A note held, since 0.169: 1 while the note `controller` names is held
     /// (a note-on with a velocity above 0, until its note-off), 0 otherwise, so a pad
     /// gates what follows it.
     Note,
@@ -231,7 +226,7 @@ pub enum MotionMidiControl {
 }
 
 /// How a `data` modifier on a colour setting sets the colour, rather than lightening it
-/// (since 0.164, ADR-0171 decision 5).
+/// (since 0.164).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
@@ -289,7 +284,7 @@ pub enum MotionKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         wrap: Option<Finite32>,
     },
-    /// Follows a measure of a bus or a source (ADR-0100, since 0.86): the measure in dBFS from
+    /// Follows a measure of a bus or a source (since 0.86): the measure in dBFS from
     /// `floor_db` to `ceiling_db` is mapped onto 0 to 1 (an onset as it is), followed with
     /// `attack_ms` and `release_ms`, bent by `curve`, and mapped onto `from..to`. Silence
     /// is `from`. It hears what a `spectrum` source with the same `audio` and
@@ -338,7 +333,7 @@ pub enum MotionKind {
         #[serde(default = "default_to")]
         to: Finite32,
     },
-    /// Follows a MIDI controller (ADR-0168, since 0.151): `control`'s latest value on
+    /// Follows a MIDI controller (since 0.151): `control`'s latest value on
     /// `channel` from `input`, as 0 to 1, followed over `smoothing_ms`, bent by `curve`
     /// and mapped onto `from..to`. Before the controller has sent anything it reads 0
     /// (a pitch bend one half), so the item rests at `from`.
@@ -375,11 +370,11 @@ pub enum MotionKind {
         #[serde(default = "default_to")]
         to: Finite32,
     },
-    /// Follows one field of a JTunnel sender's live data (ADR-0171 decision 3, since
-    /// 0.160): `field` of the latest message for `key` from `input`, read as 0 to 1,
-    /// followed over `smoothing_ms`, bent by `curve` and mapped onto `from..to`. A number
-    /// reads through `range`, `true` 1 and `false` 0, a text its `states` entry or 0, and
-    /// an absent field 0, so the item rests at `from` until the sender says otherwise.
+    /// Follows one field of a JTunnel sender's live data (since 0.160): `field` of the latest
+    /// message for `key` from `input`, read as 0 to 1, followed over `smoothing_ms`, bent by
+    /// `curve` and mapped onto `from..to`. A number reads through `range`, `true` 1 and `false` 0,
+    /// a text its `states` entry or 0, and an absent field 0, so the item rests at `from` until the
+    /// sender says otherwise.
     Data {
         /// The sender, a JTunnel sender by name, or omitted for whichever sent the key
         /// last.
@@ -427,7 +422,7 @@ pub enum MotionKind {
         #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
         palette: BTreeMap<String, String>,
     },
-    /// Follows a channel (ADR-0183, since 0.169): the named channel's value, 0 to 1,
+    /// Follows a channel (since 0.169): the named channel's value, 0 to 1,
     /// followed over `smoothing_ms`, bent by `curve` and mapped onto `from..to`, as a
     /// `midi` modifier maps its controller. A channel the collection doesn't hold reads
     /// 0, so the item rests at `from`.
@@ -448,7 +443,7 @@ pub enum MotionKind {
         #[serde(default = "default_to")]
         to: Finite32,
     },
-    /// A one-shot decaying shake, since 0.84 (#1107):
+    /// A one-shot decaying shake, since 0.84:
     /// `amplitude · e^(−decay_per_s·t) · sin(2π·frequency_hz·t)` for `t` seconds from
     /// the start of its clock, until `duration_ms`, and 0 after. Usually on the
     /// `triggered` clock, so `item.trigger_motion` (a hotkey, say) fires it.
@@ -521,7 +516,7 @@ pub enum MotionClock {
     /// so it starts fresh each time it is shown. While it isn't shown, and in a scene
     /// or source preview, the modifier is at its start.
     Shown,
-    /// From when `item.trigger_motion` last fired it, since 0.84 (#1107). Until it is
+    /// From when `item.trigger_motion` last fired it, since 0.84. Until it is
     /// fired, and in a scene or source preview, the modifier contributes nothing.
     Triggered,
     /// A clock this version of the protocol doesn't know, from a newer server, so a
@@ -532,7 +527,7 @@ pub enum MotionClock {
     Unknown,
 }
 
-/// How a mapping meets the value it drives (ADR-0203, since 0.186): it adds to it, or
+/// How a mapping meets the value it drives (since 0.186): it adds to it, or
 /// replaces it.
 #[derive(
     Clone,
@@ -598,7 +593,7 @@ impl MappingMode {
     }
 }
 
-/// One motion modifier on an item (ADR-0099 decision 3).
+/// One motion modifier on an item.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct MotionModifier {
     /// Its ID, unique in the item's list: 1 to [`MAX_MOTION_ID_LEN`] bytes of ASCII
@@ -606,12 +601,12 @@ pub struct MotionModifier {
     pub modifier_id: String,
     /// What it changes.
     pub property: MotionProperty,
-    /// The effect setting it changes, with `property` `effect` and only then (since
-    /// 0.109, ADR-0138). Omitted otherwise.
+    /// The effect setting it changes, with `property` `effect` and only then (since 0.109). Omitted
+    /// otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effect: Option<MotionEffect>,
-    /// The source setting it changes, with `property` `source` and only then (since
-    /// 0.145, ADR-0171). Omitted otherwise.
+    /// The source setting it changes, with `property` `source` and only then (since 0.145). Omitted
+    /// otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<MotionSetting>,
     /// What it does.
@@ -623,12 +618,12 @@ pub struct MotionModifier {
     /// Whether it applies. Default `true`; omitted when `true`.
     #[serde(default = "enabled", skip_serializing_if = "is_true")]
     pub enabled: bool,
-    /// A channel whose value, 0 to 1, multiplies what it adds (ADR-0183 decision 7,
-    /// since 0.169), so one control sets how much another applies. A channel the
-    /// collection doesn't hold applies it fully. Omitted for none.
+    /// A channel whose value, 0 to 1, multiplies what it adds (since 0.169), so one control sets
+    /// how much another applies. A channel the collection doesn't hold applies it fully. Omitted
+    /// for none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub amount: Option<String>,
-    /// Whether it adds to its property or replaces it (ADR-0203, since 0.186). Default
+    /// Whether it adds to its property or replaces it (since 0.186). Default
     /// `add`, omitted. Only a `midi`, `data`, `channel` or `audio` modifier may replace.
     #[serde(default, skip_serializing_if = "MappingMode::is_add")]
     pub mode: MappingMode,
@@ -637,7 +632,7 @@ pub struct MotionModifier {
 /// The longest effect parameter name a [`MotionEffect`] takes, in bytes.
 pub const MAX_MOTION_PARAM_LEN: usize = 64;
 
-/// The effect setting an `effect` modifier drives (since 0.109, ADR-0138): a number
+/// The effect setting an `effect` modifier drives (since 0.109): a number
 /// (`float` or `int` in its kind's descriptor) or colour parameter of one of the item's
 /// own effects, as the item draws them (a keyframe's overridden effects in that
 /// keyframe). One that names no such effect, or a parameter of another type, adds
@@ -654,7 +649,7 @@ pub struct MotionEffect {
 /// The longest material name a [`MotionSetting`] takes, in bytes.
 pub const MAX_MOTION_MATERIAL_LEN: usize = 128;
 
-/// The source setting a `source` modifier drives (since 0.145, ADR-0171 decision 4): a
+/// The source setting a `source` modifier drives (since 0.145): a
 /// live number or colour setting of the item's own source kind, as this item draws its
 /// source; nothing is stored. A `light` takes `color`, `intensity`, `range_px`,
 /// `cone_deg`, `softness` and `shadow_softness`. A `model` takes `color`, `metallic`
@@ -717,7 +712,7 @@ pub fn check_motion_id(id: &str) -> Result<(), &'static str> {
     }
 }
 
-/// Checks an item's whole motion list as `item.set_motion` does (ADR-0099): at most
+/// Checks an item's whole motion list as `item.set_motion` does: at most
 /// [`MAX_MOTION_MODIFIERS`], each ID well formed and unique, and every parameter in the
 /// range its documentation gives. Returns the first problem.
 pub fn check_motion(motion: &[MotionModifier]) -> Result<(), MotionProblem> {
@@ -988,7 +983,7 @@ impl MotionKind {
 /// The longest attack or release, in milliseconds.
 const MAX_ENVELOPE_MS: u32 = 10_000;
 
-/// An `audio` modifier's first parameter out of range (ADR-0100 decision 3).
+/// An `audio` modifier's first parameter out of range.
 fn audio_problem(
     measure: MotionMeasure,
     (low_hz, high_hz): (Option<Finite32>, Option<Finite32>),
@@ -1039,7 +1034,7 @@ fn audio_problem(
     }
 }
 
-/// A `channel` modifier's first parameter out of range (ADR-0183 decision 5).
+/// A `channel` modifier's first parameter out of range.
 fn channel_problem(
     channel_id: &str,
     smoothing_ms: u32,
@@ -1072,7 +1067,7 @@ pub(crate) fn amount_problem(amount: Option<&str>) -> Option<&'static str> {
         .map(|_| "must name a channel: 1 to 64 bytes of ASCII letters, digits, `_` and `-`")
 }
 
-/// A `midi` modifier's first parameter out of range (ADR-0168).
+/// A `midi` modifier's first parameter out of range.
 fn midi_problem(
     control: MotionMidiControl,
     controller: Option<u8>,
@@ -1127,7 +1122,7 @@ fn midi_problem(
     }
 }
 
-/// A `data` modifier's first parameter out of range (ADR-0171 decision 3).
+/// A `data` modifier's first parameter out of range.
 fn data_problem(
     input: Option<&str>,
     key: &str,
@@ -1294,7 +1289,7 @@ mod tests {
         let most: Vec<_> = (0..MAX_MOTION_MODIFIERS)
             .map(|n| wiggle(&format!("m{n}"), 1.0))
             .collect();
-        assert_eq!(field_of(&most), None, "32 since 0.167 (ADR-0176)");
+        assert_eq!(field_of(&most), None, "32 since 0.167");
         let over: Vec<_> = (0..=MAX_MOTION_MODIFIERS)
             .map(|n| wiggle(&format!("m{n}"), 1.0))
             .collect();
@@ -1302,7 +1297,7 @@ mod tests {
         let full = check_motion(&over).expect_err("one too many");
         assert!(
             full.reason.contains("on a group around it"),
-            "the refusal says where the rest can go (#1189): {}",
+            "the refusal says where the rest can go: {}",
             full.reason
         );
         assert_eq!(
@@ -1322,7 +1317,7 @@ mod tests {
         );
     }
 
-    /// An `effect` modifier (ADR-0138, since 0.109) names the effect setting it drives,
+    /// An `effect` modifier (since 0.109) names the effect setting it drives,
     /// on the wire as `effect: {filter_id, param}`, and only property `effect` takes one.
     #[test]
     fn an_effect_modifier_names_its_setting_and_only_it_takes_one() {
@@ -1444,7 +1439,7 @@ mod tests {
         assert!(!MotionProperty::ALL.contains(&MotionProperty::Source));
     }
 
-    /// #1125 review N2: a value from a newer server parses as `Unknown`, so an older
+    /// A value from a newer server parses as `Unknown`, so an older
     /// client still reads `state.get`, and an edit carrying one is refused.
     #[test]
     fn a_newer_value_parses_as_unknown_and_is_refused() {
@@ -1573,7 +1568,7 @@ mod tests {
         }
     }
 
-    /// ADR-0100: an `audio` modifier parses with its defaults, hears a bus or a source,
+    /// An `audio` modifier parses with its defaults, hears a bus or a source,
     /// and each of its parameters is checked by name.
     #[test]
     fn an_audio_modifier_takes_defaults_and_checks_each_parameter() {
@@ -1674,7 +1669,7 @@ mod tests {
         }
     }
 
-    /// ADR-0168: a `midi` modifier parses with its defaults, names one control, and
+    /// A `midi` modifier parses with its defaults, names one control, and
     /// checks each parameter.
     #[test]
     fn a_midi_modifier_takes_defaults_and_checks_each_parameter() {
@@ -1754,9 +1749,9 @@ mod tests {
         }
     }
 
-    /// ADR-0171 decision 3: a `data` modifier parses with its defaults and checks each
+    /// A `data` modifier parses with its defaults and checks each
     /// parameter.
-    /// ADR-0171 decision 5: a data modifier sets a colour setting from its field, as a
+    /// A data modifier sets a colour setting from its field, as a
     /// `#rrggbb` text or through a palette, and only on an effect's or a source's
     /// setting.
     #[test]

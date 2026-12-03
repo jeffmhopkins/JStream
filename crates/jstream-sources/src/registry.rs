@@ -29,14 +29,15 @@ pub struct Registry {
 }
 
 impl Registry {
-    /// The built-in kinds (ADR-0140, docs/adr/0140-source-types-and-decoding-scope-v3.md).
-    /// `backdrop`, `browser`, `chat_message`, `color`, `fog_card`, `image`, `media`, `model_texture` (ADR-0300), `shape`, `text`, `timer`, `waveform`,
-    /// `spectrum`, `youtube_chat` and the MIDI kinds (`midi_keyboard`, `midi_piano_roll`,
-    /// `midi_pads`, `midi_particles`, `midi_beat`, `midi_cc`) produce frames (`browser` and its `youtube_chat`
-    /// preset through the injected backend, on the GPU). `display` and `window` say what
-    /// the platform captures ([`Source::capture`]), and so do `webcam`, a webcam or
-    /// capture card, and `spout`, a Spout sender on Windows (ADR-0317). `audio_input`, `desktop_audio`, `app_audio` and `network_audio` are audio-only: the
-    /// engine records them, and `create` fails with [`SourceError::AudioOnly`].
+    /// The built-in kinds. `backdrop`, `browser`, `chat_message`, `color`, `fog_card`,
+    /// `image`, `media`, `model_texture`, `shape`, `text`, `timer`, `waveform`, `spectrum`,
+    /// `youtube_chat` and the MIDI kinds (`midi_keyboard`, `midi_piano_roll`, `midi_pads`,
+    /// `midi_particles`, `midi_beat`, `midi_cc`) produce frames (`browser` and its
+    /// `youtube_chat` preset through the injected backend, on the GPU). `display` and
+    /// `window` say what the platform captures ([`Source::capture`]), and so do `webcam`, a
+    /// webcam or capture card, and `spout`, a Spout sender on Windows. `audio_input`,
+    /// `desktop_audio`, `app_audio` and `network_audio` are audio-only: the engine records
+    /// them, and `create` fails with [`SourceError::AudioOnly`].
     pub fn builtin() -> Self {
         let mut kinds: BTreeMap<String, Box<dyn SourceKind>> = BTreeMap::new();
         let mut add = |kind: Box<dyn SourceKind>| {

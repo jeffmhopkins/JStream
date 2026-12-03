@@ -1,5 +1,5 @@
-//! The recording output a collection starts with (ADR-0262): a folder output into the
-//! engine's own recordings folder, so Record works before anything is set up.
+//! The recording output a collection starts with: a folder output into the engine's own
+//! recordings folder, so Record works before anything is set up.
 
 use crate::model::{Chains, Graph, Output};
 use jstream_protocol::{BusId, OutputId, OutputKind, RecordContainer};

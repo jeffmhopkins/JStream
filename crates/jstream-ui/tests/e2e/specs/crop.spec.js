@@ -1,5 +1,5 @@
-// Crop on the canvas (CV-08, CV-11, KB-01, KB-02) and the size as a % of the source's
-// (IN-03). The seed's Backdrop is a 640 × 360 box at the centre of the 1920 × 1080
+// Crop on the canvas and the size as a % of the source's.
+// The seed's Backdrop is a 640 × 360 box at the centre of the 1920 × 1080
 // canvas. The mock engine makes no frames, so it reports no source sizes; `sourceSizes`
 // makes it report the Backdrop's colour source as 1280 × 720, which draws the box at
 // half size.

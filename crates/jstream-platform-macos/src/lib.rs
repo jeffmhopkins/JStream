@@ -1,5 +1,5 @@
 //! macOS platform backends: the implementations of the `jstream-platform` traits on macOS,
-//! as ADR-0063 lays them out, built in parts. It has the `mach_absolute_time`
+//! built in parts. It has the `mach_absolute_time`
 //! media clock (`MachClock`), the running release and its support tier (`MacosVersion`,
 //! `support_tier`), four-character codes and `OSStatus` errors, the VideoToolbox and
 //! AudioToolbox settings for an encoder configuration, the VideoToolbox H.264 and HEVC
@@ -25,12 +25,25 @@
 //! crates allowed `unsafe` (R-UNSAFE-001): every
 //! system call is wrapped here behind safe APIs.
 //!
-//! Apple's frameworks are called through the objc2 crates and Mach time through `mach2`
-//! (ADR-0063 §12), so the crate type-checks on any host for an Apple target. The backends
+//! Apple's frameworks are called through the objc2 crates and Mach time through `mach2`,
+//! so the crate type-checks on any host for an Apple target. The backends
 //! exist only on macOS. On other platforms the crate builds its platform-independent
 //! helpers, which are tested everywhere.
 //!
-//! Docs: crates/jstream-platform-macos/README.md#purpose, docs/ARCHITECTURE.md#crate-map, docs/ARCHITECTURE.md#gpu-pipeline, docs/adr/0063-macos-platform-support.md, docs/adr/0144-the-desktop-app-on-macos.md, docs/adr/0140-source-types-and-decoding-scope-v3.md, docs/adr/0014-media-clock.md
+//! # Permissions
+//!
+//! Each permission (Screen Recording, Camera, Microphone, Accessibility) is asked for once,
+//! and macOS prompts the first time. After that a missing grant is a `PlatformError::Os`
+//! naming the System Settings pane, and nothing retries on its own. The system audio
+//! recording permission is the exception: it has no API, and macOS holds a tap's start
+//! until the user answers its prompt, so a tap starts on its stream's watcher thread and
+//! opening it never waits on the prompt (`audio/stream.rs`).
+//!
+//! # Not built yet
+//!
+//! GPU frames from the VideoToolbox decoder and the media-file reader, once the engine
+//! takes them: today decoded frames are read on the CPU on every platform. There is no
+//! virtual camera on macOS (`Backends::vcam` is `None`).
 
 mod aac;
 mod annexb;

@@ -1,12 +1,11 @@
-//! The warm scenes as `studio.get` and `studio.warm_changed` report them (ADR-0288).
+//! The warm scenes as `studio.get` and `studio.warm_changed` report them.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::SceneId;
 
-/// Why the studio keeps a scene warm (ADR-0117 §7, ADR-0149, ADR-0288), in the order the
-/// warm scenes rank.
+/// Why the studio keeps a scene warm, in the order the warm scenes rank.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum WarmBy {
@@ -24,7 +23,7 @@ pub enum WarmBy {
     Recent,
 }
 
-/// A scene the studio keeps warm beside the program (ADR-0288), in the order they rank.
+/// A scene the studio keeps warm beside the program, in the order they rank.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct WarmScene {
     /// The scene.
@@ -36,7 +35,7 @@ pub struct WarmScene {
     /// snapshot thread with what it draws now, so its shaders are made. It turns false
     /// again while a change to the scene, or to what it draws, is drawn ahead.
     pub ready: bool,
-    /// Whether the GPU-byte limit (`studio.set_warm`'s `gpu_mib`, ADR-0150) leaves it
+    /// Whether the GPU-byte limit (`studio.set_warm`'s `gpu_mib`) leaves it
     /// cold: its sources rest as any cold scene's do, and it is never ready. Omitted for
     /// `false`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

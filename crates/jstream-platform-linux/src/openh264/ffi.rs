@@ -1,5 +1,4 @@
-//! Hand-written declarations for the OpenH264 encoder and decoder calls JStream makes
-//! (ADR-0140).
+//! Hand-written declarations for the OpenH264 encoder and decoder calls JStream makes.
 //!
 //! They follow `codec_api.h`, `codec_app_def.h` and `codec_def.h` at the pinned release
 //! (v2.6.0) and cover only the calls the encoder and decoder make. Several structs gained fields in that release

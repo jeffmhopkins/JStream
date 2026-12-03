@@ -3,7 +3,7 @@
 # each download's SHA-256.
 # The wasm-bindgen CLI must match Cargo.lock. The mac-install workflow checks all three.
 # One line per tool and platform: tool, version, platform (as the release names it), sum.
-# Docs: docs/runbooks/mac-testing.md#script, docs/runbooks/linux-testing.md#script
+# Docs: docs/guide/build-from-source.md#installers
 trunk         0.21.14  aarch64-apple-darwin  764e299dd50d89442a4e96a236349f57961984b701e74d3dbdb39cd1c9f5101e
 trunk         0.21.14  x86_64-apple-darwin   f1ba0e3bbe24e0ae219c6d22c33e24e2825c1608dd27c2556e323495110f1a95
 trunk         0.21.14  x86_64-unknown-linux-gnu   f2b4680cd239693a646a2795e4633c625328d7b2a044fbe749fa3a2fe9e7036b

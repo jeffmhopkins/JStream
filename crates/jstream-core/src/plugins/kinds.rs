@@ -1,4 +1,4 @@
-//! CLAP filter kinds (ADR-0035 › 6): each audio effect a scan finds becomes an
+//! CLAP filter kinds: each audio effect a scan finds becomes an
 //! audio-filter kind, `clap/<plugin id>`, whose parameters are the plugin's.
 
 use std::path::{Path, PathBuf};
