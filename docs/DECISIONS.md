@@ -24,8 +24,8 @@ here that links it.
 
 **Old decision records.** Until the beta these decisions were kept as numbered records
 (ADR-0001 to ADR-0321). Each entry below names the records it came from. The records
-themselves are kept at the tag `archive/pre-beta-docs`:
-`https://github.com/jeffmhopkins/JStream/tree/archive/pre-beta-docs/docs/adr`. Records not
+themselves are kept at the tag `archive/decision-records`:
+`https://github.com/jeffmhopkins/JStream/tree/archive/decision-records/docs/adr`. Records not
 named by any entry hold implementation detail only; the last section lists them.
 
 ## Contents

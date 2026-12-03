@@ -649,7 +649,7 @@ That branch's PR into `main` runs every check ([D-132](DECISIONS.md#D-132)).
 |---|---|---|
 | `fmt` | `cargo fmt --check` | yes |
 | `clippy` | clippy `-D warnings` on Windows and Linux; `cargo hack` feature check; on Linux, also `jstream-platform-macos` for `aarch64-apple-darwin` ([D-004](DECISIONS.md#D-004)) | yes |
-| `test` | unit, snapshot, golden (Windows WARP), scenario tests | yes |
+| `test` | unit, snapshot, golden-frame and scenario tests | yes |
 | `doc` | `cargo doc` with `-D warnings` | yes |
 | `deny` | `cargo deny check` | yes |
 | `lint-deps` | `cargo xtask lint-deps` (layering, unsafe, `links=` allowlist, workspace deps) | yes |

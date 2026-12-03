@@ -258,7 +258,7 @@ jobs:
             // Fails closed on any other file without a patch or a list of 300 files, which may
             // be truncated.
             // D-131: whether the commits after the reviewed head only merge the base branch
-            // in. Each is { inBase, parents, parentInBase, files }. A commit already in the base
+            // in. Each is { inBase, parents, parentInBase }. A commit already in the base
             // branch came in through a merge and is skipped. The PR's own commits, at least one,
             // must each be a merge with a parent that is in the base branch. Anything else is
             // no.

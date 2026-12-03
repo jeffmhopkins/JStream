@@ -443,18 +443,21 @@ mod tests {
         files.extend([
             ("docs/guide.md", guide),
             ("docs/guide.rs", "// As ADR-0007 says (#5).\n"),
+            (".github/pull_request_template.md", "See ADR-0008.\n"),
             ("README.md", "<a id=\"top\"></a>\n# Readme\n"),
         ]);
         let f = Fixture::new("strict-checks", &files);
         let all: Vec<String> = check_repo(&f.0)
             .expect("invariant: the fixture is readable")
             .into_iter()
-            .filter(|d| d.path.starts_with("docs/guide") && !d.warning)
+            .filter(|d| !d.warning)
+            .filter(|d| d.path.starts_with("docs/guide") || d.path.starts_with(".github/"))
             .map(|d| format!("{}:{}: {}", d.path, d.line, d.msg))
             .collect();
         assert_eq!(
             all,
             [
+                ".github/pull_request_template.md:1: history: `ADR-0008`: the old decision records are gone; say what holds",
                 "docs/guide.md:1: `@doc` blocks are retired: run `cargo xtask docs strip`",
                 "docs/guide.md:8: link: `#nope`: no anchor `nope` in docs/guide.md",
                 "docs/guide.md:8: link: `missing.md`: `docs/missing.md` does not exist",

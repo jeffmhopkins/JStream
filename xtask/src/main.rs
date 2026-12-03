@@ -115,7 +115,7 @@ fn main() -> ExitCode {
                 ("docs check", "check the docs (docs/process/docs.md)"),
                 (
                     "docs generate",
-                    "write the generated blocks: record status banners, the record index, the reference pages, the crate map",
+                    "write the generated blocks: the reference pages and the crate map",
                 ),
                 (
                     "docs for",

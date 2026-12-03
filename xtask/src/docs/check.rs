@@ -511,12 +511,14 @@ const SOURCE_EXTENSIONS: &[&str] = &[
 ];
 
 /// R-DOC-005 outside the docs: no source, schema snapshot, script or workflow names an old
-/// decision record (`ADR-` and digits). Only `docs/DECISIONS.md` does, and this checker's
-/// own tests.
+/// decision record (`ADR-` and digits), and neither does Markdown under `.github/`. Only
+/// `docs/DECISIONS.md` does, and this checker's own tests.
 fn check_record_numbers(repo: &Repo<'_>, out: &mut Vec<Diag>) {
     let read = |f: &&String| {
         let ext = Path::new(f.as_str()).extension()?.to_str()?;
-        (SOURCE_EXTENSIONS.contains(&ext) && !f.starts_with("xtask/src/docs/"))
+        // The docs check reads the other Markdown itself.
+        let source = SOURCE_EXTENSIONS.contains(&ext) || (ext == "md" && f.starts_with(".github/"));
+        (source && !f.starts_with("xtask/src/docs/"))
             .then(|| std::fs::read_to_string(repo.root.join(f.as_str())).ok())?
     };
     for f in repo.files {
