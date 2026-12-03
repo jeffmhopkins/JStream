@@ -87,7 +87,9 @@ Only the maintainer, or an agent the maintainer asked, releases.
      `jstream-v<version>-windows-x64.zip`, `jstream-v<version>-linux-amd64.deb`,
      `jstream-v<version>-linux-x86_64.AppImage` and `jstream-v<version>-macos-arm64.dmg`,
      each with its SHA-256 and its part of the notes. `streamdeck` packs the
-     [Stream Deck plugin](../../integrations/streamdeck/README.md).
+     [Stream Deck plugin](../../integrations/streamdeck/README.md), stamped with the
+     release's version (the mapping to Stream Deck's four numbers, hotfix `beta.N.M`
+     included, is in [its README](../../integrations/streamdeck/README.md#build)).
    - `publish`, the only job allowed to write to the repository, waits for all of them
      and creates the release with every package and checksum. If any job fails, nothing
      is published. A version with a pre-release part is marked as a pre-release.
@@ -107,9 +109,6 @@ A fix that can't wait for the next beta, including a security fix (security fixe
 the latest beta only), is a pull request straight into `main` that also bumps the version
 to `0.1.0-beta.N.M`. Once it lands, tag it as in [Cutting a release](#cut), and the
 wave owner merges `main` into the open wave ([The wave owner](branches.md#owner)).
-Until [issue 2110](https://github.com/jeffmhopkins/JStream/issues/2110) is fixed, a
-hotfix release fails at the `streamdeck` job: the Stream Deck plugin's version mapping
-cannot express `beta.N.M`, and `publish` waits for every job.
 Dependabot's security updates open against `main` for the same reason.
 
 <a id="signing"></a>

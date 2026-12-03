@@ -158,9 +158,10 @@ Each release builds the plugin too (the `streamdeck` job in
 `.github/workflows/release.yml`): it runs the unit tests, stamps the release's
 version on the manifest with `node --experimental-strip-types scripts/set-version.ts
 <version>`, which turns a pre-release into Stream Deck's fourth number (`0.1.0-alpha.14`
-is `0.1.0.14`, `beta.N` is `100 + N`, `rc.N` is `200 + N` and `0.1.0` is `0.1.0.1000`),
-then packs it as `jstream-v<version>-streamdeck.streamDeckPlugin`. The committed manifest
-keeps `0.1.0.0`, so a local build never looks newer than a release.
+is `0.1.0.1400`, `beta.N` is `10000 + 100 × N`, `rc.N` is `20000 + 100 × N` and `0.1.0`
+is `0.1.0.30000`; a hotfix `beta.N.M` adds `M`, so it sorts between `beta.N` and
+`beta.N+1`), then packs it as `jstream-v<version>-streamdeck.streamDeckPlugin`. The
+committed manifest keeps `0.1.0.0`, so a local build never looks newer than a release.
 
 `npm run watch` rebuilds and restarts the plugin in a Stream Deck app on the same computer
 (`streamdeck link io.github.jeffmhopkins.jstream.sdPlugin` once first). The images under

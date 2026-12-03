@@ -170,7 +170,7 @@ jobs:
     if: github.event_name != 'pull_request' || (!github.event.pull_request.draft && github.base_ref == 'main')
     runs-on: ubuntu-latest
     timeout-minutes: 90
-    container: fedora:43
+    container: fedora:45
     env:
       JSTREAM_ALLOW_ROOT: "1"
       JSTREAM_BUILD_DIR: /tmp/jstream-build
