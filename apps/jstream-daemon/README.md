@@ -73,8 +73,8 @@ system audio prompts work without an app bundle.
 
 - **Real-receiver end to end** (`tests/receiver/`, Linux and macOS, `#[ignore]`d): the
   daemon's own wiring with real encoders and a real GPU compositor streams to `ffmpeg
-  -listen 1`, records to MP4 and casts to a fake Cast device (mDNS, Cast v2 over TLS,
-  a player fetching the segments), and `ffprobe` checks what arrived; one test runs the
+  -listen 1`, records to MP4 and, on Linux only, casts to a fake Cast device (mDNS, Cast
+  v2 over TLS, a player fetching the segments), and `ffprobe` checks what arrived; one test runs the
   built binary with nothing faked. It needs `ffmpeg`, `ffprobe` and a GPU adapter
   (lavapipe will do), so run it with `cargo xtask e2e-stream`. The harness's rustdoc
   lists what each test checks. CI runs it as `e2e-stream` and `e2e-stream-macos`
