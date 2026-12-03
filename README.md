@@ -27,37 +27,80 @@ engine on a software GPU.</sub>
 <a id="features"></a>
 ## What it does
 
-**Composite in 2D or 3D.** Cameras, PTZ cameras, screen and window capture, media files,
-images, text, timers, audio visualisers, browser pages and 3D models, with crop, blend modes
-and filters. Give a scene a camera and its items stand in depth: orbit, fly through them,
-and focus with depth of field.
+<a id="compositing"></a>
+### Composite in 2D or 3D
 
-**Native motion graphics.** Keyframe scenes that animate between layouts, motion on items
-and cameras (continuous, one-shot or driven by audio), and transitions, all drawn by the
-engine every frame. Effects are built-in filters or WGSL shader packs you can write.
+Cameras, PTZ cameras, screen and window capture, media files, images, text, timers, audio
+visualisers, browser pages and glTF or built-in 3D models, with crop, blend modes and
+filters. Give a scene a camera and it becomes a 3D scene: cards and models stand in depth,
+lit by the scene's lights over a sky and a reflective floor, with depth of field. Move,
+push and turn items with gizmos, orbit the camera or fly through the set.
 
-**Scenes on a timeline.** A scene's timelines play timed cues, and a show is a running
-order on tracks that you step through live, pausing at bookmarks.
+![A 3D virtual set in the editor: a big screen showing another scene, two angled guest frames and three glossy spheres on pedestals, reflected in a studio floor under a starry sky, with one sphere selected and the turn gizmo showing](docs/media/readme-3d.jpg)
 
-**Stream, record, cast.** Stream over RTMP or RTMPS to YouTube (with a stream key) or any
-service that takes one, record at the same time, feed a virtual camera (Windows and Linux),
-or play on a Google Cast device. Each output takes its own video mix and audio buses.
+<a id="keyframes"></a>
+### Keyframes and sequences
 
-**Audio and control.** A bus mixer with meters, filters and CLAP plugins hosted out of
-process. Hotkeys, MIDI controllers and live data from a DAW share one binding system, a
-Stream Deck plugin drives it over the network, and projectors put any scene on another
-monitor.
-
-**Agents over MCP.** A built-in MCP server gives an agent the control a person has: it
-builds and restyles scenes, checks its work with snapshots, runs shows, and undoes its own
-edits without touching yours. Steps that can't be undone, such as going live, are marked
-so the agent asks first.
+A **keyframe** is a saved state of a scene: where every item is, how it looks, and where
+the camera stands. Switching between keyframes glides everything there, item by item and
+along a camera path, drawn by the engine every frame. A **sequence** under the scene plays
+timed cues (switch keyframes, show and hide items, start other sequences) and lanes that
+move channels over time. A key or a MIDI pad plays one, or it starts by itself when a
+scene or keyframe goes live, a channel moves, or another sequence ends.
+Items can also carry their own motion: continuous, one-shot, or driven by audio.
 
 | | |
 |---|---|
-| [![A 3D scene: image cards at different depths in front of a nebula, seen through the scene's camera with depth of field, one card selected with the turn gizmo](docs/media/readme-3d.jpg)](docs/media/readme-3d.jpg) | **3D scenes.** Items stand in depth and are seen through the scene's camera, with depth of field. Move, push and turn them on the canvas, or orbit and fly the camera. |
-| [![The Show panel: a running order of scenes on the program track, lower-third clips on an overlay track and pausing bookmarks](docs/media/readme-show.jpg)](docs/media/readme-show.jpg) | **Shows on a timeline.** Scenes on the program track, graphics on overlay tracks, and bookmarks where the show pauses until you continue. |
-| [![The Agent activity panel listing changes an agent made over MCP, beside the scene it built](docs/media/readme-agents.jpg)](docs/media/readme-agents.jpg) | **Built by an agent.** An agent built these scenes and the show over MCP. The Agent activity panel lists what it changed, and its undo never takes back yours. |
+| ![The camera gliding between three keyframes of the virtual set: wide, the screen, and low across the spheres](docs/media/readme-keyframes.gif) | ![A scene in the scene list with its keyframes and sequences under it, and the Sequence panel showing cues that switch between the keyframes](docs/media/readme-sequence.jpg) |
+
+<a id="shows"></a>
+### Run a show
+
+A show is a running order on tracks: scenes on the program track, graphics on overlay
+tracks, keyframe and sequence cues, audio beds, and bookmarks where it pauses until you
+continue, with notes for the operator. Rehearse it on preview, then step through it live.
+
+![The Show panel: a running order of scenes on the program track, lower-third clips on an overlay track and pausing bookmarks](docs/media/readme-show.jpg)
+
+<a id="jtunnel"></a>
+### Music and live data from your DAW
+
+[JTunnel](https://github.com/jeffmhopkins/Jclap/tree/main/plugins/jtunnel), a CLAP plugin
+from [JClap](https://github.com/jeffmhopkins/Jclap), sends a DAW track's audio and MIDI
+over the network, and JStream receives it with no plugin of its own. In Bitwig it also
+carries the clip grid, the transport and the selected device. JStream draws that live:
+data grids, MIDI pads, piano rolls, spectrums and particles, and any MIDI control or data
+field can drive a channel, an item or a keyframe switch.
+
+| | |
+|---|---|
+| ![A 3D starship cockpit rendered in JStream, its desk showing a Bitwig clip grid and level meters live](docs/media/readme-cockpit-desk.jpg) | ![The same cockpit at warp, its monitors showing a radar, a live camera and an audio spectrum](docs/media/readme-cockpit-warp.jpg) |
+
+<sub>An example built with JStream, not part of it: the
+[3D cockpit](https://github.com/jeffmhopkins/StreamingScenes/tree/main/cockpit-3d) in
+StreamingScenes, a glTF model whose screens and lights follow a Bitwig session.</sub>
+
+<a id="output"></a>
+### Stream, record, cast and control
+
+Stream over RTMP or RTMPS to YouTube (with a stream key) or any service that takes one,
+record at the same time, feed a virtual camera (Windows and Linux), or play on a Google
+Cast device. Each output takes its own video mix and audio buses. A bus mixer with meters,
+filters and CLAP plugins hosted out of process handles the sound. Hotkeys, MIDI
+controllers and live data share one binding system, a Stream Deck plugin drives JStream
+over the network, and projectors put any scene on another monitor. Effects are built-in
+filters or WGSL shader packs you can write.
+
+<a id="mcp"></a>
+### Agents over MCP
+
+A built-in MCP server gives an agent the control a person has: it builds and restyles
+scenes, checks its work with snapshots and frame sheets, runs shows, and undoes its own
+edits without touching yours. Steps that can't be undone, such as going live, are marked
+so the agent asks first. The scenes on this page were built by an agent, and the **Agent
+activity** panel lists what it changed.
+
+![The Agent activity panel listing changes an agent made over MCP, beside the scene it built](docs/media/readme-agents.jpg)
 
 <a id="install"></a>
 ## Get started
