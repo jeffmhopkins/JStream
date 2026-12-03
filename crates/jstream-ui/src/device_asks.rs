@@ -1,5 +1,4 @@
-//! Asking the person before a device pairs without a code
-//! ([ADR-0235](../../../docs/adr/0235-pair-a-device-by-approving-it-on-the-host.md)).
+//! Asking the person before a device pairs without a code.
 //!
 //! [`DevicePrompt`], in the shell: while a device on the network waits for an answer
 //! (`pairing.asked`), a dialog says "\<name\> wants to connect" and the address it asked
@@ -10,8 +9,6 @@
 //!
 //! The name is the device's own text, shown as data. A session with no server in front
 //! hears no ask, and shows nothing.
-//!
-//! Docs: crates/jstream-ui/README.md#design
 
 use crate::app::SessionContext;
 use crate::dialog::Modal;

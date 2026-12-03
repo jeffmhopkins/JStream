@@ -1,5 +1,5 @@
 //! `effect.toml`: the pack's name and its effects, each with a shader file, a version, any
-//! parameter renames, and its parameters in descriptor form (ADR-0025 › Effect packs).
+//! parameter renames, and its parameters in descriptor form.
 //!
 //! ```toml
 //! [pack]
@@ -21,6 +21,27 @@
 //! max = 1.0
 //! default = 0.5
 //! ```
+//!
+//! The rules a manifest is held to:
+//! - Pack and effect IDs use `a-z`, `0-9` and `-`. Parameter IDs are WGSL field names
+//!   (`a-z`, `0-9`, single `_`, starting with a letter). IDs are at most [`MAX_ID_LEN`]
+//!   characters. `clap` is not a pack ID: `clap/…` belongs to CLAP plugin kinds.
+//! - Parameter types are the ones a shader can read: `bool`, `int` (with `min` and `max`
+//!   inside `i32`), `float`, `enum` and `color`; a shader source's may also be `scene`.
+//!   Text, files and references have no uniform form. Every pack parameter is `live`,
+//!   and each default must pass the protocol's own check.
+//! - A shader or image path follows the protocol's asset-path rules: relative, `/`
+//!   separators, no empty or `..` segment, drive letter, leading `/`, backslash or `:`,
+//!   and no DOS device name as its last component (`con.wgsl` is refused). A symlink out
+//!   of the pack folder is refused. A shader path ends in `.wgsl`, or `.glsl` for a
+//!   shader source's pass or `common` file.
+//! - The manifest is read up to 64 KiB and a shader up to 256 KiB. A pack holds at most
+//!   [`MAX_EFFECTS`] effects and shader sources together, sharing one ID space, of at
+//!   most [`MAX_PARAMS`] parameters each.
+//! - `renames = { old = "new" }` comes with a version above 1, and `Effect::migrate`
+//!   moves an older version's values to the new IDs. Settings from a newer version are
+//!   not migrated, so the engine keeps them verbatim. Any other breaking change is a new
+//!   effect ID.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -52,13 +73,13 @@ pub(crate) const SOURCE_SETTINGS: [&str; 4] = ["width", "height", "audio", "audi
 /// The name a shader source reads its audio as.
 pub(crate) const AUDIO_INPUT: &str = "audio";
 
-/// The name a shader source reads the DAW data image as (ADR-0304).
+/// The name a shader source reads the DAW data image as.
 pub(crate) const DAW_INPUT: &str = "daw";
 
-/// The input a GLSL pass reads Shadertoy's keyboard through (ADR-0297).
+/// The input a GLSL pass reads Shadertoy's keyboard through.
 pub(crate) const KEYBOARD_INPUT: &str = "keyboard";
 
-/// The settings a source with `mouse = true` has (ADR-0297): where the pointer is and
+/// The settings a source with `mouse = true` has: where the pointer is and
 /// was clicked, 0 to 1 across and up from the bottom, and whether it is down.
 pub(crate) const MOUSE_SETTINGS: [&str; 5] =
     ["mouse_x", "mouse_y", "mouse_down", "click_x", "click_y"];
@@ -85,12 +106,12 @@ pub(crate) struct Manifest {
     pub pack: PackSection,
     #[serde(default, rename = "effect")]
     pub effects: Vec<EffectSection>,
-    /// Shader sources (ADR-0093).
+    /// Shader sources.
     #[serde(default, rename = "source")]
     pub sources: Vec<SourceSection>,
 }
 
-/// A shader source (ADR-0093): a program of passes that makes a picture of its own.
+/// A shader source: a program of passes that makes a picture of its own.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SourceSection {
@@ -111,21 +132,20 @@ pub(crate) struct SourceSection {
     #[serde(default)]
     pub audio: bool,
     /// Whether the source reads what a DAW or MIDI controller is doing: its `daw`
-    /// input (ADR-0304).
+    /// input.
     #[serde(default)]
     pub daw: bool,
     /// The pack's images it reads, by the name a pass reads them as.
     #[serde(default)]
     pub images: BTreeMap<String, String>,
-    /// Cube maps (ADR-0297): by name, six face images in the order +X, −X, +Y, −Y, +Z,
+    /// Cube maps: by name, six face images in the order +X, −X, +Y, −Y, +Z,
     /// −Z, read by a GLSL pass with a direction and by a WGSL pass as `<name>_cube`.
     #[serde(default)]
     pub cubes: BTreeMap<String, Vec<String>>,
-    /// Whether the source has the [`MOUSE_SETTINGS`] Shadertoy's `iMouse` reads
-    /// (ADR-0297).
+    /// Whether the source has the [`MOUSE_SETTINGS`] Shadertoy's `iMouse` reads.
     #[serde(default)]
     pub mouse: bool,
-    /// Keys a Shadertoy keyboard reads (ADR-0297): each key code (0 to 255) with its
+    /// Keys a Shadertoy keyboard reads: each key code (0 to 255) with its
     /// label, a `key_<code>` switch setting.
     #[serde(default)]
     pub keys: BTreeMap<String, String>,
@@ -278,7 +298,7 @@ pub(crate) enum ParamKind {
         #[serde(default)]
         alpha: bool,
     },
-    /// A scene a shader source reads as an image (ADR-0093). Its default is none.
+    /// A scene a shader source reads as an image. Its default is none.
     Scene,
 }
 
@@ -308,7 +328,7 @@ fn check(path: &Path, manifest: &Manifest) -> Result<(), PackError> {
     let pack = &manifest.pack;
     check_id(&pack.id, false).map_err(|m| fail("pack.id".into(), m))?;
     if pack.id == "clap" {
-        // ADR-0037 §2: `clap/<plugin id>` belongs to CLAP plugin kinds.
+        // `clap/<plugin id>` belongs to CLAP plugin kinds.
         return Err(fail(
             "pack.id".into(),
             "`clap` is reserved for CLAP plugin kinds".into(),
@@ -620,7 +640,7 @@ fn check_source<'a>(
             ));
         }
         // A Shadertoy pass's inputs are its channels, `iChannel0` to `iChannel3`; an
-        // empty name leaves one unbound (ADR-0301).
+        // empty name leaves one unbound.
         if glsl && pass.inputs.len() > crate::glsl::MAX_CHANNELS {
             return Err((
                 at("inputs"),
@@ -729,7 +749,7 @@ fn check_name(name: &str) -> Result<(), String> {
 
 /// A shader path is relative to the pack folder, with `/` separators, and stays in it.
 /// It names a `.wgsl` file, or for a shader source's pass or `common` file a `.glsl`
-/// one, Shadertoy GLSL (ADR-0301).
+/// one, Shadertoy GLSL.
 fn check_shader_path(shader: &str, source: bool) -> Result<(), String> {
     let wgsl = Path::new(shader)
         .extension()
@@ -744,7 +764,7 @@ fn check_shader_path(shader: &str, source: bool) -> Result<(), String> {
     jstream_protocol::check_asset_path(jstream_protocol::AssetRoot::Collection, shader)
 }
 
-/// Whether a shader path names a Shadertoy GLSL file (ADR-0301).
+/// Whether a shader path names a Shadertoy GLSL file.
 pub(crate) fn is_glsl(shader: &str) -> bool {
     Path::new(shader)
         .extension()

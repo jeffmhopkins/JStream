@@ -1,4 +1,4 @@
-//! Source sizes as runtime state (B12, ADR-0022 §4): `source.sizes` reports each
+//! Source sizes as runtime state (B12): `source.sizes` reports each
 //! source's current size, and `source.size_changed` announces every change, from a live
 //! source's frames, a stored frame, and a deletion.
 
@@ -185,7 +185,7 @@ fn sizes_follow_live_sources_stored_frames_and_deletes() {
 }
 
 /// A 3D model's size is its bounds at 512 px for the larger of width and height, and it
-/// reports its depth in the same pixels (ADR-0107 decision 8); a flat source has none.
+/// reports its depth in the same pixels; a flat source has none.
 #[test]
 fn a_model_reports_its_depth_beside_its_size() {
     let engine = Engine::new();
@@ -533,9 +533,9 @@ fn a_page_that_does_not_load_reports_why_until_it_loads() {
     );
 }
 
-/// Protocol 0.222 (ADR-0300 decision 2): a model lists its named materials that have a
+/// Protocol 0.222: a model lists its named materials that have a
 /// base-colour texture, with the texture's size, and leaves out the rest; since 0.224
-/// (ADR-0309) their emissive and normal maps too, after the base colour's.
+/// their emissive and normal maps too, after the base colour's.
 #[test]
 fn a_model_lists_its_named_materials_textures() {
     use jstream_media::model::{

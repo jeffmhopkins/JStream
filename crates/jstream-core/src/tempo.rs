@@ -1,11 +1,11 @@
-//! The engine's tempo as shared values (ADR-0122 §4, ADR-0147): `tempo.bpm`,
+//! The engine's tempo as shared values: `tempo.bpm`,
 //! `tempo.playing`, `tempo.beat` and `tempo.bar`, from the MIDI clock the every-input
 //! MIDI state follows. A `jstream-tempo` thread reads that state without a lock and
 //! takes the engine's only when a value changes, which is at most once a beat while a
 //! song plays.
 //!
 //! The render thread reads the same state each frame, through [`Tempo`], for the
-//! song's position the filters that follow the tempo move with (ADR-0148).
+//! song's position the filters that follow the tempo move with.
 
 use std::sync::Arc;
 
@@ -91,7 +91,7 @@ impl std::fmt::Debug for Tempo {
     }
 }
 
-/// The song as the render thread reads it for a frame (ADR-0148, ADR-0304).
+/// The song as the render thread reads it for a frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Song {
     /// Quarter notes since the start of the song.
@@ -106,9 +106,9 @@ pub(crate) struct Song {
 
 impl Tempo {
     /// The song at `at` on the media clock: its position in quarter notes since its
-    /// start (ADR-0148), the every-input clock's beat carried on to `at` while it plays,
+    /// start, the every-input clock's beat carried on to `at` while it plays,
     /// never past the reading's reach, so a clock that goes quiet holds; where it stopped
-    /// while it is stopped; 0 before any clock. Its tempo and transport too (ADR-0304).
+    /// while it is stopped; 0 before any clock. Its tempo and transport too.
     /// Reads without a lock or an allocation.
     pub(crate) fn song_at(&self, at: MediaTime) -> Song {
         let ms = at
@@ -159,7 +159,7 @@ mod tests {
         }
     }
 
-    /// ADR-0148: the render thread's beat runs on while the song plays, holds where it
+    /// The render thread's beat runs on while the song plays, holds where it
     /// stopped, holds a tick past a clock that went quiet, and is 0 before any clock.
     #[test]
     fn the_song_position_runs_while_it_plays_and_holds_otherwise() {

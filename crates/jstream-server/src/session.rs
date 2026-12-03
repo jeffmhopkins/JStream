@@ -7,11 +7,11 @@
 //! client closes, the session's event stream ends (the engine went away), the server
 //! shuts down (a message read once it is shutting down is not handled, so no request is
 //! answered after the shutdown), the paired device whose token admitted it is revoked
-//! (close code 1008, ADR-0044), or the handshake hasn't succeeded by its deadline
+//! (close code 1008), or the handshake hasn't succeeded by its deadline
 //! (`ServerConfig::handshake_timeout`, counted from when the connection was accepted;
 //! close code 1008), even if the client's `hello` is still waiting for the engine's
 //! answer, or the client stays silent too long (below); dropping the session then ends
-//! its event streams and expires the client's open live-value gestures (ADR-0032).
+//! its event streams and expires the client's open live-value gestures.
 //!
 //! **Liveness.** The task pings the client every `ServerConfig::ping_interval`, and
 //! anything it reads from the client (a message, or the pong a live client's WebSocket
@@ -39,7 +39,7 @@
 //! that is waiting ([`preview`](crate::preview)). It reads no binary messages: a client
 //! that sends one gets a `malformed` error.
 //!
-//! **Message size** (ADR-0074). A client message over [`REQUEST_LIMIT`] is refused with
+//! **Message size**. A client message over [`REQUEST_LIMIT`] is refused with
 //! `too_large`, answering its `id` when the envelope's `id` can be read, and nothing else
 //! of it is parsed: it never reaches the session and never counts against
 //! [`MAX_IN_FLIGHT`]. The connection stays open. The WebSocket layer reads messages up to
@@ -98,8 +98,8 @@ pub(crate) const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
 /// Today's events are small (about 100 bytes on the wire), so a full buffer is about
 /// 100 KB per connection. A client that reads at all keeps up with the bursts the
 /// engine makes now (one `state.changed` per batch, a few `output.state_changed` per
-/// action), and 1024 still covers about 17 seconds of a 60 Hz live drag (`live.changed`,
-/// ADR-0032) or minutes of a once-a-second `stats.tick`. Past that, re-reading the state
+/// action), and 1024 still covers about 17 seconds of a 60 Hz live drag (`live.changed`)
+/// or minutes of a once-a-second `stats.tick`. Past that, re-reading the state
 /// with `state.get` is cheaper for the client than catching up event by event.
 const EVENT_BUFFER: usize = 1024;
 
@@ -149,7 +149,7 @@ pub(crate) async fn run(
     let control: &dyn Control = &*control;
     let mut calls: FuturesUnordered<BoxFuture<'_, Answer>> = FuturesUnordered::new();
     // The `hello`s waiting for their answer, answered in the order they came. One may
-    // wait minutes while the person is asked about the client (ADR-0131), so the loop
+    // wait minutes while the person is asked about the client, so the loop
     // keeps reading, pinging and answering meanwhile; the handshake deadline still
     // closes a connection whose first handshake hasn't succeeded in time (#273).
     let mut hellos: FuturesOrdered<BoxFuture<'_, Result<Welcome, ControlError>>> =
@@ -218,7 +218,7 @@ pub(crate) async fn run(
                         continue;
                     }
                     Some(Ok(Message::Text(text))) => text,
-                    // A device camera's picture or sound (ADR-0283): handed to the engine,
+                    // A device camera's picture or sound: handed to the engine,
                     // which never answers it. Only a frame it refuses gets an error.
                     Some(Ok(Message::Binary(bytes))) => {
                         if ids.client_id.is_none() {
@@ -285,8 +285,7 @@ pub(crate) async fn run(
                         Err(ControlError::Protocol(error)) => {
                             tracing::info!(code = error.error.code(), "handshake refused");
                             // The envelope closes the connection after a refused handshake:
-                            // an unsupported version, or a client the person didn't allow
-                            // (ADR-0131).
+                            // an unsupported version, or a client the person didn't allow.
                             let refused = match error.error {
                                 ProtocolError::UnsupportedVersion { .. } => {
                                     Some("unsupported protocol version")

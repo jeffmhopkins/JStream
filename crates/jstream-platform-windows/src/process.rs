@@ -1,6 +1,6 @@
 //! The process's CPU time on Windows, for `stats.tick`'s load (protocol 0.48), each
-//! of its threads' CPU time, for `profile.get` (protocol 0.73, ADR-0103), and the
-//! Multimedia Class Scheduler Service tasks of its real-time threads (ADR-0117 §8).
+//! of its threads' CPU time, for `profile.get` (protocol 0.73), and the
+//! Multimedia Class Scheduler Service tasks of its real-time threads.
 //!
 //! # Behaviour
 //!

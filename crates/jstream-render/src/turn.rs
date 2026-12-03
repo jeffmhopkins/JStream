@@ -1,8 +1,6 @@
-//! An item's orientation as one rotation
-//! ([ADR-0166](../../../docs/adr/0166-moves-curve-through-keyframes-turn-as-one-and-may-orbit.md)
-//! decision 1).
+//! An item's orientation as one rotation.
 //!
-//! An item's three angles turn it in ADR-0022's order: `rotation_deg` about z first, then
+//! An item's three angles turn it in this order: `rotation_deg` about z first, then
 //! `turn_deg` about y, then `tilt_deg` about x, each CSS's `rotateZ`, `rotateY` and
 //! `rotateX`. As a unit quaternion that is `qx(tilt) · qy(turn) · qz(rotation)`.
 //! [`slerp_angles`] turns a pair along the shortest arc between its two orientations and
@@ -154,8 +152,8 @@ pub(crate) fn slerp_angles(from: [f32; 3], to: [f32; 3], k: f32, hint: [f32; 3])
     to_angles(q, hint)
 }
 
-/// The angles `[rotation, turn, tilt]` `k` of the way along a path through `stops`
-/// (ADR-0166 decision 2): the spherical Catmull-Rom curve through each stop's
+/// The angles `[rotation, turn, tilt]` `k` of the way along a path through `stops`:
+/// the spherical Catmull-Rom curve through each stop's
 /// orientation, at equal shares of the path, which is [`slerp_angles`] with two stops.
 /// `hint` is the per-axis answer, which picks the triple returned. `k = 0` gives the
 /// first stop and `k = 1` the last, exactly. `stops` has at least two entries.
@@ -197,8 +195,8 @@ fn slerp_same(a: Quat, b: Quat, k: f64) -> Quat {
     normalize([0, 1, 2, 3].map(|i| a[i] * wa + b[i] * wb))
 }
 
-/// A unit vector `k` of the way along the great circle from `a` to `b` (ADR-0166
-/// decision 3: an orbiting camera's direction from its target). `k` may be outside
+/// A unit vector `k` of the way along the great circle from `a` to `b` (an
+/// orbiting camera's direction from its target). `k` may be outside
 /// `[0, 1]`. Opposite directions turn about `up`, or about another axis when `up` lies
 /// along them.
 pub(crate) fn slerp_direction(a: [f64; 3], b: [f64; 3], k: f64, up: [f64; 3]) -> [f64; 3] {
@@ -241,7 +239,7 @@ pub(crate) fn slerp_direction(a: [f64; 3], b: [f64; 3], k: f64, up: [f64; 3]) ->
 mod tests {
     use super::{from_angles, slerp, slerp_angles, to_angles};
 
-    /// ADR-0022's rotation of `(x, y, z)` by `[rotation, turn, tilt]`, as the placement
+    /// The placement's rotation of `(x, y, z)` by `[rotation, turn, tilt]`, as the placement
     /// math applies it.
     fn rotate([rotation, turn, tilt]: [f32; 3], v: [f64; 3]) -> [f64; 3] {
         let rad = |d: f32| f64::from(d).to_radians();

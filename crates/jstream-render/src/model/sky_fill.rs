@@ -1,4 +1,4 @@
-//! A scene's sky backdrop drawn inside its shared pass (#1989), `sky_fill.wgsl`: one
+//! A scene's sky backdrop drawn inside its shared pass, `sky_fill.wgsl`: one
 //! pipeline a sample count and attachment set, over the opaque models' depth.
 
 use super::{DEPTH_FORMAT, LAYER_FORMAT};
@@ -62,7 +62,7 @@ impl SkyFill {
             write_mask: wgpu::ColorWrites::ALL,
         });
         // The surface buffer holds no surface where the sky shows. Its layers are in
-        // their own formats (ADR-0311).
+        // their own formats.
         let [first, second, third] = surface_formats(gpu).map(|format| {
             Some(wgpu::ColorTargetState {
                 format,

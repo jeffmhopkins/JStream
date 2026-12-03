@@ -4,8 +4,6 @@
 //! (`source.sizes` and `source.size_changed`) and the kind descriptors read so far. The
 //! app keeps it current from the session's events; panels
 //! read it reactively and change the engine only through calls, never by editing it.
-//!
-//! Docs: crates/jstream-ui/README.md#design
 
 use crate::session::Session;
 use jstream_control::ControlError;
@@ -28,9 +26,9 @@ pub struct Collection {
     pub rev: Rev,
     /// The canvas every scene is laid out on.
     pub canvas: Canvas,
-    /// The base frame rate, 30 or 60 (ADR-0119).
+    /// The base frame rate, 30 or 60.
     pub base_fps: u32,
-    /// The space every blend mode mixes in (ADR-0126).
+    /// The space every blend mode mixes in.
     pub blending: jstream_control::protocol::Blending,
     /// Every source, ordered by ID.
     pub sources: Vec<SourceInfo>,
@@ -40,7 +38,7 @@ pub struct Collection {
     pub scenes: Vec<SceneInfo>,
     /// For each keyframe scene, the items of the groups in its parent's tree, at any
     /// depth, each with the keyframe's overrides applied: what it shows of a group's
-    /// children, which it can override too (ADR-0024 §2, protocol 0.55). Keyed by the
+    /// children, which it can override too (protocol 0.55). Keyed by the
     /// keyframe; a keyframe whose parent places no group has none.
     pub keyframe_children: HashMap<SceneId, Vec<ItemInfo>>,
     /// Every output, ordered by ID.
@@ -48,26 +46,26 @@ pub struct Collection {
     /// Every audio bus, ordered by ID, the master among them: what a `bus` parameter
     /// picks from.
     pub buses: Vec<BusInfo>,
-    /// The labels sources can carry, in label order (ADR-0024 §4).
+    /// The labels sources can carry, in label order.
     pub labels: Vec<LabelInfo>,
-    /// The master stage's chains, which apply to everything leaving JStream (ADR-0080).
+    /// The master stage's chains, which apply to everything leaving JStream.
     pub master: FilterChains,
-    /// Every hotkey binding, ordered by chord (ADR-0024 §5), then by the order a chord's
-    /// actions were bound (ADR-0208).
+    /// Every hotkey binding, ordered by chord, then by the order a chord's
+    /// actions were bound.
     pub hotkeys: Vec<HotkeyBinding>,
-    /// Every controller binding (ADR-0122), ordered by trigger, then by the order a
-    /// trigger's actions were bound (ADR-0208).
+    /// Every controller binding, ordered by trigger, then by the order a
+    /// trigger's actions were bound.
     pub bindings: Vec<jstream_control::protocol::Binding>,
-    /// The scene list's folders, in folder order (ADR-0024 §3, ADR-0064).
+    /// The scene list's folders, in folder order.
     pub folders: Vec<FolderInfo>,
     /// The transition presets and which one is the default.
     pub transitions: TransitionsInfo,
-    /// The value bindings, ordered by ID (ADR-0178): which settings a controller drives.
+    /// The value bindings, ordered by ID: which settings a controller drives.
     pub value_bindings: Vec<jstream_control::protocol::ValueBinding>,
-    /// The channels, ordered by ID (ADR-0183): named live values that controls set and
+    /// The channels, ordered by ID: named live values that controls set and
     /// settings follow.
     pub channels: Vec<jstream_control::protocol::ChannelInfo>,
-    /// The shows, ordered by ID (ADR-0210): what the Show panel lists and edits.
+    /// The shows, ordered by ID: what the Show panel lists and edits.
     pub shows: Vec<jstream_control::protocol::ShowInfo>,
 }
 
@@ -188,7 +186,7 @@ impl Collection {
     }
 
     /// The chains `owner` has, or `None` if it doesn't exist. An item's effects are its
-    /// video chain (ADR-0065 §4), so they come back as a copy, as do its effects in a
+    /// video chain, so they come back as a copy, as do its effects in a
     /// keyframe scene; every other owner's are borrowed.
     pub fn chains(&self, owner: &FilterOwner) -> Option<Cow<'_, FilterChains>> {
         match owner {
@@ -208,8 +206,7 @@ impl Collection {
                     audio: Vec::new(),
                 })
             }),
-            // As the keyframe shows the item: its override, else the item's own
-            // (ADR-0088).
+            // As the keyframe shows the item: its override, else the item's own.
             FilterOwner::Keyframe { scene_id, item_id } => self
                 .is_keyframe(scene_id)
                 .then(|| self.item_in(Some(scene_id), item_id))
@@ -279,7 +276,7 @@ impl Collection {
             .and_then(|parent| self.scene(parent))
     }
 
-    /// The camera `scene_id` is seen through, when it is a 3D scene (ADR-0094): its own,
+    /// The camera `scene_id` is seen through, when it is a 3D scene: its own,
     /// or on a keyframe scene its override or else its parent's.
     pub fn camera_of(&self, scene_id: &SceneId) -> Option<jstream_control::protocol::SceneCamera> {
         let scene = self.scene(scene_id)?;
@@ -289,7 +286,7 @@ impl Collection {
     }
 
     /// Whether `scene_id` names a keyframe scene, where only its items' geometry, crop,
-    /// visibility, opacity and effects can change (ADR-0049, ADR-0088).
+    /// visibility, opacity and effects can change.
     pub fn is_keyframe(&self, scene_id: &SceneId) -> bool {
         self.scene(scene_id)
             .is_some_and(|scene| scene.variant_of.is_some())
@@ -330,8 +327,8 @@ impl Collection {
             .collect()
     }
 
-    /// The edits that stop `chord` running `action`, and nothing else it runs
-    /// (ADR-0208): a `hotkey.clear` naming each bound action that matches, where a
+    /// The edits that stop `chord` running `action`, and nothing else it runs:
+    /// a `hotkey.clear` naming each bound action that matches, where a
     /// `scene.switch` matches any switch to its scene, as [`Self::chords_for`] reads it.
     pub fn unbind_edits(&self, chord: &Chord, action: &Action) -> Vec<Edit> {
         let matches = |bound: &Action| match (action, bound) {
@@ -359,7 +356,7 @@ impl Collection {
     }
 
     /// Every action bound to `chord` that this version knows, in the order they were
-    /// bound: what a press runs (ADR-0208).
+    /// bound: what a press runs.
     pub fn hotkey_actions(&self, chord: &Chord) -> Vec<Action> {
         self.hotkeys
             .iter()
@@ -369,7 +366,7 @@ impl Collection {
     }
 
     /// Every action bound to the controller trigger `trigger` that this version knows,
-    /// in the order they were bound (ADR-0208).
+    /// in the order they were bound.
     pub fn trigger_actions(&self, trigger: &jstream_control::protocol::Trigger) -> Vec<Action> {
         self.bindings
             .iter()
@@ -378,8 +375,8 @@ impl Collection {
             .collect()
     }
 
-    /// The scenes the scene list shows, in display order: groups are left out
-    /// (ADR-0024), since they are shown under the items that place them.
+    /// The scenes the scene list shows, in display order: groups are left out,
+    /// since they are shown under the items that place them.
     pub fn listed_scenes(&self) -> impl Iterator<Item = &SceneInfo> {
         self.scenes.iter().filter(|s| s.role == SceneRole::Scene)
     }
@@ -427,8 +424,8 @@ impl Collection {
     }
 
     /// A source's own size in pixels, `(width, height)`: the one `source.sizes` last
-    /// reported in `sizes`, else for a nested scene its own `size` (ADR-0306) or the
-    /// canvas (ADR-0022). `None` while the engine knows no size for it: a source that
+    /// reported in `sizes`, else for a nested scene its own `size` or the
+    /// canvas. `None` while the engine knows no size for it: a source that
     /// hasn't drawn a frame yet, or has no picture.
     pub fn source_size(&self, sizes: &Sizes, source_id: &SourceId) -> Option<(u32, u32)> {
         sizes.get(source_id).copied().or_else(|| {
@@ -439,9 +436,8 @@ impl Collection {
         })
     }
 
-    /// The size of the picture scene `scene_id` is where it is nested (ADR-0306): its own
-    /// `size` (a keyframe scene's parent's), else the canvas, a 3D scene's too
-    /// (ADR-0316).
+    /// The size of the picture scene `scene_id` is where it is nested: its own
+    /// `size` (a keyframe scene's parent's), else the canvas, a 3D scene's too.
     pub fn scene_size(&self, scene_id: &SceneId) -> (u32, u32) {
         let scene = self.scene(scene_id);
         let decides = match scene.and_then(|s| s.variant_of.as_ref()) {
@@ -478,7 +474,7 @@ impl Collection {
 /// source the engine knows no size for is absent.
 pub type Sizes = HashMap<SourceId, (u32, u32)>;
 
-/// The depth of each source with depth (a 3D model, ADR-0107 decision 8), in the
+/// The depth of each source with depth (a 3D model), in the
 /// pixels of its size, as `source.sizes` and `source.size_changed` report it. Every
 /// other source is absent.
 pub type SourceDepths = HashMap<SourceId, u32>;
@@ -488,7 +484,7 @@ pub type SourceDepths = HashMap<SourceId, u32>;
 pub type SourceObjects = HashMap<SourceId, Vec<ModelObject>>;
 
 /// The named materials' base-colour textures of each 3D model source that has any, as
-/// `source.sizes` and `source.size_changed` list them (protocol 0.222, ADR-0300). Every
+/// `source.sizes` and `source.size_changed` list them (protocol 0.222). Every
 /// other source is absent.
 pub type SourceTextures = HashMap<SourceId, Vec<MaterialTexture>>;
 
@@ -755,7 +751,7 @@ fn group_children(
 }
 
 /// The items a keyframe scene shows: its parent's, in their order, each with the fields
-/// the keyframe overrides replaced (ADR-0049 §2). An overridden geometry in the 0.3 form
+/// the keyframe overrides replaced. An overridden geometry in the 0.3 form
 /// stays in that form, which the canvas can't draw.
 pub fn shown_items(parent: &[ItemInfo], overrides: &[ItemOverride]) -> Vec<ItemInfo> {
     parent
@@ -881,7 +877,7 @@ pub fn plan_summary(edits: &[Edit]) -> Option<String> {
             Edit::SourceSetSettings { patch, .. } => references += patch.0.len(),
             Edit::SceneSetFolder { .. } => scenes += 1,
             Edit::FolderSetParent { .. } => folders += 1,
-            // A folder's plan moves the sequences filed in it out (ADR-0222).
+            // A folder's plan moves the sequences filed in it out.
             Edit::TimelineSet { .. } => sequences += 1,
             _ => {}
         }
@@ -945,8 +941,8 @@ pub struct Studio {
     pub program: RwSignal<Option<SceneId>>,
     /// The scene on preview.
     pub preview: RwSignal<Option<SceneId>>,
-    /// The scenes kept warm beside the program, as the engine last reported them
-    /// (ADR-0288): the Scenes list marks each, and whether it is ready.
+    /// The scenes kept warm beside the program, as the engine last reported them:
+    /// the Scenes list marks each, and whether it is ready.
     pub warm: RwSignal<Vec<jstream_control::protocol::WarmScene>>,
     /// Whether studio mode is on: clicking a scene puts it on preview, and the
     /// Transitions panel shows preview and program. The engine has no such switch, so
@@ -962,7 +958,7 @@ pub struct Studio {
     /// listed them: the Sources panel lists them under the model's item.
     pub objects: RwSignal<SourceObjects>,
     /// The named materials' textures of each model source with any, as the engine last
-    /// listed them: the Sources panel lists them under the model's item (ADR-0300).
+    /// listed them: the Sources panel lists them under the model's item.
     pub textures: RwSignal<SourceTextures>,
     /// Each source that failed to start, or shows its file only in part, as the engine
     /// last reported it: Sources marks its row and the Inspector says why.
@@ -973,11 +969,11 @@ pub struct Studio {
     /// The object of a model item the pointer is over in the Sources panel, by its
     /// index in [`Self::objects`]: the canvas shows that object's box.
     pub hovered_object: RwSignal<Option<(ItemId, usize)>>,
-    /// The object of a model item picked in the Sources panel (ADR-0268), by its name:
+    /// The object of a model item picked in the Sources panel, by its name:
     /// while that item is the one selected, the Inspector edits the object's pose and
     /// the canvas's gizmo moves it. Any other selection lets it go.
     pub selected_object: RwSignal<Option<(ItemId, String)>>,
-    /// Whether the canvas is in crop mode, where every handle crops (CV-08). The canvas
+    /// Whether the canvas is in crop mode, where every handle crops. The canvas
     /// and the item menu toggle it.
     pub crop_mode: RwSignal<bool>,
     /// The source kinds `kind.list` reported, once it answered.
@@ -987,7 +983,7 @@ pub struct Studio {
     /// The last call that failed, for the problem bar.
     pub problem: RwSignal<Option<String>>,
     /// The confirmation the toast shows, numbered so a repeat of the same text restarts
-    /// its timer (spec-workspace.md 6.7).
+    /// its timer.
     pub toast: RwSignal<Option<Toast>>,
     /// Bumped when an output's stream key was set or cleared, which no event reports, so
     /// the header re-reads the outputs Go Live may start.
@@ -995,19 +991,19 @@ pub struct Studio {
     /// Bumped by each `jtunnel.senders_changed` (0.114), so the JTunnel setting re-reads
     /// the senders heard on the LAN.
     pub jtunnel_changed: RwSignal<u64>,
-    /// The camera controls each Phone camera source's device offers (ADR-0289), from
+    /// The camera controls each Phone camera source's device offers, from
     /// `camera.controls` as a dialog opens and each `camera.controls_changed` after.
     pub phone_controls:
         RwSignal<HashMap<SourceId, Vec<jstream_control::protocol::CameraControlInfo>>>,
-    /// The channel the Channels panel shows (ADR-0183), by ID.
+    /// The channel the Channels panel shows, by ID.
     pub channel: RwSignal<Option<String>>,
-    /// The sequence the Sequence panel edits (ADR-0184): a timeline, by ID.
+    /// The sequence the Sequence panel edits: a timeline, by ID.
     pub sequence: RwSignal<Option<jstream_control::protocol::TimelineId>>,
     /// Each playing timeline, as the engine last reported it or a Play or Stop just set
     /// it ([`Studio::act`]): where it was, and when (`performance.now()`, in ms), so a
     /// play head can run on between reports.
     pub playing: RwSignal<HashMap<jstream_control::protocol::TimelineId, Playing>>,
-    /// The running show as the engine last reported it (ADR-0210), and when the UI heard
+    /// The running show as the engine last reported it, and when the UI heard
     /// it (`performance.now()`, in ms), so the Show panel's play head can run on between
     /// reports. `None` while no show runs.
     pub show: RwSignal<Option<(jstream_control::protocol::RunningShow, f64)>>,
@@ -1029,7 +1025,7 @@ pub struct Studio {
     next_toast: StoredValue<u64>,
 }
 
-/// A playing timeline as the engine last reported it (ADR-0115).
+/// A playing timeline as the engine last reported it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Playing {
     /// Where it was, in ms from its start.
@@ -1053,7 +1049,7 @@ pub fn now_ms() -> f64 {
         .map_or(0.0, |p| p.now())
 }
 
-/// A confirmation in the toast (spec-workspace.md 6.7).
+/// A confirmation in the toast.
 #[derive(Clone)]
 pub struct Toast {
     /// Its number: a repeat of the same text is a new toast, with its own timer.
@@ -1273,8 +1269,8 @@ impl Studio {
         self.kinds.set(Some(kinds));
     }
 
-    /// Re-enables the quarantined effect-pack kind `kind_id` with `effect.enable`
-    /// (ADR-0087), then re-reads the kinds, since no event reports a lifted quarantine.
+    /// Re-enables the quarantined effect-pack kind `kind_id` with `effect.enable`,
+    /// then re-reads the kinds, since no event reports a lifted quarantine.
     /// A failure shows in the problem bar.
     pub fn enable_effect(&self, session: &Session, kind_id: String) {
         let studio = *self;
@@ -1397,7 +1393,7 @@ impl Studio {
                 preview_scene,
                 ..
             } => self.studio_changed(program_scene.clone(), preview_scene.clone()),
-            // The warm scenes changed, or one became ready (ADR-0288).
+            // The warm scenes changed, or one became ready.
             Event::StudioWarmChanged { warm } => {
                 self.warm_seq.update_value(|seq| *seq += 1);
                 self.warm.set(warm.clone());
@@ -1406,14 +1402,14 @@ impl Studio {
             // another client.
             // The JTunnel senders heard on the LAN changed (0.114).
             Event::JtunnelSendersChanged {} => self.jtunnel_changed.update(|n| *n += 1),
-            // A phone's camera reported its controls, or its feed ended (ADR-0289).
+            // A phone's camera reported its controls, or its feed ended.
             Event::CameraControlsChanged {
                 source_id,
                 controls,
             } => self.phone_controls.update(|known| {
                 known.insert(source_id.clone(), controls.clone());
             }),
-            // A timeline played, looped, was sought or stopped (ADR-0115): the Sequence
+            // A timeline played, looped, was sought or stopped: the Sequence
             // panel's play head follows it.
             Event::TimelineChanged {
                 timeline_id,
@@ -1437,7 +1433,7 @@ impl Studio {
                     }
                 });
             }
-            // A show started, paused, continued, jumped, looped or stopped (ADR-0210): the
+            // A show started, paused, continued, jumped, looped or stopped: the
             // play head moves to where it is now at once, and `studio.get` then reports the
             // rest (its state, the bookmark it waits at, the loop and the armed spot).
             Event::ShowChanged {
@@ -1607,7 +1603,7 @@ impl Studio {
         self.selection.set(next);
     }
 
-    /// Selects the model item `item_id` alone and its object `name` (ADR-0268).
+    /// Selects the model item `item_id` alone and its object `name`.
     pub fn select_object(&self, item_id: ItemId, name: String) {
         self.select_items([item_id.clone()]);
         self.selected_object.set(Some((item_id, name)));
@@ -1761,7 +1757,7 @@ impl Studio {
         }
     }
 
-    /// `kind_id`'s descriptor with `source_id`'s own additions (ADR-0151 decision 7): a
+    /// `kind_id`'s descriptor with `source_id`'s own additions: a
     /// `model`'s animation names. Asked each time, since they follow the source's file.
     pub async fn source_descriptor(
         &self,
@@ -2029,7 +2025,7 @@ mod tests {
         assert_eq!(names, ["hull", "canopy"]);
     }
 
-    /// Protocol 0.222 (ADR-0300): a model with one textured material lists it, and a
+    /// Protocol 0.222: a model with one textured material lists it, and a
     /// source with none is left out.
     #[test]
     fn a_model_lists_its_materials_textures() {
@@ -2095,7 +2091,7 @@ mod tests {
             Some((c.canvas.width, c.canvas.height)),
             "a nested scene is the canvas's size"
         );
-        // Unless it has a size of its own (ADR-0306).
+        // Unless it has a size of its own.
         let mut sized = c.clone();
         let nested = sized
             .source(&SourceId::new("nest"))
@@ -2116,7 +2112,7 @@ mod tests {
             sized.source_size(&sizes, &SourceId::new("nest")),
             Some((512, 256))
         );
-        // So is a 3D scene's: its camera sees the same box (ADR-0316).
+        // So is a 3D scene's: its camera sees the same box.
         for scene in &mut sized.scenes {
             if scene.scene_id == nested {
                 scene.camera = Some(

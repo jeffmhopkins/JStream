@@ -69,7 +69,7 @@ pub const TOKEN_FILE_ENV: &str = "JSTREAM_TOKEN_FILE";
 
 /// Reads the control token from `path`: the file's text without surrounding whitespace.
 /// The token is never taken from the command line, which other users can see in the
-/// process list (ADR-0006: the token lives in a user-only file).
+/// process list (the token lives in a user-only file).
 fn read_token(path: Option<String>) -> Result<String, CliError> {
     let path = path.ok_or_else(|| {
         CliError::Usage(format!(
@@ -250,8 +250,8 @@ const CAPTURE_KINDS: &[&str] = &["display", "window", "webcam"];
 /// Gives each `item.add` in `batch` that names no placement and shows a capture source a
 /// `geometry` covering the canvas with `fit`, so the whole capture is in frame.
 ///
-/// The protocol's own default for an omitted placement stays the legacy 1:1 one
-/// (ADR-0022); this is the CLI choosing a placement for the user. The canvas is the
+/// The protocol's own default for an omitted placement stays the legacy 1:1 one;
+/// this is the CLI choosing a placement for the user. The canvas is the
 /// batch's latest `canvas.set_size` before the item, and a source created earlier in the
 /// batch gives its kind; anything else comes from `state` (`state.get`), called at most
 /// once and only when an item needs it.
@@ -341,7 +341,7 @@ fn state(control: &dyn Control) -> Result<(Canvas, Vec<SourceInfo>), CliError> {
 
 /// Prints events as they arrive, flushing after each, until `count` have been printed.
 /// A stream that ends first means the engine went away: `Disconnected`.
-/// `scene warm <id> --wait` (ADR-0288): runs `scene.warm`, then returns once the scene
+/// `scene warm <id> --wait`: runs `scene.warm`, then returns once the scene
 /// is ready. The events are followed before the call, so a `studio.warm_changed` that
 /// comes before `studio.get` answers is not missed. A scene that stops being warm, or
 /// that the GPU limit leaves cold, ends the wait with [`CliError::NotWarm`]. It waits as
@@ -505,7 +505,7 @@ fn write_action(out: &mut dyn Write, action: &Action, response: &Response) -> Re
                     out,
                     "enter it on the device within {expires_in_secs} s; it works once"
                 )?;
-                // ADR-0130: a device on the network opens one of these addresses and
+                // A device on the network opens one of these addresses and
                 // trusts the certificate only if its fingerprint matches.
                 if let Some(network) = network {
                     for url in &network.urls {
@@ -542,15 +542,15 @@ fn write_response(out: &mut dyn Write, response: &Response, json: bool) -> Resul
             dropped_overrides,
         } => {
             writeln!(out, "applied: rev {rev} ({})", response.id)?;
-            // ADR-0040 §3: a delete takes the hotkeys naming its target with it, and the
-            // controller bindings (ADR-0122).
+            // A delete takes the hotkeys naming its target with it, and the
+            // controller bindings.
             for binding in removed_hotkeys {
                 writeln!(out, "removed hotkey {}", binding.chord)?;
             }
             for binding in removed_bindings {
                 writeln!(out, "removed binding {}", binding.trigger)?;
             }
-            // ADR-0040 §1: an item leaving its scene takes its keyframe overrides.
+            // An item leaving its scene takes its keyframe overrides.
             for dropped in dropped_overrides {
                 writeln!(
                     out,
@@ -663,7 +663,7 @@ fn write_query(out: &mut dyn Write, result: &QueryResult) -> Result<(), CliError
                     None => writeln!(out, "{label}: none (no scenes)")?,
                 }
             }
-            // The warm scenes, in order (ADR-0288): each with why, and whether it is ready.
+            // The warm scenes, in order: each with why, and whether it is ready.
             for scene in warm {
                 writeln!(out, "warm: {}", warm_line(scene))?;
             }

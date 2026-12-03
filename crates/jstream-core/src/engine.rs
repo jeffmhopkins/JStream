@@ -6,6 +6,457 @@
 //! order. A pipeline start or stop holds the lock only while it changes output state.
 //! Device open and thread joins happen after it is released. Subscribers are woken only
 //! after the lock is released.
+//!
+//! # Engine and sessions
+//!
+//! `Engine` is a handle around one `Arc` of shared state: the collection mutex, the condvar
+//! the live ticker waits on (`Shared::ticker`, see *Timelines*), and the queue to the
+//! snapshot thread. The drop ledger is a second mutex, outside that `Arc`. Cloning it
+//! shares the engine, so a host can give one clone to the server's connector and another to
+//! an MCP session. `Engine::connect` opens an `InProcessControl`, which holds a clone too:
+//! the engine lives as long as any handle or session does. `Engine::handles` counts them,
+//! so a host shutting down can log whether its own drop is the one that stops the engine.
+//!
+//! A session follows the protocol's envelope (see `jstream-protocol`) exactly as the
+//! WebSocket API does, minus serialization:
+//! - `hello` checks the version (`unsupported_version`; a host may hand the session to a
+//!   client built against another protocol version) and assigns a `client_id` (`client_1`,
+//!   `client_2`, …, unique per engine). A second `hello` returns the same identity with the
+//!   current `rev`, and its `client_name` replaces the first in the audit log. A refused
+//!   `hello` opens nothing.
+//! - `send_binary` takes a device's camera frames (Device cameras); before `hello` it fails
+//!   with `handshake_required`.
+//! - Every call before `hello` fails with `handshake_required`. `events` does not need the
+//!   handshake, as with the mock; `jstream-server` subscribes only after `welcome`.
+//! - Request IDs are `req_1`, `req_2`, … per session, as `WsControl` numbers them, and come
+//!   back in the `Response` and in the `state.changed` event a batch causes.
+//! - Calls run to completion inside `call`, so their futures are already complete, except
+//!   `video.snapshot`'s: it completes, and wakes its waker, when the snapshot thread has
+//!   drawn the frame (see *Snapshots*). Frame sheets and `plugin.clap_rescan` complete the
+//!   same way, from their own threads. Any executor drives the session, or a poll loop that
+//!   parks until woken, and it needs no async runtime. It never fails with `Disconnected`.
+//!   `output.start` and `output.stop` still block inside `call` while devices open and
+//!   threads join.
+//! - `pairing.start`, `pairing.answer`, `device.list` and `device.revoke` fail with
+//!   `unsupported`: they concern whom a listener admits, which only the server in front of
+//!   the session knows, and it answers them before they reach the engine. Behind a server
+//!   they never reach the engine, so the audit log doesn't record them; the server logs
+//!   them. A device's `hello` reaches the engine as `device:<name>`, so the audit log names
+//!   it.
+//! - `ui_settings.get` and `ui_settings.set` fail with `unsupported` the same way: the
+//!   server in front keeps the UI's settings, so behind a server they never reach the
+//!   engine either.
+//! - `plugin.install`, `plugin.grant`, `plugin.enable` and `plugin.uninstall` run with no
+//!   engine lock held (see *WASM plugins*). Built without the `wasm-plugins` feature, the
+//!   engine answers `plugin.install` with `unsupported` and the other three with
+//!   `not_found`, since nothing is ever installed. That is also how the mock answers, so
+//!   the differential script sends `plugin.enable`, `plugin.grant` and `plugin.uninstall`
+//!   for a plugin that isn't installed.
+//!
+//! # Calls
+//!
+//! Batches and the collection queries run under the collection lock, so those calls are
+//! serialized across sessions and their events are queued in the order the changes
+//! happened. Placeholder output actions do too: they only step the state machine.
+//! `clock.hold`, `clock.step` and `clock.release` do too: they hold or step the media
+//! clock, wake the sources' thread and run the running show's tick and then the timelines',
+//! so a cue a step passed fires before it returns; an `output.start` while the clock is
+//! held or still ahead of real time, or a hold while an output runs, is `action_failed`.
+//! `video.snapshot` reads `rev`, the published render snapshot, the live values and the
+//! media clock's time under that lock and hands them to the snapshot thread after releasing
+//! it (see *Snapshots*). A frame sheet's thread reads the same once per picture (see *Frame
+//! sheets*), and a scene sheet follows its audio modifiers under that lock before the
+//! picture is handed off. `plugin.clap_scan` and `plugin.clap_rescan` run outside it: a
+//! rescan runs plugin host processes for seconds and takes the collection lock only to add
+//! the kinds it found (see *CLAP plugins*). `jtunnel.senders` and `profile.get`'s `network`
+//! read the JTunnel receiver outside it, taking only the audio sources' wanted-set mutex to
+//! clone the receiver. `data.list` and `data.get` read the live data outside it, taking
+//! only the live data's own lock. `midi.last_controls` is answered on the same path, before
+//! the queries the graph answers: it takes the collection lock only to reach the MIDI
+//! inputs, and reads each one's latest control change under `MidiInputs`' leaf lock.
+//! `midi.last_notes` is answered the same way, reading each input's latest note-on.
+//! `camera.attach` and `camera.detach` and `camera.report_controls` are answered on the
+//! session, which holds its own camera channels: an attach reads the source under the
+//! collection lock, then attaches outside it (Device cameras). `camera.controls` takes the
+//! collection lock only to check the source exists, then reads the feed.
+//! `scene.drawn_camera` takes the collection lock only to check that the scene exists, then
+//! reads the drawers' published cameras with no lock (see *Profile* under Contents: media).
+//! `quality.probe` checks the output under the collection lock and finds its session under
+//! the pipeline gate, one after the other, then measures on a thread of its own with
+//! neither held (see *Contents: media*).
+//!
+//! A pipeline `output.start` or `output.stop` holds the collection lock only while it
+//! changes that output's state and queues events. Opening devices, waiting for the
+//! compositor and joining threads happen after the lock is released, so another session can
+//! run during that work. The two calls still cannot leave a live pipeline behind a
+//! successful stop. The start records an in-flight generation before it unlocks, and it
+//! settles `active` only while that generation is the one in flight. `output.stop` in that
+//! window cancels the generation, waits until the start has dropped any threads it opened,
+//! then settles `stopped`. The start answers `action_failed` and does not settle `active`.
+//! Once the pipeline is `active`, stop takes it, joins outside the lock and settles
+//! `stopped`. See *Outputs* and *Locking*. `output.toggle` reads whether the output runs
+//! under the state lock, then runs as the `output.start` or `output.stop` that resolves to,
+//! with its events, audit entry and errors.
+//!
+//! - **Batches** go to `jstream_graph::Graph::apply_batch`, which owns every edit rule:
+//!   `rev_conflict` for a stale `expected_rev`, checked before `empty_batch`; then the
+//!   edits in order on a working copy, the first failure aborting with `not_found`,
+//!   `already_exists` or `invalid_argument` (`edits.<n>.<field>`) and nothing applied; on
+//!   success `rev` goes up by exactly one, and the batch result lists the hotkey bindings
+//!   the batch's deletes removed (`removed_hotkeys`), the controller bindings
+//!   (`removed_bindings`) and the keyframe overrides it dropped (`dropped_overrides`). The
+//!   engine adds the per-client **idempotency keys** (R-API-004): a batch whose key this
+//!   client already used is not applied again and gets the `rev` it produced, even after
+//!   `rev` moved on (the key check comes first) and without an event. Only applied batches
+//!   are remembered, so a retry of a failed batch is applied. Keys are kept for the
+//!   engine's lifetime (protocol open question 6). Each applied batch becomes one step of
+//!   its client's undo history (see *Undo and redo*).
+//! - **History calls** (`history.undo`, `history.redo`) apply a step's edits through the
+//!   same `Graph::apply_with_running` (see *Undo and redo*).
+//! - **Queries** that read the collection, and the kind queries, go to `Graph::query`,
+//!   `output.list` and the `outputs` of `state.get` included; the graph holds the built-in
+//!   kinds the engine gave it (`kinds.rs`), and the CLAP filter kinds a scan added.
+//!   `output.status` reads the outputs' runtime state (`not_found` for an unknown one) with
+//!   a `failed` one's `reason`, `cleartext` from its kind
+//!   (`OutputKind::sends_key_in_cleartext`), and fills `key_set` from the key store after
+//!   the collection lock is released (`internal` if the store fails). `video.snapshot` is
+//!   answered here, not by the graph.
+//! - **Actions**: `output.start` and `output.stop` (see *Outputs* below), `output.set_key`
+//!   and `output.clear_key` (see *Stream keys* below), `scene.switch`,
+//!   `studio.set_preview`, `scene.warm` and `scene.cool` (see *Program scene* below),
+//!   `studio.set_warm` and `studio.set_rendering`, answered before the collection lock (a
+//!   held rendering change once the program scene is primed with it; see *Program scene*),
+//!   `audio.reset_loudness` (see *Audio routing*), which succeeds whether or not the mixer
+//!   runs, `live.set` and `live.cancel` (see *Live values* below), and `values.set` (see
+//!   Shared values), `channel.set_value`, `channel.nudge` and `channel.switch` (no `rev`
+//!   and no undo step; checked with `Action::channel_problem`, `not_found` for a channel
+//!   the collection lacks, then handed to the channel driver), `scene.zoom_camera` (no
+//!   `rev` and no undo step; it adds its steps to the family's zoom count and publishes the
+//!   live values, and is `not_found`, `invalid_argument` or `action_failed` as the mock
+//!   answers), `scene.drive_camera` and `scene.aim_camera` (no `rev` and no undo step;
+//!   they move the family's live aim from now, checked as the mock checks them),
+//!   `timeline.play`, `timeline.seek`, `timeline.stop`, `source.restart` and `source.seek`
+//!   (see Timelines), `scene.set_keyframe` (see Keyframe tracks), `source.mute` and
+//!   `bus.mute` (they apply the `source.set_audio` or `bus.set_fader` mute they stand
+//!   for, as `item.show` below does, with a `rev` and no undo step; an unchanged mute emits
+//!   nothing, and a missing target is `not_found`), and `item.show`, `item.hide` and
+//!   `item.toggle`. Those apply the `item.set_visible` they stand for (`toggle` reads the
+//!   placement's visibility first, `State::visible_in`): a `rev`, `state.changed` and an
+//!   entry in the undo-conflict log, but no undo step (`History::record_batch` with no
+//!   inverse). When the program scene's tree holds the item, the item's effect isn't an
+//!   instant one with no delay, and program's own placement of the item is the one that
+//!   changed (its `visible_in` for the program scene differs after the edit), the engine
+//!   reads what is on screen first (`snapshot::on_screen`, looking at sources quietly so
+//!   the probe reaches none) and puts a Move toward the program scene on the studio, by
+//!   item, with the default preset's duration and easing and its `unmatched` (none for a
+//!   `cut`): every other item pairs with itself and holds still, and only the changed one
+//!   appears or disappears with its effect. In a 3D scene whose camera moves on its own,
+//!   the screen's camera is moved by the family's camera motion as the scene's is, so the
+//!   Move starts from the camera on screen and doesn't jump to the camera without its
+//!   motion and glide back. A preset that lasts no time, the initial cut included, starts
+//!   no run, so the item shows or hides on the next frame even when it has its own effect.
+//!   A `cut` that stores a duration still plays that effect over it. A transition in flight
+//!   is continued from what is on screen, and one that draws a 3D scene as it is hands its
+//!   running fades on (`Running::carried`), as it does to a switch or a keyframe placed; a
+//!   press program doesn't see (another keyframe's placement) leaves it as it is. A source
+//!   the next plan reaches again restarts as on a switch (`restart_on_show`). An item of
+//!   the internal show scene's own (`scene_id` omitted) plays the same effect over program
+//!   on its own instead (`State::show_scene_shown`): its fade (`transition::ShowFade`, from
+//!   the item's `appear` or `disappear`, delay and easing and the default preset's
+//!   duration, easing and `unmatched`) goes on the studio beside program's transition,
+//!   which keeps running, so the two overlap (*Snapshots*, The show scene). The show runner
+//!   shows and hides overlays through `State::set_show_scene_item_shown`, as the engine
+//!   (logged as `engine`'s change for undo conflicts): with a `fade_ms`, a plain linear
+//!   fade of that length with no delay replaces the item's effect, and 0 cuts. `live.list`
+//!   is a query answered from the gesture table, and `values.list` from the shared values.
+//! - **`studio.get`** reads the program and preview scenes under the collection lock, and
+//!   **`privacy.get`** always reads off (see *No privacy screen* below).
+//! - **`source.sizes`** reads each source's size, and every plan and stats tick sends a
+//!   `source.size_changed` for each one that changed, under the collection lock (see
+//!   *Source sizes* in *Snapshots*). A source's `error` (its last build failed, or the
+//!   running source's `failure`: a page that didn't load, a file that stopped decoding) and
+//!   `warning` (what of its file it doesn't show) are kept beside the sizes
+//!   (`State::problems`) and a change of either is a change too.
+//! - **`capture.targets`** lists the platform capture backend's displays, then its windows,
+//!   then the video-device backend's devices, each with the formats the engine reads of it
+//!   (uncompressed RGBA, BGRA, NV12 or YUY2, and MJPEG), with no engine lock held, since
+//!   listing windows and devices calls the OS, and the camera controls it can set
+//!   (`VideoDevices::controls`), then the audio backend's input devices, then its output
+//!   devices (`AudioIo::devices`), each marked `primary` when it is the system's default of
+//!   its direction, then the capture backend's Spout senders, the active one marked
+//!   `primary`. A device whose formats or controls can't be read is listed without them.
+//!   With no backends it answers `action_failed`, and so it does when the OS refuses all
+//!   three lists; when one fails, it answers with the others and logs a warning.
+//! - **`font.list`** reads the OS's font folders (`jstream_sources::installed_fonts`) on
+//!   the first call, with no engine lock held, and keeps the list in `Shared` for the
+//!   engine's life (`tests/fonts.rs`, with a folder of its own through the test-only
+//!   `with_font_dirs`). A font whose path isn't UTF-8 is left out, since a lossy copy of
+//!   its path would name another file.
+//! - **YouTube** actions and queries (`youtube.*`) run with no engine lock held, since most
+//!   call the Live API (see *YouTube* under *Outputs*). Without `with_youtube`, YouTube's
+//!   API features are off: `youtube.status` answers `unavailable` and the others
+//!   `action_failed` saying the build has no OAuth client, and clients hide them.
+//! - **Codec downloads** (`codec.downloads`, `codec.download`, `codec.delete`,
+//!   `codec_downloads.rs`) are answered from the codec backend's `Codecs::downloads`,
+//!   `download` and `delete_download` with no engine lock held, since a download blocks for
+//!   as long as Cisco's server takes. The list says, per download, whether `Codecs::list`
+//!   has a hardware encoder for its codec. An ID the backend doesn't list, or an engine
+//!   with no backends, is `invalid_argument` on `download_id`; a failed download or delete
+//!   is `action_failed` with the platform's reason. With no backends the list is empty, as
+//!   the mock's is.
+//! - **Plugin** actions (`plugin.*`) run with no engine lock held, since a plugin loads,
+//!   and may call back into the engine, while its install or enable waits (see *WASM
+//!   plugins*).
+//! - A call, query or action this engine does not implement answers `internal`, as the mock
+//!   does: so far `overlay.*`, until overlay tracks land, and `studio.get`'s `overlays`
+//!   stays empty. The `show.*` run actions are the show runner's (Shows); the mock still
+//!   answers them `internal`. `show.set` and `show.delete` are edits, applied by the graph
+//!   like any other.
+//!
+//! The engine's answers are the mock's for the differential script: `tests.rs` runs one
+//! script of calls against both and compares results, error codes and fields, and events.
+//! That script does not call `video.snapshot`. The mock has no compositor and answers it
+//! with `internal`, so the two are not compared. Nor does it call `capture.targets` or
+//! `font.list`, which the mock answers with a made-up display and window, and made-up
+//! fonts. It does send the folder, label and metadata edits: each refusal (a scene's
+//! missing label too), the in-use deletes, the reads, undo and redo, and a filed, labelled
+//! scene's and a labelled source's delete, which the test checks applies, undone with their
+//! metadata; `history.rs` checks the engine's undo of them further. It sends the keyframe
+//! edits too: overrides written and cleared (a group's child among them), each refusal, a
+//! `live.set` on a keyframe scene, the refused parent delete, and a keyframe scene with a
+//! role deleted and undone. It leaves out an `item.remove` that drops an override, since
+//! the mock leaves the batch result's `dropped_overrides` empty. The mock stays the
+//! reference clients were developed against, and `jstream-graph` the only implementation of
+//! the edit rules here.
+//!
+//! # No privacy screen
+//!
+//! JStream has no privacy screen. The deprecated `privacy.set` is refused with
+//! `unsupported` and audited as a refusal, `privacy.get` always answers `on: false`, and
+//! the engine never emits `privacy.changed`. The calls go in 1.0. What a microphone records
+//! is decided by the collection: a webcam's paired microphone opens only while its audio is
+//! on and the source has at least one send (see *Audio sources* below), so a webcam no bus
+//! hears never records. Audio inputs open while the program stage runs, and the stage runs
+//! while an H.264 preview stream of the program is open as well as while an output runs, so
+//! a microphone the collection hears is open while the app shows the program, as in OBS. A
+//! webcam or capture card is open while the program stage runs and a mix or a warm scene
+//! shows it, or while it runs and a `webcam` source keeps the device open (`keep_open`, on
+//! by default, so the first show starts nothing; see *Preview streams*): with the default,
+//! its light is on from the moment the app shows the program of a collection that holds it,
+//! and a source with `keep_open` off leaves it off until it is shown. Holding the video
+//! open never opens its paired microphone, which follows the sends above. A phone camera's
+//! microphone is the phone's, not the host's: the phone's page opens it while the person
+//! has the camera started there, unless the source's `microphone` setting is off, and the
+//! phone's browser shows that it records.
+//!
+//! # Keyframe tracks
+//!
+//! The engine keeps the keyframe each placed scene is switched to on the graph
+//! (`Graph::place_keyframe`): no `rev`, never undone or saved, listed by `studio.get`'s
+//! `keyframes`. A batch keeps the field.
+//! - **Drawing:** planners read that graph. `refresh_shown` copies the collection only
+//!   while a gesture has live source settings (`Graph::with_values`); the copy carries the
+//!   switched keyframes because it clones the graph. A placed keyframe alone does not
+//!   rebuild a copy on each batch. The snapshot planner (`Planner::nested`) draws a placed
+//!   scene through the view `view_id(scene, keyframe)`, unless the placing scene's own
+//!   keyframe overrides an item in its tree, which keeps drawing it. Audio activity
+//!   (`reachable`) follows the same view, so a child the keyframe hides is silent:
+//!   `route_audio` and the meters read the graph the planners draw (the collection graph,
+//!   or the settings copy while one is open).
+//! - **A switch** (`set_keyframe`) checks the scene, keyframe and preset, and does nothing
+//!   when the scene already shows that keyframe. When program draws the scene
+//!   (`State::draws`) and isn't the scene itself or one of its keyframe scenes
+//!   (`State::family_of`), where it draws as itself, and the preset (the default one when
+//!   none is named) is a `move` or `fade`, it takes what is on screen (`screen_now`),
+//!   switches, and runs the transition from that screen to program as now drawn, as
+//!   `item.show` does; `preset_run` builds it. It then redraws and sends
+//!   `scene.keyframe_changed`.
+//! - **Removal:** after every batch, undo or redo, `changed` releases each switch whose
+//!   scene or keyframe scene the collection no longer holds (`reconcile_keyframes`), with
+//!   `scene.keyframe_changed` and no `keyframe_id`.
+//!
+//! # Locking
+//!
+//! `std::sync::Mutex` locks, always taken in one order: a session's identity lock (held by
+//! `hello` while it registers the client), then the start lock (held by `output.start` for
+//! the whole start, so starts run one at a time; nothing else takes it), then the engine's
+//! collection lock, then the pipeline gate, then a subscription queue's. The program
+//! stage's encoder session registry and failure fan-out are leaf locks, taken with no
+//! engine lock held; the render and mixer threads take neither. The drop ledger is its own
+//! mutex, and so is the audit sink's handle, which is only cloned under it (see *Audit
+//! log*). The audio sources' wanted set is a leaf mutex the control side takes under the
+//! collection lock; the program stage's `jstream-audio-sources` thread takes it alone, and
+//! otherwise only its own inputs mutex and, under that, the drop ledger's, never the
+//! collection lock (see *Audio sources*). The JTunnel receiver's slot in it is a leaf mutex
+//! of its own, held only to set or clone the receiver; the receiver's thread takes no
+//! engine lock, getting opens and closes over a channel (it takes only its own senders
+//! list's leaf mutex, which `jtunnel.senders` also takes alone, and reports a change to the
+//! list over a one-slot channel that it never waits on; the `jstream-jtunnel-events` thread
+//! takes the collection lock to emit `jtunnel.senders_changed`, and `start_jtunnel` and
+//! `stop_jtunnel` take it alone, after setting the slot, to emit the same, and
+//! `start_jtunnel` then again to name the senders' params); each sender's names are a leaf
+//! mutex, which `Receiver::set_names` takes under the collection lock and the receiver's
+//! thread alone; its senders' MIDI states are looked up (under `MidiInputs`' leaf lock) as
+//! it starts, with no engine lock held; `midi.last_controls` takes that leaf lock under the
+//! collection lock to read the inputs' latest control changes. Folder recordings' state
+//! (`Shared::recordings`: the engine's own recordings folder and the last recording's
+//! encoding) is a leaf lock: `output.start` takes it alone for the fallback encoding, then
+//! under the collection and gate locks to resolve an empty folder, and alone again to note
+//! the encoding once the recording is active, writing the file after releasing it.
+//! `output.status` fills `recording_file` and `recordings_folder` after the query has
+//! released the collection lock, taking the gate, then the collection lock, then the
+//! recordings lock, each alone. The live data (`Shared::data`) is a leaf lock of its own:
+//! the receiver's thread takes it alone to put a state message and set the watches on its
+//! key, `data.list` and `data.get` take it alone, outside the collection lock, a `grid`
+//! source's painter takes it under its own drawing lock to read its keys (on the paint
+//! thread, or in a plan's one catch-up paint under the collection lock, so it is always
+//! last), and a plan takes it briefly, last, to find or make the watch each `data` motion
+//! modifier names, taking nothing inside it; a frame then reads the watch's cell, one
+//! atomic. The `jstream-tempo` thread reads the MIDI state without a lock and takes the
+//! collection lock only to publish a tempo value that changed. The camera controls' changes
+//! go to the `jstream-camera-controls` thread over a channel, sent under the collection
+//! lock; that thread takes no engine lock while it sets them on the device. The CLAP scan's
+//! locks (`ClapScans`: one held for a whole scan, so scans run one at a time, and leaf
+//! locks on its hosts, reason and last scan) are taken with no engine lock held; a scan
+//! takes the collection lock under its scan lock only to add the kinds it found. A quality
+//! probe's tap lock (`ProbeTap`) is a leaf: the probe takes it with no engine lock held,
+//! and the render thread only tries it. The PTZ heads work the same way as the camera
+//! controls: actions and shots go to each `jstream-ptz` thread over a channel, sent under
+//! the collection lock, and a head's status is a leaf mutex its thread takes alone and
+//! `ptz.list`, `profile.get` and the value tick's PTZ aims (`follow_axes`, for a head's
+//! answered pose) take under the collection lock; the thread holds no engine lock while it
+//! sends or waits for a reply. A PTZ controller endpoint's thread is a client: each message
+//! it translates is a call on its session, which takes the collection lock as any call
+//! does, and it holds no lock while it waits on its socket. The engine's list of running
+//! endpoints (`Shared::ptz_controllers`) is a leaf mutex, taken alone to add them and by
+//! `profile.get` to read their counters, which are atomics. The Cast devices' state
+//! (`Shared::casting`) is leaf locks: `cast.devices` takes its scan state alone, outside
+//! the collection lock, and under it the scan function's slot to clone it; the
+//! `jstream-cast-scan` thread takes the scan state alone to store what it found, then,
+//! after releasing it, the collection lock alone to emit `cast.devices_changed`. A cast's
+//! start clones the opener under the collection lock and opens it after the locks are
+//! released, as any start's open step. The device cameras (`Shared::cameras`) come after
+//! the collection lock: their feed map's mutex, then a feed's attachment's, then a
+//! session's channel map's, each a leaf below the one before. `camera.attach` reads the
+//! source under the collection lock and attaches after releasing it, a source's deletion
+//! forgets its feed under it, and the mixer's audio sync reads each feed's sound under it.
+//! A camera frame from a session takes only the camera locks, and the `jstream-camera`
+//! decoder thread only its feed's picture lock; each releases them before it emits
+//! `camera.detached` or `camera.keyframe`, which takes the collection lock to send.
+//! `camera.report_controls` and a detach take the camera locks the same way, released
+//! before `camera.controls_changed`. After an edit, `Cameras::sync_controls` takes the feed
+//! map's mutex, then each feed's attachment's in turn, under the collection lock, and the
+//! engine emits what it returns there, as every edit's events are. The collection file's
+//! lock comes before the collection lock: a save, or a change kept in the recovery file,
+//! holds it, takes the collection lock only to serialize, and writes with it released. An
+//! effect-pack update that moved filters through their renames saves once the collection
+//! lock is released, while the packs' lock is still held, so the packs' lock comes before
+//! the file's; a save never takes the packs' lock. The warm budget's file lock
+//! (`Shared::warm_file`) comes before the collection lock: `studio.set_warm` holds it,
+//! takes the collection lock only to set the budget and republish the warm scenes, and
+//! writes `warm-scenes.json` with it released, so two sets land on disk in order; nothing
+//! takes it under another engine lock. The 3D rendering switches' file lock
+//! (`Shared::rendering_file`) is taken the same way by `studio.set_rendering`, never with
+//! the warm budget's. A held rendering change (`Shared::rendering_held`, the switches the
+//! held changes leave) is compared and queued under a lock taken before the collection lock
+//! and the queue's; a change applying never takes it, and counts itself down with an
+//! atomic, so a job the queue drops at once can apply under it. The sampler and
+//! `output.start` take it only to read or register sources, and they release it before
+//! taking the collection lock. A source must not call back into the engine while that mutex
+//! is held. An output's two encoder subscriptions each sit behind a mutex its output thread
+//! takes only to receive or read their counters, never over a send. Whoever drops and
+//! counts what is still queued there (that thread, or the stop that has stopped waiting for
+//! it) first takes the output's abandon lock, then the video and the audio subscription's;
+//! the stop latches the output's drop source, taking the drop ledger, under it. A stopping
+//! program stage detaches its mixer from the audio routing under the collection lock, which
+//! is why it is never dropped while that lock is held, as its final `stats.tick` already
+//! requires. The master's meters are atomics the mixer thread writes and the sampler reads,
+//! with no lock. The media clock's hold (`HeldClock`) is a leaf mutex, with nothing taken
+//! under it: a reader holds it only for the moment it reads (the sources' thread under its
+//! queue lock), and `clock.hold`, `clock.step` and `clock.release` take it under the
+//! collection lock. The control side's follower of the program (`Shared::hearing`) is a
+//! leaf mutex that `video.snapshot` and the preview source take under the collection lock,
+//! reading only atomics under it. The `jstream-sources` thread builds sources and paints
+//! the painted ones (*Live sources*) holding no engine lock, then takes the collection lock
+//! only to install a build or re-plan, which asks each live source for a frame it already
+//! has, apart from one catch-up paint of a painter a plan reaches after the thread skipped
+//! it (*Live sources*). Bringing `source.sizes` up to date, after a plan and on each stats
+//! tick, asks each running source for its `failure` under the collection lock too; that
+//! takes only the source's own leaf locks (a media file's playhead and player state, a
+//! page's load failure), never an engine lock. A painter's frame slot has a leaf mutex its
+//! writers take, the plan under the collection lock and that thread alone; no draw takes
+//! it, and the render thread reads the slot with no lock at all. The snapshot compositor
+//! belongs to the snapshot thread, which takes no engine lock; the queue to it is taken
+//! only after the collection lock is released, by priming too (*Snapshots*), which asks the
+//! GPU context whether it lends before it takes the collection lock to plan the scenes. A
+//! warm scene's prime (`flush_warm`) is planned under the collection lock and queued after
+//! releasing it; its answer runs on the snapshot thread once the queue's lock is let go,
+//! and takes the collection lock alone to mark the scene primed and queue what that asks
+//! for. The engine's GPU context (`SharedGpu`, `runtime/gpu.rs`) has locks of its own,
+//! never taken under the collection lock: it opens a device holding only its own, and tells
+//! the engine of a replaced context after releasing them, which then takes the collection
+//! lock to hand it to the browser engine. The preview thread takes its own state lock, and
+//! the collection lock alone and only to load the render snapshot, `rev` and the live
+//! values, never while drawing or encoding; a session's preview streams and binary channel
+//! are leaf locks, and so is the profiler's `ViewMeters` lock, which `preview.report` takes
+//! after releasing the collection lock it read the client's name under. The render snapshot
+//! is published under the collection lock (which makes the control side its one writer) and
+//! loaded by the render thread with no lock at all, as are the live values on the parameter
+//! channel. `video.snapshot` reads both under the collection lock and the snapshot thread
+//! only receives them. The `jstream-live` thread takes the collection lock only to send due
+//! `live.changed` events, release committed values, fire due timeline cues (each runs as
+//! its action's call would under that lock, Timelines), advance the running show and move
+//! its audio tracks' faders (Shows), and waits without it (on the lock's `Shared::ticker`
+//! condvar, which releases it). The `jstream-values` thread does the same: it takes the
+//! collection lock for each tick, reads the MIDI state and the live data's watches
+//! (atomics) under it, measures the audio scopes its `audio` inputs hear (each scope's ring
+//! is lock-free to read, and the heard map is the live sources' snapshot, taken with no
+//! lock), and sleeps without it; a binding it starts to follow looks up its MIDI input
+//! under `MidiInputs`' leaf lock, or takes the live data's lock briefly, last, to find or
+//! make its watch, as a plan does. A `jstream-values` tick also plays the timelines whose
+//! wait is over and those a trigger fired, moves the lanes, and runs the MIDI action
+//! bindings and data triggers that fired, each as its call would, all under the same
+//! collection lock; the note and control logs it reads are lock-free, and a data trigger
+//! takes the live data's leaf lock briefly, last, to read its key's message. A channel's
+//! level is one atomic (`ChannelCell`); the cell map's lock is a leaf, taken briefly to
+//! find or make a cell, by a plan, a binding or the channel driver. A channel action takes
+//! the collection lock, then the channel driver's state under it. The WASM plugins'
+//! registry lock and the host's lock are taken with no other engine lock held, and released
+//! before a plugin loads, before an event is emitted and before a subscription closes;
+//! under the registry lock, an entry's grant lock is a leaf, which a plugin's session also
+//! takes alone. The plugin file's lock comes before the registry lock: a save holds it
+//! while it reads the plugins and writes `plugins.json`, and nothing takes it under the
+//! registry lock. The collection file's mutex comes before every other engine lock: a save
+//! or a change taken in holds it while it takes the collection lock to serialize, and
+//! `collection.open`, `collection.new`, `collection.revert` and `collection.save_as` hold
+//! it for the whole call, the stops of the outputs an open stops included, which take only
+//! the locks `output.stop` takes; the recent list's mutex is taken alone or after it, and
+//! the stream-key scope's mutex is a leaf, set under the collection lock when the file
+//! changes and read alone. A plugin's thread holds no engine lock while the plugin runs, so
+//! the plugin's calls take the collection lock as any session's do. The live sources'
+//! `SourceMeters` (a source's paints, looks and builds, and the plans) are two leaf mutexes
+//! the planner takes under the collection lock and `jstream-sources` and the profiler take
+//! alone; the `Profiler`'s history, thread-reader, stream and mixer locks are never taken
+//! with the collection lock (the mixer thread takes none: its meter is atomics) (*Profile*
+//! in Purpose). A stream's poll takes only its queue's lock. No lock is held across an
+//! `await`, and a snapshot's reply slot is not held across a wake. `output.start` drops the
+//! collection lock before `Compositor::open`. The pipeline gate is not held across device
+//! open, that wait, or a join. `output.stop` waits for an in-flight start on the gate's
+//! condition variable without holding the collection lock. The publish watcher keeps weak
+//! pointers between messages; it takes the collection lock only to settle `reconnecting`,
+//! `active` or `failed`, and joins a failed pipeline outside it. A later start waits on
+//! that same condition variable, still without the collection lock, until the join
+//! finishes. The render, mixer, encode and output threads do not take the collection lock;
+//! session counters the host reads sit on their own mutex. A poisoned lock is recovered
+//! rather than propagated: `Graph::apply` changes a working copy and replaces the state
+//! only on success, and the engine's other changes are single inserts or assignments, so
+//! the data stays consistent. Nothing is logged while a lock is held. The YouTube side has
+//! two more mutexes, the sign-in state and then the `LiveClient`, taken in that order,
+//! after the start lock and never under the collection lock; the client's is held across
+//! its blocking Live API calls, so a start waiting on it holds only the start lock. The
+//! running outputs' polls and then their audience readings have a mutex each, taken in that
+//! order, and the quota estimate's is a leaf, taken under the client's to charge a call and
+//! never while taking another.
 
 mod show_audio;
 mod shows;
@@ -108,7 +559,7 @@ pub struct Engine {
 struct Shared {
     state: Mutex<State>,
     snapshots: SnapshotWorker,
-    /// The engine's one GPU context (ADR-0117 §5), lent to the program stage, the preview
+    /// The engine's one GPU context, lent to the program stage, the preview
     /// hub, the snapshot thread and the browser engine. Its locks are its own, never
     /// taken under the collection lock.
     gpu: Arc<SharedGpu>,
@@ -118,12 +569,12 @@ struct Shared {
     /// them while no render thread does ([`Shared::hear_program`]).
     hearing: Mutex<SceneHearing>,
     /// Whether the `jstream-tempo` thread has started: once per engine, however often
-    /// JTunnel starts again (ADR-0147 §1).
+    /// JTunnel starts again.
     tempo: AtomicBool,
     /// Wakes the live ticker early, on the collection lock, when a call moves its next
     /// due time earlier than the one it is waiting for ([`State::start_ticker`]).
     ticker: Condvar,
-    /// Every JTunnel sender's live data (ADR-0171 decision 2), which the receiver puts
+    /// Every JTunnel sender's live data, which the receiver puts
     /// state messages in and `data.list` and `data.get` read. Its lock is its own, a
     /// leaf: never taken under the collection lock by its writer, the receive thread.
     data: jstream_sources::LiveData,
@@ -133,20 +584,20 @@ struct Shared {
     /// Where each executed batch, undo, redo and action is recorded, if the host gave a sink.
     audit: Audit,
     /// The open project, if the host named a file: where `collection.save` writes, and
-    /// its unsaved changes (ADR-0299). Taken before the collection lock, never while
+    /// its unsaved changes. Taken before the collection lock, never while
     /// holding it, so the disk write happens outside it.
     collection_file: Mutex<Option<CollectionFile>>,
     /// The folder the open project's unsaved changes are kept in, once the host names
-    /// it (ADR-0299). A leaf lock, read when a project opens.
+    /// it. A leaf lock, read when a project opens.
     recovery_folder: Mutex<Option<PathBuf>>,
-    /// The projects opened most recently, once the host names their file (ADR-0121 §6).
+    /// The projects opened most recently, once the host names their file.
     /// Taken after the collection file's lock, never with the collection lock.
     recent: Mutex<Option<crate::projects::Recent>>,
-    /// The warm budget's file (ADR-0117 §7), once the host names it. Taken before the
+    /// The warm budget's file, once the host names it. Taken before the
     /// collection lock: `studio.set_warm` holds it while it sets the budget and then
     /// writes the file with the collection lock released, so writes land in order.
     warm_file: Mutex<Option<PathBuf>>,
-    /// The 3D rendering switches' file (ADR-0170 decision 1), once the host names it.
+    /// The 3D rendering switches' file, once the host names it.
     /// Taken before the collection lock, as the warm budget's file is.
     rendering_file: Mutex<Option<PathBuf>>,
     /// The switches the `studio.set_rendering` changes held for a prime and not yet
@@ -156,10 +607,10 @@ struct Shared {
     /// applying.
     rendering_held: Mutex<jstream_protocol::RenderFeatures>,
     rendering_held_count: AtomicUsize,
-    /// Folder recordings (ADR-0262): the engine's own recordings folder and the last
+    /// Folder recordings: the engine's own recordings folder and the last
     /// recording's encoding, with its file. A leaf lock, taken alone or last.
     recordings: Mutex<crate::recordings::Recordings>,
-    /// The open collection file's stream-key scope (ADR-0121 §5), derived from its path,
+    /// The open collection file's stream-key scope, derived from its path,
     /// or `None` without a file. Set whenever the file changes; a leaf lock, taken alone
     /// or last.
     key_scope: Mutex<Option<String>>,
@@ -172,7 +623,7 @@ struct Shared {
     youtube: Mutex<Option<Arc<Youtube>>>,
     /// The preview thread, which draws and encodes every session's preview streams.
     previews: PreviewHub,
-    /// What feeds each `remote_camera` source (ADR-0283). Its lock is its own, a leaf:
+    /// What feeds each `remote_camera` source. Its lock is its own, a leaf:
     /// sessions ingest into it without the collection lock.
     cameras: Arc<crate::cameras::Cameras>,
     /// When the engine started, the process CPU time and the idle heartbeat, for
@@ -182,16 +633,16 @@ struct Shared {
     /// 0.57). Its lock is its own: the stats thread takes it before the collection
     /// lock, never with it.
     output_meters: Arc<Mutex<OutputMeters>>,
-    /// Where the engine's time goes, for `profile.get` (ADR-0103). Its locks are its
+    /// Where the engine's time goes, for `profile.get`. Its locks are its
     /// own; only its source meters and plan totals are taken under the collection lock.
     profile: Profiler,
-    /// The Cast devices the latest scan found, and how to scan and open a cast
-    /// (ADR-0282). Its locks are its own.
+    /// The Cast devices the latest scan found, and how to scan and open a cast.
+    /// Its locks are its own.
     casting: Arc<crate::cast::Casting>,
-    /// What raises the render and mixer threads as each stage starts (ADR-0117 §8), once
+    /// What raises the render and mixer threads as each stage starts, once
     /// the host sets it. Its lock is its own, taken only as a stage launches.
     priority: Mutex<Option<Arc<dyn ThreadPriority>>>,
-    /// The WASM automation plugins installed this run (ADR-0069). On its own lock,
+    /// The WASM automation plugins installed this run. On its own lock,
     /// never taken with the collection lock held, nor while a plugin runs.
     #[cfg(feature = "wasm-plugins")]
     automation: crate::plugins::automation::Registry,
@@ -202,11 +653,11 @@ struct Shared {
     /// `plugin.clap_rescan` (0.106). Its locks are its own, never taken with the
     /// collection lock held: a scan runs plugin host processes.
     clap: crate::plugins::scan::ClapScans,
-    /// The installed fonts `font.list` reports (ADR-0092), read from the OS's font
+    /// The installed fonts `font.list` reports, read from the OS's font
     /// folders on the first `font.list` and kept for the engine's life. Never read under
     /// the collection lock: reading them reads every font file.
     fonts: OnceLock<Vec<FontInfo>>,
-    /// The PTZ controller endpoints running (ADR-0153 §2), held weakly so they leave
+    /// The PTZ controller endpoints running, held weakly so they leave
     /// `profile.get`'s `ptz_controllers` when their handle drops. Its lock is its own.
     ptz_controllers: Mutex<Vec<std::sync::Weak<crate::ptz::controller::EndpointStats>>>,
     /// The folders `font.list` reads instead of the OS's, for tests.
@@ -362,7 +813,7 @@ impl Engine {
     /// items above. Its items are ordinary items: what they show, where, and whether
     /// they are shown is edited as any scene's. Clients never see it in the scene lists,
     /// and nothing may show it: no `scene` source, settings reference, video mix,
-    /// program or preview. The marker is saved in the collection file (ADR-0210), so
+    /// program or preview. The marker is saved in the collection file, so
     /// this writes the file at once, though it is not a revision; it emits no event of
     /// its own, but if program or preview was on it, they move to the first other scene
     /// and `studio.changed` says so.
@@ -418,7 +869,7 @@ impl Engine {
         self
     }
 
-    /// Keeps the projects opened most recently in the file at `path` (ADR-0121 §6):
+    /// Keeps the projects opened most recently in the file at `path`:
     /// `collection.info` lists them, and every `collection.open`, `collection.new` and
     /// `collection.save_as` puts its file first. The open collection file goes first now.
     /// A file that can't be read is logged and replaced on the next change.
@@ -429,7 +880,7 @@ impl Engine {
         self
     }
 
-    /// Keeps the warm budget (`studio.set_warm`, ADR-0117 §7) in the file at `path`:
+    /// Keeps the warm budget (`studio.set_warm`) in the file at `path`:
     /// the budget it holds applies now, and every change is saved there. A file that
     /// can't be read is logged and replaced on the next change.
     #[must_use]
@@ -446,7 +897,7 @@ impl Engine {
         self
     }
 
-    /// Keeps the 3D rendering switches (`studio.set_rendering`, ADR-0170 decision 1) in
+    /// Keeps the 3D rendering switches (`studio.set_rendering`) in
     /// the file at `path`: the switches it holds apply now, and every change is saved
     /// there. A file that can't be read is logged and replaced on the next change.
     #[must_use]
@@ -463,7 +914,7 @@ impl Engine {
     }
 
     /// Records folder recording outputs with an empty folder into `folder`, the
-    /// engine's own recordings folder (ADR-0262): `JStream` in the person's Videos
+    /// engine's own recordings folder: `JStream` in the person's Videos
     /// folder. Without one, such an output's start fails.
     #[must_use]
     pub fn with_recordings_folder(self, folder: impl Into<PathBuf>) -> Self {
@@ -471,7 +922,7 @@ impl Engine {
         self
     }
 
-    /// Keeps the last recording's encoding in the file at `path` (ADR-0262): a recording
+    /// Keeps the last recording's encoding in the file at `path`: a recording
     /// output with no encoder profile of its own records with it, and every recording
     /// that starts with another saves it there. A file that can't be read is logged and
     /// replaced by the next recording.
@@ -488,7 +939,7 @@ impl Engine {
         self
     }
 
-    /// `studio.set_rendering` (0.147, ADR-0170 decision 1), or `None` for any other
+    /// `studio.set_rendering` (0.147), or `None` for any other
     /// call: applied at once, as it is without a GPU context to share. With one, the
     /// call holds the change until the program scene is primed with it
     /// ([`Self::held_rendering`]).
@@ -601,7 +1052,7 @@ impl Engine {
         }
     }
 
-    /// `studio.set_warm` (0.115, ADR-0117 §7; `gpu_mib` since 0.117, ADR-0150), or
+    /// `studio.set_warm` (0.115; `gpu_mib` since 0.117), or
     /// `None` for any other call.
     fn warm_call(&self, call: &Call) -> Option<Result<CallResult, ProtocolError>> {
         let Call::Action {
@@ -647,7 +1098,7 @@ impl Engine {
     }
 
     /// The name the key store holds `output_id`'s stream key under in the open
-    /// collection (ADR-0121 §5): `<scope>/<output_id>`, where the scope is derived from
+    /// collection: `<scope>/<output_id>`, where the scope is derived from
     /// the collection file's path, or the bare output ID when the host named no file. A
     /// host's publish opener reads the key under it.
     pub fn stream_key_name(&self, output_id: &OutputId) -> String {
@@ -656,7 +1107,7 @@ impl Engine {
 
     /// Moves the startup collection's stream keys from their bare output IDs, where they
     /// were stored before projects, to its scope once the engine has both a collection
-    /// file and a key store (ADR-0121 §5). Each bare key is copied to its scoped name,
+    /// file and a key store. Each bare key is copied to its scoped name,
     /// unless one is there already, and then removed. A store failure leaves that key
     /// where it was and is logged; the next start tries again.
     fn scope_startup_keys(&self) {
@@ -704,7 +1155,7 @@ impl Engine {
         }
     }
 
-    /// Scans the CLAP search directories with `hosts` (ADR-0035) and adds each audio
+    /// Scans the CLAP search directories with `hosts` and adds each audio
     /// effect found to `kind.list` and `kind.describe` as an audio-filter kind,
     /// `clap/<plugin id>`, with the plugin's parameters as its settings. A kind an
     /// earlier scan found stays. Each plugin file is scanned in its own host process, so
@@ -821,7 +1272,7 @@ impl Engine {
         waiting
     }
 
-    /// Loads the WGSL effect packs in `root`, a folder of pack folders (ADR-0035), and
+    /// Loads the WGSL effect packs in `root`, a folder of pack folders, and
     /// keeps them in step with it while the engine lives. Each effect becomes a
     /// `video_filter` kind, `<pack>/<effect>`, in `kind.list` and `kind.describe`, and a
     /// chain draws its filters like a built-in kind's. The packs are loaded before this
@@ -890,7 +1341,7 @@ impl Engine {
         Ok(CallResult::action())
     }
 
-    /// `pack.write`, `pack.delete`, `pack.list` and `pack.read` (ADR-0097), or `None`
+    /// `pack.write`, `pack.delete`, `pack.list` and `pack.read`, or `None`
     /// for any other call. Run under the packs' lock, as `effect.enable` is, so the
     /// watcher is held while a write stages, swaps and loads, and its update is
     /// installed before the lock is let go.
@@ -1008,9 +1459,9 @@ impl Engine {
         }
     }
 
-    /// Gives the engine YouTube (ADR-0058): a Google OAuth client, the HTTPS transport
+    /// Gives the engine YouTube: a Google OAuth client, the HTTPS transport
     /// and the store for the account's refresh token. The host passes
-    /// [`YoutubeSetup::built_in`] when the build has a built-in client (ADR-0058), or a
+    /// [`YoutubeSetup::built_in`] when the build has a built-in client, or a
     /// developer's override built with [`YoutubeSetup::new`]. The YouTube actions
     /// and queries then work, and an output with a `youtube` target can start. Without
     /// it, YouTube's API features are off: `youtube.status` reports `unavailable`, the
@@ -1039,7 +1490,7 @@ impl Engine {
 
     /// Records every batch, undo, redo and action this engine executes in `sink`, after
     /// the call and with no engine lock held (see [`AuditSink`]). Without a sink nothing
-    /// is written to it; the in-memory activity log (`activity.list`, ADR-0083) keeps
+    /// is written to it; the in-memory activity log (`activity.list`) keeps
     /// the last entries either way. Every clone of the engine shares it.
     #[must_use]
     pub fn with_audit(self, sink: Arc<dyn AuditSink>) -> Self {
@@ -1050,7 +1501,7 @@ impl Engine {
     /// Saves the installed WASM plugins and their grants in `plugins.json` in the folder
     /// `dir` from now on, after every install, grant, enable and disable, and loads the
     /// ones saved there now: each that was enabled is loaded again, as `plugin.enable`
-    /// loads it (ADR-0076). The folder and file are created if missing. A file that can't
+    /// loads it. The folder and file are created if missing. A file that can't
     /// be read, or that a newer version wrote, is logged at `error` and left as it is, and
     /// then no plugin is loaded or saved this run. Built without the `wasm-plugins`
     /// feature, the engine runs no plugins and this does nothing.
@@ -1069,7 +1520,7 @@ impl Engine {
         }
     }
 
-    /// Keeps the open project's unsaved changes in `folder` (ADR-0299): every change
+    /// Keeps the open project's unsaved changes in `folder`: every change
     /// that leaves the collection different from the project file writes it to a file
     /// there named by the project's path, removed again once the project is saved or the
     /// changes are dropped. A project that opens with such a file restores it, unsaved
@@ -1083,7 +1534,7 @@ impl Engine {
     }
 
     /// Opens the project in the file at `path`: loads the collection from it, and
-    /// writes it there only on `collection.save` (ADR-0299). Configure this before
+    /// writes it there only on `collection.save`. Configure this before
     /// [`connect`](Self::connect): it replaces the collection and its `rev` with the
     /// file's, or with the project's unsaved changes when the recovery folder
     /// ([`with_recovery_folder`](Self::with_recovery_folder)) keeps some.
@@ -1094,9 +1545,9 @@ impl Engine {
     /// prototype's four sample labels if it has none
     /// ([`Graph::with_sample_labels`](jstream_graph::Graph::with_sample_labels)), the
     /// default recording output and the default microphone and desktop audio sources
-    /// ([`Graph::with_default_audio`](jstream_graph::Graph::with_default_audio),
-    /// ADR-0276) when it has none of their kinds, still at its `rev`, so a path that can't be written fails here rather than at the first
-    /// change.
+    /// ([`Graph::with_default_audio`](jstream_graph::Graph::with_default_audio)) when it
+    /// has none of their kinds, still at its `rev`, so a path that can't be written fails
+    /// here rather than at the first change.
     ///
     /// Every applied batch, undo and redo then marks the project unsaved, or saved again
     /// when it brings back the file's collection, and writes the recovery file before
@@ -1128,7 +1579,7 @@ impl Engine {
             state.source_copies.clear();
             state.outputs.sync(state.graph.state());
             // Program is not saved: the loaded collection's first scene goes on it, with
-            // no event, as no client is connected yet (ADR-0030).
+            // no event, as no client is connected yet.
             state.studio = state.studio.fresh();
             state.studio.reconcile(state.graph.state());
             // `collection` asset references are relative to the file's folder.
@@ -1157,7 +1608,7 @@ impl Engine {
         Ok(self)
     }
 
-    /// Takes in a change to the collection (ADR-0299): marks the open project unsaved,
+    /// Takes in a change to the collection: marks the open project unsaved,
     /// or saved again when the collection matches its file, and writes the recovery
     /// file, if the host named a project and `rev` moved since the last look. Takes the
     /// file's lock, then the collection lock only to serialize, and writes with only the
@@ -1167,7 +1618,7 @@ impl Engine {
         self.shared.autosave();
     }
 
-    /// Whether the open project has changes its file doesn't hold (ADR-0299): `false`
+    /// Whether the open project has changes its file doesn't hold: `false`
     /// without a project file. The desktop app asks before it quits with any.
     pub fn collection_unsaved(&self) -> bool {
         lock(&self.shared.collection_file)
@@ -1184,7 +1635,7 @@ impl Engine {
     }
 
     /// Removes the open project's recovery file, so the next start doesn't restore its
-    /// unsaved changes: for a quit the person chose not to save (ADR-0299). The changes
+    /// unsaved changes: for a quit the person chose not to save. The changes
     /// stay in the collection while the engine runs, and a later change writes the file
     /// again.
     pub fn discard_unsaved(&self) {
@@ -1193,8 +1644,8 @@ impl Engine {
         }
     }
 
-    /// `collection.open`, `collection.new`, `collection.save_as` and `collection.info`
-    /// (ADR-0121), or `None` for any other call. They run with the collection file's lock
+    /// `collection.open`, `collection.new`, `collection.save_as` and `collection.info`,
+    /// or `None` for any other call. They run with the collection file's lock
     /// held for the whole call, so no save lands between the switch's steps.
     fn collection_call(
         &self,
@@ -1282,8 +1733,8 @@ impl Engine {
         })
     }
 
-    /// `collection.open`, `collection.new` (ADR-0121 §3) and `collection.revert`
-    /// (ADR-0299, `path` `None`: the open file again): loads the new collection, and
+    /// `collection.open`, `collection.new` and `collection.revert`
+    /// (`path` `None`: the open file again): loads the new collection, and
     /// writes the file of a new one, before anything stops, so a file that can't be
     /// read, loaded or written leaves the open project as it was. So does an open
     /// project with unsaved changes, unless `discard` drops them. Then every output that
@@ -1431,7 +1882,7 @@ impl Engine {
         }
     }
 
-    /// `collection.save_as` (ADR-0121 §4). It only ever makes a new file.
+    /// `collection.save_as`. It only ever makes a new file.
     fn collection_save_as(
         &self,
         client_id: &ClientId,
@@ -1511,7 +1962,7 @@ impl Engine {
     }
 
     /// Moves the open collection file to `to`, for a host whose default project moves to
-    /// another folder (ADR-0163 §2). It is a `collection.save_as` to `to`, made by the
+    /// another folder. It is a `collection.save_as` to `to`, made by the
     /// engine itself: nothing at `to` is replaced, `collection` asset references keep
     /// naming the same files, and each output's stream key is copied to the new path's
     /// scope. Then the old path's keys are removed and the old file is renamed to
@@ -1569,7 +2020,7 @@ impl Engine {
     }
 
     /// Copies each output's stream key from the open collection's scope to `scope`, for
-    /// a save as (ADR-0121 §5), and returns the names it wrote. Without a key store
+    /// a save as, and returns the names it wrote. Without a key store
     /// there is nothing to copy. A failure removes the copies made so far.
     fn copy_keys(&self, scope: &str) -> Result<Vec<String>, ProtocolError> {
         let Some(store) = self.key_store() else {
@@ -1678,7 +2129,7 @@ impl Engine {
             .map(|pending| pending.kind.clone())
     }
 
-    /// Drives the PTZ cameras `setup` lists (ADR-0146, ADR-0123 §4): a socket and a
+    /// Drives the PTZ cameras `setup` lists: a socket and a
     /// thread for each, which the `ptz.*` actions, `ptz.list` and the scenes' shots use.
     /// Replaces the cameras of an earlier call, whose threads stop; an empty setup stops
     /// them all. Without a call the engine drives no camera and opens no socket.
@@ -1692,7 +2143,7 @@ impl Engine {
         Ok(())
     }
 
-    /// Opens the PTZ controller endpoints `setup` lists (ADR-0152, ADR-0123 §5): a
+    /// Opens the PTZ controller endpoints `setup` lists: a
     /// socket, a thread and a session for each, which turn a controller's VISCA into
     /// `scene.drive_camera` and `scene.aim_camera` for its target's camera. They run
     /// until the returned handle is dropped, which closes them and stops their drives.
@@ -1749,7 +2200,7 @@ impl Engine {
             let state = &mut *state;
             state.live.set_clock(Arc::clone(&backends.clock));
             // MIDI is stamped on the media clock, and the sources draw against it.
-            // The engine's own clock, which a client may hold (ADR-0172), over the
+            // The engine's own clock, which a client may hold, over the
             // platform's.
             let clock = Arc::clone(state.live.clock()) as Arc<dyn jstream_platform::MediaClock>;
             if let Some(midi) = state.live.midi() {
@@ -1761,7 +2212,7 @@ impl Engine {
             state.forget = ForgetSources::spawn(Arc::clone(&backends.capture));
         }
         // Device cameras decode what they're sent with the platform's decoder for
-        // received video (ADR-0283).
+        // received video.
         self.shared.cameras.set_codecs(Arc::clone(&backends.codecs));
         // A webcam or capture card opens once, shared by the program stage's capture of
         // it and the preview's.
@@ -1774,7 +2225,7 @@ impl Engine {
                 .camera_controls
                 .set_devices(Arc::clone(&backends.video_devices), drawn.state());
         }
-        // One GPU context for the whole engine (ADR-0117 §5): every stage, the preview
+        // One GPU context for the whole engine: every stage, the preview
         // and snapshots open on it, and the browser engine paints on it.
         self.shared.gpu.set_interop(backends.gpu);
         backends.gpu = Arc::clone(&self.shared.gpu) as Arc<dyn jstream_platform::GpuInterop>;
@@ -1792,7 +2243,7 @@ impl Engine {
         }
         let host = self.host();
         // The preview draws the program on the program stage, which it opens when no
-        // output has (ADR-0117 §6), and captures what scenes and drafts show itself. The
+        // output has, and captures what scenes and drafts show itself. The
         // opener holds the engine weakly: the hub belongs to it.
         let stage: crate::preview::StageOpener = {
             let shared = Arc::downgrade(&self.shared);
@@ -1835,7 +2286,7 @@ impl Engine {
         self
     }
 
-    /// Turns on receiving from JTunnel senders (ADR-0122, ADR-0123): binds the receive
+    /// Turns on receiving from JTunnel senders: binds the receive
     /// socket and starts the thread that subscribes to each sender `setup` accepts, so
     /// `network_audio` sources naming one record its audio. Off, the default, no socket
     /// is open; starting again replaces the receiver. Requires
@@ -1865,8 +2316,8 @@ impl Engine {
             self.thread_priority(),
         )?);
         spawn_jtunnel_events(Arc::downgrade(&self.shared), heard);
-        // Only a sender with "Use this sender's MIDI" on runs action bindings
-        // (ADR-0123 §3, ADR-0207); every sender's MIDI is drawn.
+        // Only a sender with "Use this sender's MIDI" on runs action bindings;
+        // every sender's MIDI is drawn.
         if let Some(midi) = &midi {
             midi.set_bindable(
                 setup
@@ -1878,7 +2329,7 @@ impl Engine {
         }
         let local = receiver.local_addr();
         wanted.set_jtunnel(Some(receiver));
-        // What the collection names its senders' params (ADR-0181), given to the new
+        // What the collection names its senders' params, given to the new
         // receiver whatever the last one was told.
         {
             let mut state = lock(&self.shared.state);
@@ -1931,7 +2382,7 @@ impl Engine {
     }
 
     /// `cast.devices`: the Cast devices the latest scan found, starting one when due;
-    /// `cast.devices_changed` goes out when it ends (ADR-0282).
+    /// `cast.devices_changed` goes out when it ends.
     fn cast_devices(&self) -> QueryResult {
         let shared = Arc::downgrade(&self.shared);
         self.shared.casting.devices(move || {
@@ -1967,7 +2418,7 @@ impl Engine {
         }
     }
 
-    /// `data.list` and `data.get` (ADR-0171 decision 2), from the live data; `None` for
+    /// `data.list` and `data.get`, from the live data; `None` for
     /// any other query.
     fn data_query(&self, query: &Query) -> Option<QueryResult> {
         match query {
@@ -2031,7 +2482,7 @@ impl Engine {
         }
     }
 
-    /// The live data JTunnel senders' state fills (ADR-0171 decision 2), which a watch
+    /// The live data JTunnel senders' state fills, which a watch
     /// reads without a lock.
     #[must_use]
     pub fn live_data(&self) -> &jstream_sources::LiveData {
@@ -2045,10 +2496,10 @@ impl Engine {
     }
 
     /// Gives `browser` sources and their `youtube_chat` preset the browser engine they
-    /// open their pages in (ADR-0021). Without one, such a source shows nothing and logs
+    /// open their pages in. Without one, such a source shows nothing and logs
     /// that no backend is set; giving one builds the ones already there again.
     /// The engine hands the backend its GPU context (`use_device`), the one every stage,
-    /// the preview and snapshots draw on (ADR-0117 §5), so call this after
+    /// the preview and snapshots draw on, so call this after
     /// [`with_backends`](Self::with_backends). Pages paint on it from their first frame
     /// and move only when a lost context is replaced.
     #[must_use]
@@ -2186,14 +2637,14 @@ impl Engine {
     }
 
     /// Reads each of the process's threads' CPU time from `threads` for `profile.get`
-    /// from now on (protocol 0.73, ADR-0103). Without one the profile's `threads` is
+    /// from now on (protocol 0.73). Without one the profile's `threads` is
     /// empty. Read outside the collection lock, at most about once a second.
     pub fn set_thread_cpu(&self, threads: Arc<dyn ThreadCpu>) {
         self.shared.profile.set_threads(threads);
     }
 
     /// Raises the render and mixer threads with `priority` (on Windows their MMCSS
-    /// tasks, ADR-0117 §8) on each program stage started from now on. Without one they
+    /// tasks) on each program stage started from now on. Without one they
     /// run at the OS's normal priority.
     pub fn set_thread_priority(&self, priority: Arc<dyn ThreadPriority>) {
         *lock(&self.shared.priority) = Some(priority);
@@ -2270,7 +2721,7 @@ impl Engine {
 
     /// The body of the program stage's `jstream-capture-sizes` thread: records each
     /// capture's size as the render thread reports it, and announces the sources whose
-    /// size it changes (ADR-0022 §4). When the render thread lets go of its captures,
+    /// size it changes. When the render thread lets go of its captures,
     /// every capture's size is forgotten. It holds the shared collection, not the
     /// [`MediaHost`], like the ticker.
     pub(crate) fn capture_sizes_watch(
@@ -2402,7 +2853,7 @@ impl Engine {
 
     /// Lets live sources that paint on the GPU (`browser`) paint on `context`, the
     /// program stage's platform GPU context, and re-plans the program mix. That is the
-    /// engine's own context (ADR-0117 §5), which they already paint on, so nothing moves.
+    /// engine's own context, which they already paint on, so nothing moves.
     /// The returned call hands them the engine's context as it is then: the same one
     /// when the stage stops, a new one when the stage left a lost context, or none. The
     /// stage makes it before it stops.
@@ -2465,7 +2916,7 @@ impl Engine {
     }
 
     /// Keeps every preview stream on the preview thread's own compositor, for tests of
-    /// that path: the program stage draws none (ADR-0117 §6). Call after
+    /// that path: the program stage draws none. Call after
     /// [`with_backends`](Self::with_backends).
     #[cfg(test)]
     #[must_use]
@@ -2531,14 +2982,14 @@ impl Engine {
     }
 
     /// Whether a gesture's live source settings are drawn from a copy of the collection,
-    /// for tests. A placed keyframe alone does not make one (ADR-0118).
+    /// for tests. A placed keyframe alone does not make one.
     #[cfg(test)]
     pub(crate) fn has_settings_copy(&self) -> bool {
         lock(&self.shared.state).shown.is_some()
     }
 
     /// The master bus's fader as the engine hears it: the collection's, or a value
-    /// binding's (ADR-0178).
+    /// binding's.
     #[cfg(test)]
     pub(crate) fn drawn_master_gain(&self) -> f32 {
         let state = lock(&self.shared.state);
@@ -2550,7 +3001,7 @@ impl Engine {
     }
 
     /// A source's setting as the engine draws it, with open gestures' live values
-    /// applied (ADR-0091).
+    /// applied.
     #[cfg(test)]
     pub(crate) fn drawn_setting(&self, source_id: &str, param: &str) -> Option<serde_json::Value> {
         let state = lock(&self.shared.state);
@@ -2564,7 +3015,7 @@ impl Engine {
     }
 
     /// `read` of the collection as the engine draws and hears it, with open gestures'
-    /// drawn values applied (ADR-0091, ADR-0213).
+    /// drawn values applied.
     #[cfg(test)]
     pub(crate) fn drawn<R>(&self, read: impl FnOnce(&jstream_graph::State) -> R) -> R {
         let state = lock(&self.shared.state);
@@ -2581,7 +3032,7 @@ impl Engine {
     }
 
     /// Drops `client_id`'s undo and redo history and expires its open gestures: its
-    /// session ended (ADR-0032). Each gesture's parameters show their collection values
+    /// session ended. Each gesture's parameters show their collection values
     /// again, `live.ended` (`expired`) goes out after any values not sent yet, and each
     /// gets an audit entry. A PTZ camera or a scene camera's live aim its drive left moving
     /// stops. What `plugin.list` showed it is forgotten too.
@@ -2591,9 +3042,9 @@ impl Engine {
         let (ended, rev, client_name) = {
             let mut state = lock(&self.shared.state);
             state.history.forget(client_id);
-            // A camera its drive left moving stops (ADR-0146 §3).
+            // A camera its drive left moving stops.
             state.ptz.forget_client(client_id);
-            // So does a scene camera's live aim (ADR-0152).
+            // So does a scene camera's live aim.
             state.forget_aims(client_id);
             for gesture_id in state.gestures.of_client(client_id) {
                 state.end_gesture(
@@ -2618,7 +3069,7 @@ impl Engine {
     }
 
     /// Records one audit entry for each gesture in `ended`, which ended at `rev`
-    /// cancelled or expired (ADR-0032): a committed gesture's entry is its batch's.
+    /// cancelled or expired: a committed gesture's entry is its batch's.
     fn audit_gestures(&self, ended: Vec<(Option<RequestId>, Ended)>, rev: Rev, client_name: &str) {
         if ended.is_empty() {
             return;
@@ -2716,7 +3167,7 @@ impl Engine {
         );
         let _entered = span.enter();
         // `output.toggle` runs as the `output.start` or `output.stop` it resolves to,
-        // with that action's events, audit entry and errors (ADR-0208).
+        // with that action's events, audit entry and errors.
         if let Call::Action {
             action: Action::OutputToggle { output_id },
         } = &call
@@ -2897,7 +3348,7 @@ impl Engine {
         } else if let Call::Query { query } = &call
             && let Some(result) = self.data_query(query)
         {
-            // Outside the collection lock: live data has its own (ADR-0171).
+            // Outside the collection lock: live data has its own.
             Ok(CallResult::Query { result })
         } else if let Call::Query {
             query: Query::ProfileGet { seconds, top },
@@ -2990,7 +3441,7 @@ impl Engine {
                 } else {
                     (Vec::new(), MediaTime::zero(jstream_media::Timebase::MILLIS))
                 };
-                // A warm scene it touched waits for a prime of its own (ADR-0288).
+                // A warm scene it touched waits for a prime of its own.
                 state.sync_warm(&mut wake);
                 let ended = std::mem::take(&mut state.ended);
                 let name = if ended.is_empty() {
@@ -3160,7 +3611,7 @@ impl Engine {
         })
     }
 
-    /// `preview.report` (ADR-0132): records the view's counts for `profile.get`. Only
+    /// `preview.report`: records the view's counts for `profile.get`. Only
     /// reads the client's name from the collection state; changes nothing in it.
     fn preview_report(
         &self,
@@ -3319,7 +3770,7 @@ impl Engine {
         }
     }
 
-    /// `camera.controls` (ADR-0289): what the device feeding a source offers. The
+    /// `camera.controls`: what the device feeding a source offers. The
     /// collection lock is held only to check the source exists.
     fn camera_controls(&self, source_id: &SourceId) -> Result<CallResult, ProtocolError> {
         if lock(&self.shared.state)
@@ -3340,8 +3791,8 @@ impl Engine {
         })
     }
 
-    /// `camera.attach`, `camera.detach` (ADR-0283) and `camera.report_controls`
-    /// (ADR-0289): which session feeds a `remote_camera` source, and what its camera
+    /// `camera.attach`, `camera.detach` and `camera.report_controls`:
+    /// which session feeds a `remote_camera` source, and what its camera
     /// offers. The collection lock is held only to read the source.
     fn camera_action(
         &self,
@@ -3418,7 +3869,7 @@ impl Engine {
         }
     }
 
-    /// One of a session's camera frames (ADR-0283), outside any call: see
+    /// One of a session's camera frames, outside any call: see
     /// [`Cameras::ingest`](crate::cameras::Cameras::ingest).
     pub(crate) fn ingest_camera(
         &self,
@@ -3579,7 +4030,7 @@ impl Engine {
         })
     }
 
-    /// `output.status`'s `recording_file` and `recordings_folder` (ADR-0262): the file
+    /// `output.status`'s `recording_file` and `recordings_folder`: the file
     /// the output's running recording writes, and for a `record` output the engine's own
     /// recordings folder. Takes the collection lock, then the recordings lock, each on
     /// its own, after the query has released both.
@@ -3654,7 +4105,7 @@ impl Engine {
         Arc::clone(host)
     }
 
-    /// `font.list`: the installed fonts (ADR-0092), read on the first call with no engine
+    /// `font.list`: the installed fonts, read on the first call with no engine
     /// lock held and kept.
     fn font_list(&self) -> CallResult {
         let fonts = self.shared.fonts.get_or_init(|| {
@@ -3764,7 +4215,7 @@ impl Engine {
         })
     }
 
-    /// `quality.probe` (ADR-0132 §3, ADR-0145): PSNR and SSIM of a running output's
+    /// `quality.probe`: PSNR and SSIM of a running output's
     /// stream against the frames its encoder was given, measured on a thread of its own
     /// ([`quality`](crate::quality)). Checks the call and finds the session under the
     /// locks, which it lets go of before the probe starts.
@@ -3845,7 +4296,7 @@ impl Engine {
         }
     }
 
-    /// The program stage a preview stream of the program draws on (ADR-0117 §6): the
+    /// The program stage a preview stream of the program draws on: the
     /// running one, or one opened now. `Ok(None)` while an output is starting or a
     /// failed one still joins, or when the engine has no backends: the preview then
     /// draws on its own for now and asks again later. Never waits for a start.
@@ -3922,7 +4373,7 @@ impl Engine {
             },
             None => None,
         };
-        // What a recording with no encoder profile of its own records with (ADR-0262).
+        // What a recording with no encoder profile of its own records with.
         let fallback = lock(&self.shared.recordings).fallback();
         let mut wake = Vec::new();
         let (parts, publish, generation, program, key, own_audio, hardware_held) = loop {
@@ -3981,7 +4432,7 @@ impl Engine {
                     }
                 }
                 (Some(OwnTarget::Cast(device_id)), _, _) => {
-                    // Cast devices differ in what else they decode (ADR-0282 §3).
+                    // Cast devices differ in what else they decode.
                     if key.2.video.codec != jstream_protocol::VideoCodec::H264 {
                         return Err(ProtocolError::ActionFailed {
                             reason: "a cast plays H.264 only: pick an H.264 encoder profile".into(),
@@ -4074,7 +4525,7 @@ impl Engine {
             }
             // The outputs holding hardware video sessions now, stopping ones included:
             // while there is one, a new session that hardware refuses is the session
-            // limit (ADR-0080 §3, #834).
+            // limit.
             let hardware_held = gate.hardware_held();
             // A running program stage is shared; holding it here keeps it running
             // until this start has its own hold, or gives up. Taken last, so no early
@@ -4092,7 +4543,7 @@ impl Engine {
         };
         wake_all(std::mem::take(&mut wake));
         // A recording that starts is the last recording, whose encoding a recording with
-        // no profile of its own takes next (ADR-0262).
+        // no profile of its own takes next.
         let recorded =
             matches!(publish, Target::Record(_) | Target::RecordInto(_)).then_some(key.2);
 
@@ -4223,7 +4674,7 @@ impl Engine {
                                     inflight.armed = false;
                                     host.gate_cv.notify_all();
                                     state.outputs.settle(&output_id, OutputState::Active);
-                                    // A recording names its file (ADR-0262): a folder
+                                    // A recording names its file: a folder
                                     // output's start picked a new one.
                                     state.subscribers.emit(
                                         &Event::OutputStateChanged {
@@ -4431,7 +4882,7 @@ impl Engine {
         for shot in shots {
             self.shared.snapshots.prime(shot, now);
         }
-        // And the warm scenes' own, which say when each is ready (ADR-0288).
+        // And the warm scenes' own, which say when each is ready.
         flush_warm(&self.shared);
     }
 
@@ -4567,7 +5018,7 @@ impl Engine {
     }
 
     /// How many master CLAP filters each bus other than the master runs on hosts of its
-    /// own (ADR-0086), and the bus each output tap reads, for tests.
+    /// own, and the bus each output tap reads, for tests.
     #[cfg(test)]
     pub(crate) fn routed_bus_hosted(
         &self,
@@ -4641,7 +5092,7 @@ impl Engine {
         lock(&self.shared.state).set_upcoming(scene_id.as_ref())
     }
 
-    /// How many plans of the program mix ran (ADR-0103's meters), for tests.
+    /// How many plans of the program mix ran (the cache meters), for tests.
     #[cfg(test)]
     pub(crate) fn plans(&self) -> u64 {
         lock(&self.shared.state).live.meters().plans()
@@ -4664,7 +5115,7 @@ impl Engine {
             .resting(&SourceId::new(source_id))
     }
 
-    /// How many times the live sources painted `source_id` (ADR-0103's meters), for
+    /// How many times the live sources painted `source_id` (the cache meters), for
     /// tests.
     #[cfg(test)]
     pub(crate) fn paints(&self, source_id: &str) -> u64 {
@@ -4690,7 +5141,7 @@ impl Engine {
         true
     }
 
-    /// The engine's media clock now (ADR-0172), for tests.
+    /// The engine's media clock now, for tests.
     #[cfg(test)]
     pub(crate) fn media_now(&self) -> jstream_media::MediaTime {
         lock(&self.shared.state).live.now()
@@ -5002,10 +5453,10 @@ impl Drop for SettleOnDrop<'_> {
 
 /// Which encoder sessions `output_id` shares: the video mix it shows with that mix's
 /// size and rate now, its profile with that profile's encoding now, and the output
-/// itself when it has its own video chain, so it shares with no one (ADR-0080 §3). An
+/// itself when it has its own video chain, so it shares with no one. An
 /// output with no mix, or one the host declared, gets the program at the program
 /// stage's size and base rate; one with no profile the engine's default, or a recording
-/// with none `fallback`, the last recording's encoding (ADR-0262).
+/// with none `fallback`, the last recording's encoding.
 pub(crate) fn encode_key(
     graph: &Graph,
     output_id: &OutputId,
@@ -5046,7 +5497,7 @@ pub(crate) fn encode_key(
 }
 
 /// Whether `output_id` starts with its own audio encode, from a tap on its bus: it has
-/// an audio chain (ADR-0080), even one whose filters are all off, so switching one on
+/// an audio chain, even one whose filters are all off, so switching one on
 /// later changes nothing but the chain, or it carries a bus other than the master. A
 /// chain added to a running output, or another bus chosen, takes effect at its next
 /// start.
@@ -5061,12 +5512,12 @@ fn encodes_own_audio(graph: &Graph, output_id: &OutputId) -> bool {
 enum OwnTarget {
     /// A recording, to this file.
     Record(PathBuf),
-    /// A folder recording (ADR-0262), into the folder its `path` names: empty for the
+    /// A folder recording, into the folder its `path` names: empty for the
     /// engine's own.
     RecordInto(String),
     /// The virtual camera, at the canvas size.
     Vcam(FrameSize),
-    /// A cast to the device with this ID (ADR-0282).
+    /// A cast to the device with this ID.
     Cast(String),
 }
 
@@ -5121,7 +5572,7 @@ enum Target {
     Ready(Box<dyn LivePublish>),
     Open(OpenPublish),
     Record(PathBuf),
-    /// A folder recording (ADR-0262): a new file in this folder, named when it opens.
+    /// A folder recording: a new file in this folder, named when it opens.
     RecordInto(PathBuf),
     Vcam(VcamOut, FrameSize),
     /// A cast: the device is found and the cast opened when it opens.
@@ -5423,7 +5874,7 @@ fn emit_output(state: &mut State, output_id: &OutputId, step: OutputState, wake:
     );
 }
 
-/// Settles `failed` and says so, with why when there is a reason (ADR-0296).
+/// Settles `failed` and says so, with why when there is a reason.
 fn fail_output(
     state: &mut State,
     output_id: &OutputId,
@@ -5465,7 +5916,7 @@ fn set_gpu(shared: &Shared, context: Option<&GpuContext>) {
     flush_warm(shared);
 }
 
-/// The warm scenes' primes and the time they were planned at (ADR-0288).
+/// The warm scenes' primes and the time they were planned at.
 type WarmPrimes = (
     Vec<(SceneId, crate::warm_ready::Print, snapshot::Shot)>,
     MediaTime,
@@ -5473,7 +5924,7 @@ type WarmPrimes = (
 
 /// Queues the primes the warm scenes asked for ([`State::sync_warm`]) on the snapshot
 /// thread, with the collection lock released: each says when it is drawn, and its
-/// scene may then be ready (ADR-0288).
+/// scene may then be ready.
 fn flush_warm(shared: &Shared) {
     let (primes, weak) = {
         let mut state = lock(&shared.state);
@@ -5516,7 +5967,7 @@ fn emit_sampled(shared: &Shared, ledger: &Mutex<DropLedger>) {
     let gpu = shared.load.gpu_busy();
     // And the outputs' meters, whose lock is never taken with the collection's.
     let outputs = lock(&shared.output_meters).sample(Instant::now());
-    // A profile reading too (ADR-0103), whose locks are its own.
+    // A profile reading too, whose locks are its own.
     let inputs = drops::lock_ledger(ledger).input_totals();
     shared.profile.sample(cpu, inputs);
     let mut wake = Vec::new();
@@ -5548,7 +5999,7 @@ fn prime_settings_due(shared: &Shared, now: Instant) {
             return;
         }
         let primes = state.take_primes();
-        // A warm scene it touched waits for a prime of its own (ADR-0288).
+        // A warm scene it touched waits for a prime of its own.
         state.sync_warm(&mut wake);
         primes
     };
@@ -5626,8 +6077,8 @@ pub(crate) fn model_objects(objects: &Option<crate::snapshot::Objects>) -> Vec<M
         .collect()
 }
 
-/// A model's materials' textures as `source.sizes` lists them (protocol 0.222,
-/// ADR-0300). Empty for a model with none.
+/// A model's materials' textures as `source.sizes` lists them (protocol 0.222). Empty for a
+/// model with none.
 pub(crate) fn model_textures(
     objects: &Option<crate::snapshot::Objects>,
 ) -> Vec<jstream_protocol::MaterialTexture> {
@@ -5662,11 +6113,11 @@ fn command_name(call: &Call) -> &'static str {
     }
 }
 
-/// The captures and sources of the scenes the studio keeps warm (ADR-0117 §7), planned
+/// The captures and sources of the scenes the studio keeps warm, planned
 /// again only when the collection's revision, its placed keyframes (which are no
-/// revision, ADR-0118), the warm scenes or a running source changed: a plan of the
+/// revision), the warm scenes or a running source changed: a plan of the
 /// program mix, which may run every frame, rarely has to plan them. The GPU-byte limit
-/// (ADR-0150) is applied to what was planned on every update, since the sizes it reads
+/// is applied to what was planned on every update, since the sizes it reads
 /// change without a new plan.
 #[derive(Default)]
 struct WarmCaptures {
@@ -5684,8 +6135,7 @@ struct WarmCaptures {
     held: BTreeSet<CaptureKey>,
     /// Every source the warm scenes draw, which the live sources keep from resting.
     sources: BTreeSet<SourceId>,
-    /// The 3D models those sources show now, which the program stage keeps uploaded
-    /// (ADR-0177).
+    /// The 3D models those sources show now, which the program stage keeps uploaded.
     models: Arc<crate::runtime::WarmModels>,
     /// The size each source's frame last had, so a source that stopped or rests is
     /// still estimated at it.
@@ -5704,7 +6154,7 @@ struct WarmScene {
 }
 
 /// What [`WarmCaptures::update`] reads besides the plan: the GPU-byte limit and the
-/// sizes its estimate is made from (ADR-0150).
+/// sizes its estimate is made from.
 struct WarmLimit<'a> {
     /// The limit in bytes, `None` for none.
     bytes: Option<u64>,
@@ -5712,7 +6162,7 @@ struct WarmLimit<'a> {
     preview: Option<&'a SceneId>,
     /// The scene a show runs to next, which no limit leaves cold either.
     upcoming: Option<&'a SceneId>,
-    /// The scenes `scene.warm` warmed, which no limit leaves cold (ADR-0288).
+    /// The scenes `scene.warm` warmed, which no limit leaves cold.
     requested: &'a [SceneId],
     /// The frames stored with `set_source_frame`.
     frames: &'a BTreeMap<SourceId, Frame>,
@@ -5722,12 +6172,12 @@ struct WarmLimit<'a> {
 /// [`WarmCaptures`] planned at.
 type WarmKey = (Rev, Vec<SceneId>, u64, BTreeMap<SceneId, SceneId>);
 
-/// The bytes one RGBA8 frame of `size` holds (ADR-0150 decision 1).
+/// The bytes one RGBA8 frame of `size` holds.
 fn frame_bytes([width, height]: [u32; 2]) -> u64 {
     u64::from(width) * u64::from(height) * 4
 }
 
-/// The bytes a reflection probe source's capture holds (ADR-0170 decision 3) in a scene
+/// The bytes a reflection probe source's capture holds in a scene
 /// that captures it, or `None` for any other source: its panorama, four faces by two,
 /// and its six faces, each a half-float RGBA layer, at the face size its `resolution`
 /// sets as `features` caps it.
@@ -5798,7 +6248,7 @@ impl WarmCaptures {
     /// The captures of `scenes` in `graph`, as the running sources of `live` capture
     /// them, and the sources they draw, planned again when what they depend on changed,
     /// less the scenes `limit` leaves cold. Only the captures are looked up, so the plan
-    /// reaches no source and makes none shown or heard (ADR-0028); the sources it asks
+    /// reaches no source and makes none shown or heard; the sources it asks
     /// for are noted.
     fn update(
         &mut self,
@@ -5912,7 +6362,7 @@ impl WarmCaptures {
         self.of = Some(key);
     }
 
-    /// Which planned scenes `limit` keeps warm (ADR-0150 decision 3), with the report
+    /// Which planned scenes `limit` keeps warm, with the report
     /// of what each is estimated to hold.
     fn trim(&mut self, graph: &Graph, live: &LiveSources, limit: &WarmLimit<'_>) -> Vec<bool> {
         let canvas = graph.state().canvas();
@@ -5972,7 +6422,7 @@ impl WarmCaptures {
                     .bytes
                     .is_some_and(|most| total.saturating_add(bytes) > most)
             {
-                // The budget evicts from the bottom (ADR-0117 §7): this scene and every
+                // The budget evicts from the bottom: this scene and every
                 // one after it.
                 full = true;
             }
@@ -6026,7 +6476,7 @@ impl WarmCaptures {
 struct State {
     /// The collection and its `rev`. Only `Graph::apply` changes the collection.
     /// Switched keyframes are runtime state on the same graph
-    /// ([`Graph::place_keyframe`](jstream_graph::Graph::place_keyframe), ADR-0118):
+    /// ([`Graph::place_keyframe`](jstream_graph::Graph::place_keyframe)):
     /// not a revision, and `apply` keeps them.
     graph: Graph,
     /// The effect-pack kinds quarantined after a GPU device loss (#349), which
@@ -6036,7 +6486,7 @@ struct State {
     effects_seq: u64,
     outputs: Outputs,
     /// The result of each batch, undo or redo applied with an idempotency key, per
-    /// client: batches and history calls share a client's keys (ADR-0032). Kept for the
+    /// client: batches and history calls share a client's keys. Kept for the
     /// engine's lifetime: how long to remember keys is protocol open question 6.
     applied: BTreeMap<(ClientId, IdempotencyKey), CallResult>,
     /// Every client's undo and redo stacks.
@@ -6062,7 +6512,7 @@ struct State {
     audio: AudioSources,
     /// Each `webcam`'s camera controls, set on its device as they change (#1196).
     camera_controls: crate::camera_controls::CameraControls,
-    /// The PTZ cameras this machine drives (ADR-0146): none until the host starts them.
+    /// The PTZ cameras this machine drives: none until the host starts them.
     ptz: crate::ptz::Ptz,
     /// The program mix the render thread and `video.snapshot` draw, republished after
     /// every change to the graph or a stored frame (it only becomes a new generation when
@@ -6077,20 +6527,20 @@ struct State {
     /// The copy of the collection each previewed source is planned on, kept while the
     /// collection's revision holds (#969 N2).
     source_copies: snapshot::SourceCopies,
-    /// The warm scenes' captures (ADR-0117 §7), which the render thread keeps running
+    /// The warm scenes' captures, which the render thread keeps running
     /// beside the program's.
     warm: WarmCaptures,
     /// When each item the program mix draws was first drawn: the origin of its motion
-    /// modifiers' `shown` clock (ADR-0099).
+    /// modifiers' `shown` clock.
     shown_since: crate::motion::ShownSince,
     /// When each item's `triggered` motion modifiers were last fired, by
     /// `item.trigger_motion` (#1107): the origin of their clock.
     fired: crate::motion::Fired,
-    /// The timelines playing (ADR-0115): studio state, like the program scene.
+    /// The timelines playing: studio state, like the program scene.
     timelines: crate::timelines::Timelines,
-    /// The show running (ADR-0210): studio state, like the program scene.
+    /// The show running: studio state, like the program scene.
     show: Option<shows::Run>,
-    /// The faders the show's audio tracks drive (ADR-0210 decision 3).
+    /// The faders the show's audio tracks drive.
     show_audio: show_audio::ShowAudio,
     /// Whether the running show is switching scenes, so the switch isn't taken as a
     /// hand switch that sends it off script.
@@ -6101,7 +6551,7 @@ struct State {
     /// Scenes a batch, undo or redo made or gave new items or effects, which the call
     /// primes once this lock is released ([`State::take_primes`]).
     to_prime: BTreeSet<SceneId>,
-    /// Whether each warm scene is ready (ADR-0288), and the primes it asks for, which
+    /// Whether each warm scene is ready, and the primes it asks for, which
     /// are queued once this lock is released ([`flush_warm`]).
     warm_ready: crate::warm_ready::WarmReady,
     /// When a settings patch last marked each scene for priming
@@ -6114,8 +6564,7 @@ struct State {
     /// ([`Self::mark_settings_due`], on the stats tick), unless a mark meanwhile drew it.
     settings_due: BTreeSet<SceneId>,
     /// While a timeline's cue runs, its exact time on the animation clock, which a
-    /// transition, a fire or a `source.restart` it starts takes as its start
-    /// (ADR-0099 decision 4).
+    /// transition, a fire or a `source.restart` it starts takes as its start.
     cue_at: Option<jstream_media::MediaTime>,
     /// When the last `scene.switch` started its transition, or `None` when it changed
     /// nothing: what a `scene.switch_and_watch` sheet's `at_ms` counts from, so a picture
@@ -6123,25 +6572,25 @@ struct State {
     switched_at: Option<jstream_media::MediaTime>,
     /// How many `stats.tick` events this engine has emitted. The next one uses this plus one.
     stats_seq: u64,
-    /// Every client's open live-value gestures (ADR-0032), and the committed values the
+    /// Every client's open live-value gestures, and the committed values the
     /// render thread has not caught up with yet.
     gestures: Gestures,
     /// The zoom steps `scene.zoom_camera` asked for each scene family's follow camera
-    /// since the engine started (ADR-0113 §4), which the render thread's follow cameras
+    /// since the engine started, which the render thread's follow cameras
     /// take through the parameter channel. Never stored.
     camera_zooms: BTreeMap<SceneId, i64>,
-    /// Each scene family's live aim (ADR-0152): what `scene.drive_camera` and
+    /// Each scene family's live aim: what `scene.drive_camera` and
     /// `scene.aim_camera` gave its camera since the engine started or the collection
     /// was replaced, which the render thread takes through the parameter channel.
     /// Never stored.
     camera_aims: BTreeMap<SceneId, crate::aim::Aim>,
-    /// The collection with the open gestures' source settings applied (ADR-0091), which
+    /// The collection with the open gestures' source settings applied, which
     /// the live sources, the audio mix and the render plan follow instead of `graph`
     /// while any is open. The clone carries the graph's switched keyframes. `None`
-    /// while no gesture has source settings, even when a keyframe is placed (ADR-0118):
+    /// while no gesture has source settings, even when a keyframe is placed:
     /// the planners then read `graph` itself.
     shown: Option<Graph>,
-    /// The last entries of the audit log, with their sentences (ADR-0083), for
+    /// The last entries of the audit log, with their sentences, for
     /// `activity.list`.
     activity: Activity,
     /// Gestures cancelled or expired by the call running now, with its request, for the
@@ -6153,25 +6602,25 @@ struct State {
     /// Counts the calls that may have moved the live ticker's next due time while it
     /// runs: it waits only while this is the count it planned with ([`live_ticker`]).
     ticker_rev: u64,
-    /// The value bindings' smoothing and the setter edits they give now (ADR-0178).
+    /// The value bindings' smoothing and the setter edits they give now.
     driver: crate::value_bindings::ValueDriver,
-    /// How far the action bindings have read each MIDI input (ADR-0122, ADR-0207).
+    /// How far the action bindings have read each MIDI input.
     action_bindings: crate::action_bindings::ActionBindings,
-    /// What each data trigger's field last read, and its held press (ADR-0202).
+    /// What each data trigger's field last read, and its held press.
     data_triggers: crate::data_triggers::DataTriggers,
     /// Whether the `jstream-values` thread is running: it ticks [`State::channels`],
     /// [`State::action_bindings`] and [`State::driver`] while the collection holds a
     /// channel, an action binding or a value binding.
     values_ticking: bool,
-    /// The channels' live values (ADR-0183): never stored.
+    /// The channels' live values: never stored.
     channels: crate::channels::ChannelDriver,
     /// The program scene the channels last saw, so a scene's channels start again when
     /// it goes on program.
     channels_program: Option<SceneId>,
-    /// The timelines waiting on a delay, and the triggers' state (ADR-0184).
+    /// The timelines waiting on a delay, and the triggers' state.
     sequences: crate::sequences::Sequences,
-    /// What the collection last named the JTunnel senders' modulation params
-    /// (ADR-0181), so the receiver hears of a change only.
+    /// What the collection last named the JTunnel senders' modulation params,
+    /// so the receiver hears of a change only.
     jtunnel_names: crate::jtunnel::names::ParamNames,
     /// The engine this state belongs to, for the live ticker.
     shared: Weak<Shared>,
@@ -6185,16 +6634,16 @@ struct State {
     stale_keys: BTreeSet<OutputId>,
     /// Which scene is on program. Runtime state, like `outputs`: not part of `rev`.
     studio: Studio,
-    /// The shared values (ADR-0102 decision 7). Runtime state, like `studio`: never
+    /// The shared values. Runtime state, like `studio`: never
     /// saved and not part of `rev`.
     values: SharedValues,
     /// Forgets the capture backend's grant for each deleted source, once there are
     /// backends ([`ForgetSources`]).
     forget: Option<ForgetSources>,
     /// Each source's size as `source.sizes` reports it and `source.size_changed` last
-    /// announced it (ADR-0022 §4): runtime state, not part of `rev`. A source with no
-    /// size has no entry. Beside it, the depth of a source with depth (a 3D model,
-    /// ADR-0107 decision 8), and a model's named objects (protocol 0.198).
+    /// announced it: runtime state, not part of `rev`. A source with no
+    /// size has no entry. Beside it, the depth of a source with depth (a 3D model), and a
+    /// model's named objects (protocol 0.198).
     sizes: BTreeMap<SourceId, Known>,
     /// Each source's length in milliseconds as `source.size_changed` last announced it,
     /// for a source with a known length (a `media` file): runtime state like `sizes`.
@@ -6274,7 +6723,7 @@ impl State {
     /// bumps `rev` by exactly one. The batch becomes one step of the client's undo
     /// history, holding the inverse the graph returned, and clears what it could redo; a
     /// batch that changed nothing, with an empty inverse, is no step. The result reports
-    /// the keyframe overrides the batch dropped (ADR-0040 §1).
+    /// the keyframe overrides the batch dropped.
     ///
     /// A batch whose idempotency key this client already used is not applied again: it
     /// gets the result of the first call with that key, and emits nothing. That check
@@ -6302,7 +6751,7 @@ impl State {
                 format!("the client has no open gesture `{gesture_id}`"),
             ));
         }
-        // The show scene is the engine's own (ADR-0210 decision 12): a client can't
+        // The show scene is the engine's own: a client can't
         // delete it, so no undo ever brings it back unmarked.
         if let Some(show) = self.graph.state().show_scene() {
             // Clients never see it, so it is answered as a scene that isn't there.
@@ -6350,7 +6799,7 @@ impl State {
         Ok(result)
     }
 
-    /// Undoes or redoes one of the client's own steps (ADR-0032): applies the edits its
+    /// Undoes or redoes one of the client's own steps: applies the edits its
     /// history holds as one batch, which bumps `rev` by one, and moves the step to the
     /// other stack. No new step is made.
     ///
@@ -6466,10 +6915,10 @@ impl State {
     /// the program mixer follow the collection, a deleted source's stored frame goes
     /// (unless the same edits made a new source under its id), live values on a deleted
     /// item and live settings of a deleted source go, `state.changed` is emitted, and the
-    /// program scene is reconciled (ADR-0030).
+    /// program scene is reconciled.
     /// The sound of every source that has its own, by source: the running sources'
-    /// (a page's, LiveSources::audio) and each `remote_camera` source's feed in `state`
-    /// (ADR-0283), whether or not a device feeds it yet.
+    /// (a page's, LiveSources::audio) and each `remote_camera` source's feed in `state`,
+    /// whether or not a device feeds it yet.
     fn own_audio(
         &self,
         state: &jstream_graph::State,
@@ -6612,8 +7061,7 @@ impl State {
                 .sync(drawn.state(), self.own_audio(drawn.state()));
             self.camera_controls.sync(drawn.state());
         }
-        // A phone camera's controls follow its setting while a device feeds it
-        // (ADR-0289).
+        // A phone camera's controls follow its setting while a device feeds it.
         if let Some(shared) = self.shared.upgrade() {
             let state = self.graph.state();
             let events = shared.cameras.sync_controls(|source_id| {
@@ -6648,7 +7096,7 @@ impl State {
                 if let Some(forget) = &self.forget {
                     forget.forget(source_id.clone());
                 }
-                // A device feeding it as a camera hears that it's gone (ADR-0283).
+                // A device feeding it as a camera hears that it's gone.
                 if let Some(shared) = self.shared.upgrade()
                     && let Some(event) = shared.cameras.forget(source_id)
                 {
@@ -6689,8 +7137,8 @@ impl State {
         self.feed_pages();
     }
 
-    /// Puts `graph`, a collection opened or created in place of this one, in its place
-    /// (ADR-0121 §3). Its `rev` becomes one past the current one when the file's is not
+    /// Puts `graph`, a collection opened or created in place of this one, in its place.
+    /// Its `rev` becomes one past the current one when the file's is not
     /// later, so no `expected_rev` from before matches. Open gestures are cancelled and
     /// playing timelines stop, each with its event; every client's undo history and
     /// idempotency keys go; the first scene goes on program and preview; and sources
@@ -6767,8 +7215,8 @@ impl State {
         }
     }
 
-    /// Keeps `graph`, the same collection saved as another file, in this one's place
-    /// (ADR-0121 §4), with `folder` behind `collection` assets. When `rewritten`, its
+    /// Keeps `graph`, the same collection saved as another file, in this one's place,
+    /// with `folder` behind `collection` assets. When `rewritten`, its
     /// asset references moved and its `rev` is new: every client's undo history and
     /// idempotency keys go, since an inverse would bring back an old relative path, and
     /// what follows any change runs, with `state.changed`.
@@ -6818,14 +7266,14 @@ impl State {
         Ok(())
     }
 
-    /// The time an action takes as now: while a timeline's cue runs, the cue's own time
-    /// (ADR-0099 decision 4), so a transition or a fire it starts is never delayed by a
+    /// The time an action takes as now: while a timeline's cue runs, the cue's own time,
+    /// so a transition or a fire it starts is never delayed by a
     /// late tick; else the clock's.
     fn action_now(&self) -> jstream_media::MediaTime {
         self.cue_at.unwrap_or_else(|| self.live.now())
     }
 
-    /// `timeline.play` (`from_ms` `None`) and `timeline.seek` (ADR-0115): starts
+    /// `timeline.play` (`from_ms` `None`) and `timeline.seek`: starts
     /// `timeline_id` from its start or from `from_ms`, replacing any play of it, and
     /// emits `timeline.changed`. A seek first runs, at once, the state cues before
     /// `from_ms` that a play from the start would have left in force
@@ -6875,7 +7323,7 @@ impl State {
             client_id.clone(),
             request_id.clone(),
         );
-        // ADR-0184: a play replaces a wait, its lanes take their channels from where
+        // A play replaces a wait, its lanes take their channels from where
         // they are, and a trigger on its start fires on the next values tick.
         self.sequences.cancel(timeline_id);
         if !info.lanes.is_empty()
@@ -6934,7 +7382,7 @@ impl State {
         Ok(())
     }
 
-    /// After `clock.hold`, `clock.step` or `clock.release` (ADR-0172): wakes the sources'
+    /// After `clock.hold`, `clock.step` or `clock.release`: wakes the sources'
     /// thread, and runs the timeline tick now, so a cue the clock passed fires before the
     /// call returns and the next snapshot shows it, then sets the ticker for the next cue.
     fn clock_moved(&mut self, wake: &mut Vec<Waker>) {
@@ -6948,7 +7396,7 @@ impl State {
         }
     }
 
-    /// `timeline.stop` (ADR-0115): stops `timeline_id` where it is, emitting
+    /// `timeline.stop`: stops `timeline_id` where it is, emitting
     /// `timeline.changed` if it was playing.
     fn timeline_stop(
         &mut self,
@@ -7034,7 +7482,7 @@ impl State {
     }
 
     /// Fires every playing timeline's cues due by now, in the order they fall due
-    /// across timelines, and emits each loop and end (ADR-0115). A cue that plays a
+    /// across timelines, and emits each loop and end. A cue that plays a
     /// timeline starts it at the cue's time, so its first cues are due at once: they
     /// run in the next round, up to [`crate::timelines::MAX_ROUNDS`] rounds a tick. A
     /// round collects every timeline's due fires and then runs them, so a fire is
@@ -7200,7 +7648,7 @@ impl State {
         if holds {
             match change {
                 jstream_protocol::TimelineChange::Ended => {
-                    // ADR-0184: its lanes end on their last values, and hold them.
+                    // Its lanes end on their last values, and hold them.
                     if let Some((_, info)) = self.graph.state().timeline(timeline_id) {
                         let end = f64::from(info.duration_ms);
                         self.channels.lanes_at(timeline_id, end, 0);
@@ -7217,7 +7665,7 @@ impl State {
         }
     }
 
-    /// `timeline.play` with a `delay_ms` (ADR-0184): it plays when the wait is over,
+    /// `timeline.play` with a `delay_ms`: it plays when the wait is over,
     /// from the values thread's tick. Fails with `not_found` for a timeline the
     /// collection doesn't hold.
     fn timeline_wait(
@@ -7294,7 +7742,7 @@ impl State {
     }
 
     /// Lets go of each placed scene's keyframe the collection no longer holds, after a
-    /// batch, undo or redo deleted the scene or the keyframe scene (ADR-0116), with
+    /// batch, undo or redo deleted the scene or the keyframe scene, with
     /// `scene.keyframe_changed` for it.
     fn reconcile_keyframes(
         &mut self,
@@ -7332,7 +7780,7 @@ impl State {
         }
     }
 
-    /// `scene.set_keyframe` (ADR-0116): draws scene `scene_id` through `keyframe_id`
+    /// `scene.set_keyframe`: draws scene `scene_id` through `keyframe_id`
     /// wherever another scene places it. When program draws it, the change plays as a
     /// Move of preset `preset_id` (the default when `None`) from what is on screen to
     /// program as now drawn, pairing each item with itself, as `item.show` plays an
@@ -7625,7 +8073,7 @@ impl State {
                 )?;
                 return Ok(CallResult::action());
             }
-            // The media clock (ADR-0172): held and stepped to render frame by frame.
+            // The media clock: held and stepped to render frame by frame.
             Action::ClockHold => {
                 let running = self.outputs.running();
                 if let Some(output_id) = running.first() {
@@ -7725,7 +8173,7 @@ impl State {
                     id: plugin_id.to_string(),
                 });
             }
-            // Deprecated: JStream has no privacy screen (ADR-0080 §4).
+            // Deprecated: JStream has no privacy screen.
             Action::PrivacySet { .. } => {
                 return Err(ProtocolError::Unsupported {
                     call: "privacy.set".into(),
@@ -7749,7 +8197,7 @@ impl State {
 
     /// Collection reads go to `Graph::query`; `output.status` reads the outputs,
     /// `live.list` the open gestures and `studio.get` the studio state; the deprecated
-    /// `privacy.get` always answers off (ADR-0080 §4).
+    /// `privacy.get` always answers off.
     fn query(&self, query: &Query) -> Result<CallResult, ProtocolError> {
         let result = match self.graph.query(query) {
             Some(Ok(QueryResult::KindList { mut kinds })) => {
@@ -7758,7 +8206,7 @@ impl State {
                 }
                 QueryResult::KindList { kinds }
             }
-            // A source's own additions to its kind (ADR-0151 decision 7).
+            // A source's own additions to its kind.
             Some(Ok(QueryResult::KindDescribe {
                 mut kind,
                 settings_schema,
@@ -7905,8 +8353,8 @@ impl State {
         Ok(CallResult::Query { result })
     }
 
-    /// `scene.switch`: puts `scene_id` on program with the transition its preset runs
-    /// (ADR-0029). A switch while a transition runs retargets it: the new one starts from
+    /// `scene.switch`: puts `scene_id` on program with the transition its preset runs.
+    /// A switch while a transition runs retargets it: the new one starts from
     /// what is on screen now. Switching to the scene already on program (or already
     /// transitioning onto it) changes nothing and emits nothing.
     fn switch(
@@ -7929,7 +8377,7 @@ impl State {
         }
         let now = self.action_now();
         self.switched_at = Some(now);
-        // The fades of a Move this one cuts short, which go on (ADR-0237 decision 2).
+        // The fades of a Move this one cuts short, which go on.
         let carried = self.running_fades(now).unwrap_or_default();
         let running = match (run, from_scene) {
             (Some(mut run), Some(from_scene)) => {
@@ -7961,7 +8409,7 @@ impl State {
                     Some(visuals) => transition::From::OnScreen(visuals.into()),
                     None => transition::From::Scene(from_scene.clone()),
                 };
-                // What it moves from (ADR-0094 decision 7): the one camera of what is on
+                // What it moves from: the one camera of what is on
                 // screen, which a Move cut short shares. A screen seen through several
                 // (a Fade or stinger between cameras) has none to move, so the switch
                 // fades, each visual leaving through its own.
@@ -7980,7 +8428,7 @@ impl State {
                     run,
                     by_item,
                     from_camera,
-                    // Only a Move within the family follows a path (ADR-0166 decision 2).
+                    // Only a Move within the family follows a path.
                     via: if by_item { via } else { Vec::new() },
                     in_place: false,
                     carried,
@@ -8007,7 +8455,7 @@ impl State {
         Ok(())
     }
 
-    /// Runs `source.mute` or `bus.mute` (ADR-0207): the `source.set_audio` or
+    /// Runs `source.mute` or `bus.mute`: the `source.set_audio` or
     /// `bus.set_fader` edit that sets the mute `to` asks for, applied as `item.show`'s is,
     /// never a step of the sender's undo history. Setting the mute it already has changes
     /// nothing, but what the edit would refuse is refused. The mixer reads the new mute
@@ -8077,10 +8525,10 @@ impl State {
         Ok(())
     }
 
-    /// `item.show`, `item.hide` and `item.toggle` (ADR-0101): sets the placement's
+    /// `item.show`, `item.hide` and `item.toggle`: sets the placement's
     /// visibility to `visible`, or to the opposite of what it is for `None`, as
     /// `item.set_visible` would. The change moves `rev` on and is logged for undo
-    /// conflicts, but makes no undo step: an action is never undone (ADR-0024 §5). When
+    /// conflicts, but makes no undo step: an action is never undone. When
     /// the program scene's tree holds the item, the change plays as a Move from what is
     /// on screen to the program scene, pairing every item with itself, so only this
     /// item moves: it appears or disappears with its own effect, over the default
@@ -8159,7 +8607,7 @@ impl State {
             (self.screen_now(program, run, now), shown)
         });
         // From the program scene as it was drawn: at rest, or partway through a Move
-        // drawn as the scene with its fades, which go on (ADR-0237); never one drawn
+        // drawn as the scene with its fades, which go on; never one drawn
         // track by track.
         let carried = self.running_fades(now);
         let in_place = carried.is_some();
@@ -8202,7 +8650,7 @@ impl State {
     }
 
     /// The fades still running at `now` of the Move on program, which a cue cutting it
-    /// short carries on (ADR-0237 decision 2): none when nothing runs, and `None` when it
+    /// short carries on: none when nothing runs, and `None` when it
     /// is drawn track by track.
     fn running_fades(&mut self, now: MediaTime) -> Option<snapshot::ShowFades> {
         let Some(running) = self.studio.running() else {
@@ -8280,8 +8728,8 @@ impl State {
 
     /// Sets the visibility of `item_id`, an item of the internal show scene, to
     /// `visible`, and fades it in or out over program on its own: by its own effect, over
-    /// the default preset's duration and easing as `item.show` runs it on program
-    /// ([ADR-0101](../../../docs/adr/0101-item-show-hide-actions.md) decision 4), or a
+    /// the default preset's duration and easing as `item.show` runs it on program,
+    /// or a
     /// plain fade of `fade_ms` (0 cuts). The fade is studio state beside program's
     /// transition, which it leaves running, so the two overlap. A change made for the
     /// engine itself ([`crate::history::ENGINE_CLIENT`]) is logged for undo conflicts as
@@ -8371,7 +8819,7 @@ impl State {
             studio,
             ..
         } = self;
-        // As it is drawn: with its live settings and its placed keyframes (ADR-0116).
+        // As it is drawn: with its live settings and its placed keyframes.
         let graph: &Graph = shown.as_ref().unwrap_or(graph);
         let assets = live.filter_assets();
         // Not a plan of the program: what it looks at is not reached, so a source the
@@ -8390,7 +8838,7 @@ impl State {
         (transition::From::OnScreen(visuals.into()), shared)
     }
 
-    /// Follows the warm scenes' readiness (ADR-0288) after a plan or a change to them,
+    /// Follows the warm scenes' readiness after a plan or a change to them,
     /// and sends `studio.warm_changed` when what `studio.get` reports of them changed.
     /// The primes it asks for wait for [`flush_warm`].
     fn sync_warm(&mut self, wake: &mut Vec<Waker>) {
@@ -8441,7 +8889,7 @@ impl State {
         transition: Option<TransitionStarted>,
         wake: &mut Vec<Waker>,
     ) {
-        // The heads follow what the studio shows (ADR-0146 §7).
+        // The heads follow what the studio shows.
         self.ptz.follow(
             self.graph.state(),
             self.studio.program(),
@@ -8461,7 +8909,7 @@ impl State {
     }
 
     /// Brings `sizes` in line with each source's size now and sends a
-    /// `source.size_changed` for every change (ADR-0022 §4): a stored frame's size wins
+    /// `source.size_changed` for every change: a stored frame's size wins
     /// over the live source's, as its frame does, and a source deleted since loses its
     /// size. Runs after every plan.
     fn sync_sizes(&mut self, wake: &mut Vec<Waker>) {
@@ -8573,7 +9021,7 @@ impl State {
 
     /// `scene_id`'s scene planned alone now, as its preview stream plans it, with the open
     /// gestures' source settings: what a frame sheet of that scene draws. It reaches no
-    /// source, so it never makes one shown or heard (ADR-0028). `None` for a scene not
+    /// source, so it never makes one shown or heard. `None` for a scene not
     /// in the collection.
     fn plan_scene_alone(&mut self, scene_id: &SceneId) -> Option<snapshot::Shot> {
         self.plan_scene_alone_with(scene_id, None)
@@ -8618,7 +9066,7 @@ impl State {
     /// none the program shows, since the stage draws it now anyway, and none that is gone.
     fn take_primes(&mut self) -> (Vec<(SceneId, snapshot::Shot)>, MediaTime) {
         let mut wanted = std::mem::take(&mut self.to_prime);
-        // A warm scene waits for its own prime, which says when it is ready (ADR-0288):
+        // A warm scene waits for its own prime, which says when it is ready:
         // touched, it asks for one at its next sync.
         wanted.retain(|scene_id| {
             let warm = self.warm_ready.tracks(scene_id);
@@ -8660,11 +9108,11 @@ impl State {
     /// Re-plans the program mix and the scene each video mix shows at the current time,
     /// and publishes them if they draw something new. A source's stored frame wins over
     /// its live one. The live sources are told when the plan's next frame change is due,
-    /// to re-plan then. The program mix shows the program scene (ADR-0030), or the
-    /// transition running toward it (ADR-0029), whose length in milliseconds it returns;
+    /// to re-plan then. The program mix shows the program scene, or the
+    /// transition running toward it, whose length in milliseconds it returns;
     /// a transition that has ended is let go. The shot lists the displays and windows the
     /// program and every mix capture. A source the shot shows enlarged is drawn again at
-    /// the density that keeps it sharp, when its kind can be (ADR-0073).
+    /// the density that keeps it sharp, when its kind can be.
     ///
     /// A plan that finds the transition over plans again at once, without it: the
     /// ended plan still looked at the scene it moved away from, so without a plan after
@@ -8682,7 +9130,7 @@ impl State {
         end_ms
     }
 
-    /// Publishes the warm scenes' captures and sources (ADR-0117 §7) after the warm scenes changed
+    /// Publishes the warm scenes' captures and sources after the warm scenes changed
     /// with no plan of the program mix, as a new Preview scene does.
     /// Names the scene a show runs to next, or `None` when no show runs (alpha.13
     /// ST6): it is kept warm past the budget and the GPU limit, beside Preview, so a
@@ -8716,7 +9164,7 @@ impl State {
         self.render.publish_warm(warm);
         self.render.publish_warm_models(self.warm.models());
         self.live.set_warm(self.warm.sources());
-        // Their stills too, so a switch to one draws them at once (ADR-0212).
+        // Their stills too, so a switch to one draws them at once.
         let stills = self
             .live
             .warm_stills(&self.frames, &mut self.frame_versions);
@@ -8747,7 +9195,7 @@ impl State {
             warm,
             ..
         } = self;
-        // Drawn with the open gestures' source settings (ADR-0091); its revision is the
+        // Drawn with the open gestures' source settings; its revision is the
         // collection's.
         let graph: &Graph = shown.as_ref().unwrap_or(graph);
         let now = live.now();
@@ -8781,7 +9229,7 @@ impl State {
         planning.shot.set_fired(fired.clone());
         render.publish(planning.shot);
         // Each previewed scene, after the program mix's plan has ended, so it reaches
-        // no source: a preview never makes a source shown or heard (ADR-0028).
+        // no source: a preview never makes a source shown or heard.
         let mut wake = planning.wake;
         let mut shots = BTreeMap::new();
         let previews = shared.upgrade();
@@ -8815,7 +9263,7 @@ impl State {
         if !same {
             *scene_shots = Arc::new(shots);
         }
-        // The program stage draws the scenes it is asked to as extra mixes (ADR-0117 §6).
+        // The program stage draws the scenes it is asked to as extra mixes.
         render.publish_scenes(scene_shots);
         // And keeps the warm scenes' captures running, so showing one starts nothing;
         // their other sources keep producing too.
@@ -8877,7 +9325,7 @@ impl State {
         planning.end_ms
     }
 
-    /// Opens or updates `client_id`'s gesture with `values` (ADR-0032). They are checked
+    /// Opens or updates `client_id`'s gesture with `values`. They are checked
     /// as a batch's edits are, on a copy of the collection, and an error names the value
     /// as `values.<n>`; nothing is applied unless all of them pass. Then they go on the
     /// render parameter channel, and a `live.changed` goes out now or, within
@@ -8897,7 +9345,7 @@ impl State {
             .apply(&values, None)
             .map_err(values_error)?;
         // A value the collection is drawn with (a setting, an opacity, a gain), rather
-        // than one the render parameter channel carries (ADR-0213).
+        // than one the render parameter channel carries.
         let drawn = values.iter().any(|v| {
             !matches!(
                 v,
@@ -8983,7 +9431,7 @@ impl State {
     }
 
     /// Names the JTunnel senders' modulation params after what the collection binds to
-    /// them (ADR-0181), when that changed: the receiver, if one runs, sends the names
+    /// them, when that changed: the receiver, if one runs, sends the names
     /// from its next keepalive. A receiver started later is given them at its start.
     fn name_jtunnel_params(&mut self) {
         let names = crate::jtunnel::names::param_names(&self.graph);
@@ -8997,17 +9445,16 @@ impl State {
     }
 
     /// Rebuilds [`shown`](Self::shown) from the open gestures' drawn values: source and
-    /// filter settings, opacities and gains (ADR-0091, ADR-0213). Returns
+    /// filter settings, opacities and gains. Returns
     /// whether what is drawn may have changed: it had or has settings applied. A placed
     /// keyframe does not build a copy: it lives on [`graph`](Self::graph), which a
-    /// settings copy carries because it clones the graph (ADR-0118).
+    /// settings copy carries because it clones the graph.
     fn refresh_shown(&mut self) -> bool {
         // The levels a show's audio tracks set first, so a drag of the fader and a value
         // binding on it win while they move it.
         let mut settings = self.show_audio.edits.clone();
         settings.extend(self.gestures.drawn());
-        // The value bindings' settings, after the gestures': a moved control wins
-        // (ADR-0178).
+        // The value bindings' settings, after the gestures': a moved control wins.
         settings.extend(self.driver.edits().iter().cloned());
         self.wake_values();
         let had = self.shown.is_some();
@@ -9044,7 +9491,7 @@ impl State {
         self.feed_pages();
     }
 
-    /// Sets the `tempo.*` shared values the MIDI clock gave (ADR-0147), credited to the
+    /// Sets the `tempo.*` shared values the MIDI clock gave, credited to the
     /// client `engine`, and tells the pages and clients that read them. Returns whether
     /// every change was set: a refused one is tried again at the next look.
     fn publish_tempo(
@@ -9082,7 +9529,7 @@ impl State {
         all
     }
 
-    /// Tells each page granted the page API what it may read now (ADR-0102): its
+    /// Tells each page granted the page API what it may read now: its
     /// visibility in the collection as drawn, the program and preview scenes, and the
     /// shared values. A page is sent only what changed, so this runs after every plan and
     /// after each change of the studio or of a value.
@@ -9116,8 +9563,8 @@ impl State {
         );
     }
 
-    /// The scene family whose camera `scene_id` draws through, for the live aim
-    /// (ADR-0152): `not_found` for a scene that doesn't exist, and `action_failed` for
+    /// The scene family whose camera `scene_id` draws through, for the live aim:
+    /// `not_found` for a scene that doesn't exist, and `action_failed` for
     /// one that draws through no camera (a 2D scene with no follow camera).
     fn camera_family(&self, scene_id: &SceneId) -> Result<SceneId, ProtocolError> {
         let state = self.graph.state();
@@ -9141,7 +9588,7 @@ impl State {
         Ok(family)
     }
 
-    /// `scene.drive_camera` and `scene.aim_camera` (ADR-0152): drives or aims the live
+    /// `scene.drive_camera` and `scene.aim_camera`: drives or aims the live
     /// aim of `action`'s scene family's camera from now, which the render thread takes
     /// on its next frame.
     fn aim_camera(&mut self, client_id: &ClientId, action: &Action) -> Result<(), ProtocolError> {
@@ -9166,8 +9613,7 @@ impl State {
         Ok(())
     }
 
-    /// Stops the live aims `client_id`'s drives left moving: its session ended
-    /// (ADR-0152).
+    /// Stops the live aims `client_id`'s drives left moving: its session ended.
     fn forget_aims(&mut self, client_id: &ClientId) {
         let now = self.live.now();
         let mut stopped = false;
@@ -9179,7 +9625,7 @@ impl State {
         }
     }
 
-    /// `scene.zoom_camera` (ADR-0113 §4): `steps` zoom steps for the follow camera of
+    /// `scene.zoom_camera`: `steps` zoom steps for the follow camera of
     /// `scene_id`'s family, which the render thread takes on its next frame.
     fn zoom_camera(&mut self, scene_id: &SceneId, steps: i32) -> Result<(), ProtocolError> {
         let state = self.graph.state();
@@ -9253,7 +9699,7 @@ impl State {
         next
     }
 
-    /// Runs a channel action (ADR-0183): checks it as a binding would, and sets the
+    /// Runs a channel action: checks it as a binding would, and sets the
     /// channel's live value or switch. The `jstream-values` thread, which it starts if it
     /// isn't running, carries it to what follows the channel on its next tick.
     fn channel_action(&mut self, action: &Action) -> Result<(), ProtocolError> {
@@ -9302,7 +9748,7 @@ impl State {
         done
     }
 
-    /// Follows the value bindings for one tick (ADR-0178) and, when the settings they
+    /// Follows the value bindings for one tick and, when the settings they
     /// give changed, draws and hears the collection with them. Returns whether to keep
     /// ticking: while the collection holds a binding or a value it drove is shown.
     fn values_tick(
@@ -9311,7 +9757,7 @@ impl State {
         data: &jstream_sources::LiveData,
         wake: &mut Vec<Waker>,
     ) -> Option<std::time::Duration> {
-        // The timelines whose wait is over play first (ADR-0184), then every playing
+        // The timelines whose wait is over play first, then every playing
         // timeline's lanes move to where it is now.
         for id in self.sequences.due(now) {
             let by = ClientId::new(crate::history::ENGINE_CLIENT);
@@ -9332,7 +9778,7 @@ impl State {
             self.channels.lanes_at(&id, position.ms, position.pass);
         }
         let midi = self.live.midi();
-        // The channels first (ADR-0183), so a value binding reads this tick's values. A
+        // The channels first, so a value binding reads this tick's values. A
         // scene's channels start again when it goes on program.
         if self.channels_program.as_ref() != self.studio.program() {
             self.channels_program = self.studio.program().cloned();
@@ -9340,16 +9786,16 @@ impl State {
                 self.channels.scene_live(program);
             }
         }
-        // The scopes the collection's audio inputs hear (ADR-0206).
+        // The scopes the collection's audio inputs hear.
         let assets = self.live.filter_assets();
         let heard = assets.motion_heard();
         let settling = self
             .channels
             .tick(&self.graph, midi.as_deref(), data, heard, now);
-        // The action bindings a MIDI input fired since the last tick (ADR-0122, ADR-0207),
+        // The action bindings a MIDI input fired since the last tick,
         // each run as its call would be, credited to the engine.
         let mut fired = self.action_bindings.tick(&self.graph, midi.as_deref());
-        // Then the data triggers (ADR-0202), from senders whose state is used.
+        // Then the data triggers, from senders whose state is used.
         fired.extend(self.data_triggers.tick(&self.graph, data, now));
         let binding = ClientId::new(crate::history::ENGINE_CLIENT);
         for action in fired {
@@ -9364,7 +9810,7 @@ impl State {
         if changed && self.refresh_shown() {
             self.redraw();
         }
-        // The PTZ axes the bindings drive (ADR-0209): aims, never edits.
+        // The PTZ axes the bindings drive: aims, never edits.
         self.ptz.follow_axes(self.driver.aims());
         // The triggers last, so a channel trigger sees this tick's value.
         let program = self.studio.program().cloned();
@@ -9405,8 +9851,8 @@ impl State {
         if !busy {
             return None;
         }
-        // ADR-0184 rule 7: about a frame at 60 fps while a lane plays, so a fade has no
-        // visible steps; and ADR-0190: the same while a channel's value or a binding's
+        // About a frame at 60 fps while a lane plays, so a fade has no
+        // visible steps; and the same while a channel's value or a binding's
         // setting is still moving (a control turned, its smoothing settling), so smoothed
         // motion has none either.
         let timelines = &self.timelines;
@@ -9425,7 +9871,7 @@ impl State {
     }
 
     /// Brings the program mixer in line with the collection's audio as drawn (the open
-    /// gestures' settings and the placed scenes' switched keyframes, ADR-0116, so a child
+    /// gestures' settings and the placed scenes' switched keyframes, so a child
     /// a switched keyframe hides is not heard), the audio sources' inputs included.
     fn route_audio(&mut self) {
         let inputs = self.audio.inputs();
@@ -9552,7 +9998,7 @@ impl Shared {
     }
 
     /// Takes in the collection even though `rev` hasn't moved: for the show scene
-    /// marker, which the file keeps but which is no revision (ADR-0210, #1748).
+    /// marker, which the file keeps but which is no revision.
     fn save_marker(&self) {
         let mut file = lock(&self.collection_file);
         let Some(file) = file.as_mut() else {
@@ -9581,7 +10027,7 @@ impl Shared {
         }
     }
 
-    /// `collection.save` (ADR-0299): writes the collection over the open project's file.
+    /// `collection.save`: writes the collection over the open project's file.
     ///
     /// # Errors
     /// `unsupported` without a project file, `action_failed` when it can't be written.
@@ -9651,8 +10097,8 @@ impl Shared {
             state.graph = std::mem::take(&mut state.graph)
                 .without_kinds(update.removed.iter().map(String::as_str))
                 .with_kinds(update.described);
-            // Sources and filters of a changed kind follow its renames (#1353, #1412,
-            // ADR-0025): one loaded before its pack, or one a reload raised the version of. A new
+            // Sources and filters of a changed kind follow its renames (#1353, #1412): one
+            // loaded before its pack, or one a reload raised the version of. A new
             // version is logged even when nothing moved, so an undo step still holding a
             // deleted filter's or source's old settings conflicts with it (#1418).
             let migrations = &update.migrations;
@@ -9832,7 +10278,7 @@ impl LiveHost for Shared {
         }
         drop(guard);
         wake_all(wake);
-        // A warm scene whose sources have all settled now is drawn ahead (ADR-0288).
+        // A warm scene whose sources have all settled now is drawn ahead.
         flush_warm(self);
     }
 
@@ -9894,7 +10340,7 @@ fn spawn_jtunnel_events(shared: Weak<Shared>, heard: std::sync::mpsc::Receiver<(
 }
 
 /// Starts the `jstream-tempo` thread: it publishes the every-input MIDI tempo as the
-/// `tempo.*` shared values (ADR-0147) until the engine is gone. Returns whether it
+/// `tempo.*` shared values until the engine is gone. Returns whether it
 /// started.
 fn spawn_tempo(shared: Weak<Shared>, midi: Arc<jstream_sources::MidiInputs>) -> bool {
     let started = thread::Builder::new()
@@ -9930,7 +10376,7 @@ fn spawn_tempo(shared: Weak<Shared>, midi: Arc<jstream_sources::MidiInputs>) -> 
     started.is_ok()
 }
 
-/// Starts the `jstream-values` thread: it ticks the value bindings (ADR-0178) every
+/// Starts the `jstream-values` thread: it ticks the value bindings every
 /// [`crate::value_bindings::EVERY`] until the collection holds none and nothing they
 /// drove is still shown, or the engine is gone. Returns whether it started; if it
 /// didn't, the next change of the collection tries again.
@@ -10044,7 +10490,7 @@ const NO_SEND: &str = "names no send from this source to this bus; a live value 
                        changes an existing send's gain, so add the send in a batch";
 
 /// Refuses a `source.set_settings` or `filter.set_settings` value that names a setting
-/// its kind doesn't mark `live` (ADR-0091, ADR-0213), as `values.<n>.patch.<param>`, and
+/// its kind doesn't mark `live`, as `values.<n>.patch.<param>`, and
 /// a `send.set` to a send that doesn't exist, as `values.<n>.bus_id`, since a live value
 /// would otherwise route the source into a new bus with no undo step. A source, filter
 /// or setting that doesn't exist is left to the collection's own check.
@@ -10073,7 +10519,7 @@ fn check_live_settings(graph: &Graph, values: &[Edit]) -> Result<(), ProtocolErr
             Edit::SendSet {
                 source_id, bus_id, ..
             } => {
-                // A live value changes a send's gain; it never adds a send (ADR-0213).
+                // A live value changes a send's gain; it never adds a send.
                 if graph.state().send(source_id, bus_id).is_none() {
                     return Err(ProtocolError::invalid_argument(
                         format!("values.{at}.bus_id"),
@@ -10251,7 +10697,7 @@ fn device_target_info(
 }
 
 /// The run an item shown or hidden by `item.show`, `item.hide` or `item.toggle` moves
-/// with (ADR-0101): a Move over the default preset's duration and easing, in which
+/// with: a Move over the default preset's duration and easing, in which
 /// `inherit` takes the preset's `unmatched`, or no animation when its kind has none (a
 /// `cut`, a `stinger`, a pack's). `None` when the preset lasts no time.
 fn item_run(graph: &Graph) -> Option<transition::Run> {
@@ -10314,7 +10760,7 @@ fn action_field(error: ProtocolError) -> ProtocolError {
 }
 
 /// Why `call` fails while the media clock is held or, released, still `lead` ahead of
-/// real time (ADR-0172 decision 4): an output follows real time.
+/// real time: an output follows real time.
 fn clock_held(call: &str, lead: std::time::Duration) -> ProtocolError {
     ProtocolError::ActionFailed {
         reason: format!(
@@ -10326,19 +10772,19 @@ fn clock_held(call: &str, lead: std::time::Duration) -> ProtocolError {
     }
 }
 
-/// The longest `clock.step`, in milliseconds (ADR-0172).
+/// The longest `clock.step`, in milliseconds.
 const MAX_CLOCK_STEP_MS: u32 = 10_000;
 
 /// A protocol variant added after this engine was written.
 /// `unsupported`, for the calls that concern the listener's credentials (`pairing.start`,
 /// `device.list`, `device.revoke`) and the UI settings it keeps (`ui_settings.get`,
-/// `ui_settings.set`): the server in front of the engine answers them (ADR-0044,
-/// ADR-0084), so one that reaches the engine came from a client with no server between.
+/// `ui_settings.set`): the server in front of the engine answers them,
+/// so one that reaches the engine came from a client with no server between.
 fn served_by_the_server(call: &str) -> ProtocolError {
     ProtocolError::Unsupported { call: call.into() }
 }
 
-/// `unsupported` for `call`: the host named no collection file (ADR-0121).
+/// `unsupported` for `call`: the host named no collection file.
 fn unsupported(call: &str) -> ProtocolError {
     ProtocolError::Unsupported { call: call.into() }
 }
@@ -10356,7 +10802,7 @@ enum Switch {
     Open,
     /// `collection.new`.
     New,
-    /// `collection.revert` (ADR-0299): the open file again, without its unsaved changes.
+    /// `collection.revert`: the open file again, without its unsaved changes.
     Revert,
 }
 
@@ -10387,7 +10833,7 @@ fn not_implemented(what: &str) -> ProtocolError {
     }
 }
 
-/// Whether `scene_id` names a keyframe scene of `state` (ADR-0024 §2).
+/// Whether `scene_id` names a keyframe scene of `state`.
 fn is_keyframe(state: &jstream_graph::State, scene_id: &SceneId) -> bool {
     state
         .scene(scene_id)

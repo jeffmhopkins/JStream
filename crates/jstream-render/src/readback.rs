@@ -1,4 +1,4 @@
-//! Reading composited frames back without waiting for the GPU (ADR-0117 §1, §4).
+//! Reading composited frames back without waiting for the GPU.
 //!
 //! A [`ReadbackRing`] copies an output into one of a few map-read buffers in a submit of
 //! its own and asks wgpu to map it; a later call collects the buffers whose map has
@@ -9,7 +9,7 @@
 //! for the caller to count (R-RT-004).
 //!
 //! A ring made [`with_copier`](ReadbackRing::with_copier) leaves the copy out of the
-//! mapped buffer to a [`Copier`]'s `jstream-readback` thread (ADR-0117 §4): the drawing
+//! mapped buffer to a [`Copier`]'s `jstream-readback` thread: the drawing
 //! thread hands it each buffer once mapped and later takes back the finished frame, a
 //! buffer of its own that it swaps in, so it never touches a frame's pixels. A lost
 //! device's buffers are freed by the next poll of it on any thread, so the copier reads
@@ -18,7 +18,7 @@
 //!
 //! A ring reads back RGBA8 ([`ReadbackRing::record`]) or NV12
 //! ([`ReadbackRing::record_nv12`]): the output converted on the GPU first, in the same
-//! submit as the copy, so 1.5 bytes a pixel cross to the CPU instead of 4 (ADR-0117 §4).
+//! submit as the copy, so 1.5 bytes a pixel cross to the CPU instead of 4.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -729,7 +729,7 @@ mod tests {
     /// A device lost while the copier reads one of its mapped buffers frees nothing
     /// under it: the next poll of a destroyed device frees every buffer made on it, so
     /// before the loss waited for the copy this read freed memory on the
-    /// `jstream-readback` thread (#1454). Frames large enough that each copy takes a
+    /// `jstream-readback` thread. Frames large enough that each copy takes a
     /// while, handed over and then lost at once, a few times over.
     #[test]
     fn a_device_lost_while_the_copier_reads_frees_nothing_under_it() {

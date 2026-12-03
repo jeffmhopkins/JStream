@@ -1,17 +1,17 @@
-//! "Allow devices on my network" ([ADR-0104](../../../docs/adr/0104-network-listener-over-tls.md)
-//! decision 1): the desktop app's switch for the network listener, the daemon's `--lan`.
+//! "Allow devices on my network" ([D-032](../../../docs/DECISIONS.md#D-032)):
+//! the desktop app's switch for the network listener, the daemon's `--lan`.
 //!
 //! - **The setting** is `network.json` in the data folder, `{"allow": true}`, user-only.
 //!   Only the person changes it, from the app's own window: the page calls
 //!   `set_network` through `allowNetwork` on `__JSTREAM_DESKTOP__` (`bootstrap.rs`), a
 //!   Tauri command that no engine client (an agent, a plugin or a paired device) can
 //!   reach. A missing or unreadable file means off. It applies at once: the command
-//!   opens or closes the network listener on the running host (ADR-0234), and answers
+//!   opens or closes the network listener on the running host, and answers
 //!   why it couldn't open, if it couldn't (most likely another program, such as a daemon
 //!   with `--lan`, has the port). Closing it ends the sessions of the devices connected
 //!   through it; they stay paired.
 //! - **Announcing.** `{"announce": false}` beside it stops the host announcing the
-//!   network listener on mDNS as `_jstream._tcp.local` (ADR-0233): "Let devices find
+//!   network listener on mDNS as `_jstream._tcp.local`: "Let devices find
 //!   JStream on my network", on unless turned off. The page saves it through
 //!   `setAnnounce` and the `set_network_announce` command; it too applies at once.
 //!   Each save keeps the file's other key.
@@ -20,7 +20,7 @@
 //!   (`jstream_server::identity`, made the first time, never renewed silently), and
 //!   pairs devices while it is open, keeping them beside it too, as the daemon does.
 //!
-//! Docs: apps/jstream-desktop/README.md#design
+//! Docs: apps/jstream-desktop/README.md#map
 
 use anyhow::Context as _;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -59,7 +59,7 @@ pub fn allowed(file: &Path) -> bool {
     }
 }
 
-/// Whether the host announces the network listener on mDNS (ADR-0233): on unless the
+/// Whether the host announces the network listener on mDNS: on unless the
 /// file says `"announce": false`. A missing or unreadable file is on, since the listener
 /// it announces is off then anyway.
 pub fn announced(file: &Path) -> bool {
@@ -101,7 +101,7 @@ pub fn set_allowed(file: &Path, allow: bool) -> std::io::Result<()> {
     save(file, "allow", allow)
 }
 
-/// Saves "Let devices find JStream on my network" (ADR-0233).
+/// Saves "Let devices find JStream on my network".
 ///
 /// # Errors
 /// When the file can't be written.
@@ -127,7 +127,7 @@ pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 
 /// The network listener's configuration: every interface on [`NETWORK_PORT`], with
 /// the certificate kept beside `token_file` (made the first time), announced on mDNS
-/// when `announce` (ADR-0233). A certificate that
+/// when `announce`. A certificate that
 /// doesn't name all of today's names is kept and logged, as the daemon keeps it.
 ///
 /// # Errors
@@ -169,7 +169,7 @@ pub(crate) async fn set_network(
 }
 
 /// `set_network_announce`: saves "Let devices find JStream on my network" from the
-/// app's own window (ADR-0233) and applies it at once. Answers whether it was saved.
+/// app's own window and applies it at once. Answers whether it was saved.
 #[cfg(webview)]
 #[tauri::command]
 pub(crate) async fn set_network_announce(
@@ -323,7 +323,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Announcing is on until turned off, and each switch keeps the other (ADR-0233).
+    /// Announcing is on until turned off, and each switch keeps the other.
     #[test]
     fn announcing_is_on_until_turned_off_and_keeps_allow() {
         let dir = folder("announce");

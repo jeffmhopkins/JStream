@@ -1,4 +1,17 @@
 //! The `image` source: a PNG, JPEG, WebP or GIF file, animated when the file is.
+//!
+//! The file is decoded whole when the source is created, its format told from its first
+//! bytes, not its extension: PNG (the first image only; an APNG shows its still), JPEG,
+//! WebP (still or animated, lossy or lossless) and GIF (still or animated). GIF frames
+//! are composited onto the logical screen with their disposal methods, "restore to
+//! background" clearing to transparent as browsers do, and a frame of 10 ms or less
+//! shows for 100 ms, as in browsers. A GIF plays once plus its NETSCAPE loop count, or
+//! forever; a WebP plays its loop count, or forever; after the last play the last frame
+//! stays. With no file the source shows one transparent pixel.
+//!
+//! A still image (one frame, or frames with no delay, which show the last) keeps only
+//! that frame, as a [`Still`] that reads the file again once its pixels are let go of;
+//! an animation keeps every frame, and its [`Painter`] only picks the frame due.
 
 pub(crate) mod decode;
 
@@ -87,7 +100,7 @@ enum Shows {
 }
 
 /// An image's frames and the one shown, which an animated image's [`Painter`] moves
-/// on, so the host's own thread can step it without the source (ADR-0117 §3).
+/// on, so the host's own thread can step it without the source.
 #[derive(Debug)]
 struct Shown {
     animation: Animation,

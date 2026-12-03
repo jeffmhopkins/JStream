@@ -27,8 +27,8 @@ pub enum OutputKind {
         /// The ingest server it publishes to.
         target: RtmpTarget,
     },
-    /// A recording on the engine's machine: into a folder, a new file each start (since
-    /// 0.200, ADR-0262), or to one file.
+    /// A recording on the engine's machine: into a folder, a new file each start (since 0.200), or
+    /// to one file.
     Record {
         /// Where the finished recordings go: with `folder`, the folder each start
         /// writes a new file into, else the one file the recording writes. An absolute
@@ -62,9 +62,9 @@ pub enum OutputKind {
         path: String,
         /// The file format.
         container: RecordContainer,
-        /// Whether `path` is a folder that each start records a new file into (since
-        /// 0.200, ADR-0262). Absent means `false`, a single file, as from a client or
-        /// server older than 0.200, which reads a folder output's `path` as a file's.
+        /// Whether `path` is a folder that each start records a new file into (since 0.200). Absent
+        /// means `false`, a single file, as from a client or server older than 0.200, which reads a
+        /// folder output's `path` as a file's.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         folder: bool,
     },
@@ -76,10 +76,10 @@ pub enum OutputKind {
     /// size (the Windows camera offers only 1920×1080, the default canvas).
     VirtualCam,
     /// The program played on a Google Cast device on the local network, such as a
-    /// Chromecast or a TV with Cast built in (since 0.210, ADR-0282). The engine finds the
+    /// Chromecast or a TV with Cast built in (since 0.210). The engine finds the
     /// device on mDNS at each start, launches Cast's Default Media Receiver on it and
-    /// serves it the program as live HLS over plain HTTP, which the device fetches itself
-    /// (ADR-0281); the picture shows a few seconds late. No stream key. `output.start`
+    /// serves it the program as live HLS over plain HTTP, which the device fetches itself;
+    /// the picture shows a few seconds late. No stream key. `output.start`
     /// fails with `action_failed` when no device with `device_id` answers within 3 s, when
     /// the device can't be reached or refuses the receiver, or when the output's encoder
     /// profile isn't H.264. `cast.devices` lists the devices to pick from.
@@ -130,7 +130,7 @@ impl OutputKind {
     /// other than the engine's machine. `localhost` and loopback addresses
     /// (`127.0.0.0/8`, `::1`, and IPv4 loopback mapped into IPv6) don't count, so a local
     /// relay raises no warning. A YouTube target publishes over `rtmps://`, and a
-    /// recording or the virtual camera sends no key (#353). `output.status` reports it as
+    /// recording or the virtual camera sends no key. `output.status` reports it as
     /// `cleartext`.
     #[must_use]
     pub fn sends_key_in_cleartext(&self) -> bool {
@@ -146,7 +146,7 @@ impl OutputKind {
 impl OutputKind {
     /// Whether this output sends the program across the network unencrypted, which a
     /// client warns about with [`OutputKind::sends_key_in_cleartext`]'s warning: a cast
-    /// output, whose device fetches the stream over plain HTTP (ADR-0281). `output.status`
+    /// output, whose device fetches the stream over plain HTTP. `output.status`
     /// reports either as `cleartext`.
     #[must_use]
     pub fn sends_media_in_cleartext(&self) -> bool {
@@ -161,8 +161,8 @@ pub const MAX_OUTPUT_FAILURE_CHARS: usize = 1024;
 /// The most bytes a cast output's `device_id` or `remote_device_name` may hold.
 pub const MAX_CAST_TEXT: usize = 128;
 
-/// A Google Cast device that answered the engine's mDNS query (`cast.devices`, since
-/// 0.210, ADR-0282). Listing it trusts it with nothing.
+/// A Google Cast device that answered the engine's mDNS query (`cast.devices`, since 0.210).
+/// Listing it trusts it with nothing.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct CastDeviceInfo {
     /// The device's ID, which a cast output's `device_id` names: from its mDNS answer.
@@ -263,7 +263,7 @@ pub enum RtmpTarget {
         /// credential: `user:password@`, a `?query` or a `#fragment`.
         url: String,
     },
-    /// A YouTube broadcast (ADR-0058): on `output.start` the engine reads the
+    /// A YouTube broadcast: on `output.start` the engine reads the
     /// broadcast's bound stream from the Live API and publishes to that stream's
     /// `rtmps://` ingest address with its key. The key comes from YouTube, so
     /// `output.set_key` isn't needed. The start fails with `action_failed` when the
@@ -296,8 +296,8 @@ pub struct OutputInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub encoder_profile: Option<EncoderProfileId>,
     /// Its own chains, which `filter.*` edits with the owner
-    /// `{"type":"output","output_id":…}` and which run after the master stage
-    /// (ADR-0080 §2). Both hold filters (the video chain since 0.60); a virtual camera,
+    /// `{"type":"output","output_id":…}` and which run after the master stage.
+    /// Both hold filters (the video chain since 0.60); a virtual camera,
     /// which has no audio, has a video chain only. Omitted while both are empty.
     #[serde(default, skip_serializing_if = "FilterChains::is_empty")]
     pub filters: FilterChains,
@@ -308,7 +308,7 @@ pub struct OutputInfo {
     /// The buses whose audio it carries (`output.set_audio_buses`, since 0.59), one per
     /// audio track, in track order: for now always one, as every output writes one
     /// audio track. The master stage's audio chain runs on each of them before the
-    /// output's own chain (ADR-0080 §1). Absent means `["master"]`, as from a server
+    /// output's own chain. Absent means `["master"]`, as from a server
     /// older than 0.59; a virtual camera, which has no audio, always reports that.
     #[serde(default = "master_only", skip_serializing_if = "is_master_only")]
     pub audio_buses: Vec<BusId>,
@@ -457,7 +457,7 @@ mod tests {
         .key_server()
     }
 
-    /// A stream key is bound to scheme, host and port (#343): the path doesn't count,
+    /// A stream key is bound to scheme, host and port: the path doesn't count,
     /// case and an explicit default port don't either.
     #[test]
     fn key_server_is_scheme_host_and_port() {
@@ -485,7 +485,7 @@ mod tests {
     }
 
     /// Plain `rtmp://` to a remote host sends the key in the clear; `rtmps://`, loopback,
-    /// YouTube and the other kinds don't (#353).
+    /// YouTube and the other kinds don't.
     #[test]
     fn only_plain_rtmp_to_a_remote_host_sends_the_key_in_cleartext() {
         let clear = rtmp_url_sends_key_in_cleartext;

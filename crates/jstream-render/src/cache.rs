@@ -1,6 +1,46 @@
 //! GPU resources kept from frame to frame, keyed by the caller's IDs, and freed only after
 //! the GPU has finished the last frame that used them
-//! ([ARCH › Threads](../../../docs/ARCHITECTURE.md#threading), "State to RT threads").
+//! ([ARCH › Threads](../../../docs/ARCHITECTURE.md#threading)).
+//!
+//! **A frame.** `begin_frame`; `upload`, `import`, `layer` or `depth_layer` for each image
+//! it draws; its passes; then `end_frame`. `upload` reuses the entry when the caller's
+//! version and the size are unchanged, rewrites the same texture for a new version, and
+//! makes a new texture (retiring the old) for a new size. `end_frame` retires every entry
+//! the frame did not use (unless `keep_while` keeps it), registers
+//! `Queue::on_submitted_work_done` as the frame's fence, polls without blocking, and
+//! returns as [`Reclaimed`] the retired images whose last frame has finished, so the
+//! caller picks the thread that drops them (R-RT-003). A steady frame allocates only that
+//! callback. A frame that fails before `end_frame` leaves its retirees to the next
+//! frame's fence, which covers it. `retire_filter` and `retire_image` hand the cache a
+//! filter or an image handle to free the same way.
+//!
+//! **Pixels read only when needed.** `upload_if_needed` and `upload_drawn_if_needed` call
+//! their closure only when the entry doesn't hold that version at that size. With
+//! `keep_while(key, alive)` a caller that drops a still's pixels once uploaded keeps the
+//! entry while the shared flag is true, so the still draws at once when shown again.
+//!
+//! **Held at the size it is drawn.** On a cache where `draw_uploads_small` is on (off by
+//! default, so a snapshot draws every upload whole), `upload_drawn` and
+//! `upload_frame_drawn` hold a frame only items draw at a power-of-two fraction of its
+//! size, between a sixteenth and the whole, chosen from what the draws needed over the
+//! frames since (`Image::record_draw`) and the caller's `planned` need, with a quarter of
+//! headroom: the next larger size once a draw needs more, a smaller one only once it
+//! would be half or less, so a small change in size uploads nothing. A frame under 256 ×
+//! 256 texels is always whole. On lavapipe, ten 1080p stills drawn at about 250 × 140
+//! went from about 21 MB each to about 3.5 MB. `layer_drawn` chooses a nested scene's
+//! layer size the same way. The image keeps its full size as its extent, so the scene
+//! that places it is unchanged.
+//!
+//! **Imports.** `import` samples a `GpuFrame` with no copy. The entry's image carries the
+//! frame's `FrameSync` hold until `end_frame`, which drops every hold, so a cached image
+//! never keeps a platform texture from being reused. The import itself (view and bind
+//! group) is kept, up to eight per key, so a platform ring of N textures costs N imports
+//! once; a frame of a new size retires the kept imports of the old one. An import is
+//! marked changed only for a new frame (another hold or info, its presentation time
+//! included), since a platform may reuse a hold for every frame it writes into a texture.
+//!
+//! `bytes` and `bytes_by` say about how much GPU memory the entries hold, for the GPU
+//! memory log.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -171,7 +211,7 @@ impl<K: Ord + Clone> ResourceCache<K> {
 
     /// [`Self::upload`] of pixels read only if they are needed: `rgba` is called only
     /// when the entry doesn't hold `version` at this size already, so a caller that
-    /// keeps its pixels elsewhere (a still whose copy was let go of, #1139) need not
+    /// keeps its pixels elsewhere (a still whose copy was let go of) need not
     /// have them at hand. `Ok(None)` when it was called and gave none: the entry is
     /// left as it was, and marked used if there is one, so the image it held (if any)
     /// is still drawn until the pixels are given.
@@ -216,7 +256,7 @@ impl<K: Ord + Clone> ResourceCache<K> {
 
     /// Keeps the entry under `key`, if there is one, while no frame uses it, for as long
     /// as `alive` is true, so a still whose pixels its caller let go of is drawn at once
-    /// when it is shown again (#1139). The entry keeps `alive` until it is replaced or
+    /// when it is shown again. The entry keeps `alive` until it is replaced or
     /// retired, and hands it back in [`Reclaimed`] then, so the cache never drops the
     /// last reference itself.
     pub fn keep_while(&mut self, key: &K, alive: &Arc<AtomicBool>) {
@@ -239,7 +279,7 @@ impl<K: Ord + Clone> ResourceCache<K> {
         }
     }
 
-    /// Lets [`Self::upload_drawn`] hold an upload at the size it is drawn (#1139). Off
+    /// Lets [`Self::upload_drawn`] hold an upload at the size it is drawn. Off
     /// by default, so a cache that renders a deterministic frame (a snapshot, a frame
     /// sheet) draws every upload from its whole frame.
     pub fn draw_uploads_small(&mut self, on: bool) {
@@ -262,7 +302,7 @@ impl<K: Ord + Clone> ResourceCache<K> {
 
     /// [`Self::upload`] of a `width` × `height` frame that only items draw (not a video chain, which reads
     /// its texels as they are), held at the size the compositor drew it at over the
-    /// frames before, once [`Self::draw_uploads_small`] allows it (#1139, ADR-0117 §2).
+    /// frames before, once [`Self::draw_uploads_small`] allows it.
     ///
     /// `planned` is what the caller's placements say its items need: the fraction of the
     /// frame's resolution they draw, over every mix whether or not it draws this frame
@@ -374,7 +414,7 @@ impl<K: Ord + Clone> ResourceCache<K> {
 
     /// [`Self::upload_frame`] of a frame that only items draw, held at the size the
     /// compositor drew it at over the frames before, as [`Self::upload_drawn`] holds an
-    /// upload (#1139, ADR-0117 §2): a webcam shown as a small picture is converted
+    /// upload: a webcam shown as a small picture is converted
     /// straight into the texels it is drawn with, not into a texture of its frame's size
     /// that every frame then has to shrink. `planned` is as for [`Self::upload_drawn`].
     ///
@@ -601,7 +641,7 @@ impl<K: Ord + Clone> ResourceCache<K> {
         Ok(self.replace(key, image, 0))
     }
 
-    /// [`Self::layer`], packed when `packed` ([`Compositor::packed_layer`], ADR-0311):
+    /// [`Self::layer`], packed when `packed` ([`Compositor::packed_layer`]):
     /// a layer kept under `key` is kept while its size holds and it is packed or not as
     /// asked, else made again.
     ///
@@ -669,8 +709,8 @@ impl<K: Ord + Clone> ResourceCache<K> {
     }
 
     /// [`Self::layer`] for a picture of `canvas`, held at the size the items that place
-    /// it drew it at over the frames before, once [`Self::draw_uploads_small`] allows it
-    /// (ADR-0249): a nested scene shown as a small picture is drawn into a layer with
+    /// it drew it at over the frames before, once [`Self::draw_uploads_small`] allows it:
+    /// a nested scene shown as a small picture is drawn into a layer with
     /// that many pixels, not the canvas's.
     ///
     /// The size is chosen as [`Self::upload_drawn`] chooses an upload's, once a frame:
@@ -736,7 +776,7 @@ impl<K: Ord + Clone> ResourceCache<K> {
 
     /// Puts the image under `from` under `key` too, placed at `extent`, and marks both
     /// used this frame: for a nested scene that only shows one picture over all of its
-    /// canvas, which is then placed as that picture, with no layer drawn (ADR-0249).
+    /// canvas, which is then placed as that picture, with no layer drawn.
     /// The two share the texture, its count of writes and what its draws need, and
     /// [`Self::end_frame`] lets go of the shared frame hold as it does the original's.
     /// A layer `key` held before is retired. Returns `false`, and changes nothing, when

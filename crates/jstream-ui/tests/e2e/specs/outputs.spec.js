@@ -114,7 +114,7 @@ test('a stream added with its key can start at once', async ({ page, daemon }) =
   await openOutputs(page, daemon);
   await page.getByRole('button', { name: '+ Add output' }).click();
   const dialog = page.getByRole('dialog', { name: 'Output settings' });
-  // Its name starts as the first ID free, in a field (C16), and Settings shows it.
+  // Its name starts as the first ID free, in a field, and Settings shows it.
   await expect(dialog.getByRole('textbox', { name: 'Name' })).toHaveValue('output-1');
   await expect(dialog.getByRole('group', { name: 'Kind' }).getByRole('button', { name: 'Stream' })).toHaveAttribute('aria-pressed', 'true');
   await expect(dialog.getByRole('button', { name: 'Add', exact: true })).toBeDisabled();
@@ -166,7 +166,7 @@ test('a server URL edit and an encoder choice reach the engine on OK, and Cancel
   dialog = await openOutputSettings(page, 'output-1');
   await dialog.getByLabel('Server URL').fill('rtmps://127.0.0.1/app');
   await dialog.getByLabel('Encoder', { exact: true }).selectOption({ label: 'High quality' });
-  // Save sends both and closes; there is no Apply (C16).
+  // Save sends both and closes; there is no Apply.
   await expect(dialog.getByRole('button', { name: 'Apply' })).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(dialog).toHaveCount(0);
@@ -284,7 +284,7 @@ test('an encoder profile and a vertical video mix are made, used and kept', asyn
   await expect(library.getByRole('form', { name: 'Edit encoder' }).getByLabel('Encoder name')).toHaveValue('AV1 archive');
   await library.getByRole('button', { name: 'Close', exact: true }).last().click();
   await dialog.getByLabel('Encoder', { exact: true }).selectOption({ label: 'Engine default' });
-  // The engine's default has nothing to edit, so Edit… goes (C16).
+  // The engine's default has nothing to edit, so Edit… goes.
   await expect(dialog.getByRole('button', { name: 'Edit encoder…' })).toHaveCount(0);
   await dialog.getByRole('button', { name: 'New encoder…' }).click();
   await expect(library.getByRole('form', { name: 'New encoder' })).toBeVisible();

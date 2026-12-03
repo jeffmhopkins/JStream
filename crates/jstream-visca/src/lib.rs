@@ -1,9 +1,8 @@
-//! JStream's VISCA format, for PTZ control in both directions
-//! (docs/adr/0122-controller-input-midi-and-one-binding-system.md): JStream driving
-//! physical PTZ heads (#1182), and a PTZ controller driving JStream's virtual cameras
-//! (#1181).
+//! JStream's VISCA format, for PTZ control in both directions:
+//! JStream driving physical PTZ heads, and a PTZ controller driving JStream's virtual
+//! cameras.
 //!
-//! Docs: crates/jstream-visca/README.md#purpose, docs/ARCHITECTURE.md#crate-map, docs/adr/0122-controller-input-midi-and-one-binding-system.md
+//! Docs: crates/jstream-visca/README.md#purpose, docs/ARCHITECTURE.md#crate-map, docs/DECISIONS.md#D-082
 //!
 //! The format only: no sockets, no threads, no allocation and no dependencies. Messages
 //! are at most 16 bytes, so they're held in a fixed [`Bytes`].

@@ -1,4 +1,4 @@
-//! A number drag's gesture outside the canvas (#1739, ADR-0213): while a filter's
+//! A number drag's gesture outside the canvas (#1739): while a filter's
 //! setting, an item's opacity, a fader or a send is dragged, each frame's value goes out
 //! as a gesture's `live.set`, so the output and the mix follow it, and the release sends
 //! one batch that ends the gesture (`ends_gesture`), one undo step for the whole drag. A
@@ -6,8 +6,6 @@
 //! calls go one at a time, in order, so the commit never overtakes the `live.set` that
 //! opened its gesture, and the values that arrive while one is in flight collapse into
 //! the latest. The canvas's own drags keep theirs (`canvas/live.rs`).
-//!
-//! Docs: crates/jstream-ui/README.md#design, docs/adr/0032-live-edits-and-undo.md, docs/adr/0213-number-drags-follow-live.md
 
 use super::number::Scrubbing;
 use crate::app::SessionContext;

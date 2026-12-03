@@ -1,5 +1,5 @@
-//! Media files: the seam a media-file source plays a local file through (ADR-0140,
-//! docs/adr/0140-source-types-and-decoding-scope-v3.md). The platform demuxes and decodes
+//! Media files: the seam a media-file source plays a local file through.
+//! The platform demuxes and decodes
 //! with its own APIs (the Media Foundation Source Reader on Windows), so the files it
 //! plays are the containers and codecs the OS supports.
 //!
@@ -61,7 +61,7 @@ pub struct MediaVideoInfo {
 pub struct MediaAudioInfo {
     /// The format of every decoded block: the stream's own sample rate and a channel
     /// layout the platform mixed it down to where it had to, always interleaved `f32`.
-    /// The backend never resamples; that is the engine's job (ADR-0014).
+    /// The backend never resamples; that is the engine's job.
     pub format: AudioFormat,
 }
 

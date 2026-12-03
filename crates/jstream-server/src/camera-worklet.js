@@ -1,4 +1,4 @@
-// The camera page's microphone tap (ADR-0283): hands each block of the first channel's
+// The camera page's microphone tap: hands each block of the first channel's
 // samples to the page, which sends them to JStream as 16-bit PCM.
 class JstreamCapture extends AudioWorkletProcessor {
   process(inputs) {

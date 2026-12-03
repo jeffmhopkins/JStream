@@ -1,5 +1,5 @@
 //! The cross-process contract between the engine's mixer and the out-of-process CLAP
-//! plugin host (`jstream-plugin-host`, ADR-0035): the shared-memory block one CLAP filter
+//! plugin host (`jstream-plugin-host`): the shared-memory block one CLAP filter
 //! instance uses, made of a status block, an input and an output audio ring, and a
 //! parameter-event ring each way. Layer 0: no dependencies, no `unsafe`, no OS bindings,
 //! so the mixer, the host and the tests share one definition and build on any host.
@@ -39,8 +39,6 @@
 //!
 //! Naming and mapping the block, starting the host process and watching it need OS APIs
 //! and `unsafe`, so they live in `jstream-platform-windows` (engine side) and the host.
-//!
-//! Docs: docs/ARCHITECTURE.md#crate-map, crates/jstream-plugin-proto/README.md#purpose, docs/adr/0035-clap-plugins-out-of-process.md
 
 #![forbid(unsafe_code)]
 
@@ -78,8 +76,8 @@ pub const MAX_BLOCK_FRAMES: usize = 2048;
 /// Slots in each audio ring.
 pub const SLOTS: usize = 8;
 
-/// The pipeline depth, in blocks, the engine uses unless told otherwise (ADR-0035: two
-/// engine blocks).
+/// The pipeline depth, in blocks, the engine uses unless told otherwise: two engine
+/// blocks.
 pub const DEFAULT_DEPTH: u32 = 2;
 
 /// The deepest pipeline allowed. Two slots stay spare, so the host's block in progress

@@ -1,8 +1,6 @@
 //! Where the Edit view draws things: clips and markers across the view, the bookmark
 //! flags along the bottom, the zoom bar's overview, thumb and grips, and what the wheel
 //! does. Pure functions of the [`ShowView`] and the [`Viewport`], tested natively.
-//!
-//! Docs: crates/jstream-ui/README.md#design
 
 use super::super::model::{BookmarkView, ClipKind, RunPhase, RunView, ShowView, TrackKind};
 use super::super::time::{Viewport, clock};

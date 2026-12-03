@@ -1,4 +1,4 @@
-//! Video capture devices: webcams and capture cards (docs/adr/0140-source-types-and-decoding-scope-v3.md).
+//! Video capture devices: webcams and capture cards.
 //!
 //! A device offers a list of formats (size, frame rate and how its frames are encoded).
 //! Opening one in a format starts a stream with the same "latest frame" mailbox as
@@ -37,9 +37,8 @@ pub enum CaptureEncoding {
     /// format for. The backend converts each frame to [`PixelFormat::Nv12`] before
     /// delivering it.
     Yuy2,
-    /// Motion JPEG: each frame is one JPEG image. It is a video codec
-    /// (docs/adr/0140-source-types-and-decoding-scope-v3.md), so the stream hands each frame to
-    /// a [`CaptureDecoder`].
+    /// Motion JPEG: each frame is one JPEG image. It is a video codec, so the stream hands
+    /// each frame to a [`CaptureDecoder`].
     Mjpeg,
 }
 
@@ -225,8 +224,8 @@ pub struct CompressedFrame<'a> {
 ///
 /// It runs on the backend's capture thread, once per frame, before the frame enters the
 /// mailbox. The engine builds it from the platform's decoders (MJPEG is decoded by the OS
-/// or GPU-vendor path, like any video codec, per
-/// docs/adr/0140-source-types-and-decoding-scope-v3.md), so the device backend never names a
+/// or GPU-vendor path, like any video codec, as
+/// every video codec is), so the device backend never names a
 /// decoder.
 pub trait CaptureDecoder: Send {
     /// Decodes one frame. The returned surface keeps the frame's `pts`.
@@ -314,7 +313,7 @@ pub trait VideoDevices: Send + Sync {
     }
 
     /// This backend on `context`'s device: its streams deliver `VideoSurface::Gpu`
-    /// frames that render samples without a CPU copy (README › GPU frames), as
+    /// frames that render samples without a CPU copy (crate docs › GPU frames), as
     /// [`Capture::on_context`](crate::Capture::on_context)'s do. `Ok(None)`, the
     /// default, when the backend has no GPU path; the engine then opens devices on
     /// this backend and takes their CPU frames.

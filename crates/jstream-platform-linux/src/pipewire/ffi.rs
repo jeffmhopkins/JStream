@@ -1,6 +1,6 @@
 //! The parts of libpipewire's and libspa's C API that the video and audio streams and
 //! the registry share: struct layouts from the headers, and the function table resolved
-//! from the loaded library (ADR-0060 §8: hand-written, no `bindgen`).
+//! from the loaded library (hand-written, no `bindgen`).
 //!
 //! The layouts are checked against the headers' sizes and offsets in this module's
 //! tests, and the constants against their enums.
@@ -102,7 +102,8 @@ pub(crate) struct SpaDict {
 }
 
 /// `struct pw_buffer` in <pipewire/stream.h>, up to `requested` (0.3.49). The `time`
-/// field after it is from 1.0.5, newer than ADR-0060's floor, so it is never read.
+/// field after it is from 1.0.5, newer than
+/// [`PIPEWIRE_FLOOR`](super::PIPEWIRE_FLOOR), so it is never read.
 #[repr(C)]
 pub(crate) struct PwBuffer {
     pub(crate) buffer: *mut SpaBuffer,

@@ -1,10 +1,8 @@
 //! Item geometry: the box, how a cropped source sits in it, and the legacy 0.3
-//! evaluation (ADR-0022, docs/adr/0022-item-transform-and-canvas.md).
+//! evaluation.
 //!
 //! Canvas coordinates have x to the right and y down. The box's local frame has its
 //! origin at the box centre, the same axis directions, and z toward the viewer.
-//!
-//! Docs: docs/adr/0022-item-transform-and-canvas.md
 
 use crate::command::{Crop, ItemTransform, Vec2};
 use crate::finite::Finite32;
@@ -78,15 +76,15 @@ impl Size {
 }
 
 /// Where a scene item sits on the canvas: its box, the fit of the source inside that
-/// box, and the 3D placement ADR-0022 defines.
+/// box, and the 3D placement.
 ///
 /// `center`, `size` and `rotation_deg` alone define the box, so selection handles need
 /// no source size. The 3D fields default to neutral (no tilt, turn or depth, and no
 /// perspective). From protocol 0.34 the engine accepts and draws any 3D it can draw
-/// ([`Self::drawn_polygon`], [`Self::check_drawable`], ADR-0050); earlier minors
+/// ([`Self::drawn_polygon`], [`Self::check_drawable`]); earlier minors
 /// rejected a non-neutral value, and [`Self::is_neutral_3d`] was that check. A negative
 /// `size` is rejected, not read as a flip: [`Self::flip_h`] and [`Self::flip_v`] mirror
-/// the content instead, the additive booleans ADR-0022 reserved.
+/// the content instead, the additive booleans.
 ///
 /// Every number is a [`Finite32`]. On the wire, omitted `fit_mode` and angles mean the
 /// defaults below, omitted `perspective_px` means orthographic, and omitted flips mean
@@ -129,20 +127,20 @@ pub struct ItemGeometry {
     /// local frame, after crop and fit and before rotation. Default `false`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub flip_v: bool,
-    /// In a 3D scene, the box turns about its centre to face the camera (ADR-0151
-    /// decision 2): its `turn_deg` and `tilt_deg` are replaced by the ones that point its
+    /// In a 3D scene, the box turns about its centre to face the camera:
+    /// its `turn_deg` and `tilt_deg` are replaced by the ones that point its
     /// front at the camera's position, and `rotation_deg` still rolls it. Nothing in a
     /// 2D scene.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub billboard: bool,
-    /// How a card's own surface is drawn in a 3D scene (ADR-0151 decision 10): lit by the
+    /// How a card's own surface is drawn in a 3D scene: lit by the
     /// scene's lights, and whether its back shows. Absent draws it as every card was
     /// drawn before: unlit, its back shown. A model ignores it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub surface: Option<Surface>,
 }
 
-/// A card's surface (ADR-0151 decision 10): [`ItemGeometry::surface`].
+/// A card's surface: [`ItemGeometry::surface`].
 ///
 /// On the wire every field may be omitted for its default, which today's cards behave
 /// as. [`ItemGeometry::check_drawable`] bounds the numbers.
@@ -206,7 +204,7 @@ impl Default for Surface {
     }
 }
 
-/// Whether a card's back is drawn (ADR-0151 decision 10).
+/// Whether a card's back is drawn.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum CardBack {
@@ -231,7 +229,7 @@ pub struct Canvas {
 }
 
 impl Canvas {
-    /// ADR-0022's default canvas, 1920×1080.
+    /// The default canvas, 1920×1080.
     pub const DEFAULT: Canvas = Canvas {
         width: 1920,
         height: 1080,
@@ -244,7 +242,7 @@ impl Default for Canvas {
     }
 }
 
-/// Which of the two forms an item's stored placement has (ADR-0022 decision 5).
+/// Which of the two forms an item's stored placement has.
 ///
 /// The two values are the complete set until 1.0, which removes `legacy`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
@@ -276,21 +274,21 @@ pub enum GeometryError {
     /// is past [`MAX_DRAWN_PX`](drawn::MAX_DRAWN_PX) ([`ItemGeometry::check_drawable`]).
     #[error("the item draws too far from the canvas")]
     TooFar,
-    /// A scene camera's `fov_deg` is outside 1 to 170 degrees (ADR-0094).
+    /// A scene camera's `fov_deg` is outside 1 to 170 degrees.
     #[error("fov_deg must be from 1 to 170")]
     FieldOfView,
-    /// A scene camera's `position` is closer than 0.001 px to its `target` (ADR-0094).
+    /// A scene camera's `position` is closer than 0.001 px to its `target`.
     #[error("the camera's position must differ from its target")]
     CameraAtTarget,
     /// A scene camera's `focus_px` is not above 0, or is past
-    /// [`MAX_DRAWN_PX`](drawn::MAX_DRAWN_PX) (ADR-0108).
+    /// [`MAX_DRAWN_PX`](drawn::MAX_DRAWN_PX).
     #[error("focus_px must be above 0 and at most the drawable distance")]
     FocusDistance,
-    /// A scene camera's `blur_px` is outside 0 to 64 (ADR-0108).
+    /// A scene camera's `blur_px` is outside 0 to 64.
     #[error("blur_px must be from 0 to 64")]
     Blur,
     /// A card's `surface` has a roughness or metalness outside 0 to 1, or an emissive
-    /// outside 0 to 4 (ADR-0151 decision 10).
+    /// outside 0 to 4.
     #[error("surface roughness and metalness must be from 0 to 1, and emissive from 0 to 4")]
     Surface,
 }
@@ -314,8 +312,7 @@ pub enum Placed {
     BehindViewer,
 }
 
-/// The box's four corners after ADR-0022's placement formula
-/// (`docs/adr/0022-item-transform-and-canvas.md`).
+/// The box's four corners after the placement formula.
 ///
 /// Order is the unrotated box, y down: top-left, top-right, bottom-right, bottom-left.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -724,7 +721,7 @@ fn scaled_crop(
 /// Fitted content size. `inside` is fit; otherwise fill.
 ///
 /// Every step divides before it multiplies, so a box near `f32::MAX` does not
-/// overflow an intermediate product (#765). The aspects are compared as ratios:
+/// overflow an intermediate product. The aspects are compared as ratios:
 /// each is a correctly rounded quotient, so equal aspects compare equal and take the
 /// box exactly. A ratio may still overflow to infinity or round to zero for an
 /// extreme box, and the comparison still orders it correctly.
@@ -1019,7 +1016,7 @@ mod tests {
 
     #[test]
     fn a_huge_box_fits_and_fills_without_overflow() {
-        // #765: 8.9e35 × 1080 is past f32::MAX, so multiplying first overflowed.
+        // 8.9e35 × 1080 is past f32::MAX, so multiplying first overflowed.
         let side = 8.9e35;
         let mut geometry = box_at(0.0, 0.0, side, side);
         for (mode, expected) in [

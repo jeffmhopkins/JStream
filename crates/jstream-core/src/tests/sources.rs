@@ -168,8 +168,8 @@ fn a_text_source_is_built_and_rebuilt() {
 }
 
 /// A text item shown enlarged has its source drawn again with more pixels for the same
-/// size, so it stays sharp, and drawn at its own size again when it is not enlarged
-/// (ADR-0073). The density goes up in quarter steps of a doubling.
+/// size, so it stays sharp, and drawn at its own size again when it is not enlarged.
+/// The density goes up in quarter steps of a doubling.
 #[test]
 fn an_enlarged_text_item_draws_its_source_at_a_density() {
     use jstream_protocol::{Finite32, ItemGeometry, ItemTransform, Size, Vec2};
@@ -516,7 +516,7 @@ fn a_countdown_on_a() -> (Engine, FakeClock, crate::InProcessControl, Settings) 
     (engine, clock, control, countdown)
 }
 
-/// ADR-0214: a countdown starts again each time its scene goes on program, and a
+/// A countdown starts again each time its scene goes on program, and a
 /// rebuild for its look after that keeps the new count.
 #[test]
 fn a_timer_starts_again_when_its_scene_goes_on_program() {
@@ -551,7 +551,7 @@ fn a_timer_starts_again_when_its_scene_goes_on_program() {
     );
 }
 
-/// ADR-0214: a countdown the program shows through a switch, on both scenes, keeps
+/// A countdown the program shows through a switch, on both scenes, keeps
 /// counting: only being shown again starts it again.
 #[test]
 fn a_timer_on_both_scenes_keeps_counting_through_a_switch() {
@@ -564,7 +564,7 @@ fn a_timer_on_both_scenes_keeps_counting_through_a_switch() {
     timer_reaches(&engine, &timer_frame(&countdown, 1.0, 12_000), "00:48");
 }
 
-/// ADR-0214 with the internal show scene (alpha.13 ST4): a countdown on it is planned
+/// A timer on the internal show scene: a countdown on it is planned
 /// with the program mix, so it keeps counting through a program switch and starts again
 /// when its item is shown again.
 #[test]
@@ -613,7 +613,7 @@ fn a_timer_on_the_show_scene_starts_again_when_its_item_is_shown() {
     );
 }
 
-/// ADR-0214: `source.restart` starts a countdown on program again, and `source.seek`
+/// `source.restart` starts a countdown on program again, and `source.seek`
 /// counts it on from a point.
 #[test]
 fn source_restart_and_seek_start_a_timer_again() {
@@ -910,7 +910,7 @@ fn the_sources_thread_advances_an_animation_by_itself() {
     // The thread steps it when each frame is due, on the frame grid: green is due at
     // 100 ms, a tick falls at 132 ms (33 ms frames), and the thread wakes a quarter
     // frame before (#1138). It hands each frame over through the frame slot, with no
-    // plan (ADR-0117 §3). No call touches the engine meanwhile.
+    // plan. No call touches the engine meanwhile.
     clock.advance(124);
     assert!(
         shows_by_itself(&engine, (1, 0xff)),
@@ -962,7 +962,7 @@ fn a_waveform_source_is_painted_by_the_sources_thread() {
 }
 
 /// A painted source's new frames reach the picture through its frame slot, with no
-/// re-plan (ADR-0117 §3, #1138): the waveform keeps changing while the plans stand.
+/// re-plan: the waveform keeps changing while the plans stand.
 #[test]
 fn a_painted_frame_of_the_same_size_needs_no_plan() {
     let engine = Engine::new();
@@ -1193,7 +1193,7 @@ fn a_media_file_plays_on_the_clock_and_restarts_when_shown_again() {
     .expect("created");
     assert!(plays(&engine, 0), "the first frame");
     // The sources thread takes each frame as it comes due and hands it over through
-    // the frame slot, with no plan (ADR-0117 §3).
+    // the frame slot, with no plan.
     let plans = engine.plans();
     clock.advance(250);
     // Real time, for a heavily loaded runner (#1604: a Windows run took 595 s for these
@@ -1225,7 +1225,7 @@ fn a_media_file_plays_on_the_clock_and_restarts_when_shown_again() {
     let _ = fs::remove_dir_all(dir);
 }
 
-/// ADR-0117 §7: a `restart_on_show` file on a warm scene no mix draws is held at its
+/// A `restart_on_show` file on a warm scene no mix draws is held at its
 /// start with its first frame decoded, so the switch to its scene shows that frame in
 /// its very first plan, with no wait for a seek, and it plays on from there.
 #[test]
@@ -1535,7 +1535,7 @@ fn a_restart_cue_on_a_late_tick_starts_the_file_at_the_cue() {
     let _ = fs::remove_dir_all(dir);
 }
 
-/// #1057: a source shown again by `item.show` restarts as on a scene switch (ADR-0101),
+/// #1057: a source shown again by `item.show` restarts as on a scene switch,
 /// here after a hide that faded the item out with a default `fade` preset: once the
 /// fade has ended, no plan reaches the clip, so the show plays it from the start.
 #[test]
@@ -1592,7 +1592,7 @@ fn a_media_file_shown_again_by_item_show_restarts() {
     .expect("created");
     assert!(plays(&engine, 0), "the first frame");
     // The sources thread takes each frame as it comes due and hands it over through
-    // the frame slot, with no plan (ADR-0117 §3).
+    // the frame slot, with no plan.
     let plans = engine.plans();
     clock.advance(250);
     // Real time, for a heavily loaded runner, as above (#1909: an Ubuntu run of 440 s
@@ -1812,7 +1812,7 @@ fn a_video_filters_asset_is_loaded_for_its_chain() {
     .expect("created");
     let first = chain_asset(&engine, "pic").expect("the table is loaded");
     // Installing an asset keeps what else plans read, the MIDI clock among it, so a
-    // border in beats doesn't stop at beat 0 (ADR-0148, #1453 review B1).
+    // border in beats doesn't stop at beat 0 (#1453 review B1).
     assert!(
         engine.render_hub().load().shot().follows_tempo(),
         "the plan still follows the tempo"
@@ -1937,7 +1937,7 @@ fn a_filter_file_that_fails_to_load_reports_why() {
     let _ = fs::remove_dir_all(dir);
 }
 
-/// ADR-0065: a scene's video filter and an item's effect get the file they read too,
+/// A scene's video filter and an item's effect get the file they read too,
 /// as a source's filter does.
 #[test]
 fn a_scene_filters_asset_is_loaded_for_its_chain() {
@@ -2004,7 +2004,7 @@ fn a_scene_filters_asset_is_loaded_for_its_chain() {
     let _ = fs::remove_dir_all(dir);
 }
 
-/// ADR-0080: the master stage's video filter and an output's get the file they read
+/// The master stage's video filter and an output's get the file they read
 /// too, so a LUT grades the program or one output.
 #[test]
 fn a_master_or_output_filters_asset_is_loaded_for_its_chain() {
@@ -2287,7 +2287,7 @@ fn centre(control: &dyn Control) -> Option<[u8; 4]> {
 }
 
 /// #1018: a `scene` source's own video chain runs where it places its scene, and the
-/// result is placed like any source's frame (ADR-0065 §4), as an `image` source's
+/// result is placed like any source's frame, as an `image` source's
 /// does; with a chain on the scene too, the source's runs over the scene's output.
 #[test]
 fn a_scene_sources_chain_is_drawn_where_it_places_its_scene() {
@@ -2513,7 +2513,7 @@ fn a_restart_on_show_page_reloads_each_time_the_program_shows_it_again() {
         clock.advance(400);
         engine.replan();
         // Off program, though a, the scene shown last, is warm: the page keeps
-        // painting, but no plan of the program reaches it (ADR-0117 §7).
+        // painting, but no plan of the program reaches it.
         assert!(!page.hidden(), "warm after the fade, switch {n}");
         clock.advance(600);
         switch("a");
@@ -2542,7 +2542,7 @@ fn a_restart_on_show_page_reloads_each_time_the_program_shows_it_again() {
 }
 
 /// A page that paints on the CPU (CEF on Linux) hands each paint to the picture through
-/// its frame slot, with no re-plan (ADR-0117 §3).
+/// its frame slot, with no re-plan.
 #[test]
 fn a_page_painted_on_the_cpu_needs_no_plan() {
     use jstream_browser::fake::FakeBrowser;
@@ -2662,7 +2662,7 @@ fn a_page_at_fps_0_follows_the_programs_frame_rate() {
     );
 }
 
-/// ADR-0212 (#1737): a warm scene's still image is published for the program stage to
+/// A warm scene's still image is published for the program stage to
 /// keep uploaded, before any plan shows it, as the same frame the program draws once
 /// the scene is switched to, so the upload the stage made is the one it draws.
 #[test]
@@ -2730,8 +2730,8 @@ fn a_warm_scenes_still_is_published_as_the_frame_the_program_draws() {
 }
 
 /// A show's jump into a timed program clip (one whose scene draws a `media` file) seeks
-/// the file to that spot, and a jump within the clip seeks it again (ADR-0210 decision
-/// 9); the next clip's file is held at its first frame until the cut.
+/// the file to that spot, and a jump within the clip seeks it again;
+/// the next clip's file is held at its first frame until the cut.
 #[test]
 fn a_show_jump_into_a_timed_clip_seeks_its_file() {
     let dir = temp_dir("show-media-seek");

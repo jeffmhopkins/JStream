@@ -1,6 +1,6 @@
 //! What an AAC stream's `AudioSpecificConfig` (ISO/IEC 14496-3 §1.6.2.1) says about
-//! the tools it needs, so a stream this crate won't decode is refused by name
-//! (ADR-0160). Linux decodes AAC-LC only, through symphonia: never SBR or parametric
+//! the tools it needs, so a stream this crate won't decode is refused by name.
+//! Linux decodes AAC-LC only, through symphonia: never SBR or parametric
 //! stereo. A stream that signals HE-AAC explicitly is `Unsupported`; one that hides SBR
 //! in an AAC-LC stream (implicit signalling) plays its LC core.
 

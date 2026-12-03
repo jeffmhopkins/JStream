@@ -1,16 +1,42 @@
-//! A glTF 2.0 loader for the `model` source (ADR-0107 decision 2), on `serde_json`, so
+//! A glTF 2.0 loader for the `model` source, on `serde_json`, so
 //! it adds no dependency.
 //!
 //! It reads a `.glb` (its JSON chunk and binary chunk) or a `.gltf` whose buffers and
 //! images are `data:` URIs or files beside it in the same asset root, and builds a static
 //! [`Model`] of the default scene: every mesh instance with its node's world transform
 //! baked in, in the scene's axes (glTF's y up becomes y down, and each triangle's winding
-//! is swapped to match). A file with skins or animations is rigged instead (ADR-0151
-//! decision 7): its meshes stay in their nodes' or skins' own space, placed by a
-//! [`Rig`]'s palette, with its animations as the rig's clips. Morph targets take their
-//! default weights (ADR-0275), but those of a node an animation moves the weights of,
-//! which the rig's clips blend in as they play (ADR-0278). Cameras and lights are ignored
-//! (each kind logged once); a required extension the loader lacks is an error naming it.
+//! is swapped to match). A file with skins or animations is rigged instead: its meshes stay
+//! in their nodes' or skins' own space, placed by a [`Rig`]'s palette, with its animations
+//! as the rig's clips. Morph targets take their default weights, but those of a node an
+//! animation moves the weights of, which the rig's clips blend in as they play. Cameras and
+//! lights are ignored (each kind logged once); a required extension the loader lacks is an
+//! error naming it.
+//!
+//! Every failure is a [`SourceError::Model`](crate::SourceError) naming the file and
+//! said for a person: what is wrong and what to do. A file in another format is named
+//! by its first bytes (FBX, OBJ, Blender, USD, STL, PLY, COLLADA, 3DS, a ZIP or an
+//! image) with [`READS`]; an empty file, a `.glb` cut short, broken JSON, glTF 1.0, no
+//! triangles, a missing required extension, a missing buffer or image file and a URL
+//! each say so. A cap error gives the value, the limit and [`cap_hint`]. A file the
+//! model names must pass `check_asset_path` as a relative path, so it stays below the
+//! model's folder.
+//!
+//! The [`ModelLimits`](jstream_media::model::ModelLimits) are checked as the model is
+//! built, not after: triangles and bytes as each primitive is added, the texture count
+//! before any image is decoded, an accessor's count before it is read, a primitive's
+//! vertex count before anything is built from it, and at most 100,000 node and
+//! primitive instances, so a hierarchy that names the same children many times stops
+//! early. Buffers naming the same file share one read, and all buffers together hold at
+//! most the memory limit. Textures may take up to four times the memory limit while
+//! they are built, the first past it refused, and are then fitted: the largest is
+//! halved, dropping its top mip level, until the model fits. With `compress_textures`
+//! on, each texture is block compressed once as it loads, and the limit counts the
+//! compressed bytes.
+//!
+//! Images decode, mip and compress after every material is read, on a thread per core,
+//! several at once only while those under way (each counted at twice its RGBA size) fit
+//! the memory limit; they come out in the file's order, the first error in that order
+//! the one reported.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
@@ -706,14 +732,14 @@ pub(crate) fn load_within(
     }
     let buffers = load_buffers(&doc, bin, resources, limits.bytes)?;
     let roots = roots(&doc)?;
-    // A file with skins or animations is rigged (ADR-0151 decision 7), when its scene
+    // A file with skins or animations is rigged, when its scene
     // is a tree small enough for a rig.
     let rig = if doc.skins.is_empty() && doc.animations.is_empty() {
         None
     } else {
         let mut tree = tree(&doc, &roots);
         if let Some(tree) = &mut tree {
-            // The nodes whose morph weights a clip moves (ADR-0278).
+            // The nodes whose morph weights a clip moves.
             tree.animated = doc
                 .animations
                 .iter()
@@ -856,7 +882,7 @@ struct Tree {
     node_slot: BTreeMap<usize, u16>,
     /// The first slot of each skin's joints, by the skin's index.
     skin_base: BTreeMap<usize, u16>,
-    /// The glTF nodes an animation moves the morph weights of (ADR-0278).
+    /// The glTF nodes an animation moves the morph weights of.
     animated: BTreeSet<usize>,
     /// The weight sets handed out so far, one for each of those nodes that draws a mesh
     /// with morph targets.
@@ -914,7 +940,7 @@ enum Placed {
 }
 
 /// Reads every buffer once: two entries that name the same file share its bytes, and all
-/// of them together may hold no more than a model may (ADR-0107), so a short list can't
+/// of them together may hold no more than a model may, so a short list can't
 /// read one big file over and over.
 fn load_buffers(
     doc: &Document,
@@ -1182,7 +1208,7 @@ struct Builder<'a> {
     material_list: Vec<Material>,
     primitives: Vec<Primitive>,
     ignored: &'a mut Ignored,
-    /// What the model holds so far, checked against ADR-0107's caps as it grows, so a
+    /// What the model holds so far, checked against the model caps as it grows, so a
     /// file that would pass them only after building something huge is stopped early.
     triangles: usize,
     /// The bytes of its vertices and indices so far, which must fit the memory limit.
@@ -1341,7 +1367,7 @@ impl Builder<'_> {
     }
 
     /// The weight set node `index`, drawing mesh `mesh` with its own `weights` if it
-    /// has them, has for its morph targets (ADR-0278), handed out now: its index and
+    /// has them, has for its morph targets, handed out now: its index and
     /// how many targets it weighs. `None` when no animation moves the node's weights,
     /// the file isn't rigged, or the mesh has no targets: its targets then take their
     /// default weights at load.
@@ -1461,7 +1487,7 @@ impl Builder<'_> {
 
     /// Adds the primitives of mesh `index`, drawn for the node named `node` with that
     /// node's morph `weights`, if it has its own, or with its weight set `morph` (its
-    /// index and target count) when a clip moves them (ADR-0278).
+    /// index and target count) when a clip moves them.
     fn mesh(
         &mut self,
         index: usize,
@@ -1475,7 +1501,7 @@ impl Builder<'_> {
             .meshes
             .get(index)
             .ok_or_else(|| LoadError::new(format!("mesh {index} doesn't exist")))?;
-        // What a live texture can name its primitives by (ADR-0250).
+        // What a live texture can name its primitives by.
         let names: Vec<String> = node
             .into_iter()
             .chain(mesh.name.clone())
@@ -1537,8 +1563,8 @@ impl Builder<'_> {
                 Some(&a) => Some(self.floats(a, 4)?),
                 None => None,
             };
-            // Animated weights keep the targets apart, for the clip to blend in
-            // (ADR-0278); else the node's weights, else the mesh's, are blended in now,
+            // Animated weights keep the targets apart, for the clip to blend in;
+            // else the node's weights, else the mesh's, are blended in now,
             // and none weighs nothing.
             let deltas = match morph {
                 Some((_, targets)) => Some(self.morph_deltas(index, &p.targets, targets, count)?),
@@ -1803,8 +1829,8 @@ impl Builder<'_> {
         Ok(())
     }
 
-    /// A primitive's morph `targets` of mesh `mesh` kept apart for a clip to blend in
-    /// (ADR-0278): for each of the set's `weighed` targets, each of its `count` vertices'
+    /// A primitive's morph `targets` of mesh `mesh` kept apart for a clip to blend in:
+    /// for each of the set's `weighed` targets, each of its `count` vertices'
     /// position, normal and tangent deltas, in glTF's axes. A target the primitive lacks,
     /// or an attribute a target lacks, moves nothing.
     fn morph_deltas(
@@ -2322,7 +2348,7 @@ enum Bytes {
 }
 
 /// Decodes `pending`'s images and builds each texture (its mips, then its compression
-/// when `limits` asks for it, ADR-0269), on as many threads as the machine has cores and
+/// when `limits` asks for it), on as many threads as the machine has cores and
 /// there are textures. Each is the same as built one after another, and so is an error:
 /// the first texture's, in order, that fails or takes the textures past
 /// [`TEXTURE_SLACK`] times the memory limit. Once one does, no thread starts another.
@@ -2372,7 +2398,7 @@ fn build_textures(
             texture.fill_transparent();
         }
         // Compressed here, once and off the render thread, so the model holds (and its
-        // memory limit counts) what the GPU will (ADR-0269).
+        // memory limit counts) what the GPU will.
         if limits.compress_textures {
             texture.compress(match role {
                 Role::Normal => TextureUse::Normal,

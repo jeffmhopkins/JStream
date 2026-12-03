@@ -1,4 +1,4 @@
-//! The Spout receiver (ADR-0317): the sender list that `Capture::targets` reports, and
+//! The Spout receiver: the sender list that `Capture::targets` reports, and
 //! one stream per received sender, on the GPU path.
 //!
 //! A stream's thread polls the sender's shared memory, opens its texture on the

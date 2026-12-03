@@ -1,28 +1,26 @@
 //! Design guidance for agents that build what goes on screen, appended to the server
 //! instructions (`server.rs`), so every client reads it before its first edit.
 //!
-//! A live test (#1018-#1021's thread) found agents could build any graphic the tools allow
-//! and still make poor ones: flat full-saturation colours, thin type, boxes that didn't fit
-//! their text, nothing aligned. The tools can't fix taste, so this says what a broadcast
-//! designer would: where things go, which sizes, which faces and colours, and to look at
-//! the result before calling it done. It names the `backdrop` and `text` settings that make
-//! graphics look finished, the `shape` and `timer` kinds, how to group, scroll and animate,
-//! how to use 3D placement and blend modes, how to layer light by role, use the light and
-//! framing filters (bloom, glow, vignette, scanlines), the hologram effect and borders,
-//! mask, and build reflections on glossy surfaces (#1062), how to build a 3D set with a
-//! scene camera (ADR-0094), its depth of field (ADR-0108), a sky backdrop (ADR-0167), 3D
-//! groups and a camera that rides with one (ADR-0164), how to use 3D models with live
-//! textures and reflections (ADR-0107 decision 9), and its paths through keyframes and
-//! orbits (ADR-0166), which transition to use (including a `stinger`), when to build a
-//! graphic as HTML in a `browser` source, animated on one clock, or an audio visualiser on
-//! `jstream.levels()` (ADR-0124) or one that follows MIDI on `jstream.midi()` and the
-//! `tempo.*` values (ADR-0147), how a `midi` motion modifier poses an item from a
-//! controller (ADR-0168), how a `data` one follows a sender's live data and colours a
-//! setting from it (ADR-0171), how a value binding puts one on any other number
-//! (ADR-0178), how a channel gathers controls into one switched, faded value that
-//! anything can follow or be scaled by (ADR-0183), how a sequence's lanes move channels
-//! from where they are and what starts it (ADR-0184), and how to write a custom shader the Filters window's
-//! shader editor opens (#1232). Numbers are for a 1920×1080 canvas and scale with it.
+//! A live test found agents could build any graphic the tools allow and still make poor
+//! ones: flat full-saturation colours, thin type, boxes that didn't fit their text, nothing
+//! aligned. The tools can't fix taste, so this says what a broadcast designer would: where
+//! things go, which sizes, which faces and colours, and to look at the result before
+//! calling it done. It names the `backdrop` and `text` settings that make graphics look
+//! finished, the `shape` and `timer` kinds, how to group, scroll and animate, how to use 3D
+//! placement and blend modes, how to layer light by role, use the light and framing filters
+//! (bloom, glow, vignette, scanlines), the hologram effect and borders, mask, and build
+//! reflections on glossy surfaces, how to build a 3D set with a scene camera, its depth of
+//! field, a sky backdrop, 3D groups and a camera that rides with one, how to use 3D models
+//! with live textures and reflections, and its paths through keyframes and orbits, which
+//! transition to use (including a `stinger`), when to build a graphic as HTML in a
+//! `browser` source, animated on one clock, or an audio visualiser on `jstream.levels()` or
+//! one that follows MIDI on `jstream.midi()` and the `tempo.*` values, how a `midi` motion
+//! modifier poses an item from a controller, how a `data` one follows a sender's live data
+//! and colours a setting from it, how a value binding puts one on any other number, how a
+//! channel gathers controls into one switched, faded value that anything can follow or be
+//! scaled by, how a sequence's lanes move channels from where they are and what starts it,
+//! and how to write a custom shader the Filters window's shader editor opens. Numbers are
+//! for a 1920×1080 canvas and scale with it.
 
 /// The guidance, as one paragraph of the server instructions.
 pub(crate) const DESIGN: &str = "\
@@ -352,7 +350,7 @@ wide shows its picture half as wide, so size each item to the sky it should span
 in the sky, make one arrival a scene source showing a scene of up to four pictures: its \
 bottom item (the planet) shows near straight ahead, each other is placed by its item's \
 `turn_deg` (to the right) and `tilt_deg` (up) from it, and the top one (the sun) lights \
-the scene (ADR-0198). \
+the scene. \
 A flat photo stretched as a panorama smears toward \
 the top and bottom, so prefer a real panorama or the procedural sky. \
 For ground to stand on, set the same environment light's `ground_surface` (`grass`, \

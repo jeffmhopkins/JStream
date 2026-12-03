@@ -1,4 +1,4 @@
-//! The Channels panel (ADR-0183, UI-FEATURES VC-02): a search over the collection's
+//! The Channels panel: a search over the collection's
 //! channels, and the open channel's card. The card shows the live value with what drives
 //! it now, the on switch, the inputs that drive it (learned from a MIDI control, or read
 //! from another channel), its shaping (fades, averaging, curve, combine, the value it
@@ -8,8 +8,6 @@
 //! one through [`ChannelSearch`], the same search the Sequence panel's Add lane uses.
 //! Live values come from `channel.values`, read about ten times a second while a panel
 //! that shows them is open ([`live_values`]).
-//!
-//! Docs: docs/adr/0183-virtual-control-channels.md, docs/UI-FEATURES.md#automation
 
 use crate::app::SessionContext;
 use crate::dock::PanelId;

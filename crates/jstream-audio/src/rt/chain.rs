@@ -1,4 +1,4 @@
-//! Filter chains on inputs and buses (docs/adr/0028-audio-model-v2.md).
+//! Filter chains on inputs and buses.
 //!
 //! Every input and every bus has an ordered chain of up to [`MAX_FILTERS`] filters built
 //! from the kernels in [`crate::filter`]. The control plane builds each filter (which
@@ -43,7 +43,7 @@ pub enum FilterSpec {
     /// [`Compressor`], without a sidechain key.
     Compressor(CompressorParams),
     /// [`Compressor`] detecting on another input's block instead of its own
-    /// (ADR-0028's sidechain key, for ducking): `key`'s block after its fader, mute and
+    /// (a sidechain key, for ducking): `key`'s block after its fader, mute and
     /// activity gain, as [`Mixer::input_block`](crate::Mixer::input_block) gives it. The
     /// mixer runs the key's input first. While `key` is `None` or gone, is silenced as a
     /// key ([`InputControl::set_key_silenced`](crate::InputControl::set_key_silenced)),

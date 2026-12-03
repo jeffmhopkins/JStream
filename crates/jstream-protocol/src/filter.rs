@@ -1,13 +1,13 @@
-//! Filter chains (ADR-0026, docs/adr/0026-source-filter-chains.md).
+//! Filter chains.
 //!
 //! A source has a video chain and an audio chain, each an ordered list of filters. A
 //! filter is a kind from `kind.list` (a `video_filter` or `audio_filter` kind), an
-//! on/off switch and settings checked against the kind's descriptor, like a source's
-//! (ADR-0025). The `filter.*` edits address a filter by its owner and its ID.
+//! on/off switch and settings checked against the kind's descriptor, like a source's.
+//! The `filter.*` edits address a filter by its owner and its ID.
 //!
-//! Sources own chains, and so do the master stage and each output (ADR-0080). Since
+//! Sources own chains, and so do the master stage and each output. Since
 //! 0.60 the master's and every output's video chain take filters too (earlier minors
-//! refused them). Since 0.43 a scene and an item also name a video chain (ADR-0065): a scene's
+//! refused them). Since 0.43 a scene and an item also name a video chain: a scene's
 //! filters run on its whole composite, and an item's effects on its cropped, fitted box.
 
 use crate::id::{FilterId, ItemId, OutputId, SceneId, SourceId};
@@ -15,7 +15,7 @@ use crate::settings::Settings;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// The most filters one chain holds: the mixer's capacity per chain (ADR-0026 §1).
+/// The most filters one chain holds: the mixer's capacity per chain.
 pub const MAX_CHAIN_FILTERS: usize = 8;
 
 /// What owns a filter chain. Serialized with an internal `type` tag. Sources, the master
@@ -26,13 +26,13 @@ pub const MAX_CHAIN_FILTERS: usize = 8;
 #[serde(tag = "type", rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum FilterOwner {
-    /// A source's chains, which apply wherever it is placed (ADR-0023).
+    /// A source's chains, which apply wherever it is placed.
     Source {
         /// The source.
         source_id: SourceId,
     },
     /// The master stage's chains, which apply to everything leaving JStream: every
-    /// output, after the bus it takes (ADR-0080 §1). Not the `master` bus, whose
+    /// output, after the bus it takes. Not the `master` bus, whose
     /// fader feeds it. Its audio chain runs once per block on each bus that feeds an
     /// output, and monitoring hears the bus before it. Its video chain (since 0.60)
     /// runs once per frame on each mix an output draws, at the canvas size; the
@@ -40,8 +40,8 @@ pub enum FilterOwner {
     /// filters can't hold a scene, source or bus reference; from 0.79 they may name a
     /// file (an asset), as an output's may.
     Master,
-    /// An output's own chains, which run after the master stage for that output only
-    /// (ADR-0080 §2). An output with filters on its audio chain gets its own audio
+    /// An output's own chains, which run after the master stage for that output only.
+    /// An output with filters on its audio chain gets its own audio
     /// encode from its next start; edits to a chain it started with apply live. Every
     /// output, the virtual camera included, has a video chain (since 0.60). A stream
     /// or recording with a filter on it, even a disabled one, gets its own render
@@ -52,23 +52,23 @@ pub enum FilterOwner {
         /// The output.
         output_id: OutputId,
     },
-    /// A scene's filters, which run on the scene's whole composite wherever it renders
-    /// (ADR-0065 §5, since 0.43). A video chain only: `chain: "audio"` is
-    /// `invalid_argument` on `chain`. Never a keyframe scene, which shows its parent's.
-    /// The engine runs this chain on the scene's composite.
+    /// A scene's filters, which run on the scene's whole composite wherever it renders (since
+    /// 0.43). A video chain only: `chain: "audio"` is `invalid_argument` on `chain`. Never a
+    /// keyframe scene, which shows its parent's. The engine runs this chain on the scene's
+    /// composite.
     Scene {
         /// The scene.
         scene_id: SceneId,
     },
     /// An item's effects, which run on that one placement's cropped, fitted box, before
-    /// its opacity and blend (ADR-0065 §5, since 0.43). A video chain only. Item IDs are
+    /// its opacity and blend (since 0.43). A video chain only. Item IDs are
     /// unique across scenes, so no scene is named. The engine runs them over the item's
     /// box, in a layer grown by their kinds' `max_outset_px`, once per frame.
     Item {
         /// The item.
         item_id: ItemId,
     },
-    /// An item's effects as a keyframe scene draws it (ADR-0088, since 0.63): the
+    /// An item's effects as a keyframe scene draws it (since 0.63): the
     /// keyframe's override of them, or the item's own while it has none. `scene_id` must
     /// name a keyframe scene whose tree holds `item_id`, else `invalid_argument` on
     /// `owner` (`not_found` for a missing one). A video chain only. The first edit while
@@ -107,8 +107,8 @@ pub enum FilterChain {
     /// The video chain: `video_filter` kinds. A source has one if its kind produces
     /// video.
     Video,
-    /// The audio chain: `audio_filter` kinds, run before the source's fader
-    /// (ADR-0028). A source has one if its kind produces audio and it is not a `scene`
+    /// The audio chain: `audio_filter` kinds, run before the source's fader.
+    /// A source has one if its kind produces audio and it is not a `scene`
     /// source.
     Audio,
 }

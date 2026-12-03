@@ -97,8 +97,8 @@ impl FilterControl {
 
     /// For a CLAP filter on the master chain: runs `bus`'s copy of it on the host using
     /// `memory`, a host of that bus's own, or with `None` on a stand-in that passes the
-    /// bus's dry signal at the filter's latency
-    /// (docs/adr/0086-master-clap-filter-one-host-per-output-bus.md). The master bus's
+    /// bus's dry signal at the filter's latency.
+    /// The master bus's
     /// copy always runs the host the filter was added with. The mixer swaps the copy
     /// at the start of its next block, in place, and frees the one it replaces on the
     /// collector thread.
@@ -213,8 +213,8 @@ impl InputControl {
     }
 
     /// Adds a CLAP filter at `index` in the input's chain (clamped to its end):
-    /// the mixer's side of the plugin host that uses `memory`
-    /// (docs/adr/0035-clap-plugins-out-of-process.md). The block must be initialised
+    /// the mixer's side of the plugin host that uses `memory`.
+    /// The block must be initialised
     /// for this mixer's rate and block size and its host ready. The mixer never waits
     /// on the host; a block that isn't back in time is bypassed and counted in the
     /// block's status. Its latency is the pipeline depth plus the plugin's. Its
@@ -286,7 +286,7 @@ impl InputControl {
     /// ([`FilterSpec::KeyedCompressor`](crate::FilterSpec::KeyedCompressor)) hears
     /// silence instead of the input's block. The engine sets it while a source is muted
     /// by turning its sends off, which leaves its block, and so its scopes, sounding: a
-    /// muted mic must duck nothing (ADR-0028). An input's own mute ([`Self::set_muted`])
+    /// muted mic must duck nothing. An input's own mute ([`Self::set_muted`])
     /// silences its block, and so its key, by itself.
     pub fn set_key_silenced(&self, silenced: bool) {
         self.shared
@@ -304,7 +304,7 @@ impl InputControl {
 
     /// Sets the input's activity gain, linear, clamped to 0..=1; NaN is ignored. It is
     /// applied after the fader and the input's meter, and scales every send: the
-    /// engine's audio that follows the program (ADR-0028's `when_shown`). The mixer
+    /// engine's audio that follows the program (a source's `when_shown`). The mixer
     /// ramps to it over one block. A new input starts at 1.
     pub fn set_activity_gain(&self, gain: f32) {
         if !gain.is_nan() {
@@ -549,7 +549,7 @@ pub struct BusStats {
     pub skipped_frames: u64,
 }
 
-/// The master chain (docs/adr/0080-program-master-and-output-chains-v2.md): its filters run
+/// The master chain: its filters run
 /// on every bus that feeds an output, the master bus and every bus an output tap reads,
 /// after that bus's own chain and fader. Monitoring ([`Mixer::bus_block`]) is before it.
 /// Each such bus runs its own copy, so filter state never mixes buses. Cheap to clone.
@@ -619,7 +619,7 @@ impl MasterControl {
 pub struct OutputTapId(pub(crate) u64);
 
 /// Controls one output tap: an output's own view of one bus after the master chain,
-/// through the tap's own filter chain (ADR-0080's per-output audio chain). An output
+/// through the tap's own filter chain (the output's own audio chain). An output
 /// with a tap encodes its audio from [`Mixer::output_block`] instead of sharing the
 /// master bus's encode. Cheap to clone.
 ///

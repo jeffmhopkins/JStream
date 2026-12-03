@@ -1,11 +1,10 @@
-# sweep: the weekly scheduled sweep (docs/DOCS.md#ttl, check `sweep` in docs/RULES.md#R-GIT-003).
+# sweep: the weekly scheduled sweep (check `sweep` in docs/RULES.md#R-GIT-003).
 # It never fails on what it finds: findings go into one issue, "Weekly sweep", which each run
 # rewrites (or reopens) instead of opening a new one. The job fails only when a tool can't run.
-# Time-based findings never block a PR (R-DOC-011).
 # Editing this file is a governance change (R-GOV-001).
 
 # Third-party actions are pinned to full commit SHAs, with the release in a trailing comment.
-# Dependabot proposes updates (ADR-0056). Manual pins: resolve with `git ls-remote --tags`, dereferencing annotated tags (^{}).
+# Dependabot proposes updates (D-133). Manual pins: resolve with `git ls-remote --tags`, dereferencing annotated tags (^{}).
 
 name: sweep
 
@@ -37,10 +36,7 @@ jobs:
       issues: write          # create, edit, reopen and pin the sweep issue
       pull-requests: read    # the override audit list
     steps:
-      # Full history: a doc's TTL clock restarts at the last commit that changed it.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Install cargo-deny
@@ -80,35 +76,15 @@ jobs:
             fi
           } > "$RUNNER_TEMP/sweep/deny.md"
 
-      # `docs check` should pass on main; TTL expiry comes from `docs log`, which prints
-      # (to stderr) "(due now)" once a doc's `review_every` has passed since its clock last restarted.
-      - name: Docs due for review
+      # `docs check` should pass on main.
+      - name: Docs check
         run: |
-          xtask=target/debug/xtask
           status=0
-          "$xtask" docs check > "$RUNNER_TEMP/docs-check.txt" 2>&1 || status=$?
-          due=""
-          # Tracked docs, as in docs/DOCS.md#identity.
-          while IFS= read -r -d '' path; do
-            case "$path" in
-              .github/*|LICENSE*|docs/adr/TEMPLATE.md) continue ;;
-            esac
-            log=$("$xtask" docs log "$path" 2>&1)
-            line=$(printf '%s\n' "$log" | grep -E '^review every .*\(due now\)$' || true)
-            if [ -n "$line" ]; then
-              due="$due- [\`$path\`]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/$path): ${line}"$'\n'
-            fi
-          done < <(git ls-files -z -- '*.md')
+          target/debug/xtask docs check > "$RUNNER_TEMP/docs-check.txt" 2>&1 || status=$?
           {
-            if [ -n "$due" ]; then
-              echo "Re-read each one, then \`cargo xtask docs review <DOC> --by … --note \"…\"\` in a PR (docs/DOCS.md#ttl)."
-              echo
-              printf '%s' "$due"
+            if [ "$status" -eq 0 ]; then
+              echo "Passed: $(tail -n 1 "$RUNNER_TEMP/docs-check.txt")"
             else
-              echo "None."
-            fi
-            if [ "$status" -ne 0 ]; then
-              echo
               echo "**\`cargo xtask docs check\` fails on main** (exit $status):"
               echo
               echo '```text'
@@ -116,11 +92,6 @@ jobs:
               echo '```'
             fi
           } > "$RUNNER_TEMP/sweep/docs.md"
-
-      # Roadmap entries in docs/progress.toml that the merged history contradicts
-      # (docs/DOCS.md#generated). Needs the full history checked out above.
-      - name: Roadmap progress
-        run: target/debug/xtask docs progress > "$RUNNER_TEMP/sweep/progress.md"
 
       # `--verbose` also lists the dependencies held back by a version requirement or the
       # toolchain ("Unchanged … (available: …)").
@@ -131,7 +102,7 @@ jobs:
           held=$(grep -E '^ +Unchanged [A-Za-z0-9_-]+ v.*\(available: ' "$RUNNER_TEMP/update.txt" | sed 's/^ *Unchanged //' || true)
           {
             if [ -n "$changes" ]; then
-              echo "Compatible updates the lockfile would take. Dependabot's weekly \`build(deps)\` PR proposes them (ADR-0056)."
+              echo "Compatible updates the lockfile would take. Dependabot's weekly \`build(deps)\` PR proposes them (D-133)."
               echo
               echo '```text'
               printf '%s\n' "$changes" | head -c 15000
@@ -177,20 +148,16 @@ jobs:
           s="$RUNNER_TEMP/sweep"
           run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           {
-            echo "Rewritten by the weekly [\`sweep\`]($run_url) workflow on \`$(git rev-parse --short HEAD)\` (docs/DOCS.md#ttl)."
-            echo "Each item is fixed in a normal PR. This issue never blocks one (R-DOC-011)."
+            echo "Rewritten by the weekly [\`sweep\`]($run_url) workflow on \`$(git rev-parse --short HEAD)\`."
+            echo "Each item is fixed in a normal PR. This issue never blocks one."
             echo
             echo "## cargo deny"
             echo
             cat "$s/deny.md"
             echo
-            echo "## Docs due for review"
+            echo "## Docs check"
             echo
             cat "$s/docs.md"
-            echo
-            echo "## Roadmap progress"
-            echo
-            cat "$s/progress.md"
             echo
             echo "## Dependency updates"
             echo
@@ -199,10 +166,6 @@ jobs:
             echo "## Override audit (R-GOV-002)"
             echo
             cat "$s/audit.md"
-            echo "## Not swept yet"
-            echo
-            echo "Link checks of \`docs/external.toml\`, externals and \`ext\` facts that are due, fact drift,"
-            echo "verify-to-edit ratios, pending enforcement past its milestone, and the maintainer-tier ADR decision audit."
           } > "$RUNNER_TEMP/body.md"
           # GitHub caps an issue body at 65536 characters.
           if [ "$(wc -c < "$RUNNER_TEMP/body.md")" -gt 65000 ]; then

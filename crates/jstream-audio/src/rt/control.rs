@@ -1,7 +1,6 @@
 //! The PI controller that steers each input's adaptive resampler, and the one-pole
-//! smoother in front of it. Ported from M0's clock spike S3,
-//! whose tuning held real devices within 0.06 ms of the engine time line
-//! (docs/ARCHITECTURE.md#threading).
+//! smoother in front of it. Ported from the engine's early clock
+//! spike, whose tuning held real devices within 0.06 ms of the engine time line.
 //!
 //! The controlled quantity is the timing error `e` in seconds: how far an input's
 //! output position on the engine time line is ahead of the capture time of the input

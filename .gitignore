@@ -7,3 +7,4 @@
 /tests/golden/**/*.diff.png
 /spike-results
 /.claude/worktrees
+__pycache__/

@@ -1,4 +1,4 @@
-//! Shows (ADR-0210) through `InProcessControl`: `show.play` puts the program track on
+//! Shows through `InProcessControl`: `show.play` puts the program track on
 //! program on the animation clock, a pausing bookmark waits for `show.continue`, jumps
 //! land the state playing there would leave, a hand switch takes the show off script,
 //! and `studio.get` and `show.changed` report it.
@@ -690,7 +690,7 @@ fn preview(control: &dyn Control) -> Option<String> {
 }
 
 /// The program clip after the one under the play head is the upcoming scene, kept warm
-/// with its media held, so the cut to it starts nothing (ADR-0210 decision 9).
+/// with its media held, so the cut to it starts nothing.
 #[test]
 fn the_next_program_clip_is_the_upcoming_scene() {
     let (engine, control) = engine_with_show();
@@ -715,8 +715,7 @@ fn the_next_program_clip_is_the_upcoming_scene() {
 }
 
 /// A rehearsal runs the show on preview: its clips go to preview, program stays where
-/// it is, a hand switch doesn't take it off script, and its cues don't run (ADR-0210
-/// decision 13).
+/// it is, a hand switch doesn't take it off script, and its cues don't run.
 #[test]
 fn a_rehearsal_runs_the_show_on_preview_and_leaves_program_alone() {
     let (engine, control) = engine_with_show();

@@ -6,7 +6,7 @@
 //! context, so each of them asks here first ([`Built::render`]) and compiles only what
 //! no compositor on the device has made yet. A pipeline another thread is making is
 //! waited for, not made twice, so one made ahead of time on a thread of its own
-//! ([`crate::Compositor::warm`]) is ready, or at least under way, when a draw asks.
+//! ([`crate::Compositor::warm_3d`]) is ready, or at least under way, when a draw asks.
 //!
 //! A pipeline is found by everything it was made from ([`Key`]). Its bind group
 //! layouts are named by the caller, which makes them again for each compositor: wgpu

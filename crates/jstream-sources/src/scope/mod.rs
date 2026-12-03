@@ -1,5 +1,5 @@
-//! The audio the `waveform` and `spectrum` sources draw (ADR-0140's audio → render data
-//! path): [`AudioScope`], a lock-free ring of the latest samples of one mix,
+//! The audio the `waveform` and `spectrum` sources draw (the audio → render
+//! data path): [`AudioScope`], a lock-free ring of the latest samples of one mix,
 //! [`AudioScopes`], the lookup that finds a source's scope (the program mix's, a bus's,
 //! or another source's), and what both kinds share.
 //!
@@ -10,6 +10,23 @@
 //! never runs on the mixer thread, and the push neither locks nor allocates
 //! ([R-RT-003](../../../../docs/RULES.md#R-RT-003)). `Source::frame` only hands out the
 //! frame painted last.
+//!
+//! Both kinds name their audio by `audio` (`null` for the program mix, the master after
+//! its filters as outputs hear it, or a bus reference, that bus after its fader) and
+//! `audio_source` (a source reference that overrides `audio`: that source after its own
+//! filters, fader, mute and follow, silent while it isn't playing into the mixer). They
+//! are two settings because one holding either would change `audio`'s type, which would
+//! be a kind version bump. The graph checks that what they name exists and refuses to
+//! delete it.
+//!
+//! `create` paints the first frame; after that the painter draws one each 1/30 s tick
+//! of `at`, into a pool of up to four frames reused once no one holds them, so a frame
+//! handed out never changes and painting stops allocating once the pool has filled.
+//! Four frames of the source's size must fit `max_decoded_bytes`. `smoothing` (0 to
+//! 0.99) is how slowly a level falls: a rise shows at once, and each tick keeps that
+//! share of the gap. When the ring hasn't moved for 250 ms the sources draw silence,
+//! and once every level has fallen to it they keep their frame and look again every 250
+//! ms instead of every tick.
 
 mod meter;
 mod spectrum;
@@ -143,7 +160,7 @@ impl std::fmt::Debug for AudioScope {
 }
 
 /// Where the `waveform` and `spectrum` sources find the audio they draw (their `audio`
-/// setting, #362, and their `audio_source` setting, #459): the program mix's scope,
+/// setting, and their `audio_source` setting): the program mix's scope,
 /// which always exists, one scope per bus that a source draws and one per source that a
 /// source draws. The engine keeps one, feeds the program scope,
 /// [`buses`](Self::buses)' and [`sources`](Self::sources)' from the mixer thread, and
@@ -184,8 +201,8 @@ impl AudioScopes {
     /// asked for. After one, only the buses the last `retain` kept have scopes: for any
     /// other this returns a scope of its own, which nothing feeds and
     /// [`buses`](Self::buses) doesn't list. A source built from settings that an edit
-    /// has since changed can then not bring back a scope the edit's `retain` dropped
-    /// (#701), and it is built again from the new settings anyway.
+    /// has since changed can then not bring back a scope the edit's `retain` dropped,
+    /// and it is built again from the new settings anyway.
     pub fn bus(&self, bus: &BusId) -> Arc<AudioScope> {
         self.buses.get(bus)
     }
@@ -331,7 +348,7 @@ fn audio_source(settings: &Settings) -> Result<Option<SourceId>, SourceError> {
 }
 
 /// The source that a source of kind `kind` with `settings` draws through its
-/// `audio_source` setting (#459): the source whose audio the engine taps into
+/// `audio_source` setting: the source whose audio the engine taps into
 /// [`AudioScopes::source`]. `None` for any other kind, or when the setting is `null` or
 /// not a source reference.
 pub fn drawn_source(kind: &str, settings: &Settings) -> Option<SourceId> {
@@ -342,7 +359,7 @@ pub fn drawn_source(kind: &str, settings: &Settings) -> Option<SourceId> {
 }
 
 /// The scope a source with `audio` and `audio_source` settings (a scope source's, or a
-/// shader source's that hears audio, ADR-0093) hears in `scopes`: the source's, else
+/// shader source's that hears audio) hears in `scopes`: the source's, else
 /// the bus's, else the program mix's. `None` when a setting is missing or not a
 /// reference of its type.
 pub fn heard_scope(scopes: &AudioScopes, settings: &Settings) -> Option<Arc<AudioScope>> {

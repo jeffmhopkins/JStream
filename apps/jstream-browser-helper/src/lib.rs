@@ -1,11 +1,11 @@
-//! The browser helper (ADR-0048): `jstream-browser-helper.dll`, which CEF's bootstrap exe,
+//! The browser helper: `jstream-browser-helper.dll`, which CEF's bootstrap exe,
 //! shipped renamed as `jstream-browser-helper.exe`, loads and calls through its
 //! `RunWinMain` export. The bootstrap sets up Chromium's sandbox first, so the process
 //! is CEF's browser process for the engine's browser pages, and every renderer, GPU and
 //! utility process starts as the same exe, sandboxed. All it does is hand the process to
 //! `jstream_browser::run_helper`.
 //!
-//! Docs: docs/ARCHITECTURE.md#shape, docs/ARCHITECTURE.md#crate-map, apps/jstream-browser-helper/README.md#purpose, docs/adr/0048-sandboxed-browser-helper.md
+//! Docs: docs/ARCHITECTURE.md#shape, docs/ARCHITECTURE.md#crate-map, apps/jstream-browser-helper/README.md#purpose, docs/DECISIONS.md#D-055
 
 /// CEF's bootstrap exe calls this with the sandbox it set up (`sandbox_info`) and
 /// CEF's version (unused: the helper is built against the CEF it ships with). Returns

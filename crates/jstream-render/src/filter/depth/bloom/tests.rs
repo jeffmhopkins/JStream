@@ -1,4 +1,4 @@
-//! `depth_bloom` (ADR-0151 decision 8): its settings, and its glow against depth images
+//! `depth_bloom`: its settings, and its glow against depth images
 //! of known distances: a glow spreads where nothing stands in front of it and stops at
 //! something nearer.
 
@@ -130,7 +130,7 @@ fn apply_at(
     read(opened, &output)
 }
 
-/// ADR-0151 decision 8: the white column glows onto pixels as far as it is, and onto
+/// The white column glows onto pixels as far as it is, and onto
 /// none in front of it by more than twice `depth_px`; without a depth it blooms evenly.
 #[test]
 fn a_glow_stops_at_something_in_front_of_it() {

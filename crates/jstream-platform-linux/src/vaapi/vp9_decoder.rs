@@ -1,5 +1,5 @@
 //! [`VaapiVp9Decoder`]: VP9 decoding on the GPU through VA-API's VLD entry point, for
-//! media files (ADR-0072 (b)). `media::vp9` reads each frame's uncompressed header and
+//! media files. `media::vp9` reads each frame's uncompressed header and
 //! keeps what carries between frames; this module keeps which surface is in each of
 //! the eight reference slots, hands the GPU the parameters (`vp9_dec`) and the frame,
 //! and reads the shown frames back through the shared [`Core`].

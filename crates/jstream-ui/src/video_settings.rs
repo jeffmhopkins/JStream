@@ -1,19 +1,17 @@
 //! Settings › Video (File › Video settings… opens it): the collection's base resolution
 //! (the canvas every scene is laid out on) and its base frame rate, as OBS's Video
-//! settings set them, and the space its blend modes mix in (docs/UI-FEATURES.md#header).
+//! settings set them, and the space its blend modes mix in.
 //!
 //! All three are collection state, so the page reads them from `state.get` into a
 //! [`VideoDraft`] that the Settings window keeps, and its Save sends what changed as one
 //! batch: one undo step, `canvas.set_size`,
-//! `canvas.set_frame_rate` (ADR-0119) and `canvas.set_blending` (ADR-0126). A new size
+//! `canvas.set_frame_rate` and `canvas.set_blending`. A new size
 //! also rescales every scene by default ([`rescale`]): the engine moves nothing when the
-//! canvas changes (ADR-0022 decision 1), so the same batch carries the placement and
+//! canvas changes, so the same batch carries the placement and
 //! camera edits that keep each scene looking as it did. Encoders scale after this picture: an output's
 //! video mix has its own resolution and divides the base rate. A program stage that is
 //! running keeps the rate it opened with, so the page says the new rate applies once
 //! every output has stopped.
-//!
-//! Docs: crates/jstream-ui/README.md#design, docs/UI-FEATURES.md#header
 
 use crate::app::SessionContext;
 use crate::dialog::Info;
@@ -42,7 +40,7 @@ pub const PRESETS: [(u32, u32); 6] = [
     (1080, 1080),
 ];
 
-/// The rates the engine runs at (ADR-0119).
+/// The rates the engine runs at.
 pub const RATES: [u32; 2] = [DEFAULT_BASE_FPS, FAST_BASE_FPS];
 
 /// A side typed into the page, or why it can't be used.
@@ -107,7 +105,7 @@ pub fn edits(now: Video, wanted: Video) -> Vec<Edit> {
 /// top-left corner, then an offset that centres the scaled scene. With the same aspect
 /// ratio the offset is zero and every scene fills the new canvas exactly; with another
 /// one the scene keeps its proportions and sits in the middle, as a video mix fits the
-/// canvas inside its resolution (ADR-0022 decision 1).
+/// canvas inside its resolution.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rescale {
     /// The old canvas.
@@ -161,7 +159,7 @@ impl Rescale {
 
     /// A legacy placement on the new canvas: its corner moves as a point and, for a
     /// source of its own size, its scale grows with the canvas. A `scene` source's
-    /// native size is the canvas (ADR-0022), so its cropped picture grows by itself
+    /// native size is the canvas, so its cropped picture grows by itself
     /// ([`Self::crop`]) and its scale stays.
     pub fn transform(self, transform: ItemTransform, shows_canvas: bool) -> ItemTransform {
         let s = if shows_canvas { 1.0 } else { self.scale() };

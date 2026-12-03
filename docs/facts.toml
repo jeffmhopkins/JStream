@@ -1,8 +1,7 @@
-# Pinned facts. See docs/DOCS.md#facts.
+# Pinned facts (docs/process/docs.md#facts).
 # In prose, write the value immediately followed by its marker: 1.97.0<!--fact:rust-toolchain-->
-# check = "file"   → verified on every PR against `source.file` / `source.key`
-# check = "ext"    → weekly sweep fetches the external page and checks `value` still appears (not built yet, docs/DOCS.md#ttl)
-# check = "manual" → listed in the sweep issue when the external's review is due (not built yet, docs/DOCS.md#ttl)
+# check = "file"   → checked on every PR against `source.file` / `source.key`
+# check = "manual" → re-read against `source.url` in the docs audit before each release
 
 [[fact]]
 id = "rust-toolchain"
@@ -13,35 +12,35 @@ source = { file = "rust-toolchain.toml", key = "toolchain.channel" }
 [[fact]]
 id = "min-windows-build"
 value = "22000"
-check = "ext"
-source = { ext = "mf-virtual-camera" }
+check = "manual"
+source = { url = "https://learn.microsoft.com/en-us/windows/win32/api/mfvirtualcamera/nf-mfvirtualcamera-mfcreatevirtualcamera" }
 
 [[fact]]
 id = "win11-serviced"
 value = "25H2, 26H2"
 check = "manual"
-source = { ext = "win11-lifecycle" }
+source = { url = "https://learn.microsoft.com/en-us/lifecycle/products/windows-11-home-and-pro" }
 note = "Home/Pro editions currently in servicing; changes yearly"
 
 [[fact]]
 id = "ubuntu-lts-supported"
 value = "24.04, 26.04"
 check = "manual"
-source = { ext = "ubuntu-release-cycle" }
+source = { url = "https://ubuntu.com/about/release-cycle" }
 note = "Ubuntu LTS releases in standard support that ship PipeWire 1.0 or later (22.04 ships PulseAudio); changes every two years"
 
 [[fact]]
 id = "fedora-maintained"
-value = "43, 44"
+value = "44, 45"
 check = "manual"
-source = { ext = "fedora-eol" }
+source = { url = "https://endoflife.date/fedora" }
 note = "Fedora releases not yet end of life; changes every six months"
 
 [[fact]]
 id = "macos-security-updated"
 value = "15, 26, 27"
 check = "manual"
-source = { ext = "apple-security-releases" }
+source = { url = "https://support.apple.com/kb/HT1222" }
 note = "macOS releases Apple still ships security updates for; changes yearly when a new release ships"
 
 [[fact]]

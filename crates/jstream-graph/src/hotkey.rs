@@ -1,8 +1,7 @@
-//! Hotkey bindings (ADR-0024 §5) and controller bindings (ADR-0122): the `hotkey.*` and
-//! `binding.*` edits, a chord or trigger running several actions in the order they were
-//! bound (ADR-0208), the labels a hotkey binding carries (ADR-0133), and the removal of
-//! the bindings that name a deleted object (ADR-0040 §3). A wheel chord binds only an
-//! action that takes steps (ADR-0112 §3).
+//! Hotkey bindings and controller bindings: the `hotkey.*` and `binding.*` edits, a chord
+//! or trigger running several actions in the order they were bound, the labels a hotkey
+//! binding carries, and the removal of the bindings that name a deleted object. A wheel
+//! chord binds only an action that takes steps.
 //!
 //! A binding names an object when its action does ([`Action::named_objects`]). Every
 //! object a binding names exists: `hotkey.set` checks it, and the delete edits remove
@@ -237,7 +236,7 @@ fn check_bindable(
             at,
             "action.type",
             "a wheel chord runs once per notch, so it can only be bound to an action that \
-             takes one step, such as `scene.zoom_camera` (ADR-0112)",
+             takes one step, such as `scene.zoom_camera`",
         ));
     }
     for (entity, id) in action.named_objects() {
@@ -276,14 +275,14 @@ fn exists(state: &State, entity: EntityKind, id: &str) -> bool {
     }
 }
 
-/// Removes every binding whose action names an item or a timeline the collection no
-/// longer has (ADR-0101, ADR-0115): `item.remove`, and the deletes that take items with
-/// them (`scene.delete`, `source.delete`), drop the bindings of `item.show`, `item.hide`
-/// and `item.toggle` naming those items, and `timeline.delete` and `scene.delete` those
-/// of `timeline.play`, `timeline.stop` and `timeline.seek` naming its timelines.
-/// Returns the edits that restore them (the hotkeys by chord, each with its labels, then
-/// the controller bindings by trigger), to run after the items and timelines are back, and records each
-/// removed binding in `removed`.
+/// Removes every binding whose action names an item or a timeline the collection no longer
+/// has: `item.remove`, and the deletes that take items with them (`scene.delete`,
+/// `source.delete`), drop the bindings of `item.show`, `item.hide` and `item.toggle` naming
+/// those items, and `timeline.delete` and `scene.delete` those of `timeline.play`,
+/// `timeline.stop` and `timeline.seek` naming its timelines. Returns the edits that restore
+/// them (the hotkeys by chord, each with its labels, then the controller bindings by
+/// trigger), to run after the items and timelines are back, and records each removed
+/// binding in `removed`.
 pub(crate) fn remove_missing_items(state: &mut State, removed: &mut Removed) -> Vec<Edit> {
     let gone = |action: &Action| {
         action
@@ -326,8 +325,8 @@ pub(crate) fn remove_naming(
 }
 
 /// Removes every bound action `matches` picks, from every chord and trigger (a chord or
-/// trigger keeps its other actions, ADR-0208), records the removed bindings in
-/// `removed`, and returns the edits that restore them.
+/// trigger keeps its other actions), records the removed bindings in `removed`, and returns
+/// the edits that restore them.
 fn remove(
     state: &mut State,
     matches: impl Fn(&Action) -> bool,

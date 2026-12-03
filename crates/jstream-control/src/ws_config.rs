@@ -1,7 +1,5 @@
 //! [`WsConfig`] and the pieces of the WebSocket handshake that both clients share: the
 //! native one (`ws.rs`) and the browser one (`ws_web.rs`).
-//!
-//! Docs: crates/jstream-control/README.md#design, docs/adr/0006-mcp-full-access.md
 
 use crate::error::ControlError;
 use std::fmt;

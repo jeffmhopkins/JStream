@@ -1,12 +1,12 @@
 # review-gate: turns the reviewer agent's verdict comment into a required commit status.
-# Spec: REVIEW.md#output and docs/adr/0019-review-gate-v2.md.
+# Spec: REVIEW.md#output and docs/DECISIONS.md#D-131.
 #
 # Security: runs on pull_request_target / issue_comment, so it always uses the workflow
 # file from the default branch, and it never checks out PR code. A PR cannot change the gate
 # to pass itself. Editing this file is a governance change (R-GOV-001).
 
 # Third-party actions are pinned to full commit SHAs, with the release in a trailing comment.
-# Dependabot proposes updates (ADR-0056). Manual pins: resolve with `git ls-remote --tags`, dereferencing annotated tags (^{}).
+# Dependabot proposes updates (D-133). Manual pins: resolve with `git ls-remote --tags`, dereferencing annotated tags (^{}).
 
 name: review-gate
 
@@ -20,7 +20,7 @@ permissions:
   contents: read
   pull-requests: read
   statuses: write
-  actions: write   # dispatch after-review.yml (ADR-0054)
+  actions: write   # dispatch after-review.yml (D-132)
   checks: read     # see whether they already ran for the head SHA
 
 # Only PR events and comments that carry, or carried, a verdict marker evaluate the PR. Every
@@ -61,15 +61,15 @@ jobs:
               core.info(`${state}: ${description}`);
             };
 
-            // ADR-0054: once review passes, run after-review.yml (Windows clippy and tests,
+            // D-132: once review passes, run after-review.yml (Windows clippy and tests,
             // ui-e2e, macOS) on the PR's branch. It skips the dispatch if a
             // `test (windows-latest)` run for the head SHA is queued, running or passed, or if
             // an after-review run for it is still queued or running: that job starts only once
-            // the test shards it waits on finish (ADR-0248), and a second dispatch would cancel
+            // the test shards it waits on finish (D-132), and a second dispatch would cancel
             // the run. One that failed or was cancelled is dispatched again. A failed dispatch
             // (e.g. a branch without after-review.yml) is logged; merging main fixes it.
             const dispatchAfterReview = async () => {
-              // ADR-0055, ADR-0231: a PR into any branch but main (a wave, a train, a stack) gets
+              // D-132: a PR into any branch but main (a wave, a train, a stack) gets
               // no platform run; that branch's own PR into main does. A PR retargeted to main is
               // evaluated again on its `edited` event, and dispatched then.
               if (pr.base.ref !== 'main') return core.info(`PR into ${pr.base.ref}, not main: after-review jobs not dispatched`);
@@ -143,19 +143,19 @@ jobs:
               for (const m of c.commit.message.matchAll(/^Claude-Session:\s*(\S+)\s*$/gm)) authors.add(norm(m[1]));
             }
 
-            // 3. Verdict markers (ADR-0019): only comments from the repository owner's account
+            // 3. Verdict markers (D-131): only comments from the repository owner's account
             //    count; among markers for the head SHA, the highest round decides, and within
             //    that round any fail/escalate beats pass (parallel reviewer runs can't race).
             const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: number, per_page: 100 });
 
-            // 4. ADR-0109: a pass carries across merges of the base branch. When the head has no
+            // 4. D-131: a pass carries across merges of the base branch. When the head has no
             //    verdict, the latest reviewed head is an ancestor of it, every commit since
-            //    merges the base branch in (or only restamps the ledger), and the PR's diff
+            //    merges the base branch in, and the PR's diff
             //    is the same at both, that review's verdict stands for the head. The reviewed
             //    head's diff is taken against the base its marker names, else the current one
-            //    (ADR-0154: a stacked PR's base squash-merged under it). Any doubt (an API error,
+            //    (D-131: a stacked PR's base squash-merged under it). Any doubt (an API error,
             //    a truncated list, a file without a patch) leaves it pending, as before. So
-            //    does a file of the PR whose mode the PR changes differently (ADR-0199).
+            //    does a file of the PR whose mode the PR changes differently (D-131).
             let carry = null;
             const from = carryCandidate(comments, head);
             if (from) {
@@ -177,19 +177,15 @@ jobs:
                   const st = (await cmp(`${sha}...${pr.base.sha}`, 1)).status;
                   return st === 'ahead' || st === 'identical';
                 };
-                const files = async (sha) => {
-                  const { data: one } = await github.rest.repos.getCommit({ owner, repo, ref: sha, per_page: 100 });
-                  return (one.files ?? null) && one.files.map((f) => f.filename);
-                };
                 const commits = path.status === 'ahead' && listed.length === path.total_commits
-                  ? await classifyPath(listed, inBase, files)
+                  ? await classifyPath(listed, inBase)
                   : [];
                 if (commits.length > 0 && onlyBaseMerges(commits)) {
                   const changed = async (base, sha) => (await cmp(`${base}...${sha}`, 300)).files ?? null;
                   const reviewed = reviewedBase(comments, from) ?? pr.base.sha;
                   const was = await changed(reviewed, from);
                   if (sameChange(was, await changed(pr.base.sha, head))) {
-                    // ADR-0199: the compare API gives no file modes, so read them from the trees.
+                    // D-131: the compare API gives no file modes, so read them from the trees.
                     const tree = async (sha) =>
                       (await github.rest.git.getTree({ owner, repo, tree_sha: sha, recursive: 'true' })).data;
                     const side = async (base, sha) => ({ base: await tree(base), head: await tree(sha) });
@@ -216,7 +212,7 @@ jobs:
             function markersOf(comments) {
               const norm = (s) => (s.match(/session_[A-Za-z0-9]+/) || [s.trim()])[0];
               const markerRe = /^<!-- jstream-review v1 verdict=(pass|fail|escalate|recuse) sha=([0-9a-f]{40}) round=(\d+) reviewer-session=(\S+) -->$/m;
-              // ADR-0154: an optional line in the same comment names the base the review was
+              // D-131: an optional line in the same comment names the base the review was
               // made against. It is its own marker, so a gate that predates it still reads
               // the verdict.
               const baseRe = /^<!-- jstream-review-base v1 sha=([0-9a-f]{40}) base=([0-9a-f]{40}) -->$/m;
@@ -239,48 +235,42 @@ jobs:
               return last;
             }
 
-            // ADR-0109: the reviewed head whose pass may carry to `head`, or null.
+            // D-131: the reviewed head whose pass may carry to `head`, or null.
             function carryCandidate(comments, head) {
               const last = latestMarker(markersOf(comments));
               return last && last.sha !== head ? last.sha : null;
             }
 
-            // ADR-0154: the base SHA that `sha`'s latest marker says it was reviewed against, or
+            // D-131: the base SHA that `sha`'s latest marker says it was reviewed against, or
             // null when that marker names none (the caller then uses the current base, as
-            // ADR-0109 did).
+            // the gate did before markers named a base).
             function reviewedBase(comments, sha) {
               const last = latestMarker(markersOf(comments).filter((x) => x.sha === sha));
               return last ? last.base : null;
             }
 
-            // ADR-0109: whether two PR diffs (compare-API `files`, each against the base branch)
+            // D-131: whether two PR diffs (compare-API `files`, each against the base branch)
             // are the same change: the same files with the same status and the same added and
             // removed lines, in order. Context lines and hunk positions may differ, since main
-            // moved under them. docs/verified.toml is left out: a merge restamps it. An added
+            // moved under them. An added
             // file without a patch (binary or too large) is compared by its blob SHA instead
-            // (ADR-0162): with no base content on either side, the same blob is the same change.
+            // (D-131): with no base content on either side, the same blob is the same change.
             // Fails closed on any other file without a patch or a list of 300 files, which may
             // be truncated.
-            // ADR-0109: whether the commits after the reviewed head only merge the base branch
-            // in. Each is { inBase, parents, parentInBase, files }. A commit already in the base
-            // branch came in through a merge and is skipped. Of the PR's own commits, at least
-            // one, a merge must have a parent that is in the base branch, and any other commit
-            // must have one parent and touch only the stamp ledger (a `docs verify --merge`
-            // restamp). Anything else, or files unknown, is no.
+            // D-131: whether the commits after the reviewed head only merge the base branch
+            // in. Each is { inBase, parents, parentInBase }. A commit already in the base
+            // branch came in through a merge and is skipped. The PR's own commits, at least one,
+            // must each be a merge with a parent that is in the base branch. Anything else is
+            // no.
             // The entries onlyBaseMerges reads, for the commits after the reviewed head. Each
             // commit is asked `inBase(sha)` on its own (no list of the PR's own commits, which
-            // a release train's hundreds overflow, #1692); a merge's parents are asked too, and
-            // a single-parent commit of the PR's own gives its files.
-            async function classifyPath(path, inBase, files) {
+            // a release train's hundreds overflow, #1692); a merge's parents are asked too.
+            async function classifyPath(path, inBase) {
               const commits = [];
               for (const c of path) {
-                const entry = { parents: c.parents.length, parentInBase: false, files: null, inBase: await inBase(c.sha) };
-                if (!entry.inBase) {
-                  if (c.parents.length === 2) {
-                    for (const p of c.parents) if (await inBase(p.sha)) entry.parentInBase = true;
-                  } else if (c.parents.length === 1) {
-                    entry.files = await files(c.sha);
-                  }
+                const entry = { parents: c.parents.length, parentInBase: false, inBase: await inBase(c.sha) };
+                if (!entry.inBase && c.parents.length === 2) {
+                  for (const p of c.parents) if (await inBase(p.sha)) entry.parentInBase = true;
                 }
                 commits.push(entry);
               }
@@ -289,19 +279,14 @@ jobs:
 
             function onlyBaseMerges(commits) {
               const own = commits.filter((c) => !c.inBase);
-              return own.length > 0 && own.every((c) =>
-                c.parents === 2 ? c.parentInBase
-                  : c.parents === 1 && Array.isArray(c.files) && c.files.length > 0
-                    && c.files.every((f) => f === 'docs/verified.toml'));
+              return own.length > 0 && own.every((c) => c.parents === 2 && c.parentInBase);
             }
 
             function sameChange(a, b) {
-              const ledger = 'docs/verified.toml';
               const key = (files) => {
                 if (!Array.isArray(files) || files.length >= 300) return null;
                 const out = [];
                 for (const f of files) {
-                  if (f.filename === ledger) continue;
                   let lines;
                   if (typeof f.patch === 'string') lines = f.patch.split('\n').filter((l) => /^[+-]/.test(l));
                   else if (f.status === 'added' && typeof f.sha === 'string' && /^[0-9a-f]{40}$/.test(f.sha)) lines = [`blob ${f.sha}`];
@@ -314,14 +299,13 @@ jobs:
               return ka !== null && kb !== null && ka === kb;
             }
 
-            // ADR-0199: whether the PR changes the mode of each of its files (`files`, the
+            // D-131: whether the PR changes the mode of each of its files (`files`, the
             // compare-API list sameChange accepted) the same way on both sides. Each side is
             // { base, head }, git-tree API responses for the base and head commits. A file's
             // mode change is its mode at the base (its old path, if renamed) against its mode at
             // the head, or nothing when they match, so a mode change the base branch made
             // itself doesn't count. Fails closed on a missing or truncated tree.
             function sameModes(files, a, b) {
-              const ledger = 'docs/verified.toml';
               const modes = (t) => t && t.truncated === false && Array.isArray(t.tree)
                 ? new Map(t.tree.map((e) => [e.path, e.mode])) : null;
               const sides = [a, b].map((s) => s && [modes(s.base), modes(s.head)]);
@@ -331,7 +315,7 @@ jobs:
                 const now = head.get(f.filename) ?? '';
                 return was === now ? '' : `${was}>${now}`;
               };
-              return files.every((f) => f.filename === ledger || change(sides[0], f) === change(sides[1], f));
+              return files.every((f) => change(sides[0], f) === change(sides[1], f));
             }
 
             function verdictFor(markers, authors, sha) {
@@ -358,7 +342,7 @@ jobs:
               if (carry && carry.from === last.sha) {
                 const [state, , ] = verdictFor(markers, authors, last.sha);
                 if (state === 'success') {
-                  return ['success', `Review of ${last.sha.slice(0, 7)} (round ${last.round}) holds: ${sha7} only merges the base branch in (ADR-0109)`];
+                  return ['success', `Review of ${last.sha.slice(0, 7)} (round ${last.round}) holds: ${sha7} only merges the base branch in (D-131)`];
                 }
               }
               return ['pending', `Last review was ${last.sha.slice(0, 7)}; waiting for review of ${sha7}`];

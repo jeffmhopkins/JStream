@@ -1,6 +1,5 @@
 //! The `remote_camera` source: a phone's or tablet's camera, fed over the device's own
-//! protocol connection
-//! ([ADR-0283](../../../docs/adr/0283-a-phones-camera-reaches-a-scene-over-the-network-listener.md)).
+//! protocol connection.
 //!
 //! A paired device opens the source's page, `/camera/<source id>` on the network
 //! listener, which sends `camera.attach` and then the camera's H.264 pictures and the
@@ -11,7 +10,7 @@
 //!
 //! Its settings say what the device is asked to send ([`remote_camera_format`]). They
 //! are live: a change applies the next time a device attaches, and never interrupts the
-//! picture. Its camera controls ([`remote_camera_controls`], ADR-0289) apply at once:
+//! picture. Its camera controls ([`remote_camera_controls`]) apply at once:
 //! the engine sends the device each change.
 
 use crate::SourceAudio;
@@ -136,7 +135,7 @@ impl RemoteCameraKind {
     }
 }
 
-/// The `remote_camera` setting that holds its camera controls (ADR-0289).
+/// The `remote_camera` setting that holds its camera controls.
 pub const CAMERA_CONTROLS: &str = "camera_controls";
 
 /// What a `remote_camera` source with these settings asks the device that feeds it to
@@ -192,7 +191,7 @@ pub fn remote_camera_format(kind_id: &str, settings: &Settings) -> Option<Camera
 
 /// A `remote_camera` source's sound, as its feed hands it on: 48 kHz stereo `f32`, the
 /// mixer's own format, stamped on the media clock as it arrives, the way a browser
-/// page's sound is (ADR-0283 decision 8). Mono sound is copied to both channels.
+/// page's sound is. Mono sound is copied to both channels.
 ///
 /// Pushing never waits and never allocates once its buffer has grown to the longest
 /// packet: the feed's thread calls it as each packet arrives.

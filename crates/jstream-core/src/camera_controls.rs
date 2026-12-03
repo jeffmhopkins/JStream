@@ -14,6 +14,19 @@
 //! later wins when both name the device the same way; when one names it and the other
 //! leaves `device` empty for the first device listed, the one that changed last wins. A control left out of the setting keeps what the device has. A device
 //! plugged in again gets the settings when they next change, or when the engine starts.
+//!
+//! # Overview
+//!
+//! **Camera controls** (`camera_controls.rs`): each `webcam` source's `camera_controls`
+//! setting set on its device. After each change the control side compares what the drawn
+//! collection asks, live values included, with what it last sent, and hands the difference
+//! to the `jstream-camera-controls` thread, which calls `VideoDevices::set_control` with
+//! the latest value of each control and drops the ones a newer change replaced, so a slow
+//! set never runs under the engine lock. An empty `device` is the first device listed; when
+//! two sources of one device set a control differently, the one listed later wins when both
+//! name the device the same way (an empty `device` and the first device's ID are told
+//! apart: then the last changed wins). `capture.targets` lists each device's `controls`
+//! from `VideoDevices::controls`.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;

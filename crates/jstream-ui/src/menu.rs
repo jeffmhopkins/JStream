@@ -3,8 +3,6 @@
 //! swatch column, shortcut hints, heads, separators and Windows-style submenus that open on hover. Choosing an
 //! item, any press outside, Escape or Tab closes it; the arrow keys, Home and End move
 //! through it. Placement and keyboard steps are pure functions, tested natively.
-//!
-//! Docs: docs/UI-FEATURES.md#menus
 
 use leptos::ev;
 use leptos::html;

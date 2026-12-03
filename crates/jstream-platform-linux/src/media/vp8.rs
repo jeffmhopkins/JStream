@@ -1,4 +1,4 @@
-//! VP8's frame headers (RFC 6386), for decoding through VA-API (ADR-0072 (b)): each
+//! VP8's frame headers (RFC 6386), for decoding through VA-API: each
 //! frame's tag, a key frame's size, and the first partition's header read through the
 //! boolean decoder, with the state that carries from frame to frame (the probabilities,
 //! the segmentation and the loop filter's deltas).

@@ -1,16 +1,14 @@
 //! Dependency edges between scenes and sources, for the cycle check and for delete
-//! rejection (ADR-0025, docs/adr/0025-typed-settings-kind-descriptors.md).
+//! rejection.
 //!
-//! The edges are: a scene depends on each source its items place, and a keyframe scene
-//! on its parent (ADR-0024 §2) and on what its overridden effects' settings refer to
-//! (ADR-0088); a `scene` source
-//! depends on the scene it shows; and a source depends on every scene, source and bus
-//! its settings, or its filters' settings (ADR-0026), refer to. [`edges`] lists what a
-//! node depends on, for the cycle check, and [`blockers`] lists what depends on a node,
-//! for the delete check and `delete.plan`; both read the same three kinds of edge. A bus
-//! depends on nothing, so an edge into one never closes a cycle; it only blocks the
-//! bus's delete. Asset references name files, which are outside the state, so they are
-//! not edges.
+//! The edges are: a scene depends on each source its items place, and a keyframe scene on
+//! its parent and on what its overridden effects' settings refer to; a `scene` source
+//! depends on the scene it shows; and a source depends on every scene, source and bus its
+//! settings, or its filters' settings, refer to. [`edges`] lists what a node depends on,
+//! for the cycle check, and [`blockers`] lists what depends on a node, for the delete check
+//! and `delete.plan`; both read the same three kinds of edge. A bus depends on nothing, so
+//! an edge into one never closes a cycle; it only blocks the bus's delete. Asset references
+//! name files, which are outside the state, so they are not edges.
 
 use crate::model::State;
 use jstream_protocol::{Blocker, BusId, EntityKind, Reference, SceneId, SourceId, SourceKind};
@@ -217,8 +215,8 @@ pub(crate) fn blockers(state: &State, target: &Node) -> Vec<Blocker> {
             );
         }
     }
-    // A scene's filters and its items' effects (ADR-0065 §3), in scene display order,
-    // each scene's filters before its items' effects in stacking order.
+    // A scene's filters and its items' effects, in scene display order, each scene's
+    // filters before its items' effects in stacking order.
     for scene in state.scenes() {
         let owners = std::iter::once((
             EntityKind::Scene,
@@ -247,8 +245,8 @@ pub(crate) fn blockers(state: &State, target: &Node) -> Vec<Blocker> {
                 );
             }
         }
-        // A keyframe scene's overridden effects (ADR-0088), in item ID order, each list
-        // in order: `overrides.<item_id>.effects.<filter_id>.<param>`.
+        // A keyframe scene's overridden effects, in item ID order, each list in order:
+        // `overrides.<item_id>.effects.<filter_id>.<param>`.
         for (item_id, o) in scene.overrides.iter() {
             for filter in o.effects.iter().flat_map(|chains| &chains.video) {
                 out.extend(
@@ -265,8 +263,8 @@ pub(crate) fn blockers(state: &State, target: &Node) -> Vec<Blocker> {
             }
         }
     }
-    // Transition presets whose settings refer to it, such as a stinger's scene (ADR-0037
-    // §1), in preset ID order: `settings.<param>`.
+    // Transition presets whose settings refer to it, such as a stinger's scene, in preset
+    // ID order: `settings.<param>`.
     for preset in state.presets() {
         out.extend(
             preset

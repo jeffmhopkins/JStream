@@ -3,8 +3,6 @@
 //! drag ended there, with the tip that follows the pointer. The view draws that show
 //! while the drag lasts and sends it as one `show.set` when the pointer comes up, so a
 //! whole drag is one undo step. Pure functions of the show, tested natively.
-//!
-//! Docs: crates/jstream-ui/README.md#design
 
 use super::super::edits::{self, SNAP_MS};
 use super::super::time::clock;

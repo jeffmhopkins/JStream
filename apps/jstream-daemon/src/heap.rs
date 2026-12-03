@@ -7,7 +7,7 @@
 //! regression in what a frame allocates, or memory a switch turned off doesn't give
 //! back, shows as a number.
 //!
-//! Docs: apps/jstream-daemon/README.md#design, xtask/perf/README.md#models
+//! Docs: apps/jstream-daemon/README.md#map, xtask/perf/README.md#models
 
 use std::path::PathBuf;
 use std::time::Duration;

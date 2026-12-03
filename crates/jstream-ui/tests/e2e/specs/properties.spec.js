@@ -1,6 +1,6 @@
 // The Properties dialog: opened from an item's menu, it shows the source's picture on
 // top and edits a draft of the source's name and settings that OK sends as one edit,
-// showing each setting the kind marks live as a live value meanwhile (ADR-0091); its
+// showing each setting the kind marks live as a live value meanwhile; its
 // Filters segment lists the source's filters (seeded: Sharpen, then Blur turned off). Dragging its title moves the dialog, which reopens where it
 // was left; a double-click on the title centres it, and the header's × still closes
 // it. The mock engine

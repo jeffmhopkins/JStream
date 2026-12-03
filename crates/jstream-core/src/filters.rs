@@ -1,4 +1,4 @@
-//! The built-in audio filter kinds (ADR-0026 §6, docs/adr/0026-source-filter-chains.md):
+//! The built-in audio filter kinds:
 //! one `audio_filter` descriptor per mixer kernel (`gain`, `noise_gate`, `compressor`,
 //! `limiter` and `delay`), and the mapping from a filter's settings, complete as the graph
 //! stores them, to the kernel the mixer builds ([`spec`]) or updates in place
@@ -6,11 +6,11 @@
 //!
 //! The mapping drives every audio chain the mixer runs: each audio source's on its own
 //! mixer input, the master stage's on every bus that feeds an output, and an output's
-//! own on its output tap (ADR-0080). One setting only a rebuild changes: a limiter's
+//! own on its output tap. One setting only a rebuild changes: a limiter's
 //! `lookahead_ms`, which is its latency, so [`params`] leaves it out and the descriptor
 //! marks it not live.
 //!
-//! A compressor's `key` names another source to duck under (ADR-0028's sidechain key):
+//! A compressor's `key` names another source to duck under (the sidechain key):
 //! its detector then hears that source's mixer input, after its fader, mute and
 //! activity gain, instead of its own. The key is resolved to a mixer input where the
 //! chain runs ([`resolve_keys`]); a key that names no playing input reads as silence, so
@@ -18,13 +18,13 @@
 //!
 //! # Behaviour
 //!
-//! **Audio filters** (`filters.rs`, ADR-0026):
+//! **Audio filters** (`filters.rs`):
 //! the `audio_filter` kinds `gain`, `noise_gate`, `compressor`, `limiter` and `delay`,
 //! one per `jstream-audio` kernel, the mapping from a filter's settings to the kernel's
 //! `FilterSpec` and `FilterParams`, and `Chain`, which keeps one mixer input's, the
 //! master's or an output tap's filters in line with its owner's audio chain. A
 //! `compressor`'s `key` ("Duck under", a `source` reference to an audio source, not
-//! live) is ADR-0028's sidechain key: the program stage's audio sources thread resolves
+//! live) is the sidechain key: the program stage's audio sources thread resolves
 //! it to the key source's mixer input once every input is open (`resolve_keys`), and
 //! builds the filter as a `FilterSpec::KeyedCompressor` on it, so the source ducks
 //! while the key plays. A key that names no playing input reads as silence. Setting,
@@ -60,7 +60,7 @@ use serde_json::Value;
 
 /// The kind that changes a source's level.
 const GAIN: &str = "gain";
-/// A compressor's sidechain key: the source it ducks under (ADR-0028).
+/// A compressor's sidechain key: the source it ducks under.
 const KEY: &str = "key";
 /// The kind that silences a source below a threshold.
 const NOISE_GATE: &str = "noise_gate";
@@ -318,7 +318,7 @@ impl Chained {
         }
     }
 
-    /// Whether this is a CLAP filter, run by a plugin host (ADR-0035).
+    /// Whether this is a CLAP filter, run by a plugin host.
     fn is_clap(&self) -> bool {
         self.kind.starts_with(CLAP_KIND_PREFIX)
     }
@@ -366,7 +366,7 @@ pub(crate) trait FilterHost {
     /// Adds a filter at the end of this host's chain.
     fn add_filter(&self, spec: FilterSpec) -> Result<FilterControl, AudioError>;
 
-    /// Adds the CLAP filter on `block` at the end of this host's chain (ADR-0035).
+    /// Adds the CLAP filter on `block` at the end of this host's chain.
     fn add_host_filter(&self, block: HostBlock) -> Result<FilterControl, AudioError>;
 
     /// The mixer's sample rate and frames per block, which a CLAP filter's host block
@@ -429,7 +429,7 @@ pub(crate) enum Clap<'a> {
     Blocks(&'a BTreeMap<FilterId, HostBlock>),
 }
 
-/// The hosts of one chain's CLAP filters, by filter ID (ADR-0035 › 1: one host process
+/// The hosts of one chain's CLAP filters, by filter ID (one host process
 /// per filter instance).
 #[derive(Default)]
 pub(crate) struct ClapHosts {
@@ -552,7 +552,7 @@ impl Chain {
     /// the chain is rebuilt. Returns what to log: a filter the mixer would not add is
     /// bypassed, and new settings it would not take keep the old ones and are tried
     /// again on the next pass. A refusal is a runtime error on that filter, never an
-    /// edit failure (ADR-0026 §6).
+    /// edit failure.
     ///
     /// A CLAP filter runs in a host process ([`ClapFilter`]), which this chain starts
     /// and supervises with [`Clap::Run`] or which runs elsewhere with
@@ -617,7 +617,7 @@ impl Chain {
 
     /// Each of its CLAP filters that the mixer runs now, on its host's block, with its
     /// control: on the master chain, the filters whose copies on other buses can run on
-    /// hosts of their own (ADR-0086).
+    /// hosts of their own.
     pub(crate) fn clap_controls(&self) -> impl Iterator<Item = (&FilterId, &FilterControl)> {
         self.filters
             .iter()

@@ -3,7 +3,7 @@
 //! the Windows backends (`serve.rs`); the tests build the same wiring on the platform
 //! fakes, so it is compiled and tested on every OS.
 //!
-//! Docs: apps/jstream-daemon/README.md#design
+//! Docs: apps/jstream-daemon/README.md#map
 
 use jstream_core::{Engine, LivePublish, OpenPublish, PublishError};
 use jstream_platform::{Backends, Secret, StreamKeyStore};
@@ -66,7 +66,7 @@ fn opener(
             .and_then(Weak::upgrade)
             .ok_or_else(|| PublishError::new("the engine is shutting down"))?;
         let kind = engine.output_kind(output_id);
-        // The key's name in this project (ADR-0121 §5); no strong handle is kept while
+        // The key's name in this project; no strong handle is kept while
         // the opener connects.
         let key_name = engine.stream_key_name(output_id);
         drop(engine);

@@ -1,5 +1,5 @@
-//! The browser helper's CEF code (Windows, Linux and macOS, feature `helper`; ADR-0048,
-//! ADR-0095, ADR-0157, ARCH › Browser source): what `jstream-browser-helper.dll` runs when CEF's
+//! The browser helper's CEF code (Windows, Linux and macOS, feature `helper`;
+//! ARCHITECTURE › Browser source): what `jstream-browser-helper.dll` runs when CEF's
 //! bootstrap exe calls it on Windows, and what the `jstream-browser-helper` executable
 //! runs on Linux and macOS, in CEF's browser process and in every one of its sandboxed
 //! subprocesses.
@@ -140,7 +140,7 @@ pub fn run_helper() -> i32 {
 }
 
 /// Runs the helper's process, from the `jstream-browser-helper` executable's `main`,
-/// and returns its exit code (ADR-0157). The browser process is
+/// and returns its exit code. The browser process is
 /// `JStream.app/Contents/MacOS/jstream-browser-helper`; CEF's subprocesses start as the
 /// same executable copied into the helper app bundles in `Contents/Frameworks`, so they
 /// come here too. A subprocess first enters CEF's sandbox, then each process loads CEF's
@@ -232,10 +232,10 @@ fn browser_process(
     };
     let path = |p: &str| -> CefString { p.into() };
     let settings = ::cef::Settings {
-        // The sandbox is on (ADR-0021, ADR-0048, ADR-0095): on Windows CEF's bootstrap exe
+        // The sandbox is on: on Windows CEF's bootstrap exe
         // set it up, on Linux Chromium's own (user namespaces, or the setuid
         // `chrome-sandbox` beside the helper) starts in each subprocess, on macOS each
-        // subprocess enters CEF's Seatbelt sandbox before anything else (ADR-0157), and
+        // subprocess enters CEF's Seatbelt sandbox before anything else, and
         // every subprocess starts as the same executable.
         no_sandbox: 0,
         windowless_rendering_enabled: 1,
@@ -246,7 +246,7 @@ fn browser_process(
         log_severity: LogSeverity::WARNING,
         ..Default::default()
     };
-    // On macOS, where the bundle keeps CEF's framework and its helper apps (ADR-0157).
+    // On macOS, where the bundle keeps CEF's framework and its helper apps.
     #[cfg(target_os = "macos")]
     let settings = mac::bundle_settings(settings);
     let started = ::cef::initialize(
@@ -289,13 +289,11 @@ const INITIALIZE_FAILED: &str = "cef::initialize failed: libcef.dll and its reso
 #[cfg(target_os = "linux")]
 const INITIALIZE_FAILED: &str = "cef::initialize failed: libcef.so and its resources must be \
      next to the helper, and the sandbox must be able to start: run as a user other than \
-     root, with unprivileged user namespaces allowed or chrome-sandbox set up \
-     (docs/adr/0095-browser-helper-on-linux.md)";
+     root, with unprivileged user namespaces allowed or chrome-sandbox set up";
 #[cfg(target_os = "macos")]
 const INITIALIZE_FAILED: &str = "cef::initialize failed: JStream.app must hold CEF's framework \
      and its helper apps in Contents/Frameworks, as scripts/mac/bundle-app.sh lays them \
-     out, and no other process may be using the same browser cache folder \
-     (docs/adr/0157-browser-sources-on-macos.md)";
+     out, and no other process may be using the same browser cache folder";
 
 /// Connects to the engine's two pipes, named by `--jstream-pipe` (Windows). Returns
 /// (from the engine, to the engine, no folder).
@@ -524,8 +522,7 @@ impl Host {
         });
         let window_info = ::cef::WindowInfo {
             windowless_rendering_enabled: 1,
-            // Shared textures on Windows; software paints on Linux and macOS (ADR-0095,
-            // ADR-0157).
+            // Shared textures on Windows; software paints on Linux and macOS.
             shared_texture_enabled: i32::from(cfg!(windows)),
             ..Default::default()
         };
@@ -540,7 +537,7 @@ impl Host {
         let url: CefString = url.as_str().into();
         // A granted page's grant and rule cross to its renderer here, and it gets a
         // request context of its own, so its renderer process is never shared with
-        // another source's page (ADR-0102 decision 3). In memory, as every page's is.
+        // another source's page. In memory, as every page's is.
         let (mut extra_info, mut context) = match &page_api {
             Some((api, home)) => (
                 page_api::extra_info(*api, home),
@@ -691,7 +688,7 @@ pub(crate) struct PageShared {
     /// Channels in the page's current audio stream (`OnAudioStreamStarted`).
     pub(crate) channels: AtomicUsize,
     pub(crate) host: Arc<Host>,
-    /// A granted page's merged updates (ADR-0102), sent whole once its browser exists and
+    /// A granted page's merged updates, sent whole once its browser exists and
     /// then update by update; `None` for a page without a page API.
     page_api: Option<Mutex<PageCache>>,
     /// What the page may request; the request handler cancels the rest.
@@ -1042,8 +1039,7 @@ impl PageShared {
     }
 
     /// A request for `url` of this `kind` was refused for `reason`: the engine gets
-    /// the new count and the request's kind, scheme and reason, never the URL
-    /// (ADR-0048).
+    /// the new count and the request's kind, scheme and reason, never the URL.
     pub(crate) fn denied(&self, kind: &str, url: &str, reason: &str) {
         self.host.send(&ToEngine::Denied {
             page: self.id,

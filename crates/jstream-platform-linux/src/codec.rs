@@ -1,12 +1,12 @@
-//! Codecs on Linux (ADR-0060 §6, §7).
+//! Codecs on Linux.
 //!
 //! Video encode goes through VA-API, H.264, HEVC or AV1. Software H.264 is Cisco's OpenH264
-//! binary, once the user has downloaded it (`crate::openh264`, ADR-0140): it serves
+//! binary, once the user has downloaded it (`crate::openh264`): it serves
 //! [`HardwarePreference::Avoid`], and `Prefer` on a machine with no VA-API H.264
 //! encoder. There is no software HEVC or AV1 encoder: those are VA-API's alone.
 //! H.264 decode, for the streams the engine encodes itself (the quality probe), is the
-//! same OpenH264 library's decoder (ADR-0140); nothing else decodes here.
-//! Audio encode is JStream's own AAC-LC encoder (`crate::aac`, ADR-0140 and ADR-0062),
+//! same OpenH264 library's decoder; nothing else decodes here.
+//! Audio encode is JStream's own AAC-LC encoder (`crate::aac`),
 //! unless the `aac-encoder` feature is off.
 //! [`VaapiCodecs`] lists the encoders the probe finds, picks one for a configuration
 //! and opens a VA-API session on it. On the engine's GPU context
@@ -25,7 +25,7 @@ use crate::VaEncoder;
 /// [`PlatformError::Unsupported`] for a codec other than H.264, HEVC and AV1 and for
 /// [`HardwarePreference::Avoid`] (software H.264 is OpenH264's, not VA-API's, and there
 /// is no software HEVC or AV1); [`PlatformError::MissingComponent`], with the distributions'
-/// remedy, when no driver encodes the codec (ADR-0060 §6).
+/// remedy, when no driver encodes the codec.
 pub fn choose_encoder<'a>(
     encoders: &'a [VaEncoder],
     config: &VideoEncoderConfig,
@@ -36,7 +36,7 @@ pub fn choose_encoder<'a>(
         Codec::Av1 => "a VA-API driver with AV1 encode",
         other => {
             return Err(PlatformError::Unsupported {
-                what: format!("{other:?} encoding on Linux (H.264, HEVC and AV1 only, ADR-0060)"),
+                what: format!("{other:?} encoding on Linux (H.264, HEVC and AV1 only)"),
             });
         }
     };
@@ -44,7 +44,7 @@ pub fn choose_encoder<'a>(
         return Err(PlatformError::Unsupported {
             what: match config.codec {
                 Codec::H264 => "a software H.264 encoder through VA-API (software H.264 on \
-                                Linux is Cisco's OpenH264, ADR-0140)"
+                                Linux is Cisco's OpenH264)"
                     .into(),
                 other => {
                     format!("a software {other:?} encoder (Linux encodes it through VA-API only)")
@@ -127,7 +127,7 @@ mod backend {
         }
     }
 
-    /// Codecs through VA-API (ADR-0060 §6): H.264, HEVC and AV1 encode sessions on the
+    /// Codecs through VA-API: H.264, HEVC and AV1 encode sessions on the
     /// probe's encoders, on CPU frames, or on the GPU context's encode targets for the backend
     /// [`Codecs::on_context`] returns. And the Rust AAC-LC encoder.
     #[derive(Clone, Debug)]
@@ -185,7 +185,7 @@ mod backend {
                 })
         }
 
-        /// The software H.264 encoder (ADR-0140): Cisco's OpenH264, if downloaded.
+        /// The software H.264 encoder: Cisco's OpenH264, if downloaded.
         fn software_encoder(
             &self,
             config: &VideoEncoderConfig,
@@ -198,7 +198,7 @@ mod backend {
                     remedy: "JStream has no data folder to download it to".into(),
                 }),
             };
-            // With no hardware encoder either, say both ways out (ADR-0060 §6).
+            // With no hardware encoder either, say both ways out.
             if hardware == 0
                 && let Err(PlatformError::MissingComponent { remedy, .. }) = &mut result
             {
@@ -278,7 +278,7 @@ mod backend {
                 Err(PlatformError::Unsupported {
                     what: format!(
                         "{:?} encoding on Linux (this build has the AAC encoder switched \
-                         off, ADR-0062)",
+                         off)",
                         config.codec
                     ),
                 })
@@ -292,8 +292,7 @@ mod backend {
             if config.codec != Codec::H264 {
                 return Err(PlatformError::Unsupported {
                     what: format!(
-                        "{:?} decoding on Linux (H.264 only, through Cisco's OpenH264, \
-                         ADR-0140)",
+                        "{:?} decoding on Linux (H.264 only, through Cisco's OpenH264)",
                         config.codec
                     ),
                 });
@@ -308,9 +307,9 @@ mod backend {
         }
 
         /// Never Cisco's OpenH264, which decodes only the engine's own streams, nor
-        /// FFmpeg, which decodes only media files (ADR-0140, ADR-0072). VA-API decoding of
+        /// FFmpeg, which decodes only media files. VA-API decoding of
         /// a received stream is still to come, so a received stream doesn't decode on
-        /// Linux yet (ADR-0283).
+        /// Linux yet.
         fn received_video_decoder(
             &self,
             config: &VideoDecoderConfig,
@@ -318,13 +317,13 @@ mod backend {
             Err(PlatformError::Unsupported {
                 what: format!(
                     "decoding {:?} received from another device on Linux (VA-API decoding of \
-                     a received stream is not built yet, ADR-0283)",
+                     a received stream is not built yet)",
                     config.codec
                 ),
             })
         }
 
-        /// Cisco's OpenH264, when there is a data folder to keep it in (ADR-0140).
+        /// Cisco's OpenH264, when there is a data folder to keep it in.
         fn downloads(&self) -> Vec<CodecDownload> {
             self.openh264
                 .iter()
@@ -333,7 +332,7 @@ mod backend {
         }
 
         /// Downloads Cisco's OpenH264 from Cisco's server and checks it against the
-        /// pin (`OpenH264Store::install`). Only on a person's request (ADR-0140).
+        /// pin (`OpenH264Store::install`). Only on a person's request.
         fn download(&self, id: &str) -> Result<(), PlatformError> {
             let store = self.store_for(id)?;
             match &self.fetch.0 {
@@ -485,7 +484,7 @@ mod tests {
                 Err(PlatformError::Unsupported { .. })
             ));
         }
-        // No encode driver for the codec is something to install (ADR-0060 §6).
+        // No encode driver for the codec is something to install.
         for codec in [Codec::H264, Codec::Hevc, Codec::Av1] {
             let refused = choose_encoder(&[], &config(codec, HardwarePreference::Prefer));
             assert!(matches!(

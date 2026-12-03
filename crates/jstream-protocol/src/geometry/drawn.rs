@@ -1,7 +1,6 @@
-//! What a geometry item draws in 3D, and the inverse map (ADR-0050 decisions 1 to 3,
-//! docs/adr/0050-3d-transforms-rendering.md).
+//! What a geometry item draws in 3D, and the inverse map.
 //!
-//! ADR-0022's point formula ([`ItemGeometry::place`]) is kept, in homogeneous form: each
+//! The placement's point formula ([`ItemGeometry::place`]) is kept, in homogeneous form: each
 //! drawn vertex also carries `w = (p − z) / p`, the reciprocal of its magnification (1
 //! without perspective), so the compositor can interpolate texture coordinates
 //! perspective-correctly. The content rectangle is clipped to the box and then by the
@@ -12,7 +11,7 @@
 use super::camera::{CameraView, dot, item_origin};
 use super::{CanvasPoint, ContentRect, GeometryError, ItemGeometry, rotate_x, rotate_y, rotate_z};
 
-/// The near plane: the smallest `w` a drawn point may have (ADR-0050 decision 2). A part
+/// The near plane: the smallest `w` a drawn point may have. A part
 /// of an item closer to the viewer than `p / 256`, so magnified more than 256 times, is
 /// not drawn.
 pub const NEAR_W: f32 = 1.0 / 256.0;
@@ -81,8 +80,8 @@ impl DrawnPolygon {
 
 /// The placement's affine part: local `(x, y, 0)` goes to `ax · x + ay · y + (offset,
 /// depth)` in a viewing frame with the viewer at `z = p`, and the projection divides x
-/// and y by `w` and adds `center`. For an item seen by its own viewer (ADR-0022) the
-/// offset is zero and `center` is the item's; through a scene camera (ADR-0094) the
+/// and y by `w` and adds `center`. For an item seen by its own viewer the
+/// offset is zero and `center` is the item's; through a scene camera the
 /// offset is the item centre's place off the camera's axis and `center` the canvas
 /// centre.
 #[derive(Clone, Copy, Debug)]
@@ -95,7 +94,7 @@ pub(super) struct Plane {
     center: [f32; 2],
 }
 
-/// The item's local x and y axes in the scene (or its own viewing frame): ADR-0022's
+/// The item's local x and y axes in the scene (or its own viewing frame): the placement's
 /// rotations of `(1, 0, 0)` and `(0, 1, 0)`.
 fn axes(geometry: ItemGeometry) -> ([f32; 3], [f32; 3]) {
     let axis = |x: f32, y: f32| {
@@ -120,7 +119,7 @@ impl Plane {
         }
     }
 
-    /// The item's plane through a scene camera (ADR-0094 decision 3): its axes and
+    /// The item's plane through a scene camera: its axes and
     /// centre in the camera's frame, with the viewer at `z = f`, so `w = D / f`.
     pub(super) fn seen(geometry: ItemGeometry, view: &CameraView) -> Self {
         let geometry = geometry.facing(view);
@@ -216,7 +215,7 @@ impl Plane {
 impl ItemGeometry {
     /// The polygon this item draws for `content` ([`Self::content`]): the content
     /// rectangle clipped to the box (what [`FitMode::Fill`](super::FitMode::Fill) needs),
-    /// then to `w ≥` [`NEAR_W`], each vertex placed by ADR-0022's formula. `Ok(None)`
+    /// then to `w ≥` [`NEAR_W`], each vertex placed by the placement formula. `Ok(None)`
     /// when nothing is left: the content misses the box, the whole item is behind the
     /// near plane, it is seen edge-on (whatever its size), or it covers under 0.01 px².
     ///
@@ -233,7 +232,7 @@ impl ItemGeometry {
         self.drawn_polygon_seen(None, content)
     }
 
-    /// [`Self::drawn_polygon`] through a scene camera (ADR-0094): the same clips and
+    /// [`Self::drawn_polygon`] through a scene camera: the same clips and
     /// vertices, with the item placed in the scene's space and seen through `view`, so
     /// its own `perspective_px` is ignored. With no view it is [`Self::drawn_polygon`].
     ///
@@ -249,8 +248,8 @@ impl ItemGeometry {
         if plane.facing().abs() < EDGE_ON {
             return Ok(None);
         }
-        // A card whose back is hidden draws nothing seen from behind (ADR-0151 decision
-        // 10).
+        // A card whose back is hidden draws nothing seen from behind.
+        //
         if plane.facing() < 0.0
             && self
                 .surface
@@ -296,9 +295,9 @@ impl ItemGeometry {
         Ok((signed_area(polygon.vertices()).abs() > MIN_AREA).then_some(polygon))
     }
 
-    /// The box's four corners in the scene's space (ADR-0094): its centre at
+    /// The box's four corners in the scene's space: its centre at
     /// `depth_px`, its local axes turned by its rotations. A 3D scene places a card
-    /// there; the mirrored floor pass (ADR-0151 decision 4) leaves out a card lying in
+    /// there; the mirrored floor pass leaves out a card lying in
     /// or below its floor by them.
     pub fn corners_in_scene(self) -> [[f64; 3]; 4] {
         let (ax, ay) = axes(self);
@@ -314,7 +313,7 @@ impl ItemGeometry {
         })
     }
 
-    /// Whether the compositor can draw this geometry, so an edit may store it (ADR-0022:
+    /// Whether the compositor can draw this geometry, so an edit may store it (
     /// stored state never claims what isn't drawn). With neutral 3D that is
     /// [`Self::project`]'s finite corners. Otherwise every input is bounded: the centre's
     /// coordinates, the width and height, `|depth_px|` and `perspective_px` must be at
@@ -322,7 +321,7 @@ impl ItemGeometry {
     /// ([`Self::drawn_polygon`]) must have finite vertices within it of the origin. The
     /// input bound is what keeps a content's own polygon finite: in f32 the whole box's
     /// polygon doesn't bound a thin content strip's, whose near-plane vertices can round
-    /// to [`NEAR_W`] while the box is huge (#629 round 2 B4). An item that draws nothing
+    /// to [`NEAR_W`] while the box is huge. An item that draws nothing
     /// (behind the viewer, edge-on) is drawable.
     ///
     /// # Errors
@@ -377,7 +376,7 @@ impl ItemGeometry {
     }
 
     /// The local point that `point` on the canvas shows: the inverse of
-    /// [`Self::place`] (ADR-0050 decision 3). `Ok(None)` when the item is seen edge-on,
+    /// [`Self::place`]. `Ok(None)` when the item is seen edge-on,
     /// or when that local point is behind the near plane ([`NEAR_W`]), so nothing is
     /// drawn there. It is not checked against the box or the content: a caller that
     /// hit-tests compares it with them.
@@ -389,7 +388,7 @@ impl ItemGeometry {
         self.unplace_seen(None, point)
     }
 
-    /// [`Self::unplace`] through a scene camera (ADR-0094). With no view it is
+    /// [`Self::unplace`] through a scene camera. With no view it is
     /// [`Self::unplace`].
     ///
     /// # Errors
@@ -458,7 +457,7 @@ impl ItemGeometry {
         self.drawn_vertex_seen(None, content, local)
     }
 
-    /// [`Self::drawn_vertex`] through a scene camera (ADR-0094). With no view it is
+    /// [`Self::drawn_vertex`] through a scene camera. With no view it is
     /// [`Self::drawn_vertex`].
     ///
     /// # Errors

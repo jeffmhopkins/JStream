@@ -25,7 +25,7 @@
 //! reached the first listener more than 5 s after the page opened (#1845). The
 //! page also loads one image beside it and one from the folder above, which its request
 //! policy refuses. The check lists each refused request by its kind, its URL's scheme
-//! and the policy's reason (never its URL, which the helper doesn't send, ADR-0048), and
+//! and the policy's reason (never its URL, which the helper doesn't send), and
 //! fails if that image isn't among them or anything else is refused. Chromium asks for
 //! the refused image more than once, so it may be listed more than once. Then the page
 //! is closed and the backend dropped, which shuts the helper down.

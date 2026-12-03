@@ -1,4 +1,4 @@
-//! Reflection probes (ADR-0170 decisions 2 and 3): each `reflection_probe` item a scene
+//! Reflection probes: each `reflection_probe` item a scene
 //! places captures the scene from its box's centre into a panorama, and a `scene`-lit
 //! model or lit card inside the box reflects that capture in place of the environment.
 //!
@@ -136,7 +136,7 @@ pub(super) fn centre_of(geometry: ItemGeometry) -> [f64; 3] {
     [0, 1, 2].map(|i| corners.iter().map(|corner| corner[i]).sum::<f64>() / 4.0)
 }
 
-/// The probe a surface at `point` in scene `id` reflects (ADR-0170 decision 3): the
+/// The probe a surface at `point` in scene `id` reflects: the
 /// smallest box holding it among the probes captured at least once, or `None` outside
 /// every box, in a scene whose `reflections` is off, or with the switch off.
 pub(super) fn lookup<'c>(
@@ -308,7 +308,7 @@ pub(super) fn draw_probes(
         // A try counts whether or not it draws, so one that can't keeps no slot.
         chains.probe_tries.insert(run.key.clone(), frame);
         // A probe's faces are small and read blurred: its models aren't multisampled
-        // (ADR-0242 decision 4) or smoothed after (ADR-0265), and the frame's are again
+        // or smoothed after, and the frame's are again
         // after it.
         let samples = compositor.model_antialiasing();
         let post = compositor.model_post_antialiasing();
@@ -429,12 +429,12 @@ fn capture(
             live,
             (&mut lights, &mut shadowed),
         );
-        // The arrival picture's light (ADR-0188), as `light_scene` adds it.
+        // The arrival picture's light, as `light_scene` adds it.
         if let Some(light) = super::arrival_light((shot, cache, chains), scene_id, at, live) {
             lights.push(light);
         }
         // Every model the scene shows, in one pass with one depth through this face's
-        // camera, lit as it is but unshadowed (ADR-0263): one model hides another
+        // camera, lit as it is but unshadowed: one model hides another
         // where it is nearer, and no model needs a layer of the face's size.
         let mut drives: Vec<frame::Drives<'_>> = frame::lend(chains.scratch.drives.take());
         let mut pictures: Vec<frame::Pictures<'_>> = frame::lend(chains.scratch.pictures.take());

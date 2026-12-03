@@ -1,5 +1,5 @@
 //! Preview streams: the program mix as low-resolution video, sent to one session as
-//! WebSocket binary frames (ADR-0045, ARCH › Control protocol).
+//! WebSocket binary frames (ARCH › Control protocol).
 //!
 //! A client opens a stream with the `preview.subscribe` action, naming a `channel` of
 //! its own choosing, and closes it with `preview.unsubscribe`. Both are JSON calls; the
@@ -23,7 +23,7 @@ pub const MAX_VIEW_LABEL_CHARS: usize = 64;
 pub const MAX_SESSION_VIEWS: usize = 16;
 
 /// What a client's view of preview streams has done since it opened, over every stream
-/// it has shown: the running totals `preview.report` sends (0.103, ADR-0132). A view is
+/// it has shown: the running totals `preview.report` sends (0.103). A view is
 /// what a person looks at, such as the canvas or a projector, which may show several
 /// streams in turn as it switches scenes or falls back to JPEG.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -107,7 +107,7 @@ pub enum PreviewCodec {
     /// One baseline JPEG per frame, every one a keyframe. The fallback when the engine
     /// has no H.264 encoder or the client can't decode H.264.
     Jpeg,
-    /// One PNG per frame, every one a keyframe (ADR-0096, since 0.71): lossless, for a
+    /// One PNG per frame, every one a keyframe (since 0.71): lossless, for a
     /// screenshot rather than a moving picture. An older server refuses the name.
     Png,
 }
@@ -173,7 +173,7 @@ impl PreviewSettings {
     pub const WIDTH: std::ops::RangeInclusive<u32> = 16..=1920;
     /// The heights a client may ask for.
     pub const HEIGHT: std::ops::RangeInclusive<u32> = 16..=1080;
-    /// The rates a client may ask for: up to the fastest base rate (ADR-0119), so a
+    /// The rates a client may ask for: up to the fastest base rate, so a
     /// live view can show a 60 fps program at full rate (since 0.95; 30 before).
     pub const FPS: std::ops::RangeInclusive<u32> = 1..=60;
     /// The codecs when the client lists none: H.264, then JPEG.
@@ -260,12 +260,12 @@ impl PreviewSettings {
 pub enum StreamKind {
     /// A preview stream's picture (`preview.subscribe`), engine to client.
     Preview,
-    /// A device camera's picture, client to engine, on a `camera.attach` channel
-    /// (ADR-0283): one H.264 access unit in Annex B form, with its size and keyframe
+    /// A device camera's picture, client to engine, on a `camera.attach` channel:
+    /// one H.264 access unit in Annex B form, with its size and keyframe
     /// flag. The engine ends a feed with an end frame of this kind.
     CameraVideo,
-    /// A device camera's sound, client to engine, on a `camera.attach` channel
-    /// (ADR-0283): interleaved signed 16-bit little-endian PCM at 48 kHz. The codec
+    /// A device camera's sound, client to engine, on a `camera.attach` channel:
+    /// interleaved signed 16-bit little-endian PCM at 48 kHz. The codec
     /// byte is 0, and `width` holds the channel count `camera.attach` gave.
     CameraAudio,
 }
@@ -307,7 +307,7 @@ const FLAG_END: u8 = 2;
 /// | Offset | Size | Field |
 /// |---|---|---|
 /// | 0 | 1 | version, [`BINARY_VERSION`] |
-/// | 1 | 1 | kind: 1 = preview, 2 = camera video, 3 = camera audio (0.213, ADR-0283) |
+/// | 1 | 1 | kind: 1 = preview, 2 = camera video, 3 = camera audio (0.213) |
 /// | 2 | 1 | codec: 0 = none (an end frame, or camera audio's PCM), 1 = H.264, 2 = JPEG, 3 = PNG (0.71) |
 /// | 3 | 1 | flags: bit 0 keyframe, bit 1 end of stream; the rest are 0 |
 /// | 4 | 4 | channel, as the client named it in `preview.subscribe`, or as `camera.attach` gave it |

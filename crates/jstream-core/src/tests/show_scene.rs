@@ -308,7 +308,7 @@ fn between(value: u8) -> bool {
     (16..240).contains(&value)
 }
 
-/// An overlay shown or hidden plays its own effect (ADR-0101) over program, as a show
+/// An overlay shown or hidden plays its own effect over program, as a show
 /// scene item: on its own, so a program transition running at the same time keeps
 /// running under it, and the two overlap.
 #[test]

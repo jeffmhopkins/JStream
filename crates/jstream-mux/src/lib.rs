@@ -5,7 +5,14 @@
 //! HEVC record ([`hevc`]), AV1 OBUs and their record ([`av1`]), and the AAC
 //! `AudioSpecificConfig` ([`aac`]).
 //!
-//! Docs: docs/ARCHITECTURE.md#crate-map, crates/jstream-mux/README.md#purpose, docs/adr/0140-source-types-and-decoding-scope-v3.md, docs/adr/0058-youtube-sign-in-with-a-jstream-client.md
+//! **Bitstream framing.** Across the engine, H.264 and HEVC payloads are Annex B (start
+//! codes), as OS encoders emit them; a container that needs length prefixes converts at
+//! mux time and copies NAL units unchanged, so emulation-prevention bytes survive. An AV1
+//! payload is one temporal unit of low-overhead OBUs. An AAC payload is one raw access
+//! unit without an ADTS header. Each muxer takes these and nothing else.
+//!
+//! Every muxer is a pure transformation with no I/O: a packet it rejects leaves it
+//! unchanged, and a `*Writer` wraps it for any [`std::io::Write`].
 
 #![forbid(unsafe_code)]
 

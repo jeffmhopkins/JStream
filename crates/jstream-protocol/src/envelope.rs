@@ -84,7 +84,7 @@ pub struct Welcome {
     pub client_id: ClientId,
     /// The current state revision, so the client knows where it starts.
     pub rev: Rev,
-    /// The request limit (0.62, ADR-0074): the most message text, in bytes, the server
+    /// The request limit (0.62): the most message text, in bytes, the server
     /// handles in one client message. A message over it, up to the server's frame limit,
     /// is refused with `too_large` and the connection stays open. Only a server in front
     /// of the engine sets it; missing (an older server, or an engine with no server in
@@ -102,7 +102,7 @@ pub struct Request {
     pub call: Call,
 }
 
-/// What a request asks for. Tagged by `kind`, so the class of every call (ADR-0013) is
+/// What a request asks for. Tagged by `kind`, so the class of every call is
 /// explicit on the wire.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -120,7 +120,7 @@ pub enum Call {
         /// The query.
         query: Query,
     },
-    /// Undo or redo one of this client's own steps (ADR-0032). Carries no command: the
+    /// Undo or redo one of this client's own steps. Carries no command: the
     /// engine applies a batch of edits it already holds.
     History(HistoryCall),
 }
@@ -144,7 +144,7 @@ pub enum CallResult {
         /// The revision the batch produced.
         rev: Rev,
         /// The hotkey bindings the batch removed because their action named an object it
-        /// deleted (ADR-0040 §3), in the order it removed them. Undoing the batch restores
+        /// deleted, in the order it removed them. Undoing the batch restores
         /// them. Omitted when there are none, and missing (from a server older than 0.25)
         /// parses as empty.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -155,7 +155,7 @@ pub enum CallResult {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         removed_bindings: Vec<Binding>,
         /// The keyframe-scene overrides the batch dropped because their item left the
-        /// variant's parent (ADR-0040 §1), in the order it dropped them. Undoing the
+        /// variant's parent, in the order it dropped them. Undoing the
         /// batch restores them. Omitted when there are none, and missing (from a server
         /// older than 0.39) parses as empty.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -208,7 +208,7 @@ impl CallResult {
     }
 }
 
-/// How a device on the network reaches the host's network listener (ADR-0104, 0.97):
+/// How a device on the network reaches the host's network listener (0.97):
 /// what the host shows beside a pairing code.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct NetworkAccess {
@@ -218,8 +218,7 @@ pub struct NetworkAccess {
     /// The SHA-256 fingerprint of the listener's certificate, as `AB:CD:…` (32 bytes in
     /// upper-case hex, colon-separated), the way a browser's certificate viewer writes
     /// it. The person compares it with the one the device's browser shows before they
-    /// pair, and again whenever a paired device warns about the certificate
-    /// ([ADR-0130](../../docs/adr/0130-browsers-keep-no-certificate-pin-v2.md)).
+    /// pair, and again whenever a paired device warns about the certificate.
     pub fingerprint: String,
 }
 
@@ -236,7 +235,7 @@ pub enum ActionResult {
         pack: crate::PackInfo,
     },
     /// The answer to `pairing.start`: the one-time pairing code, sent to the client that
-    /// started pairing and to no one else (ADR-0044).
+    /// started pairing and to no one else.
     #[serde(rename = "pairing.start")]
     PairingStart {
         /// The code: 8 characters of Crockford's base32 alphabet, written `XXXX-XXXX`.
@@ -245,12 +244,11 @@ pub enum ActionResult {
         /// How long the code stays open, in seconds (120).
         expires_in_secs: u32,
         /// Where a device on the network reaches the host, while the host's network
-        /// listener is on ([ADR-0104](../../docs/adr/0104-network-listener-over-tls.md),
-        /// 0.97). Absent otherwise: then only a device on this machine can pair.
+        /// listener is on (0.97). Absent otherwise: then only a device on this machine can pair.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         network: Option<NetworkAccess>,
     },
-    /// The answer to `camera.attach` (0.213, ADR-0283): the channel to send the
+    /// The answer to `camera.attach` (0.213): the channel to send the
     /// device's frames on, and what the source asks the device to send.
     #[serde(rename = "camera.attach")]
     CameraAttach {
@@ -258,7 +256,7 @@ pub enum ActionResult {
         channel: u32,
         /// What to capture and encode.
         format: crate::CameraFormat,
-        /// The source's `camera_controls` setting (0.215, ADR-0289): control name to an
+        /// The source's `camera_controls` setting (0.215): control name to an
         /// integer or `"auto"`, for the device to set as it starts. Empty sets none.
         #[serde(default, skip_serializing_if = "serde_json::Map::is_empty")]
         controls: serde_json::Map<String, serde_json::Value>,

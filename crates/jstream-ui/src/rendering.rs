@@ -1,20 +1,18 @@
-//! The Settings dialog's 3D rendering page (`settings.rs`, ADR-0170 decision 1): one
+//! The Settings dialog's 3D rendering page (`settings.rs`): one
 //! switch per costly 3D effect, capping what every scene may draw. It reads the switches
 //! from `studio.get` each time the page opens and sets each one with
 //! `studio.set_rendering`; the engine keeps them on its machine, whatever collection is
 //! open. Since 0.165 it also has the reflection probes' switch and the face size they
-//! capture at, at most (ADR-0170 decision 3), and since 0.172 the screen-space
+//! capture at, at most, and since 0.172 the screen-space
 //! reflections' switch and the steps their rays take (decision 4), and since 0.178 how
-//! many pixels 3D models are drawn with (ADR-0197), and since 0.196 the samples their
-//! edges are anti-aliased with (ADR-0242), and since 0.207 the limits a 3D model loaded
+//! many pixels 3D models are drawn with, and since 0.196 the samples their
+//! edges are anti-aliased with, and since 0.207 the limits a 3D model loaded
 //! from a file is held to ([`Limit`]), and since 0.211 whether its textures are
-//! compressed ([`compress_textures`], ADR-0269). An engine older than
-//! the version that added one reports it as on (screen-space reflections as off,
-//! ADR-0185), at the largest size or the fewest steps (models as Automatic, where it
+//! compressed ([`compress_textures`]). An engine older than
+//! the version that added one reports it as on (screen-space reflections as off),
+//! at the largest size or the fewest steps (models as Automatic, where it
 //! draws them in full), and changing it does nothing there. An engine older than 0.147 reports no switches,
 //! and the page says it has none.
-//!
-//! Docs: crates/jstream-ui/README.md#design, docs/UI-FEATURES.md#header
 
 use crate::app::SessionContext;
 use crate::dialog::Info;
@@ -181,7 +179,7 @@ pub fn min_model_resolution(percent: u32) -> RenderFeaturesChange {
 }
 
 /// The change that sets the samples a pixel of a 3D model is drawn with and leaves the
-/// switches (ADR-0242).
+/// switches.
 pub fn model_antialiasing(samples: u32) -> RenderFeaturesChange {
     RenderFeaturesChange {
         model_antialiasing: Some(samples),
@@ -305,7 +303,7 @@ impl Limit {
 }
 
 /// The change that turns compressing a 3D model's textures as it loads on or off (since
-/// 0.211, ADR-0269) and leaves the rest.
+/// 0.211) and leaves the rest.
 pub fn compress_textures(on: bool) -> RenderFeaturesChange {
     RenderFeaturesChange {
         model_compress_textures: Some(on),
@@ -314,7 +312,7 @@ pub fn compress_textures(on: bool) -> RenderFeaturesChange {
 }
 
 /// The change that turns holding the textures made from frames compact on or off (since
-/// 0.212, ADR-0270) and leaves the rest.
+/// 0.212) and leaves the rest.
 pub fn compact_textures(on: bool) -> RenderFeaturesChange {
     RenderFeaturesChange {
         compact_textures: Some(on),
@@ -323,7 +321,7 @@ pub fn compact_textures(on: bool) -> RenderFeaturesChange {
 }
 
 /// The change that sets the post-process anti-aliasing 3D models are smoothed with and
-/// leaves the switches (ADR-0265).
+/// leaves the switches.
 pub fn model_post_antialiasing(post: PostAntialiasing) -> RenderFeaturesChange {
     RenderFeaturesChange {
         model_post_antialiasing: Some(post),
@@ -339,7 +337,7 @@ const POST_PASSES: [(PostAntialiasing, &str, &str); 3] = [
 ];
 
 /// The change that sets how much of the frames before the temporal pass keeps and leaves
-/// the switches (ADR-0266).
+/// the switches.
 pub fn model_temporal_history(percent: u32) -> RenderFeaturesChange {
     RenderFeaturesChange {
         model_temporal_history: Some(percent),

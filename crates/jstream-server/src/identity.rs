@@ -1,4 +1,4 @@
-//! The network listener's certificate (ADR-0104 §4 to §6): an ECDSA P-256 key and a
+//! The network listener's certificate: an ECDSA P-256 key and a
 //! self-signed certificate, made on the host the first time network access is on, and
 //! kept until the person renews it.
 //!
@@ -81,7 +81,7 @@ impl Identity {
     }
 
     /// Makes a new key and certificate naming `names`, and writes them to `path` in
-    /// place of what is there (ADR-0104 §6). Every client that pinned the old
+    /// place of what is there. Every client that pinned the old
     /// fingerprint has to pair again.
     ///
     /// # Errors
@@ -341,7 +341,7 @@ mod tests {
         );
     }
 
-    /// ADR-0104 §4 and §6: made once, user-only, then reused with the same fingerprint
+    /// Made once, user-only, then reused with the same fingerprint
     /// until a renewal makes a new one.
     #[test]
     fn it_is_made_once_and_kept_until_renewed() {

@@ -1,11 +1,9 @@
-//! Motion modifiers (ADR-0099 decision 3): checking an item's list as `item.set_motion`
-//! writes it, and turning it into `jstream-anim`'s model, which evaluates it.
+//! Motion modifiers: checking an item's list as `item.set_motion` writes it, and turning it
+//! into `jstream-anim`'s model, which evaluates it.
 //!
 //! The graph stores the wire form, so a read reports exactly what was written. The
 //! checks are the wire's ([`check_motion`]), which the mock shares; every list they
 //! accept, `jstream-anim`'s own check accepts too.
-//!
-//! Docs: docs/adr/0099-native-motion-modifiers-and-timelines.md
 
 use crate::apply::invalid;
 use jstream_anim::{Audio, Clock, Curve, Kind, Measure, Midi, Modifier, Property, Shape};
@@ -31,9 +29,9 @@ pub fn anim_modifiers(motion: &[MotionModifier]) -> Vec<Modifier> {
     motion.iter().filter_map(modifier).collect()
 }
 
-/// A scene camera's motion (ADR-0113) as `jstream-anim` evaluates it: each modifier with
-/// the camera property it adds to, the modifier itself adding to `x`, so evaluating it
-/// alone gives its value. One with a value this version doesn't know is left out.
+/// A scene camera's motion as `jstream-anim` evaluates it: each modifier with the camera
+/// property it adds to, the modifier itself adding to `x`, so evaluating it alone gives its
+/// value. One with a value this version doesn't know is left out.
 pub fn camera_anim_modifiers(motion: &[CameraMotionModifier]) -> Vec<(CameraProperty, Modifier)> {
     motion
         .iter()
@@ -55,11 +53,10 @@ pub fn camera_anim_modifiers(motion: &[CameraMotionModifier]) -> Vec<(CameraProp
         .collect()
 }
 
-/// An item's `effect` modifiers (ADR-0138) as `jstream-anim` evaluates them: each with
-/// the effect setting it drives, the modifier itself adding to `x`, so evaluating it
-/// alone gives its value, as for a camera's. [`anim_modifiers`] leaves them out, so
-/// they never move the item's box. One with a value this version doesn't know is left
-/// out.
+/// An item's `effect` modifiers as `jstream-anim` evaluates them: each with the effect
+/// setting it drives, the modifier itself adding to `x`, so evaluating it alone gives its
+/// value, as for a camera's. [`anim_modifiers`] leaves them out, so they never move the
+/// item's box. One with a value this version doesn't know is left out.
 pub fn effect_anim_modifiers(motion: &[MotionModifier]) -> Vec<(MotionEffect, Modifier)> {
     motion
         .iter()
@@ -77,11 +74,10 @@ pub fn effect_anim_modifiers(motion: &[MotionModifier]) -> Vec<(MotionEffect, Mo
         .collect()
 }
 
-/// An item's `source` modifiers (ADR-0171 decision 4) as `jstream-anim` evaluates them:
-/// each with the source setting it drives, the modifier itself adding to `x`, so
-/// evaluating it alone gives its value, as for an effect's. [`anim_modifiers`] leaves
-/// them out, so they never move the item's box. One with a value this version doesn't
-/// know is left out.
+/// An item's `source` modifiers as `jstream-anim` evaluates them: each with the source
+/// setting it drives, the modifier itself adding to `x`, so evaluating it alone gives its
+/// value, as for an effect's. [`anim_modifiers`] leaves them out, so they never move the
+/// item's box. One with a value this version doesn't know is left out.
 pub fn source_anim_modifiers(motion: &[MotionModifier]) -> Vec<(MotionSetting, Modifier)> {
     motion
         .iter()
@@ -199,8 +195,7 @@ fn kind(k: &MotionKind) -> Option<Kind> {
             from: f64::from(from.get()),
             to: f64::from(to.get()),
         }),
-        // A data modifier (ADR-0171 decision 3) follows as a MIDI one does: what it
-        // reads is the engine's.
+        // A data modifier follows as a MIDI one does: what it reads is the engine's.
         MotionKind::Midi {
             smoothing_ms,
             curve,
@@ -215,7 +210,7 @@ fn kind(k: &MotionKind) -> Option<Kind> {
             to,
             ..
         }
-        // So does a channel one (ADR-0183 decision 5).
+        // So does a channel one.
         | MotionKind::Channel {
             smoothing_ms,
             curve,

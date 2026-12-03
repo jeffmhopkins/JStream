@@ -109,7 +109,7 @@ pub enum ProtocolError {
     /// The call is valid, but whoever answered it doesn't serve it: `pairing.start`,
     /// `device.list` and `device.revoke` sent to an engine with no server in front,
     /// a `plugin.*` action sent to an engine that hosts no plugins yet, or the deprecated
-    /// `privacy.set` (ADR-0080).
+    /// `privacy.set`.
     /// Retrying won't help.
     #[error("`{call}` is not served here")]
     Unsupported {
@@ -118,7 +118,7 @@ pub enum ProtocolError {
     },
     /// The caller may not make this call (0.35): a plugin's call outside its granted
     /// capability classes, a command no plugin is ever granted, or a plugin past its cap
-    /// of commands a second (ADR-0069). Nothing was applied. Retrying won't help until
+    /// of commands a second. Nothing was applied. Retrying won't help until
     /// a person widens the grant, except after the command cap, which clears within a
     /// second.
     #[error("`{call}` is forbidden: {reason}")]
@@ -130,7 +130,7 @@ pub enum ProtocolError {
     },
     /// `output.start` could not open a hardware video encoder while other hardware
     /// encoder sessions were open, so the machine's hardware session limit is taken to
-    /// be reached (0.44, ADR-0080 §3). The engine doesn't guess vendor caps and never
+    /// be reached (0.44). The engine doesn't guess vendor caps and never
     /// falls back to a software encoder for this. Nothing was started. Stop one of
     /// `outputs`, share an encoder session with one, or start this output with an
     /// encoder profile whose `hardware` is `avoid`.
@@ -145,7 +145,7 @@ pub enum ProtocolError {
         /// What the encoder said when it refused the new session.
         reason: String,
     },
-    /// The message was over the server's request limit (0.62, ADR-0074). The server read
+    /// The message was over the server's request limit (0.62). The server read
     /// only its envelope's `id`: nothing in it was applied, and the connection stays
     /// open. Retrying the same message won't help: split the work, for example one
     /// filter's `state` per batch. `Welcome.max_request_bytes` advertises the limit.
@@ -156,9 +156,9 @@ pub enum ProtocolError {
         /// The server's request limit in bytes.
         limit_bytes: u64,
     },
-    /// The person declined this connection, or didn't answer in time (0.108,
-    /// ADR-0131): only a `hello` fails with it, and the server then closes the
-    /// connection. An agent reports it; connecting again asks again.
+    /// The person declined this connection, or didn't answer in time (0.108): only a `hello` fails
+    /// with it, and the server then closes the connection. An agent reports it; connecting again
+    /// asks again.
     #[error("not allowed: {reason}")]
     NotAllowed {
         /// Why: declined, or not answered in time.
@@ -240,7 +240,7 @@ pub enum EntityKind {
     Encoder,
     /// A video mix.
     VideoMix,
-    /// A filter in a source's chain (0.22, ADR-0026). Its ID is unique within the
+    /// A filter in a source's chain (0.22). Its ID is unique within the
     /// source. Only an error answering a filter edit names it, so a client older than
     /// 0.22, which sends none, never reads it.
     Filter,
@@ -264,27 +264,27 @@ pub enum EntityKind {
     /// An installed plugin (0.35). Only an error answering a `plugin.*` action names it,
     /// so a client older than 0.35, which sends none, never reads it.
     Plugin,
-    /// An effect pack (0.72, ADR-0097). Only an error answering a `pack.*` command names
+    /// An effect pack (0.72). Only an error answering a `pack.*` command names
     /// it, so a client older than 0.72, which sends none, never reads it.
     Pack,
-    /// A timeline a scene holds (ADR-0115). Only an error answering a `timeline.*`
+    /// A timeline a scene holds. Only an error answering a `timeline.*`
     /// command, or a `hotkey.set` or `timeline.set` naming one, names it, so a client
     /// that sends none never reads it.
     Timeline,
-    /// A file on the engine's machine, named by its path (0.94, ADR-0121). Only an
+    /// A file on the engine's machine, named by its path (0.94). Only an
     /// error answering `collection.new` or `collection.save_as` names it, so a client
     /// that sends neither never reads it.
     File,
-    /// An agent's request to connect, or a row of the approved list (0.108, ADR-0131).
+    /// An agent's request to connect, or a row of the approved list (0.108).
     /// Only an error answering `agent.approve` or `agent.forget` names it.
     Approval,
-    /// A channel (0.169, ADR-0183). Only an error answering a `channel.*` command names
+    /// A channel (0.169). Only an error answering a `channel.*` command names
     /// it, so a client that sends none never reads it.
     Channel,
-    /// A show (0.180, ADR-0210). Only an error answering a `show.*` command names it, so
+    /// A show (0.180). Only an error answering a `show.*` command names it, so
     /// a client that sends none never reads it.
     Show,
-    /// A device's ask to pair (0.193, ADR-0235). Only an error answering
+    /// A device's ask to pair (0.193). Only an error answering
     /// `pairing.answer` names it, so a client that sends none never reads it.
     PairingAsk,
 }
@@ -346,7 +346,7 @@ pub struct Blocker {
 ///
 /// ```json
 /// {"code": "rev_conflict", "expected": 4, "current": 5,
-///  "message": "expected rev 4, but the state is at rev 5"}
+/// "message": "expected rev 4, but the state is at rev 5"}
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct WireError {

@@ -6,8 +6,6 @@
 //! properties, the Channels or Sequence panel, the Triggers tab, the source's
 //! properties). A motion modifier, a value binding or a channel input also has Bypass
 //! and ×, written back through [`crate::mapping_index`].
-//!
-//! Docs: crates/jstream-ui/README.md#design, docs/UI-FEATURES.md#mappings
 
 use crate::app::SessionContext;
 use crate::automation::{self, Driver, Origin};

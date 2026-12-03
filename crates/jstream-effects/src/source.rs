@@ -1,4 +1,4 @@
-//! Shader sources (ADR-0093): a pack's `[[source]]` tables, each a `source` kind whose
+//! Shader sources: a pack's `[[source]]` tables, each a `source` kind whose
 //! picture is a program of passes ([`jstream_render::ExternalProgram`]).
 //!
 //! Each pass's WGSL is the generated header, the source's `common` file and the pass's
@@ -14,11 +14,31 @@
 //! [`AUDIO_BANDS`], 0 to 1) and `audio_wave(i)` (sample `i` of the latest waveform, −1
 //! to 1).
 //!
-//! A `daw` source's `daw` input (ADR-0304) also gets `daw_mod(i)` (Mod `i` of
+//! A `daw` source's `daw` input also gets `daw_mod(i)` (Mod `i` of
 //! [`DAW_MODS`], 0 to 1), `daw_bend()` (−1 to 1), `daw_pressure()`, `daw_note(n)` (MIDI
 //! note `n`'s held velocity, 0 while up), `daw_hit(n)` (its velocity when it last went
 //! down, halving every 100 ms) and `daw_cc(n)` (controller `n`), each 0 to 1 unless
 //! said.
+//!
+//! A cube map named in `cubes` is read as `<name>_cube(dir)`; a key switch as
+//! `p.key_<code>` (a WGSL pass may not name `keyboard`). The prelude's `sys` carries the
+//! song's position for every source, with nothing to declare.
+//!
+//! The manifest's `[[source]]` table has an effect's fields (`id`, `name`, `version`,
+//! `renames`, `[[source.param]]`) and: `width` and `height` (the defaults of the `width`
+//! and `height` settings every shader source has, live, within
+//! [`SOURCE_SIDE`](crate::SOURCE_SIDE), 1920 by 1080 when left out); an optional
+//! `common` file; `audio` (the `audio` bus and `audio_source` settings, not live); `daw`
+//! (the `daw` input, with no setting); `images`, up to [`MAX_IMAGES`](crate::MAX_IMAGES)
+//! names of PNG or JPEG files in the pack (each at most [`MAX_IMAGE_BYTES`] and
+//! [`MAX_IMAGE_SIDE`] each way), which the `cubes` count towards; `mouse` and `keys`;
+//! and 1 to 8 `[[source.pass]]` tables, each an `id`, a `shader`, a `scale` (1/16 to 1,
+//! the last pass's 1) and `inputs`, at most 12 names (4 for a GLSL pass, where an empty
+//! name is an unbound channel). The names a pass can read are its source's pass IDs,
+//! image and cube names, `scene` parameters, and `audio`, `daw` and `keyboard` when the
+//! source has them. None may be a name the prelude defines (`sys`, `noise`, `luma` and
+//! the rest), or another name plus `_tex`, `_wrap`, `_texel`, `_size` or `_cube`. An
+//! error names the file it is in (the `common` file or the pass's) with that file's line.
 
 use std::collections::BTreeMap;
 use std::io::Cursor;
@@ -120,7 +140,7 @@ impl ShaderSource {
             .filter(|p| matches!(p.ty, ParamKind::Scene))
             .map(|p| p.id.clone())
             .collect();
-        // The settings `mouse` and `keys` add (ADR-0297) are live uniforms, before the
+        // The settings `mouse` and `keys` add are live uniforms, before the
         // declared ones, so value bindings and channels drive them.
         let mut generated = Vec::new();
         if section.mouse {
@@ -323,7 +343,7 @@ impl ShaderSource {
         &self.descriptor.kind_id
     }
 
-    /// The kind's descriptor (ADR-0025): a `source`, every parameter live.
+    /// The kind's descriptor: a `source`, every parameter live.
     pub fn descriptor(&self) -> &KindDescriptor {
         &self.descriptor
     }
@@ -339,8 +359,8 @@ impl ShaderSource {
         self.audio
     }
 
-    /// Whether it reads what a DAW or MIDI controller is doing (`daw = true`,
-    /// ADR-0304): a pass may then read [`ProgramInput::Daw`].
+    /// Whether it reads what a DAW or MIDI controller is doing (`daw = true`):
+    /// a pass may then read [`ProgramInput::Daw`].
     pub fn reads_daw(&self) -> bool {
         self.daw
     }
@@ -408,7 +428,7 @@ impl ShaderSource {
     }
 
     /// A render filter drawing this source's program with `settings`: the first filter
-    /// of the source's chain (ADR-0093).
+    /// of the source's chain.
     pub fn video_filter(&self, settings: &Settings) -> jstream_render::VideoFilter {
         jstream_render::VideoFilter::program(self.kind_id(), Arc::new(self.clone()), settings)
     }
@@ -448,7 +468,7 @@ fn input_header(name: &str, n: u32) -> String {
     )
 }
 
-/// A cube map input's helper (ADR-0297): `<name>_cube(dir)`, the colour its faces show
+/// A cube map input's helper: `<name>_cube(dir)`, the colour its faces show
 /// in direction `dir`, premultiplied linear, from the atlas [`cube_atlas`] lays out.
 fn cube_header(name: &str) -> String {
     format!(
@@ -464,7 +484,7 @@ fn cube_header(name: &str) -> String {
 }
 
 /// One image of a cube map's six square faces of one size, `+X −X +Y` across the top
-/// and `−Y +Z −Z` across the bottom (ADR-0297).
+/// and `−Y +Z −Z` across the bottom.
 fn cube_atlas(faces: &[(ProgramImage, PathBuf)]) -> Result<ProgramImage, PackError> {
     let side = faces.first().map_or(0, |(f, _)| f.width);
     for (face, path) in faces {
@@ -495,7 +515,7 @@ fn cube_atlas(faces: &[(ProgramImage, PathBuf)]) -> Result<ProgramImage, PackErr
     })
 }
 
-/// A mouse setting (ADR-0297): `mouse_down` a switch, the rest 0 to 1.
+/// A mouse setting: `mouse_down` a switch, the rest 0 to 1.
 fn mouse_param(id: &str) -> ParamDescriptor {
     let (ty, default, label) = match id {
         "mouse_down" => (ParamType::Bool, Value::from(false), "Mouse down"),
@@ -533,7 +553,7 @@ fn mouse_param(id: &str) -> ParamDescriptor {
     }
 }
 
-/// Key `code`'s switch (ADR-0297), held while on.
+/// Key `code`'s switch, held while on.
 fn key_param(code: u32, label: &str) -> ParamDescriptor {
     ParamDescriptor {
         warning: None,

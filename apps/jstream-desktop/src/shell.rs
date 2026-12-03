@@ -7,27 +7,32 @@
 //!   link with a target) opens only for one of the UI's own projector pages
 //!   ([`projector`]): a window of the app's own, under the same rules and with the same
 //!   script, full screen when the page asks for it. A link to one of the project's own
-//!   pages on GitHub, or Cisco's OpenH264 licence ([`links`]), opens in the
-//!   system browser instead (through Explorer on Windows, `open` on macOS, `xdg-open` on
-//!   Linux). Any
-//!   other is refused.
+//!   pages on GitHub, or Cisco's OpenH264 licence ([`links`]), opens in the system
+//!   browser instead (through Explorer on Windows, `open` on macOS, `xdg-open` on Linux).
+//!   Any other is refused.
 //! - It runs on WebView2 on Windows, WKWebView on macOS and WebKitGTK on Linux (the
 //!   `webkitgtk` feature).
-//! - The page gets two Tauri commands, `pick_path` ([`crate::pick`]) and `set_network`
-//!   ([`crate::network`]), and no other. The UI calls them through the bootstrap
-//!   global's `browse` and `allowNetwork`, and talks to the engine only over the
-//!   WebSocket API. The scheme's one other answer is the update check.
+//! - The page gets the Tauri commands `pick_path` ([`crate::pick`]), `set_network` and
+//!   `set_network_announce` ([`crate::network`]), `set_jtunnel`, `set_ptz_controllers`,
+//!   `set_ptz_cameras`, `save_screenshot`, `open_saved`, `show_saved`, `set_zoom` and
+//!   `answer_close`, and no other. `build.rs` declares them to `tauri-build`, and the
+//!   capabilities `tauri.conf.json` lists grant them to the main window only, without
+//!   `core:default`; a projector is granted none. A test
+//!   (`bootstrap::tests::every_invoked_command_is_granted_to_the_page`) fails when a
+//!   command the page invokes isn't granted. The UI calls them through the bootstrap
+//!   global, and talks to the engine only over the WebSocket API. The scheme's one other
+//!   answer is the update check.
 //! - Files dragged from the desktop onto the main window are handled by Tauri, not the
 //!   page, so the page gets no HTML drop with paths. Each step of the drag (over, drop,
 //!   leave) is handed to the page instead as an event with the paths and the pointer's
 //!   position in CSS pixels ([`bootstrap::drop_script`]). The app reads no dropped file.
 //! - Closing the main window quits the app, closing any projector with it. While the open
 //!   project has unsaved changes the close is held and the page asks Save, Don't save or
-//!   Cancel first ([`crate::closing`], ADR-0299). When the app
-//!   exits, the host stops: the server closes its connections and the engine stops, each
-//!   step against a deadline and logged with how long it took (`Host::stop`).
+//!   Cancel first ([`crate::closing`]). When the app exits, the host stops: the server
+//!   closes its connections and the engine stops, each step against a deadline and logged
+//!   with how long it took (`Host::stop`).
 //!
-//! Docs: apps/jstream-desktop/README.md#design
+//! Docs: apps/jstream-desktop/README.md#map
 
 use crate::bootstrap::{self, DropKind};
 use crate::host::Host;

@@ -1,7 +1,7 @@
-//! How each blend mode is drawn (ADR-0082): a fixed-function blend state where one is
+//! How each blend mode is drawn: a fixed-function blend state where one is
 //! exact for premultiplied colour at any alpha, and otherwise a shader that reads a copy
 //! of what is below the item, the backdrop. Each set of pipelines draws into a target of
-//! one space (ADR-0126 §3): premultiplied linear light, or premultiplied sRGB-encoded
+//! one space: premultiplied linear light, or premultiplied sRGB-encoded
 //! colour, where the same blend states give a browser's composite.
 
 use jstream_protocol::BlendMode;
@@ -27,7 +27,7 @@ pub(crate) struct BlendPipelines {
     /// Multiply's two draws, in order.
     multiply: [wgpu::RenderPipeline; 2],
     backdrop: [wgpu::RenderPipeline; BACKDROP_MODES.len()],
-    /// A scene's view depth (ADR-0143 decision 4): `fs_depth`, keeping the larger value.
+    /// A scene's view depth: `fs_depth`, keeping the larger value.
     depth: wgpu::RenderPipeline,
 }
 
@@ -54,7 +54,7 @@ pub(crate) struct Layouts<'a> {
     pub(crate) built: &'a crate::pipelines::Built,
 }
 
-/// The depth format of a scene pass with a model's depth (ADR-0107 decision 7): reversed,
+/// The depth format of a scene pass with a model's depth: reversed,
 /// larger nearer, as the model draw's own.
 pub(crate) const SCENE_DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
@@ -137,7 +137,7 @@ impl BlendPipelines {
         }
     }
 
-    /// The pipeline that draws a scene's view depth (ADR-0143 decision 4).
+    /// The pipeline that draws a scene's view depth.
     pub(crate) fn depth(&self) -> &wgpu::RenderPipeline {
         &self.depth
     }
@@ -168,7 +168,7 @@ impl BlendPipelines {
 }
 
 /// The pipeline that writes a model's view depth, an item's image, into a scene pass's
-/// depth target (ADR-0107 decision 7): `fs_write_depth`, keeping the nearer value, with
+/// depth target: `fs_write_depth`, keeping the nearer value, with
 /// no colour written.
 pub(crate) fn depth_writer(device: &wgpu::Device, layouts: &Layouts<'_>) -> wgpu::RenderPipeline {
     pipeline_with(
@@ -182,8 +182,8 @@ pub(crate) fn depth_writer(device: &wgpu::Device, layouts: &Layouts<'_>) -> wgpu
     )
 }
 
-/// The pipeline that adds a model's view depth, an item's image, to a scene's view depth
-/// (ADR-0143 decision 4): `fs_copy_depth`, keeping the larger value, as the cards'
+/// The pipeline that adds a model's view depth, an item's image, to a scene's view depth:
+/// `fs_copy_depth`, keeping the larger value, as the cards'
 /// [`BlendPipelines::depth`] does.
 pub(crate) fn depth_copier(device: &wgpu::Device, layouts: &Layouts<'_>) -> wgpu::RenderPipeline {
     let largest = wgpu::BlendComponent {

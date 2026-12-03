@@ -57,12 +57,12 @@ wrap_app! {
                 .append_switch_with_value(Some(&"password-store".into()), Some(&"basic".into()));
             // The same on macOS: Chromium would otherwise keep its key in the login
             // Keychain, which asks the user again after each update of an ad-hoc signed
-            // app (ADR-0157).
+            // app.
             #[cfg(target_os = "macos")]
             command_line.append_switch(Some(&"use-mock-keychain".into()));
             // Pages are painted off screen, so on Linux they need no display at all: with
             // neither X11 nor Wayland (a server, a container, CI) Chromium's headless
-            // platform stands in (ADR-0095).
+            // platform stands in.
             #[cfg(target_os = "linux")]
             if std::env::var_os("DISPLAY").is_none() && std::env::var_os("WAYLAND_DISPLAY").is_none() {
                 command_line.append_switch_with_value(
@@ -72,7 +72,7 @@ wrap_app! {
             }
         }
 
-        // Used only in renderer processes: the page API (ADR-0102, `page_api.rs`).
+        // Used only in renderer processes: the page API (`page_api.rs`).
         fn render_process_handler(&self) -> Option<RenderProcessHandler> {
             Some(super::page_api::renderer(&self.granted))
         }
@@ -137,7 +137,7 @@ wrap_client! {
         }
 
         // Nothing a page's renderer sends is taken: no message from a page reaches the
-        // engine (ADR-0102 decision 3).
+        // engine.
         fn on_process_message_received(
             &self,
             _browser: Option<&mut Browser>,
@@ -199,7 +199,7 @@ wrap_render_handler! {
             _dirty_rects: Option<&[Rect]>,
             info: Option<&AcceleratedPaintInfo>,
         ) {
-            // Shared textures are Windows' paints (ADR-0048); Linux and macOS paint in
+            // Shared textures are Windows' paints; Linux and macOS paint in
             // software.
             #[cfg(windows)]
             {
@@ -225,7 +225,7 @@ wrap_render_handler! {
             width: c_int,
             height: c_int,
         ) {
-            // Software paints are Linux's and macOS's (ADR-0095, ADR-0157); Windows paints
+            // Software paints are Linux's and macOS's; Windows paints
             // shared textures.
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             {

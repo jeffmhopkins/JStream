@@ -1,4 +1,4 @@
-//! A cast output (ADR-0282) through the engine, with the device faked: `output.start`
+//! A cast output through the engine, with the device faked: `output.start`
 //! opens the cast, the output thread cuts a segment into the live stream at each
 //! keyframe and tells the device to load it once the playlist is full, a cast that
 //! ends on the device's side fails the output with its reason, and `output.stop` stops
@@ -155,7 +155,7 @@ fn a_cast_output_streams_segments_and_loads_once_the_playlist_is_full() {
     .expect("output.status") else {
         panic!("not output.status")
     };
-    assert!(cleartext, "a cast sends the program unencrypted (ADR-0281)");
+    assert!(cleartext, "a cast sends the program unencrypted");
     block_on(control.call(output_call("tv", false))).expect("output.stop");
     assert_eq!(
         output_steps(&mut events),

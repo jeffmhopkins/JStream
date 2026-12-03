@@ -1,4 +1,4 @@
-//! Multisampled anti-aliasing of a model's layer (ADR-0242): the samples a model is drawn
+//! Multisampled anti-aliasing of a model's layer: the samples a model is drawn
 //! with, the multisampled targets its pass draws into before they resolve into its
 //! layer, and the pass that resolves its surface buffer's three layers.
 //!
@@ -19,8 +19,8 @@ use super::DEPTH_FORMAT;
 const COUNTS: [u32; 4] = [8, 4, 2, 1];
 
 /// The targets of the sizes and counts used last that are kept: as the depth targets
-/// are, four, since models drawn with fewer pixels than their canvas (ADR-0197), or
-/// over a part of it in a few sizes (ADR-0251), alternate with one drawn at the
+/// are, four, since models drawn with fewer pixels than their canvas, or
+/// over a part of it in a few sizes, alternate with one drawn at the
 /// canvas's size.
 const KEPT: usize = 4;
 
@@ -225,7 +225,7 @@ fn target(
         dimension: wgpu::TextureDimension::D2,
         format,
         // The depth too is read, for a model's view depth (`ModelRuntime::record_view_depth`),
-        // and copied, for a faded model of a shared pass (ADR-0303).
+        // and copied, for a faded model of a shared pass.
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT
             | wgpu::TextureUsages::TEXTURE_BINDING
             | wgpu::TextureUsages::COPY_SRC,
@@ -350,7 +350,7 @@ impl SurfaceResolve {
 }
 
 /// The pass of `msaa_seed.wgsl`, one pipeline a sample count: what a shared scene pass
-/// draws over copied into every sample of its multisampled colour (ADR-0264).
+/// draws over copied into every sample of its multisampled colour.
 pub(super) struct Seed {
     layout: wgpu::BindGroupLayout,
     shader: wgpu::ShaderModule,
@@ -475,7 +475,7 @@ impl Seed {
 
 /// Records the resolve of a shared pass's multisampled colour into `target`, a
 /// single-sampled layer of its size: a pass that draws nothing, its colour's samples
-/// averaged into `target` as it ends (ADR-0264).
+/// averaged into `target` as it ends.
 pub(super) fn record_colour_resolve(
     encoder: &mut wgpu::CommandEncoder,
     colour: &wgpu::TextureView,

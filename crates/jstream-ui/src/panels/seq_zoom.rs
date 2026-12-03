@@ -10,8 +10,6 @@
 //! the Events lane and the play head draw the whole sequence as before, in a frame
 //! [`frame`] widens and slides left inside their column; a press finds its time from that
 //! frame, so nothing else changes with the zoom.
-//!
-//! Docs: crates/jstream-ui/README.md#design
 
 use crate::panels::show::edit::geom::{self, Grip, ZoomDrag};
 use crate::panels::show::time::{MIN_SPAN_MS, Viewport};

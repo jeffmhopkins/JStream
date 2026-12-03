@@ -1,16 +1,14 @@
-//! The mock's keyframe scenes (ADR-0024 §2, ADR-0040 §1, ADR-0049,
-//! docs/adr/0049-keyframe-scene-model-and-evaluation.md): `scene.create_variant`, the
-//! placement edits addressed to a keyframe scene, which write its overrides,
-//! `item.clear_override`, and the overrides an item leaving its parent's tree drops, with
-//! the checks, errors and inverses of `jstream-graph`'s `keyframe` module. As there, an
-//! override names an item in the parent's tree (its own, or a child of a group placed in
-//! it, at any depth), and is written and cleared one field at a time. `item.set_effects`
-//! writes the effects field, a whole list (ADR-0088), with the graph's checks that need
-//! no kind descriptor: the IDs, their uniqueness and the list's length. Like the rest of
-//! the mock it stores the settings as given. `item.set_motion` writes the motion field,
-//! a whole list (ADR-0099), with the wire's check that the graph uses too, and
-//! `item.set_timing` the timing field (ADR-0129), keyframe scenes only, an empty timing
-//! clearing it.
+//! The mock's keyframe scenes: `scene.create_variant`, the placement edits addressed to a
+//! keyframe scene, which write its overrides, `item.clear_override`, and the overrides an
+//! item leaving its parent's tree drops, with the checks, errors and inverses of
+//! `jstream-graph`'s `keyframe` module. As there, an override names an item in the parent's
+//! tree (its own, or a child of a group placed in it, at any depth), and is written and
+//! cleared one field at a time. `item.set_effects` writes the effects field, a whole list,
+//! with the graph's checks that need no kind descriptor: the IDs, their uniqueness and the
+//! list's length. Like the rest of the mock it stores the settings as given.
+//! `item.set_motion` writes the motion field, a whole list, with the wire's check that the
+//! graph uses too, and `item.set_timing` the timing field, keyframe scenes only, an empty
+//! timing clearing it.
 
 use super::{Collection, already_exists, check_id, check_name, invalid, not_found};
 use jstream_protocol::{
@@ -37,11 +35,11 @@ pub(super) struct Override {
     crop: Option<Crop>,
     visible: Option<bool>,
     opacity: Option<Finite32>,
-    /// The effects, a whole video chain (ADR-0088).
+    /// The effects, a whole video chain.
     effects: Option<FilterChains>,
-    /// The motion modifiers, a whole list (ADR-0099).
+    /// The motion modifiers, a whole list.
     motion: Option<Vec<MotionModifier>>,
-    /// The timing in transitions into the keyframe (ADR-0129), never empty.
+    /// The timing in transitions into the keyframe, never empty.
     timing: Option<KeyframeTiming>,
 }
 
@@ -293,7 +291,7 @@ impl Collection {
                 Ok(None) => None,
                 Err(error) => Some(Err(error)),
             },
-            // Only a keyframe scene (ADR-0129); an empty timing clears the override.
+            // Only a keyframe scene; an empty timing clears the override.
             Edit::ItemSetTiming {
                 scene_id,
                 item_id,
@@ -313,7 +311,7 @@ impl Collection {
                 )),
                 Err(error) => Err(error),
             }),
-            // Only a keyframe scene: an item's own effects take `filter.*` (ADR-0088).
+            // Only a keyframe scene: an item's own effects take `filter.*`.
             Edit::ItemSetEffects {
                 scene_id, item_id, ..
             } => Some(match self.variant_target(item_id, Some(scene_id), at) {
@@ -555,10 +553,9 @@ impl Collection {
         Ok(inverse(&scene.id, item_id, &before, field))
     }
 
-    /// Drops every override whose item is no longer in its keyframe scene's tree
-    /// (ADR-0040 §1), and returns the edits that write them back, to follow the edit's
-    /// own inverse. The batch result doesn't report them in `dropped_overrides`: the
-    /// mock leaves that empty.
+    /// Drops every override whose item is no longer in its keyframe scene's tree, and
+    /// returns the edits that write them back, to follow the edit's own inverse. The batch
+    /// result doesn't report them in `dropped_overrides`: the mock leaves that empty.
     pub(super) fn drop_orphans(&mut self) -> Vec<Edit> {
         let trees: Vec<Option<BTreeSet<ItemId>>> = self
             .scenes
@@ -588,9 +585,9 @@ impl Collection {
         restore
     }
 
-    /// Checks the `keyframe` filter owner as the graph does (ADR-0088), and while the
-    /// keyframe scene follows the item's own effects copies them into its override.
-    /// Returns whether it copied them: the edit's inverse is then `item.clear_override`.
+    /// Checks the `keyframe` filter owner as the graph does, and while the keyframe scene
+    /// follows the item's own effects copies them into its override. Returns whether it
+    /// copied them: the edit's inverse is then `item.clear_override`.
     pub(super) fn copy_effects(
         &mut self,
         scene_id: &SceneId,
@@ -671,7 +668,7 @@ impl Collection {
 
     /// Whether the placement of `item_id` that `scene_id` names is visible: a keyframe
     /// scene's override if it has one, else the item's own, as the graph's `visible_in`
-    /// reads it (ADR-0101). `None` for an item the collection doesn't have.
+    /// reads it. `None` for an item the collection doesn't have.
     pub(super) fn visible_in(&self, item_id: &ItemId, scene_id: Option<&SceneId>) -> Option<bool> {
         let own = self.items.get(item_id)?.visible;
         let overridden = scene_id

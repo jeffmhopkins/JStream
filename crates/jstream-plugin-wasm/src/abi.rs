@@ -1,6 +1,7 @@
 //! The plugin ABI, version 0: the only imports a plugin may have, and what they answer.
 //!
-//! It is unstable until a later decision fixes it (README › ABI). Every import lives in
+//! It is **unstable**: no compatibility is promised until a later decision fixes the ABI
+//! plugins are written against. Every import lives in
 //! the [`MODULE`] namespace. Pointers and lengths are `i32`s read as unsigned offsets into
 //! the plugin's exported memory, [`MEMORY`]. A pointer or length outside that memory
 //! traps the plugin.
@@ -13,7 +14,28 @@
 //! - `input_len() -> len` and `input_read(ptr)`: the same for the bytes the host passed
 //!   to the current invocation.
 //!
-//! An entry point is any exported function of type `() -> ()`.
+//! `call`, `result_read` and `input_read` take fuel for the bytes they handle before
+//! handling them (1,000 units plus one per byte), so with too little left the plugin
+//! stops out of fuel. When `call` returns it re-arms the plugin's wall-time deadline, so
+//! the time the engine spends answering doesn't count.
+//!
+//! | Status | Value | Result |
+//! |---|---|---|
+//! | [`STATUS_OK`] | 0 | The protocol `Response`, as JSON |
+//! | [`STATUS_DENIED`] | 1 | `{"denied": [<names>]}`: the commands not granted; empty when the call names none or is of a kind this version doesn't know. `Control` was not called |
+//! | [`STATUS_MALFORMED`] | 2 | The parse error, as text: not UTF-8 JSON for a `Call`, or longer than 1 MiB. `Control` was not called |
+//! | [`STATUS_FAILED`] | 3 | The engine's wire error, as JSON, or `{"message": …}` when the transport failed |
+//! | [`STATUS_LIMITED`] | 4 | `{"limited": {"per_second": <cap>, "commands": <the call's>}}`: granted, but its commands don't fit in what is left of the cap for the last second. `Control` was not called, and the call doesn't count against the cap |
+//!
+//! Under `Refusals::Forbidden`, the setting the engine uses, a plugin never sees
+//! [`STATUS_DENIED`] or [`STATUS_LIMITED`]: both get [`STATUS_FAILED`] with the protocol's
+//! `forbidden` wire error as the result.
+//!
+//! An entry point is any exported function of type `() -> ()`, run by `Plugin::invoke`,
+//! or by `Plugin::deliver_event` with one protocol `Event` as JSON for its input. The
+//! engine hands a plugin its events through an export named `on_event`. The host never
+//! calls `hello` for a plugin: it lends the plugin a session it opened, so a plugin can't
+//! subscribe to events or open the binary channel.
 
 /// The import namespace of every host function.
 pub const MODULE: &str = "jstream";

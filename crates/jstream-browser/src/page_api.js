@@ -1,4 +1,4 @@
-// The page API (ADR-0102): `window.jstream`, defined in a browser source's main frame
+// The page API: `window.jstream`, defined in a browser source's main frame
 // before any page script runs. The helper evaluates this with the grant's members passed
 // in, and keeps the function it returns: the only way data reaches the API.
 // Nothing here sends anything anywhere.

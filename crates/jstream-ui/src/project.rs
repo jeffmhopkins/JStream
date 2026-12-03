@@ -1,8 +1,8 @@
-//! Projects in the File menu (ADR-0121): New project…, Open project…, Save project
+//! Projects in the File menu: New project…, Open project…, Save project
 //! (Ctrl+S), Save project as…, the recent projects, and the open project's name, marked
 //! while it has unsaved changes.
 //!
-//! The project file changes only when the person saves (ADR-0299): edits change the
+//! The project file changes only when the person saves: edits change the
 //! engine's collection, and the engine keeps them beside the file until then. So New,
 //! Open and Open recent ask first, while there are unsaved changes, whether to save them
 //! ([`UnsavedDialog`]), and so does closing the desktop app. A project that opens with
@@ -16,8 +16,6 @@
 //!
 //! A path is a path on the engine's machine. The dialog takes it typed, and offers
 //! Browse… where the page runs in the desktop app connected to its own engine.
-//!
-//! Docs: crates/jstream-ui/README.md#design, docs/UI-FEATURES.md#header
 
 use crate::app::SessionContext;
 use crate::browse::{BrowseKind, browse_button, file_name};

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Bundles the desktop app for macOS (ADR-0144): JStream.app, with the `jstream` binary,
+# Bundles the desktop app for macOS (D-008): JStream.app, with the `jstream` binary,
 # the web UI in Contents/Resources, the usage strings and the icon, inside a disk image
 # with a link to /Applications. Ad-hoc signed by default, as an unsigned build on Apple
 # Silicon must be; with --sign it signs with that Developer ID identity and the hardened
@@ -7,7 +7,7 @@
 # staples the ticket. Runs on a Mac: it needs codesign, hdiutil, sips, iconutil, ditto and
 # PlistBuddy, which macOS has.
 #
-# With --browser-helper and --cef it also bundles browser sources (ADR-0157): the helper
+# With --browser-helper and --cef it also bundles browser sources (D-009): the helper
 # in Contents/MacOS beside the app, CEF's framework in Contents/Frameworks, and the
 # helper apps CEF's subprocesses run from beside it, each a copy of the helper. Every
 # piece is signed ad hoc from the inside out (the framework's libraries, the framework,
@@ -142,7 +142,7 @@ main() {
     echo "$dmg"
 }
 
-# Browser sources (ADR-0157): the helper beside the app, CEF's framework, the helper apps
+# Browser sources (D-009): the helper beside the app, CEF's framework, the helper apps
 # its subprocesses run from, and CEF's version and credits; each signed ad hoc from the
 # inside out, before the app is.
 browser() {
@@ -254,7 +254,7 @@ plist() {
     set_key CFBundleShortVersionString string "$version"
     set_key CFBundleVersion string "$version"
     set_key CFBundleInfoDictionaryVersion string 6.0
-    # ADR-0063's floor.
+    # The macOS floor (D-004).
     set_key LSMinimumSystemVersion string 14.0
     set_key NSHighResolutionCapable bool true
     set_key NSSupportsAutomaticGraphicsSwitching bool true

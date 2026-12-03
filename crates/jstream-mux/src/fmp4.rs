@@ -12,6 +12,9 @@
 //! (`av01` with `av1C`); the audio track is AAC (`mp4a` with `esds`). H.264 and HEVC
 //! frames keep their in-band parameter sets, and AV1 frames their sequence header, as
 //! the encoders emit them.
+//!
+//! Times and durations in `mvhd`, `tkhd` and `mdhd` are zero, since players take the
+//! duration from the fragments, and no `sidx` or `mfra` index is written.
 
 use std::io::Write;
 

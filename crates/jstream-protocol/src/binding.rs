@@ -1,6 +1,5 @@
 //! Bindings of controller triggers (since 0.96): a MIDI note, control change or program
-//! change bound to a protocol action, kept in the collection beside the hotkeys
-//! (docs/adr/0122-controller-input-midi-and-one-binding-system.md decision 1).
+//! change bound to a protocol action, kept in the collection beside the hotkeys.
 //!
 //! A key chord stays a hotkey (`hotkey.set`, [`HotkeyBinding`](crate::HotkeyBinding)),
 //! so a client that registers chords with the OS reads the same `hotkeys` list it always
@@ -73,9 +72,9 @@ pub enum Trigger {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         input: Option<String>,
     },
-    /// One field of a JTunnel sender's live data meeting a condition (ADR-0202, since
-    /// 0.189): a Bitwig scene selected or launched, a Mod crossing a level. It reads what
-    /// a `data` motion modifier reads, only from a sender whose state is used.
+    /// One field of a JTunnel sender's live data meeting a condition (since 0.189): a Bitwig scene
+    /// selected or launched, a Mod crossing a level. It reads what a `data` motion modifier reads,
+    /// only from a sender whose state is used.
     Data {
         /// The sender, or missing for any.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -93,7 +92,7 @@ pub enum Trigger {
     },
 }
 
-/// When a [`Trigger::Data`] fires (ADR-0202). Each fires when its condition starts to
+/// When a [`Trigger::Data`] fires. Each fires when its condition starts to
 /// hold and releases when it stops, except `changes`, which only fires. What a field
 /// holds when the engine starts listening, or when a key first arrives, is where it
 /// starts from and fires nothing.
@@ -376,8 +375,7 @@ impl Binding {
     }
 }
 
-/// One MIDI input's latest control change, in `midi.last_controls` (since 0.168,
-/// ADR-0178).
+/// One MIDI input's latest control change, in `midi.last_controls` (since 0.168).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct MidiControlInfo {
     /// The input, a MIDI port or a JTunnel sender by name, as a binding names it.
@@ -393,7 +391,7 @@ pub struct MidiControlInfo {
     pub count: u64,
 }
 
-/// One MIDI input's latest note-on, in `midi.last_notes` (since 0.189, ADR-0202).
+/// One MIDI input's latest note-on, in `midi.last_notes` (since 0.189).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct MidiNoteInfo {
     /// The input, a MIDI port or a JTunnel sender by name, as a binding names it.
@@ -409,14 +407,13 @@ pub struct MidiNoteInfo {
     pub count: u64,
 }
 
-/// How many value bindings a collection holds (ADR-0178). One more is
-/// `invalid_argument`.
+/// How many value bindings a collection holds. One more is `invalid_argument`.
 pub const MAX_VALUE_BINDINGS: usize = 256;
 
-/// The number a value binding drives (ADR-0178, since 0.168): one setting anywhere in
+/// The number a value binding drives (since 0.168): one setting anywhere in
 /// the collection that isn't an item's or a camera's, which their own motion modifiers
-/// drive, or since 0.187 a switch: a mute, or whether a placement shows its item
-/// (ADR-0207), and since 0.199 whether a filter runs. Serialized with an internal `type`
+/// drive, or since 0.187 a switch: a mute, or whether a placement shows its item,
+/// and since 0.199 whether a filter runs. Serialized with an internal `type`
 /// tag.
 #[derive(
     Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
@@ -460,20 +457,20 @@ pub enum ValueTarget {
         /// The bus it sends into.
         bus_id: BusId,
     },
-    /// An audio source's mute, a switch: muted at one half or more (ADR-0207, since
-    /// 0.187). A `scene` source has none.
+    /// An audio source's mute, a switch: muted at one half or more (since 0.187). A `scene` source
+    /// has none.
     SourceMute {
         /// The source.
         source_id: SourceId,
     },
     /// A bus's mute, the master's included, a switch: muted at one half or more
-    /// (ADR-0207, since 0.187).
+    /// (since 0.187).
     BusMute {
         /// The bus.
         bus_id: BusId,
     },
     /// Whether a placement shows its item, a switch: shown at one half or more
-    /// (ADR-0207, since 0.187), as `item.set_visible` would set it, so it cuts, with no
+    /// (since 0.187), as `item.set_visible` would set it, so it cuts, with no
     /// appear or disappear effect.
     ItemVisible {
         /// The item.
@@ -483,7 +480,7 @@ pub enum ValueTarget {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         scene_id: Option<SceneId>,
     },
-    /// Whether a filter runs, a switch like ADR-0207's: on at one half or more (since
+    /// Whether a filter runs, a switch like a mute: on at one half or more (since
     /// 0.199), as `filter.set_enabled` would set it, on any chain `filter_setting`
     /// reaches. A filter switched off this way is bypassed and keeps its settings.
     FilterEnabled {
@@ -492,8 +489,8 @@ pub enum ValueTarget {
         /// The filter.
         filter_id: FilterId,
     },
-    /// One axis of a PTZ camera's position (ADR-0209, since 0.182), in the head's own
-    /// counts (ADR-0146 §5): the engine aims the head there as the value moves. The
+    /// One axis of a PTZ camera's position (since 0.182), in the head's own
+    /// counts: the engine aims the head there as the value moves. The
     /// camera is named as `ptz.*` actions and shots name it, so a collection carries
     /// the mapping to a machine that lists a camera by that name; on a machine that
     /// doesn't, it drives nothing.
@@ -505,7 +502,7 @@ pub enum ValueTarget {
     },
 }
 
-/// An axis of a PTZ head's position that a value binding drives (ADR-0209, since 0.182).
+/// An axis of a PTZ head's position that a value binding drives (since 0.182).
 #[derive(
     Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
 )]
@@ -599,7 +596,7 @@ impl fmt::Display for ValueTarget {
     }
 }
 
-/// A value binding (ADR-0122 decision 1, ADR-0178, since 0.168): a MIDI controller or a
+/// A value binding (since 0.168): a MIDI controller or a
 /// field of a sender's live data, read as a `midi` or `data` motion modifier reads it
 /// (smoothed, bent and mapped onto `from..to`), driving one number anywhere in the
 /// collection. Its value replaces the stored one as it is drawn and heard, kept within
@@ -612,19 +609,18 @@ pub struct ValueBinding {
     /// Its ID, unique among the collection's value bindings: 1 to 64 bytes of ASCII
     /// letters, digits, `_` and `-`.
     pub binding_id: String,
-    /// What it reads: a `midi`, `data`, (since 0.169) `channel` or (since 0.186,
-    /// ADR-0206) `audio` modifier's kind and parameters.
+    /// What it reads: a `midi`, `data`, (since 0.169) `channel` or (since 0.186) `audio` modifier's
+    /// kind and parameters.
     #[serde(flatten)]
     pub input: MotionKind,
     /// What it drives.
     pub target: ValueTarget,
-    /// A channel whose value, 0 to 1, sets how much it drives (ADR-0183 decision 7,
-    /// since 0.169): its mapped value is pulled toward `from` as
-    /// `from + (value - from) * amount`. A channel the collection doesn't hold drives it
-    /// fully. Omitted for none.
+    /// A channel whose value, 0 to 1, sets how much it drives (since 0.169): its mapped value is
+    /// pulled toward `from` as `from + (value - from) * amount`. A channel the collection doesn't
+    /// hold drives it fully. Omitted for none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub amount: Option<String>,
-    /// Whether it replaces its target's value or adds to it (ADR-0203, since 0.186).
+    /// Whether it replaces its target's value or adds to it (since 0.186).
     /// Default `replace`, omitted. Each target takes its stored value, or the last moved
     /// `replace` binding's by ID, plus every moved `add` binding's, kept in its range.
     #[serde(
@@ -632,7 +628,7 @@ pub struct ValueBinding {
         skip_serializing_if = "crate::MappingMode::is_replace"
     )]
     pub mode: crate::MappingMode,
-    /// Whether it drives (ADR-0203, since 0.186): false bypasses it, its target showing
+    /// Whether it drives (since 0.186): false bypasses it, its target showing
     /// what the others give. Default `true`, omitted.
     #[serde(default = "enabled", skip_serializing_if = "is_true")]
     pub enabled: bool,
@@ -806,7 +802,7 @@ mod tests {
         assert_eq!(later.action(), None);
     }
 
-    /// ADR-0209: a PTZ axis target names a camera and an axis, on the wire as
+    /// A PTZ axis target names a camera and an axis, on the wire as
     /// `ptz_axis`, and its camera name is checked as `ptz.*` checks one.
     #[test]
     fn a_value_binding_can_aim_a_ptz_axis() {
@@ -843,7 +839,7 @@ mod tests {
         assert_eq!(PtzAxis::Focus.range(), (0, 65535));
     }
 
-    /// #1819: whether a filter runs is a switch target, on the wire as
+    /// Whether a filter runs is a switch target, on the wire as
     /// `filter_enabled` with the filter's owner, and names no setting.
     #[test]
     fn a_value_binding_can_switch_a_filter() {

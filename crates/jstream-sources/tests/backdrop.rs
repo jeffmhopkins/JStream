@@ -1,4 +1,4 @@
-//! The `backdrop` kind through the public API (#1017's follow-up: generated studio
+//! The `backdrop` kind through the public API (generated studio
 //! backdrops).
 
 use jstream_media::{MediaTime, PixelFormat, Timebase, VideoFrame};
@@ -199,7 +199,7 @@ fn looks_are_live_and_the_size_restarts() {
     ));
 }
 
-/// A backdrop is at most 7680 on a side and 7680 × 4320 pixels in all (#1025): the
+/// A backdrop is at most 7680 on a side and 7680 × 4320 pixels in all: the
 /// descriptor says so, and a larger size is a setting error naming the side to shrink,
 /// refused before anything is drawn.
 #[test]

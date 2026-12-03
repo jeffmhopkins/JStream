@@ -3,8 +3,8 @@
 //! [`StudioControls`] between them: Transition, which takes preview to program with the
 //! chosen preset, Cut, the preset picker and Swap; [`StageLabel`] names each side. The
 //! Transitions panel ([`StudioMode`]) holds the collection's transition presets, in a
-//! picker with the picked one's editor, and each scene's overrides
-//! ([ADR-0029](../../../../docs/adr/0029-transitions.md)). Also the scene menus'
+//! picker with the picked one's editor, and each scene's overrides.
+//! Also the scene menus'
 //! Transition in and out submenus ([`override_submenu`]).
 //!
 //! The engine has no studio-mode switch: preview is always there (`studio.set_preview`)
@@ -14,8 +14,6 @@
 //! controls show which preset a switch will use, following the engine's order (the one
 //! the switch names, the new scene's `transition_in`, the old scene's `transition_out`,
 //! the default), so the line under the buttons matches what the engine does.
-//!
-//! Docs: crates/jstream-ui/README.md#design, docs/UI-FEATURES.md#transitions
 
 use crate::app::SessionContext;
 use crate::icons::Icon;
@@ -323,7 +321,7 @@ pub fn next_preset_id<'a>(
         .map_or_else(|| TransitionPresetId::new(base), TransitionPresetId::new)
 }
 
-/// Every easing, in the order the form offers them, a custom curve last (ADR-0129).
+/// Every easing, in the order the form offers them, a custom curve last.
 /// Picking the curve starts from [`Bezier::BACK_OUT`]; the form then shows its points
 /// ([`CurveEditor`]).
 pub const EASINGS: [Easing; 7] = [
@@ -577,7 +575,7 @@ pub fn preset_hint(preset: &TransitionPresetInfo, kinds: &[KindDescriptor]) -> S
     }
 }
 
-/// A preset as the picker lists it (C21): `"<name> · Default"` for the default, else
+/// A preset as the picker lists it: `"<name> · Default"` for the default, else
 /// `"<name> · Cut"` or `"<name> · <Kind> N ms"`. The Type and Duration rows under it
 /// show the rest.
 pub fn picker_label(
@@ -700,7 +698,7 @@ pub struct OverrideLine {
     pub checked: bool,
 }
 
-/// A scene's Transition in (`into`) or out submenu (spec-workspace.md 5.2): "Default
+/// A scene's Transition in (`into`) or out submenu: "Default
 /// (<the default's name>)", checked when the scene has no override, then each preset
 /// with its kind and duration, checked on the scene's override. Also the opener's hint:
 /// the override's name, or "Default".
@@ -1333,7 +1331,7 @@ pub fn StudioMode() -> impl IntoView {
     .into_any()
 }
 
-/// The presets (spec-panels.md 10, C21): a toolbar with a picker of every preset, +
+/// The presets: a toolbar with a picker of every preset, +
 /// for a new one and a ⋯ menu (Rename, Duplicate, Set as default, Delete…), then the
 /// picked one's editor. Each field sends its change at once.
 #[component]
@@ -1585,7 +1583,7 @@ fn Presets(panel: Panel) -> impl IntoView {
     }
 }
 
-/// The picked preset's fields on the property grid (C21): its Type (Cut, Fade or Move),
+/// The picked preset's fields on the property grid: its Type (Cut, Fade or Move),
 /// then, except for a cut, its Duration (a slider and a field), its kind's parameters
 /// and its Easing; and its override counts. Its name, default and delete are in the
 /// toolbar's ⋯ menu. Each change is one `transition.update`.
@@ -1659,7 +1657,7 @@ fn PresetEditor(panel: Panel, preset_id: TransitionPresetId) -> impl IntoView {
             save();
         }
     };
-    // A custom curve's points, edited in place (ADR-0129).
+    // A custom curve's points, edited in place.
     let custom_curve = Signal::derive(move || {
         draft.with(|d| match d.easing {
             Easing::CubicBezier(curve) => Some(curve),
@@ -2426,7 +2424,7 @@ mod tests {
         assert_eq!(parse_duration(" 0 "), Ok(0));
     }
 
-    /// A custom curve's moved point is sent as the preset's easing, whole (ADR-0129).
+    /// A custom curve's moved point is sent as the preset's easing, whole.
     #[test]
     fn a_curve_point_is_sent_as_the_easing() {
         use crate::panels::curve::{Point, with_point};

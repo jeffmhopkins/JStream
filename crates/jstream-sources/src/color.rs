@@ -1,4 +1,10 @@
 //! The `color` source: a solid colour of a given size.
+//!
+//! The frame is `width` by `height` pixels of the `color` setting (`#rrggbb` or
+//! `#rrggbbaa`, straight alpha). The colour is live; a size change needs a new source.
+//! The frame must fit the decoded-memory cap: 16384 × 16384 RGBA is exactly 1 GiB, so
+//! the default cap allows every size the descriptor does, and a lower cap makes
+//! `create` fail naming the larger side.
 
 use crate::describe::{kind, param, size};
 use crate::source::{changed_non_live, setting};

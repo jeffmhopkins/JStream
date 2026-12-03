@@ -1,5 +1,5 @@
 //! The process's CPU time on macOS, for `stats.tick`'s load (protocol 0.48), and each
-//! of its threads' CPU time, for `profile.get` (protocol 0.73, ADR-0103).
+//! of its threads' CPU time, for `profile.get` (protocol 0.73).
 
 /// A `timeval`'s seconds and microseconds as nanoseconds, or `None` for a negative
 /// part, which `getrusage` never reports.

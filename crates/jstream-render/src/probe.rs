@@ -1,4 +1,4 @@
-//! A reflection probe's capture (ADR-0170 decision 3): the six square faces a probe draws
+//! A reflection probe's capture: the six square faces a probe draws
 //! of its scene, resampled once into the equirectangular panorama a surface inside its
 //! box reads ([`crate::ProbeLookup`]).
 //!

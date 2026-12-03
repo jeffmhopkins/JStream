@@ -1,4 +1,4 @@
-//! The program mixer follows the collection's audio (ADR-0028), and `meters.tick` and
+//! The program mixer follows the collection's audio, and `meters.tick` and
 //! `audio.reset_loudness` reach it, through `InProcessControl`. The mixer is attached
 //! by hand, as the program stage does when it opens.
 
@@ -121,7 +121,7 @@ fn the_mixer_follows_edits_and_undo_and_meters_tick() {
 }
 
 /// A `when_shown` source is heard only while the Program mix shows it: a scene switch,
-/// an item shown or hidden, and undo each move its input's activity gain (ADR-0028).
+/// an item shown or hidden, and undo each move its input's activity gain.
 #[test]
 fn when_shown_audio_follows_the_program() {
     let clip = jstream_protocol::KindDescriptor {
@@ -614,7 +614,7 @@ fn set_gain(owner: jstream_protocol::FilterOwner, id: &str, gain_db: f64) -> Edi
     }
 }
 
-/// The master stage's audio chain runs on the mixer's master chain (ADR-0080), and
+/// The master stage's audio chain runs on the mixer's master chain, and
 /// follows live edits and undo.
 #[test]
 fn the_master_chain_follows_edits_and_undo() {

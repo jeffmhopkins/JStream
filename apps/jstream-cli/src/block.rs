@@ -1,7 +1,7 @@
 //! Driving `Control`'s futures and event stream to completion on the calling thread.
 //!
 //! `Control` returns boxed futures that need no particular executor (see
-//! crates/jstream-control/README.md#design). A CLI does one thing at a time, so a
+//! crates/jstream-control/README.md#map). A CLI does one thing at a time, so a
 //! thread-parking `block_on` is enough: no async runtime. The mock's futures are always
 //! ready, so they complete on the first poll; a transport that completes its futures from
 //! another thread (a socket reader) wakes this one through the waker.

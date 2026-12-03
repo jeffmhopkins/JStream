@@ -9,12 +9,12 @@ publish.workspace = true
 
 [package.metadata.jstream]
 layer = 6
-summary = "`jstream-browser-helper` (the sandboxed browser helper: on Windows a DLL loaded by CEF's bootstrap exe, ADR-0048; on Linux an executable, ADR-0095; on macOS the same executable in the app bundle, ADR-0157)"
+summary = "`jstream-browser-helper` (the sandboxed browser helper: on Windows a DLL loaded by CEF's bootstrap exe; on Linux an executable; on macOS the same executable in the app bundle)"
 unsafe_allowed = true
 
 # Its own table, not `workspace = true`: the workspace forbids `unsafe_code`, and the
 # bootstrap exe's entry point must be an unmangled export (`#[unsafe(no_mangle)]`), which
-# R-UNSAFE-001 allows here (ADR-0048). Every other workspace lint is copied unchanged;
+# R-UNSAFE-001 allows here. Every other workspace lint is copied unchanged;
 # keep the two tables in step.
 [lints.rust]
 missing_docs = "warn"    # R-RS-006 (blocking under -D warnings)
@@ -32,7 +32,7 @@ undocumented_unsafe_blocks = "deny"       # R-UNSAFE-002
 crate-type = ["cdylib"]
 
 [[bin]]
-# The helper on Linux (ADR-0095), with `libcef.so` beside it, and on macOS (ADR-0157), in
+# The helper on Linux, with `libcef.so` beside it, and on macOS, in
 # the app bundle with CEF's framework; a no-op on Windows.
 name = "jstream-browser-helper"
 path = "src/main.rs"
@@ -41,7 +41,7 @@ required-features = ["cef"]
 [features]
 # Built with CEF: on Windows the DLL exports `RunWinMain`, on Linux and macOS the executable runs
 # the helper. Without it, the DLL exports nothing and there is no executable. Off by
-# default, as building CEF downloads it, and on Windows compiles its wrapper (ADR-0046).
+# default, as building CEF downloads it, and on Windows compiles its wrapper.
 cef = ["jstream-browser/helper"]
 # Compile-checks it without building CEF, for CI's clippy.
 dox = ["cef", "jstream-browser/dox"]

@@ -1,10 +1,10 @@
-//! The Properties dialog (spec-workspace.md 6.2), one dialog for a source and its
+//! The Properties dialog, one dialog for a source and its
 //! filters (#1219): the source's picture on top, then Settings, the source's name and
 //! settings, or Filters, its filter chains and the picked filter's settings
 //! ([`PropertiesAndFilters`]), picked by a segmented control as OBS's dialog puts its
 //! preview above the settings. The settings form is the one filters use (`properties.rs`),
 //! here editing a draft: each setting the kind marks `live` shows on output as it is
-//! edited, as a live value of the dialog's gesture (ADR-0091); a number dragged or slid
+//! edited, as a live value of the dialog's gesture; a number dragged or slid
 //! follows into the draft once per frame as it goes (#1734). OK sends what the user
 //! changed since it opened as one batch, ending the gesture, so one undo step; Cancel,
 //! Escape and the backdrop drop the draft and cancel the gesture, leaving nothing. Defaults
@@ -13,8 +13,6 @@
 //! filter rows, pane and dialogs are the Filters panel's (`filters.rs`). The picture
 //! (`device_preview.rs`) is, for a display, window or webcam, of what its edited
 //! settings capture, and for any other source with a picture, of the source itself.
-//!
-//! Docs: docs/UI-FEATURES.md#dialogs
 
 use crate::app::SessionContext;
 use crate::dialog::Modal;
@@ -35,7 +33,7 @@ use leptos::task::spawn_local;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 
-/// The live values the dialog shows for `draft` (ADR-0091): each setting `kind` marks
+/// The live values the dialog shows for `draft`: each setting `kind` marks
 /// `live` that the user changed from `base`, and each one already `sent`, which may be
 /// back at its base value and must show that. A setting that isn't live waits for OK.
 pub fn live_patch(
@@ -88,7 +86,7 @@ impl PropertiesDialog {
     }
 
     /// Opens the dialog on shader source `source_id` with its shader editor over it, as a
-    /// new Shader from Add source does (ADR-0135).
+    /// new Shader from Add source does.
     pub fn open_shader(&self, source_id: SourceId) {
         self.1.set(true);
         self.2.set(false);
@@ -103,7 +101,7 @@ impl Default for PropertiesDialog {
 }
 
 /// Whether the dialog can show this source: one with settings of its own, so not a
-/// nested scene, whose properties are the scene's (DL-03).
+/// nested scene, whose properties are the scene's.
 pub fn shows(kind: &SourceKind) -> bool {
     matches!(kind, SourceKind::Builtin { .. })
 }
@@ -156,7 +154,7 @@ pub fn SourceProperties() -> impl IntoView {
 #[component]
 fn PropertiesBody(
     source_id: SourceId,
-    /// Whether a shader source's editor opens over the dialog at once (ADR-0135).
+    /// Whether a shader source's editor opens over the dialog at once.
     shader: bool,
     /// Whether it opens on the Filters segment rather than Settings.
     filters: bool,
@@ -195,14 +193,14 @@ fn PropertiesBody(
     let on_filters = RwSignal::new(filters);
 
     // What the dialog opened on: OK sends only what the user changed from it, so an
-    // edit another client made meanwhile stays (ADR-0032, last writer wins per field).
+    // edit another client made meanwhile stays (last writer wins per field).
     let opened = StoredValue::new((source.settings.clone(), source.name.clone()));
     let draft = RwSignal::new(source.settings.clone());
     let name = RwSignal::new(source.name.clone());
     let errors = RwSignal::new(HashMap::<String, String>::new());
     let problem = RwSignal::new(None::<String>);
     // The dialog's gesture once a live setting changed, and the settings it has shown;
-    // OK ends it with its batch, anything else cancels it (ADR-0091).
+    // OK ends it with its batch, anything else cancels it.
     let gesture = StoredValue::new(None::<GestureId>);
     let sent = StoredValue::new(HashSet::<String>::new());
     let committed = StoredValue::new(false);
@@ -218,7 +216,7 @@ fn PropertiesBody(
         }
     });
 
-    // A model's own descriptor names its file's animations (ADR-0151 decision 7).
+    // A model's own descriptor names its file's animations.
     let own = RwSignal::new(None::<KindDescriptor>);
     if let Some(s) = session.get() {
         let kind_id = kind_id.clone();
@@ -361,7 +359,7 @@ fn PropertiesBody(
         }
     };
 
-    // A shader source written in the editor (ADR-0135) opens it again from here. A change
+    // A shader source written in the editor opens it again from here. A change
     // writes the pack at once, as in the Filters window: Cancel doesn't undo it.
     let shader_pack = StoredValue::new(custom_shader::pack_of(&kind_id).map(str::to_owned));
     let editing = RwSignal::new(None::<custom_shader::Opened>);
@@ -411,7 +409,7 @@ fn PropertiesBody(
     };
 
     // The source's picture: a display, window or webcam shows what the settings being
-    // edited capture, so the user sees the device they pick before OK (DL-02).
+    // edited capture, so the user sees the device they pick before OK.
     let preview = picture.then(|| {
         let kind_id = kind_id.clone();
         let source_id = source_id.clone();
@@ -419,7 +417,7 @@ fn PropertiesBody(
             view! { <SourcePreview kind_id=kind_id.clone() source_id=source_id.clone() draft=draft /> }
         })
     });
-    // Reload page or Play from start, for a kind with something to restart (A16).
+    // Reload page or Play from start, for a kind with something to restart.
     let restart_button = crate::item_menu::restart_label(&source.kind).map(|label| {
         let source_id = source_id.clone();
         let restart = move |_| {
@@ -438,7 +436,7 @@ fn PropertiesBody(
             </button>
         }
     });
-    // A Phone camera's link, QR code and pairing (ADR-0283).
+    // A Phone camera's link, QR code and pairing.
     let phone = (kind_id == "remote_camera").then(|| {
         view! { <crate::panels::phone_camera::PhoneCamera source_id=source_id.clone() /> }
     });

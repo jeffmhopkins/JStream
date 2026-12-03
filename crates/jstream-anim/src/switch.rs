@@ -1,4 +1,4 @@
-//! The plan for a switch between two members of a family (ADR-0049 §3).
+//! The plan for a switch between two members of a family.
 
 use crate::keyframe::{Keyframe, Props};
 
@@ -8,8 +8,7 @@ use crate::keyframe::{Keyframe, Props};
 pub enum Motion {
     /// Visible on both sides with equal values: drawn as it is, with no interpolation.
     Still,
-    /// Visible on both sides with different values: interpolated from `from` to `to`
-    /// as ADR-0029 §5 says.
+    /// Visible on both sides with different values: interpolated from `from` to `to`.
     Move,
     /// Visible only on the incoming side: appears with its appear effect, ending at `to`.
     Appear,
@@ -33,15 +32,15 @@ pub struct Step<K, G, C> {
     pub to: Props<G, C>,
 }
 
-/// Plans a switch between two members of one family (ADR-0049 §3). `items` are the
-/// parent's items with their current values, in drawing order (the caller includes a
-/// group's children when it plans inside the group's texture). `from` and `to` are the
-/// outgoing and incoming keyframes, `None` meaning the parent itself.
+/// Plans a switch between two members of one family. `items` are the parent's items with
+/// their current values, in drawing order (the caller includes a group's children when it
+/// plans inside the group's texture). `from` and `to` are the outgoing and incoming
+/// keyframes, `None` meaning the parent itself.
 ///
 /// Items pair by ID, so every item gets exactly one step, in the order given. The end
-/// values are taken now: an edit during the switch is a new plan, which the render
-/// thread retargets to from what is on screen (ADR-0029 §7). An item whose glide is
-/// `Never` is the caller's to split into a disappear and an appear, as for any switch.
+/// values are taken now: an edit during the switch is a new plan, which the render thread
+/// retargets to from what is on screen. An item whose glide is `Never` is the caller's to
+/// split into a disappear and an appear, as for any switch.
 pub fn plan_switch<K, G, C>(
     items: &[(K, Props<G, C>)],
     from: Option<&Keyframe<K, G, C>>,

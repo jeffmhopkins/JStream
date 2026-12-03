@@ -1,4 +1,4 @@
-//! The desktop app's check for a newer release (docs/security/threat-model.md#assets).
+//! The desktop app's check for a newer release (docs/SECURITY-MODEL.md#assets).
 //!
 //! Help › Check for updates, and the launch check when that setting is on, ask the page
 //! for [`PATH`]. The page cannot choose an address: this answers with one `GET` of
@@ -8,7 +8,7 @@
 //! first, so `per_page=20` is the recent page and stays under the body cap. The page
 //! decides which is newer.
 //!
-//! Docs: apps/jstream-desktop/README.md#design
+//! Docs: apps/jstream-desktop/README.md#map
 
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
@@ -24,7 +24,6 @@ use crate::ui::Reply;
 pub const PATH: &str = "/jstream-update-check";
 
 /// GitHub's public releases list for this repository, pre-releases included.
-/// Registered in `docs/external.toml` (`gh-releases-api`).
 pub const RELEASES_URL: &str =
     "https://api.github.com/repos/jeffmhopkins/JStream/releases?per_page=20";
 

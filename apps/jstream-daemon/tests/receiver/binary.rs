@@ -4,7 +4,7 @@
 //! a client drives it over its WebSocket API: a colour source on the canvas, an RTMP
 //! output with a key and a recording, `output.start` on both.
 //!
-//! On Linux it has no session bus, so the stream key goes to ADR-0071's `0600` file, not
+//! On Linux it has no session bus, so the stream key goes to the `0600` fallback file, not
 //! the developer's keyring. On macOS the key goes to the Keychain, as the product keeps
 //! it, but into a login keychain the test makes in its scratch home
 //! ([`login_keychain`]), under an output ID no real collection uses, and the test clears
@@ -254,7 +254,7 @@ async fn the_daemon_binary_streams_and_records_on_its_own_backends() {
     )
     .await
     .expect("the key is stored");
-    // ADR-0071's fallback: no session bus, so the key is in the config folder's file.
+    // The fallback: no session bus, so the key is in the config folder's file.
     #[cfg(target_os = "linux")]
     {
         let secrets = dir.join("home/config/jstream/secrets");

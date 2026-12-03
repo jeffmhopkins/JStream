@@ -1,8 +1,8 @@
 //! AAC on Linux: JStream's own AAC-LC encoder (`jstream-aac`) behind the
-//! `AudioEncoder` trait (docs/adr/0140-source-types-and-decoding-scope-v3.md, within
-//! docs/adr/0062-aac-lc-encoder-patent-check.md's limits).
+//! `AudioEncoder` trait, within the limits its patent check set (the AAC-LC
+//! encoder entry in `docs/DECISIONS.md`).
 //!
-//! It is built only with the `aac-encoder` feature, on by default. ADR-0062's re-check
+//! It is built only with the `aac-encoder` feature, on by default. That decision's re-check
 //! clause switches the encoder off by dropping that feature from the defaults: the
 //! dependency then leaves the build, and `VaapiCodecs` reports AAC as `Unsupported`.
 //!

@@ -1,4 +1,4 @@
-//! `floor_reflection` (ADR-0151 decision 4): its settings, and the reflection laid over
+//! `floor_reflection`: its settings, and the reflection laid over
 //! a floor seen through the framing camera, against depth images of known distances.
 
 use std::sync::Arc;
@@ -96,7 +96,7 @@ fn apply(opened: &mut Opened, filter: &mut crate::VideoFilter, input: &Image) ->
     read(opened, &output)
 }
 
-/// ADR-0151 decision 4: a black floor takes the white mirrored picture at `strength`
+/// A black floor takes the white mirrored picture at `strength`
 /// where the mirrored depth puts something above the floor, and stays black where it
 /// puts something under it, where nothing was mirrored, and off the floor.
 #[test]
@@ -143,7 +143,7 @@ fn the_floor_takes_the_reflection_of_what_is_above_it() {
     near(&shot, W / 2, H - 1, [v, v, v, 255], 2);
 }
 
-/// ADR-0151 decision 4: with no view, or no reflection drawn, it changes nothing.
+/// With no view, or no reflection drawn, it changes nothing.
 #[test]
 fn without_a_reflection_it_passes_through() {
     let Some(mut opened) = open() else {

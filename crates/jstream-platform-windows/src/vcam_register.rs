@@ -1,7 +1,6 @@
 //! Registers the virtual camera's media source DLL (`jstream_vcam_windows.dll`) for the
 //! Windows camera Frame Server, from an administrators-only copy, and tells whether that
-//! copy is still the DLL the host ships
-//! ([ADR-0066](../../../docs/adr/0066-portable-windows-distribution-v2.md)).
+//! copy is still the DLL the host ships.
 //!
 //! Registering is optional, and only an explicit opt-in step calls [`register_vcam`].
 //! Frame Server ignores per-user registration, so the step needs an elevated process
@@ -23,8 +22,7 @@
 //!
 //! **`register_vcam`**, **`unregister_vcam`** and **`vcam_registration`**, the virtual
 //! camera's optional registration, from an administrators-only copy
-//! (ADR-0066,
-//! ARCH › Packaging). Only a host's explicit
+//! (`docs/ARCHITECTURE.md` › Packaging). Only a host's explicit
 //! opt-in step calls the first two. Frame Server ignores per-user registration, so both
 //! need an elevated process (`is_elevated`); `run_elevated` relaunches the current
 //! executable with the `runas` verb, hidden, and waits for its exit code, which is the one
@@ -117,7 +115,7 @@ pub enum VcamRegistration {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outdated {
     /// It names a DLL outside JStream's Program Files folder, such as a portable folder
-    /// an older JStream registered before ADR-0066, or a `regsvr32` by hand.
+    /// an older JStream registered, or a `regsvr32` by hand.
     Elsewhere,
     /// The copy's content differs from the shipped DLL: JStream was updated, or another
     /// JStream registered its own DLL.
@@ -786,7 +784,7 @@ mod tests {
         assert_eq!(
             vcam_copy_dir(root),
             root.join("JStream").join("vcam"),
-            "the folder ADR-0066 names"
+            "the administrators-only folder"
         );
         assert_eq!(vcam_copy_path(root), vcam_copy_dir(root).join(VCAM_DLL));
         let dir = vcam_copy_dir(root);
@@ -854,8 +852,8 @@ mod tests {
         }
     }
 
-    /// A registration of the portable folder's DLL (ADR-0020's layout) is never current,
-    /// even when its content matches: it is the user-writable DLL #242 is about. Its
+    /// A registration of the portable folder's DLL (the old layout) is never current,
+    /// even when its content matches: a user-writable DLL is what the copy exists to avoid. Its
     /// content isn't even read.
     #[test]
     fn a_dll_outside_the_copy_folder_is_outdated_unread() {
@@ -960,7 +958,7 @@ mod tests {
         );
     }
 
-    /// The DACL ADR-0066 names: SYSTEM and Administrators full control, LOCAL SERVICE
+    /// The copy's DACL: SYSTEM and Administrators full control, LOCAL SERVICE
     /// and Users read and execute, and no one else.
     #[test]
     fn the_copy_dacl_is_the_adrs() {

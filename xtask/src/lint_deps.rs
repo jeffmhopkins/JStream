@@ -7,13 +7,11 @@
 //! - R-ARCH-003: the clients never reach `jstream-core`, directly or through other members.
 //! - R-UNSAFE-001: only the declared crates set `unsafe_allowed = true`; every other crate
 //!   root carries `#![forbid(unsafe_code)]`; and only the plugin host reaches the CLAP
-//!   wrapper, directly or through other members (ADR-0035).
+//!   wrapper, directly or through other members (D-121).
 //! - R-DEP-002: every resolved package with a `links =` key or a C-compiling build
 //!   dependency (directly, or through a build helper one level down) is on
 //!   [`NATIVE_ALLOWLIST`].
 //! - R-DEP-003: member manifests take every dependency from `[workspace.dependencies]`.
-//!
-//! Docs: docs/DOCS.md#dependency-lint, docs/ARCHITECTURE.md#crate-map
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -29,14 +27,14 @@ const UNSAFE_CRATES: &[&str] = &[
     "jstream-platform-linux",
     "jstream-vcam-windows",
     "jstream-plugin-clap",
-    // CEF's shared textures and planar audio pointers (ADR-0046), and the helper's
-    // pipes, process and textures (ADR-0048).
+    // CEF's shared textures and planar audio pointers (D-055), and the helper's
+    // pipes, process and textures (D-055).
     "jstream-browser",
-    // The bootstrap exe's unmangled `RunWinMain` export (ADR-0048).
+    // The bootstrap exe's unmangled `RunWinMain` export (D-055).
     "jstream-browser-helper",
 ];
 
-/// The CLAP wrapper, which loads third-party native code (R-UNSAFE-001, ADR-0035).
+/// The CLAP wrapper, which loads third-party native code (R-UNSAFE-001, D-121).
 const PLUGIN_CLAP: &str = "jstream-plugin-clap";
 
 /// The only member that may reach [`PLUGIN_CLAP`]: the out-of-process plugin host.
@@ -70,7 +68,7 @@ const NATIVE_ALLOWLIST: &[(&str, Option<&str>, &str)] = &[
         None,
         "`links = \"prettyplease03\"` only enforces one version per graph; its build script prints \
          cfg declarations and checks that key, and compiles nothing. Reached through leptos_macro \
-         (jstream-ui, ADR-0045)",
+         (jstream-ui, D-051)",
     ),
     (
         "wasm-bindgen-shared",
@@ -81,12 +79,12 @@ const NATIVE_ALLOWLIST: &[(&str, Option<&str>, &str)] = &[
     (
         "cef-dll-sys",
         None,
-        "the prebuilt CEF runtime R-DEP-002 and ADR-0021 allow: `links = \"cef_dll_wrapper\"`, and \
+        "the prebuilt CEF runtime R-DEP-002 and D-021 allow: `links = \"cef_dll_wrapper\"`, and \
          its build script compiles CEF's C++ wrapper with CMake against the downloaded binaries. \
-         Only with jstream-browser's `helper` feature (ADR-0046, ADR-0048), so the default graph lacks it",
+         Only with jstream-browser's `helper` feature (D-055), so the default graph lacks it",
     ),
-    // Tauri 2 (jstream-desktop, ADR-0045), a dependency on Windows, and on Linux with the
-    // `webkitgtk` feature (ADR-0141). `cargo metadata` lists every platform's packages, so
+    // Tauri 2 (jstream-desktop, D-051), a dependency on Windows, and on Linux with the
+    // `webkitgtk` feature (D-007). `cargo metadata` lists every platform's packages, so
     // most of these are never built for Windows.
     (
         "tauri",
@@ -144,7 +142,7 @@ const NATIVE_ALLOWLIST: &[(&str, Option<&str>, &str)] = &[
          jiff for embedded targets, listed through serde_with under tauri-utils; compiles nothing \
          and is never built here",
     ),
-    // wasmtime (jstream-plugin-wasm, ADR-0035). No media code.
+    // wasmtime (jstream-plugin-wasm, D-120). No media code.
     (
         "wasmtime",
         None,
@@ -385,7 +383,7 @@ fn clients<'a>(members: &BTreeMap<&'a str, Member<'a>>, findings: &mut Vec<Findi
     }
 }
 
-/// R-UNSAFE-001 (ADR-0035): only the plugin host reaches the CLAP wrapper, so no other
+/// R-UNSAFE-001 (D-121): only the plugin host reaches the CLAP wrapper, so no other
 /// process ever loads a CLAP plugin.
 fn plugin_clap_users<'a>(members: &BTreeMap<&'a str, Member<'a>>, findings: &mut Vec<Finding>) {
     for m in members.values() {
@@ -615,7 +613,7 @@ fn native(meta: &Value, packages: &[Value], findings: &mut Vec<Finding>) {
                 at,
                 rule: "R-DEP-002",
                 msg: format!(
-                    "native code ({}) is not on the lint-deps allowlist (ADR-0061)",
+                    "native code ({}) is not on the lint-deps allowlist (D-020)",
                     why.join(", ")
                 ),
             }),
@@ -951,7 +949,7 @@ mod tests {
             got,
             [
                 "native 0.0.0: R-DEP-002: native code (`links = \"foo\"`) is not on the \
-              lint-deps allowlist (ADR-0061)"
+              lint-deps allowlist (D-020)"
             ]
         );
     }
@@ -1020,7 +1018,7 @@ mod tests {
             f.findings(),
             [
                 "x 0.0.0: R-DEP-002: native code (build-depends on `cxx-build`, which depends \
-                 on `cc`) is not on the lint-deps allowlist (ADR-0061)"
+                 on `cc`) is not on the lint-deps allowlist (D-020)"
             ]
         );
     }

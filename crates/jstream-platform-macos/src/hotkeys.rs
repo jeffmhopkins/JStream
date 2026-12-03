@@ -1,6 +1,5 @@
 //! Global hotkeys: the desktop app hears the collection's bound chords while another
-//! application has the focus ([ADR-0112](../../../docs/adr/0112-assignable-camera-zoom-bindings.md)
-//! §5 and §6), as `jstream-platform-windows`' and `jstream-platform-linux`' listeners do.
+//! application has the focus, as `jstream-platform-windows`' and `jstream-platform-linux`' listeners do.
 //!
 //! **Keys** are registered with Carbon's `RegisterEventHotKey`, the system's single-chord
 //! API, which needs no permission and lets the process see no other key. Carbon delivers
@@ -16,7 +15,7 @@
 //! Pause and the media and volume keys have no virtual key a hotkey can take: `set`
 //! returns them. The table and the chord parsing are pure and tested on every platform.
 //!
-//! **A wheel chord** (`Ctrl+WheelUp`, ADR-0112 §3) has no hotkey API: a Quartz event tap
+//! **A wheel chord** (`Ctrl+WheelUp`) has no hotkey API: a Quartz event tap
 //! (`CGEventTapCreate`, scroll-wheel events only) hears it, on its own thread's run loop,
 //! installed only while a wheel chord is set and removed when none is. The desktop host
 //! sets a wheel chord only while a follow camera is live (§5), so the tap is there only
@@ -30,8 +29,6 @@
 //! `set` returns each wheel chord with the reason, and wheel chords are heard only while
 //! JStream has the focus. The next `set` (a binding changed, or a follow camera went
 //! live) tries again.
-//!
-//! Docs: crates/jstream-platform-macos/README.md#purpose
 
 /// The modifiers and key of one chord, as `RegisterEventHotKey` takes them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

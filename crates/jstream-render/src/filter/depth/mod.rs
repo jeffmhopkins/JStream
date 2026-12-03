@@ -1,4 +1,4 @@
-//! Depth-aware scene filters (ADR-0143 decision 5): kinds that read a scene's view depth
+//! Depth-aware scene filters: kinds that read a scene's view depth
 //! (`Compositor::render_view_depth`) beside their input.
 //!
 //! The chain runtime hands a scene chain's depth-aware filters that scene's view depth
@@ -28,7 +28,7 @@ use crate::SceneLight;
 use crate::filter::Pass;
 use crate::image::Image;
 
-/// A scene's view depth, as a depth-aware filter reads it (ADR-0143 decisions 4 and 5).
+/// A scene's view depth, as a depth-aware filter reads it.
 #[derive(Clone, Debug)]
 pub struct ViewDepth {
     /// From [`crate::Compositor::render_view_depth`]: red holds `1 / w = f / D`, 0 where
@@ -38,13 +38,13 @@ pub struct ViewDepth {
     /// ([`jstream_protocol::CameraView::focal_px`]), which turns `1 / w` back into a
     /// distance.
     pub focal_px: f32,
-    /// The camera as seen on the scene's canvas (ADR-0151 decision 1): its position,
+    /// The camera as seen on the scene's canvas: its position,
     /// axes and principal point, which turn a pixel and its `1 / w` back into a point
     /// of the scene's space. `None` leaves the kinds that need it to pass through.
     pub view: Option<CameraView>,
-    /// The scene's lights, as a `scene`-lit model receives them (ADR-0143 decision 3).
+    /// The scene's lights, as a `scene`-lit model receives them.
     pub lights: Arc<[SceneLight]>,
-    /// The shadow maps of the lights that cast shadows (ADR-0151 decision 3), for the
+    /// The shadow maps of the lights that cast shadows, for the
     /// kinds that [`reads_shadows`]: at most [`crate::MAX_SHADOW_MAPS`] are read.
     pub shadows: Arc<[DepthShadow]>,
     /// The scene drawn mirrored in its floor, for the kinds that
@@ -58,26 +58,26 @@ pub struct ViewDepth {
     pub economy: bool,
 }
 
-/// A scene's surface buffer (ADR-0170 decision 4), drawn of its models with its view
+/// A scene's surface buffer, drawn of its models with its view
 /// depth by [`crate::Compositor::draw_model_surface`], each the scene's canvas size.
 #[derive(Clone, Debug)]
 pub struct DepthSurface {
     /// xy: the nearest model's shading normal in its camera's viewing frame, folded onto
     /// the octahedron (`oct_encode` in `model.wgsl`; a reader unfolds it as
     /// `oct_decode` in `screen/trace.wgsl` does); z: its `1 / w`; w: 1 where a
-    /// reflection found on screen may replace its environment's (ADR-0311). 0 where no
+    /// reflection found on screen may replace its environment's. 0 where no
     /// model is.
     pub normal: Image,
     /// rgb: the split-sum BRDF its environment's reflection was weighed by; a: its
     /// roughness.
     pub brdf: Image,
     /// rgb: that reflection as it was added. Its alpha carries nothing: the layer may be
-    /// `Rg11b10Ufloat`, which has none (ADR-0311).
+    /// `Rg11b10Ufloat`, which has none.
     pub reflected: Image,
 }
 
-/// A scene drawn through its camera mirrored in the plane `y = floor_y` (ADR-0151
-/// decision 4), as a right-handed camera, so its x runs the other way about the
+/// A scene drawn through its camera mirrored in the plane `y = floor_y`,
+/// as a right-handed camera, so its x runs the other way about the
 /// principal point: the picture and its view depth, both the scene's canvas size.
 #[derive(Clone, Debug)]
 pub struct DepthReflection {
@@ -143,7 +143,7 @@ pub(crate) fn build(kind_id: &str, settings: &Settings) -> Option<Box<dyn Pass>>
 }
 
 /// Whether a filter of `kind_id` reads a scene's view depth, so the engine draws it for
-/// a scene chain that holds one (ADR-0143 decision 4).
+/// a scene chain that holds one.
 pub fn reads_depth(kind_id: &str) -> bool {
     [
         bloom::KIND,
@@ -157,13 +157,13 @@ pub fn reads_depth(kind_id: &str) -> bool {
 }
 
 /// Whether a filter of `kind_id` also reads its scene's surface buffer
-/// ([`DepthSurface`]), so the engine draws it with the view depth (ADR-0170 decision 4).
+/// ([`DepthSurface`]), so the engine draws it with the view depth.
 pub fn reads_surface(kind_id: &str) -> bool {
     kind_id == screen::KIND
 }
 
 /// The descriptor of the screen-space reflection pass the engine puts in a scene's
-/// chain (ADR-0170 decision 4): not among [`descriptors`], since no chain lists it.
+/// chain: not among [`descriptors`], since no chain lists it.
 pub fn screen_reflections_descriptor() -> KindDescriptor {
     screen::descriptor()
 }
@@ -175,15 +175,14 @@ pub(crate) fn outset(kind_id: &str, settings: &Settings) -> Option<f32> {
 }
 
 /// The floor a filter of `kind_id` with `settings` mirrors its scene in, so the engine
-/// draws the scene mirrored there for a scene chain that holds one (ADR-0151 decision
-/// 4); `None` for every other kind.
+/// draws the scene mirrored there for a scene chain that holds one;
+/// `None` for every other kind.
 pub fn reflection_floor(kind_id: &str, settings: &Settings) -> Option<f32> {
     (kind_id == reflection::KIND).then(|| reflection::floor(settings))
 }
 
 /// How many times smaller than the canvas, each way, the engine draws the mirror a
-/// filter of `kind_id` with `settings` reads: 2 for a blurred floor reflection, else 1
-/// (ADR-0310 decision 3).
+/// filter of `kind_id` with `settings` reads: 2 for a blurred floor reflection, else 1.
 pub fn reflection_divisor(kind_id: &str, settings: &Settings) -> u32 {
     if kind_id == reflection::KIND {
         reflection::mirror_divisor(settings)
@@ -195,7 +194,7 @@ pub fn reflection_divisor(kind_id: &str, settings: &Settings) -> u32 {
 /// How far from a floor pixel, in canvas pixels, a filter of `kind_id` with `settings`
 /// reads the mirror the engine draws for it: a blurred floor reflection's blur and a
 /// texel, 0 for every other kind. The engine draws only the floor's part of the mirror,
-/// widened by this (ADR-0310).
+/// widened by this.
 pub fn reflection_reach(kind_id: &str, settings: &Settings) -> f32 {
     if kind_id == reflection::KIND {
         reflection::mirror_reach(settings)
@@ -205,8 +204,8 @@ pub fn reflection_reach(kind_id: &str, settings: &Settings) -> f32 {
 }
 
 /// Whether a filter of `kind_id` also reads its scene's shadow maps, so the engine draws
-/// them for a scene chain that holds one even when no model receives them (ADR-0151
-/// decision 6: a spot light's beam through fog is cut by what stands in it).
+/// them for a scene chain that holds one even when no model receives them
+/// (a spot light's beam through fog is cut by what stands in it).
 pub fn reads_shadows(kind_id: &str) -> bool {
     kind_id == volumetric::KIND
 }

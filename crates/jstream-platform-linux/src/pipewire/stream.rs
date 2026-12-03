@@ -1,5 +1,5 @@
 //! A PipeWire video stream on the portal's remote, putting each frame into the capture
-//! mailbox (ADR-0060 §3), and, when the portal session sends it, the pointer from each
+//! mailbox, and, when the portal session sends it, the pointer from each
 //! buffer's cursor metadata, on either path: where it is into an atomic cell
 //! ([`PointerCell`]) and, when the capture asked for it, its picture too into a second
 //! mailbox.

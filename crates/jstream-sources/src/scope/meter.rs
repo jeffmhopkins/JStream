@@ -1,4 +1,4 @@
-//! [`AudioMeter`]: what a shader source (ADR-0093) hears of an [`AudioScope`] each frame:
+//! [`AudioMeter`]: what a shader source hears of an [`AudioScope`] each frame:
 //! levels, an onset, [`METER_BANDS`] log-spaced spectrum bands and a short waveform.
 //!
 //! It is made once per drawing filter, with its FFT planned and its buffers allocated
@@ -50,7 +50,7 @@ impl Default for Metered {
 }
 
 /// What the latest window measured, before any fall: what an audio-reactive modifier
-/// ([ADR-0100](../../../../docs/adr/0100-audio-reactive-motion-modifiers.md)) follows,
+/// follows,
 /// through attack and release times of its own.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct RawMeasure {
@@ -134,7 +134,7 @@ impl AudioMeter {
     /// Measures `scope`'s latest window at `ms` as [`measure`](Self::measure) does, but
     /// without its spectrum: the levels, onset and waveform only, with no FFT. Its bands
     /// fall, and [`band`](Self::band) reads 0 until a full measure. For a caller that
-    /// reads only the levels (ADR-0100 decision 4).
+    /// reads only the levels.
     pub fn measure_levels(&mut self, scope: &AudioScope, ms: u64) -> &Metered {
         self.measure_with(scope, ms, false)
     }
@@ -227,7 +227,7 @@ impl AudioMeter {
 
     /// The amplitude of the latest window's spectrum between `low_hz` and `high_hz`: the
     /// square root of its bins' summed power, scaled so that a full-scale sine inside
-    /// the band reads 1 (ADR-0100 decision 2). A band narrower than one bin reads the bin
+    /// the band reads 1. A band narrower than one bin reads the bin
     /// it falls in. 0 before a measure, after one that heard silence, and for a band
     /// that isn't a finite, rising range. Allocates nothing.
     pub fn band(&self, low_hz: f32, high_hz: f32) -> f32 {

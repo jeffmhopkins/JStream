@@ -1,21 +1,19 @@
-//! The audio mixer (ADR-0028), after the prototype's (spec-panels.md 8): the master card
+//! The audio mixer: the master card
 //! with its loudness and true peak, the channels folded under it, a row per audio source
 //! with its meter, fader, dB field, mute and routing, and, folded under Buses, a strip
 //! per bus with its meter, fader and mute. Levels come from `meters.tick`. Docked in a
 //! side column, or flipped from its title bar, the channels are vertical strips instead.
 //!
-//! Monitoring (D22) is a bus's monitor, `bus.set_monitor`: the master's Hear button
+//! Monitoring is a bus's monitor, `bus.set_monitor`: the master's Hear button
 //! turns the master's on and switches it between after and before FX, and each bus
 //! strip's More picks its monitor's tap or turns it off, and names its device.
 //!
 //! A fader shows the value under the pointer while it is dragged and sends one edit when
 //! it is let go (or on each key press), so a drag is one undo step. Hearing the fader
-//! while dragging needs live values (ADR-0032), which the protocol doesn't carry yet.
+//! while dragging needs live values, which the protocol doesn't carry yet.
 //!
 //! Deleting a bus reads `delete.plan` first, as deleting a scene or source does, so the
 //! strip shows which `waveform` or `spectrum` settings drawing the bus it clears.
-//!
-//! Docs: crates/jstream-ui/README.md#design, docs/adr/0028-audio-model-v2.md
 
 use crate::app::SessionContext;
 use crate::dock::PanelId;
@@ -500,7 +498,7 @@ pub fn channel_count(n: usize) -> String {
     }
 }
 
-/// The master's Hear button (spec-panels.md M3, MX-05): what the master's monitor hears,
+/// The master's Hear button: what the master's monitor hears,
 /// "Hear: after FX", "Hear: before FX" or, with no monitor, "Hear: off". `short` is the
 /// vertical strip's narrower "Hear post", "Hear pre" or "Hear off". A tap from a newer
 /// server reads as on.
@@ -603,7 +601,7 @@ pub fn short_name(name: &str) -> &str {
     name.split(" · ").next().unwrap_or(name)
 }
 
-/// How the mixer draws its meters, set from its title bar (spec-panels.md M2): `None`
+/// How the mixer draws its meters, set from its title bar: `None`
 /// until then, following the dock.
 #[derive(Clone, Copy)]
 pub struct MixerOrientation(pub RwSignal<Option<bool>>);
@@ -645,8 +643,8 @@ fn vertical_now() -> Memo<bool> {
     })
 }
 
-/// The mixer's title-bar button that flips its meters between horizontal and vertical
-/// (spec-panels.md M2), drawn with the prototype's bars or lines.
+/// The mixer's title-bar button that flips its meters between horizontal and vertical,
+/// drawn with the prototype's bars or lines.
 #[component]
 pub fn MixerFlip() -> impl IntoView {
     let Some(orientation) = use_context::<MixerOrientation>() else {
@@ -713,8 +711,8 @@ impl Panel {
         self.commit_via(None, change, patch)
     }
 
-    /// [`Panel::commit`], ending `drag`'s gesture with the batch when one is open
-    /// (ADR-0213), so a dragged fader or send is one undo step.
+    /// [`Panel::commit`], ending `drag`'s gesture with the batch when one is open,
+    /// so a dragged fader or send is one undo step.
     fn commit_via(
         self,
         drag: Option<EditDrag>,
@@ -981,9 +979,9 @@ pub fn Mixer() -> impl IntoView {
             .snapshot
             .with(|s| s.as_ref().is_some_and(|s| s.channels.is_empty()))
     };
-    // The channels fold under the master, folded at first (spec-panels.md M1).
+    // The channels fold under the master, folded at first.
     let open = RwSignal::new(false);
-    // Strips side by side in a side column, or as the title bar sets (M2, M5).
+    // Strips side by side in a side column, or as the title bar sets.
     let vertical = vertical_now();
     let bus_count = Signal::derive(move || {
         let n = panel
@@ -1063,9 +1061,9 @@ pub fn Mixer() -> impl IntoView {
     .into_any()
 }
 
-/// The master card (spec-panels.md M3): the fold button over the channels with their
+/// The master card: the fold button over the channels with their
 /// count, the Hear button that sets the master's monitor, the program output's FX
-/// button, which shows the master chain in the Filters panel (FL-07), the short-term
+/// button, which shows the master chain in the Filters panel, the short-term
 /// loudness against the target, and the true peak.
 #[component]
 fn MasterCard(panel: Panel, open: RwSignal<bool>) -> AnyView {
@@ -1188,9 +1186,9 @@ fn MasterCard(panel: Panel, open: RwSignal<bool>) -> AnyView {
     .into_any()
 }
 
-/// The program output's FX button on the master card and strip (spec-panels.md M3, M5):
+/// The program output's FX button on the master card and strip:
 /// a funnel with the master chain's filter count, from `Studio`'s collection, once it
-/// has one; it shows that chain in the Filters panel (FL-07). `card` is the card's
+/// has one; it shows that chain in the Filters panel. `card` is the card's
 /// borderless icon button.
 #[component]
 fn MasterFx(#[prop(optional)] card: bool) -> impl IntoView {
@@ -1234,7 +1232,7 @@ fn MasterFx(#[prop(optional)] card: bool) -> impl IntoView {
     }
 }
 
-/// The master strip of the vertical mixer (spec-panels.md M5): the fold button with the
+/// The master strip of the vertical mixer: the fold button with the
 /// channel count, the short-term loudness filling up to the target line, the loudness
 /// and true peak, the program output's FX button, and the Hear button.
 #[component]
@@ -1352,7 +1350,7 @@ fn meter(
     .into_any()
 }
 
-/// A source's fader at `db` as a live value (ADR-0213), if the gain is in range.
+/// A source's fader at `db` as a live value, if the gain is in range.
 fn source_gain(source_id: SourceId, db: f32) -> Option<Edit> {
     Some(Edit::SourceSetAudio {
         source_id,
@@ -1442,7 +1440,7 @@ where
     .into_any()
 }
 
-/// A channel's gain: the console-taper fader and the prototype's dB field (M4), the
+/// A channel's gain: the console-taper fader and the prototype's dB field, the
 /// field showing the fader's value while it is dragged. Either sends one edit through
 /// `commit`. `map` is the gain setting's ID, as for [`fader`].
 fn channel_gain<Fut>(
@@ -1501,7 +1499,7 @@ where
     .into_any()
 }
 
-/// A fader's or a gain field's drag as a gesture (ADR-0213): the drag whose `live.set`
+/// A fader's or a gain field's drag as a gesture: the drag whose `live.set`
 /// shows each value, and the live value of a gain in dB.
 #[derive(Clone, Copy)]
 struct Live<F> {
@@ -1575,8 +1573,7 @@ fn ChannelStrip(panel: Panel, source_id: SourceId) -> AnyView {
         drag,
         edit_for: move |db| source_gain(id.get_value(), db),
     };
-    // The strip's name dragged onto the Show panel's tracks adds its audio there
-    // (ADR-0216's "Add source audio").
+    // The strip's name dragged onto the Show panel's tracks adds its audio there.
     let show_panel = use_context::<crate::panels::show::ShowPanel>();
     let pressed = StoredValue::new(None::<(i32, i32, bool)>);
     let carry = move |e: &leptos::ev::PointerEvent, dropped: bool| {
@@ -1703,7 +1700,7 @@ fn ChannelStrip(panel: Panel, source_id: SourceId) -> AnyView {
     .into_any()
 }
 
-/// One audio source's strip in the vertical mixer (spec-panels.md M5): its short name, a
+/// One audio source's strip in the vertical mixer: its short name, a
 /// meter filling upwards, its gain stacked + over − and scrubbed up and down, and mute.
 /// Its routing is in the horizontal mixer.
 #[component]
@@ -1774,7 +1771,7 @@ fn ChannelColumn(panel: Panel, source_id: SourceId) -> AnyView {
 #[component]
 fn SendRow(panel: Panel, source_id: SourceId, bus_id: BusId) -> AnyView {
     let ids = StoredValue::new((source_id, bus_id));
-    // A drag on the send's gain follows on the mix, one undo step (ADR-0213).
+    // A drag on the send's gain follows on the mix, one undo step.
     let drag = EditDrag::new();
     let gain = move || {
         ids.with_value(|(source_id, bus_id)| {
@@ -1818,8 +1815,8 @@ fn SendRow(panel: Panel, source_id: SourceId, bus_id: BusId) -> AnyView {
             Some(Finite32::ZERO)
         })
     };
-    // The send's gain: a drag shows each value live and commits once, on release
-    // (ADR-0213), one undo step.
+    // The send's gain: a drag shows each value live and commits once, on release,
+    // one undo step.
     let live_gain = move |db: f64| {
         let (source_id, bus_id) = ids.get_value();
         checked_gain(db as f32).ok().map(|gain_db| Edit::SendSet {
@@ -1893,7 +1890,7 @@ fn BusStrip(panel: Panel, bus_id: BusId) -> AnyView {
     let renaming = RwSignal::new(false);
     let new_name = RwSignal::new(String::new());
 
-    // A drag on the fader follows on the mix, one undo step (ADR-0213).
+    // A drag on the fader follows on the mix, one undo step.
     let drag = EditDrag::new();
     let live = Live {
         drag,

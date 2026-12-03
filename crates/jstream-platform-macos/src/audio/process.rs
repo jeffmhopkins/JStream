@@ -1,4 +1,4 @@
-//! The processes application audio can record (ADR-0063 §4): Core Audio's process
+//! The processes application audio can record: Core Audio's process
 //! objects (`kAudioHardwarePropertyProcessObjectList`), each a process the HAL knows as
 //! an audio client, which is what a process tap can target. Each is listed with its PID,
 //! its parent's PID and its executable's file name, read from the kernel by PID

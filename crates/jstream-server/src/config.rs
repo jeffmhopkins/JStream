@@ -37,7 +37,7 @@ const MAX_MCP_SESSIONS: usize = 16;
 /// The default [`ServerConfig::mcp_idle_timeout`].
 const MCP_IDLE_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 
-/// The control token every connection must present (ADR-0006).
+/// The control token every connection must present.
 ///
 /// Only its BLAKE3 digest is kept, so its `Debug` form can't show the value, and a
 /// presented token is compared in time that reveals neither the value nor its length.
@@ -126,7 +126,7 @@ pub struct ServerConfig {
     pub ping_interval: Duration,
     /// How long a WebSocket connection may go without the server hearing anything from
     /// it (a message, a pong) before it is closed (close code 1008) and its session
-    /// dropped, which expires its open live-value gestures (ADR-0032). So a connection
+    /// dropped, which expires its open live-value gestures. So a connection
     /// that died without a close frame doesn't hold its session for good. While the
     /// server itself has stopped reading the connection (its replies are backed up, or
     /// too many of its calls are in flight), the silence doesn't count. It must be longer
@@ -154,13 +154,13 @@ pub struct ServerConfig {
     /// that isn't a directory ([`ServerError::UiDir`]). [`ServerConfig::new`] leaves it
     /// unset: no UI, and those paths are 404.
     pub ui_dir: Option<PathBuf>,
-    /// The file that keeps the paired devices (ADR-0044): their IDs, names and token
+    /// The file that keeps the paired devices: their IDs, names and token
     /// digests, never their tokens. Read when the server binds (a missing file means no
     /// devices; one other users can access is refused on Unix, like the token file),
     /// and rewritten user-only on every change. [`ServerConfig::new`] leaves it unset:
     /// devices then live in memory and are gone when the server stops.
     pub device_file: Option<PathBuf>,
-    /// The file that keeps the UI settings `ui_settings.set` stores (ADR-0084), such as
+    /// The file that keeps the UI settings `ui_settings.set` stores, such as
     /// the web UI's dock, so every client of the engine shows the same workspace. Read
     /// when the server binds (a missing file means no settings; one that can't be read
     /// is logged and replaced on the next change), and rewritten user-only on every
@@ -168,7 +168,7 @@ pub struct ServerConfig {
     /// and are gone when the server stops. Unlike the devices, they are served with
     /// `pairing` off too.
     pub ui_settings_file: Option<PathBuf>,
-    /// Whether clients reach this listener over TLS (ADR-0047). Only then is the browser
+    /// Whether clients reach this listener over TLS. Only then is the browser
     /// pairing page served at [`PAIR_PAGE_PATH`](crate::PAIR_PAGE_PATH), may a browser
     /// pair into the `__Host-jstream_device` cookie and present it, is pairing offered
     /// beyond loopback, and is the server's own `Origin` `https://`. The server has no
@@ -176,14 +176,14 @@ pub struct ServerConfig {
     /// turn it on. Turning it on for a listener reached over plain HTTP would send
     /// device tokens in the clear.
     pub tls: bool,
-    /// The network listener (ADR-0104): a second listener, TLS only, that admits device
+    /// The network listener: a second listener, TLS only, that admits device
     /// tokens and never the control token, beside the loopback one. Off until the
     /// person turns network access on; [`ServerConfig::new`] leaves it off.
     #[cfg(feature = "tls")]
     pub network: Option<crate::NetworkConfig>,
-    /// Whether the server pairs devices while its network listener is closed (ADR-0044,
-    /// ADR-0047). While the network listener is open it pairs whatever this says
-    /// (ADR-0234). Off and closed, it answers no `pairing.start`, `pairing.answer`,
+    /// Whether the server pairs devices while its network listener is closed.
+    /// While the network listener is open it pairs whatever this says.
+    /// Off and closed, it answers no `pairing.start`, `pairing.answer`,
     /// `device.list` or `device.revoke` itself: they reach the session, which answers
     /// `unsupported`, so a host's UI hides its pairing panel. No code is then drawn, no
     /// device may ask to pair, and the gate accepts no device token or cookie, even one
@@ -191,22 +191,22 @@ pub struct ServerConfig {
     /// [`ServerConfig::new`] leaves it on; the desktop app turns it off, so it pairs
     /// exactly while its network listener is open.
     pub pairing: bool,
-    /// A second token, for the host's own UI (ADR-0131 §2): the desktop app makes one at
+    /// A second token, for the host's own UI: the desktop app makes one at
     /// launch, keeps it only in memory and gives it to its webview. It admits a client
     /// as the control token does, but its sessions are never held for approval.
     /// [`ServerConfig::new`] leaves it unset.
     pub ui_token: Option<Token>,
     /// Whether a session the control token admits is held until the person approves its
-    /// client (ADR-0131): the desktop app turns it on with MCP. The UI setting
+    /// client: the desktop app turns it on with MCP. The UI setting
     /// `agents.ask` set to `false` turns it off again. [`ServerConfig::new`] leaves it
     /// off.
     pub ask_agents: bool,
-    /// The file that keeps the approved agents (ADR-0131 §5), read when the server binds
+    /// The file that keeps the approved agents, read when the server binds
     /// and rewritten user-only on every change, like `device_file`.
     /// [`ServerConfig::new`] leaves it unset: the list then lives in memory.
     pub approvals_file: Option<PathBuf>,
     /// How long a held client waits for the person's answer before it is turned away
-    /// with `not_allowed` (ADR-0131 §4). [`ServerConfig::new`] sets 2 minutes.
+    /// with `not_allowed`. [`ServerConfig::new`] sets 2 minutes.
     pub approval_timeout: Duration,
 }
 

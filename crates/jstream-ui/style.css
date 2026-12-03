@@ -1,9 +1,8 @@
-/* The shell's layout, then each view's classes (panels, canvas). The palette and sizes
-   follow the UI prototype (design/ui-prototype/spec-workspace.md#theme-fonts-and-global-styling):
-   dark only. Menus, dialogs and the secondary panels follow the design language in
-   docs/UI-DESIGN.md: its colour roles, buttons, menu anatomy, type and controls. */
+/* The shell's layout, then each view's classes (panels, canvas). Dark only. Menus,
+   dialogs and the secondary panels follow the design language in docs/UI-DESIGN.md:
+   its colour roles, buttons, menu anatomy, type and controls. */
 
-/* IBM Plex, bundled under the SIL OFL 1.1 (fonts/OFL.txt, ADR-0077): IBM's own Latin-1
+/* IBM Plex, bundled under the SIL OFL 1.1 (fonts/OFL.txt): IBM's own Latin-1
    subsets, in the weights the UI uses. The page's policy loads fonts only from its own
    origin, so they're served beside it; until one loads, the system font stands in. */
 @font-face {
@@ -533,7 +532,7 @@ a.menuitem:focus-visible { outline: none; }
   color: var(--problem);
 }
 
-/* A confirmation (spec-workspace.md 6.7): bottom centre, over the panels, until it hides. */
+/* A confirmation: bottom centre, over the panels, until it hides. */
 /* The toast's live region stays in the page, out of the flow, over the panels' popovers
    and menus but under modal dialogs. */
 .toast-region {
@@ -612,7 +611,7 @@ textarea { width: 100%; min-height: 4rem; resize: vertical; }
 .row:hover .row-tools, .row.selected .row-tools, .row:focus-within .row-tools { visibility: visible; }
 .row .row-tools button, .row .eye, .row .lock { border-color: transparent; background: none; font-size: 0.75rem; }
 .row .row-tools button:hover:not(:disabled) { border-color: var(--line); }
-/* The Scenes and Sources panels (spec-panels.md 1 and 2): search, filter and
+/* The Scenes and Sources panels: search, filter and
    30 px rows with a caret slot, a type icon, the name and hover-revealed buttons. */
 .tree-panel { display: flex; flex-direction: column; gap: 6px; }
 .tree-bar { display: flex; gap: 6px; align-items: center; }
@@ -647,7 +646,7 @@ textarea { width: 100%; min-height: 4rem; resize: vertical; }
 .tree-box.on { border-color: #f2c14e; background: #f2c14e; }
 .tree-pop-foot { display: flex; justify-content: space-between; border-top: 1px solid var(--border); margin-top: 4px; padding-top: 4px; }
 .tree-pop-foot button { background: none; border: 0; color: var(--muted); padding: 6px 8px; }
-/* Their tool bar (SC-11, OB-10): OBS's add, remove, properties, filters, up and down,
+/* Their tool bar: OBS's add, remove, properties, filters, up and down,
    at the bottom of the panel and in view while the rows scroll (the group body pads 8 px). */
 .tool-bar {
   position: sticky; bottom: -8px; margin: auto -8px -8px; padding: 6px 8px; display: flex; gap: 4px;
@@ -685,7 +684,7 @@ textarea { width: 100%; min-height: 4rem; resize: vertical; }
 .row.tree-row.drop-before { box-shadow: inset 0 2px 0 var(--accent); }
 .row.tree-row.drop-after { box-shadow: inset 0 -2px 0 var(--accent); }
 .row.tree-row.drop-into { box-shadow: inset 0 0 0 2px var(--accent); }
-/* Scene-reference rows (O6): an 18px role badge, the role colour at 20 % behind its
+/* Scene-reference rows: an 18px role badge, the role colour at 20 % behind its
    12px icon: purple for a mask, amber for an effect source, grey for a filter that is
    off. */
 .tree-row .ref-badge { display: inline-flex; flex: 0 0 18px; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 4px; }
@@ -699,7 +698,7 @@ textarea { width: 100%; min-height: 4rem; resize: vertical; }
 .tree-row .auto-badge { flex: 0 0 auto; display: inline-flex; align-items: center; padding: 0 3px; border-radius: 4px; line-height: 16px; color: var(--muted); background: var(--raised); }
 .ref-badge.fx { color: #e8a33d; background: #e8a33d33; }
 .ref-badge.off { color: var(--faint); background: #5a606b33; }
-/* Folders (S13, S18): a caret that folds them, and a dim name. */
+/* Folders: a caret that folds them, and a dim name. */
 .tree-row button.tree-caret {
   height: 100%; padding: 0; border: 0; background: none;
   color: var(--dim); font-size: 10px;
@@ -776,7 +775,7 @@ button.sm, .panel button.sm { height: 24px; padding: 0 8px; border-radius: 5px; 
 .source-title + .muted { margin: 0 0 0.75rem; }
 .source-title.reference { font-style: italic; }
 
-/* The Inspector (spec-panels.md#inspector): a header row, then foldable sections of
+/* The Inspector: a header row, then foldable sections of
    labelled number fields with steppers. */
 .inspector { display: grid; gap: 14px; }
 .inspector-head {
@@ -1009,7 +1008,7 @@ h2 .h2-sub { margin-left: 14px; color: var(--muted); font-weight: 400; letter-sp
 
 /* The canvas view (canvas/mod.rs). Hosts' CSP refuses inline style attributes, so the
    views set every static style through a class here. The frame is the largest 16:9 box
-   inside the section's margins, as the prototype draws it (spec-workspace.md §3.1-3.2). */
+   inside the section's margins. */
 .canvas-view {
   position: relative;
   isolation: isolate;
@@ -1035,7 +1034,7 @@ h2 .h2-sub { margin-left: 14px; color: var(--muted); font-weight: 400; letter-sp
   /* A selection's handles and readout may reach past the frame. */
   overflow: visible;
 }
-/* The floating tools, top right (§4.17). */
+/* The floating tools, top right. */
 .canvas-tools {
   position: absolute;
   top: 8px;
@@ -1072,7 +1071,7 @@ h2 .h2-sub { margin-left: 14px; color: var(--muted); font-weight: 400; letter-sp
   stroke-linejoin: round;
 }
 .canvas-tool-gap { width: 1px; height: 22px; margin: 0 2px; background: var(--border); }
-/* The scene caption, bottom left (§3.19), and the note on items it can't edit. */
+/* The scene caption, bottom left, and the note on items it can't edit. */
 .canvas-caption {
   position: absolute;
   left: 12px;
@@ -1087,7 +1086,7 @@ h2 .h2-sub { margin-left: 14px; color: var(--muted); font-weight: 400; letter-sp
   font-size: 11px;
   color: var(--muted);
 }
-/* The keyframe banner, top centre, while a keyframe scene is edited (CV-16). */
+/* The keyframe banner, top centre, while a keyframe scene is edited. */
 .keyframe-banner {
   position: absolute;
   left: 50%;
@@ -1121,7 +1120,7 @@ h2 .h2-sub { margin-left: 14px; color: var(--muted); font-weight: 400; letter-sp
   white-space: nowrap;
 }
 .camera-unsaved-text { color: var(--muted); }
-/* Keyframe rows nest under their scene, with the purple diamond (SC-07). */
+/* Keyframe rows nest under their scene, with the purple diamond. */
 .row.tree-row.keyframe { padding-left: 22px; }
 .tree-icon { display: inline-flex; }
 .tree-row .row-main .tree-icon.keyframe-icon .icon { color: #b07cff; }
@@ -1134,7 +1133,7 @@ h2 .h2-sub { margin-left: 14px; color: var(--muted); font-weight: 400; letter-sp
 .tree-fold:hover:not(:disabled) { background: none; color: var(--text); }
 .keyframe-note { color: #c9b3ff; }
 .inspector-head .kind-tag.keyframe { color: #c9b3ff; }
-/* A scene's Hotkey row (IN-08): its chords, each unbindable, and Set key. */
+/* A scene's Hotkey row: its chords, each unbindable, and Set key. */
 .hotkeys { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px; }
 .hotkeys .none { color: var(--dim); }
 .hotkey-chip { display: inline-flex; align-items: center; gap: 2px; }
@@ -1172,9 +1171,9 @@ h2 .h2-sub { margin-left: 14px; color: var(--muted); font-weight: 400; letter-sp
 .outputs-head .health { margin-right: auto; font-size: 13px; }
 .all-outputs { flex: 0 0 auto; height: 28px; padding: 0 12px; font-size: 12px; }
 .all-outputs.stop { border-color: var(--danger); background: var(--danger); color: #fff; }
-/* The program's row and each output's (spec-panels.md U1, U2). */
+/* The program's row and each output's. */
 .output-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
-/* Flat rows (C20): a dot for the state, the name over "target · encoder · state",
+/* Flat rows: a dot for the state, the name over "target · encoder · state",
    then icon buttons. Only a live row is tinted. */
 .output-row {
   display: flex;
@@ -1242,7 +1241,7 @@ h2 .h2-sub { margin-left: 14px; color: var(--muted); font-weight: 400; letter-sp
 .output-field input[type="text"], .output-field input[type="password"] { min-width: 0; flex: 1; }
 .output-dialog .path-row, .output-dialog .key-row, .output-dialog .encoder-row { display: flex; align-items: center; gap: 8px; }
 .output-dialog .encoder-row select { flex: 1; min-width: 0; }
-/* C16: a saved stream key reads "Saved" with a green dot, in a field frame, never the
+/* A saved stream key reads "Saved" with a green dot, in a field frame, never the
    key; Remove marks it "Removed on Save". */
 .key-mask { display: inline-flex; align-items: center; gap: 8px; height: 28px; padding: 0 10px; border: 1px solid var(--border); border-radius: 5px; background: var(--app); color: var(--text-soft); }
 .key-mask::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
@@ -1278,7 +1277,7 @@ h2 .h2-sub { margin-left: 14px; color: var(--muted); font-weight: 400; letter-sp
 .libraries-body > .problem { margin: 0; }
 /* No fade here: the open form's own footer is the body's last, sticky box. */
 /* A list on the left and the editor of the one picked on the right (#1206). */
-/* Encoders & mixes (C17): a 240 px list, each group under an eyebrow with its + in the
+/* Encoders & mixes: a 240 px list, each group under an eyebrow with its + in the
    header row, and the picked one's form on a property grid, whose Delete, Cancel and
    Save are the dialog's footer. The divider runs the body's full height. */
 .library { --library-rail: 240px; display: grid; grid-template-columns: var(--library-rail) minmax(0, 1fr); gap: 0; flex: 1 0 auto; }
@@ -1309,10 +1308,10 @@ h2 .h2-sub { margin-left: 14px; color: var(--muted); font-weight: 400; letter-sp
 }
 .modal.confirm-dialog { width: var(--dialog-s); }
 .confirm-body { margin: 0; padding: 16px; color: var(--text-soft); }
-/* The offer to download a codec the engine can't ship (Cisco's OpenH264, ADR-0140). */
+/* The offer to download a codec the engine can't ship (Cisco's OpenH264). */
 .codec-downloads { display: grid; gap: 0.4rem; }
 .codec-downloads:empty { display: none; }
-/* A codec offer is a callout (C17): no accent border, so it doesn't read as a focused
+/* A codec offer is a callout: no accent border, so it doesn't read as a focused
    field. The notice and the licence terms stay with it. */
 .codec-offer {
   display: grid;
@@ -1365,7 +1364,7 @@ h2 .h2-sub { margin-left: 14px; color: var(--muted); font-weight: 400; letter-sp
 .badge.busy { background: var(--warn); color: var(--panel); }
 .badge.failed { background: none; border: 1px solid var(--problem); color: var(--problem); }
 
-/* The mixer (panels/mixer.rs), after the prototype's (spec-panels.md 8): the master card,
+/* The mixer (panels/mixer.rs): the master card,
    its channels folded under it, then the buses. */
 .mixer-panel { display: flex; flex-direction: column; gap: 8px; }
 .mixer-panel .problem { margin: 0; }
@@ -1398,7 +1397,7 @@ h2 .h2-sub { margin-left: 14px; color: var(--muted); font-weight: 400; letter-sp
 .master-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; }
 .master-count { color: var(--dim); font-size: 12px; }
 .master-sub .master-count { color: inherit; }
-/* The master card's icon buttons (C20): headphones, the funnel and ⋯, borderless. */
+/* The master card's icon buttons: headphones, the funnel and ⋯, borderless. */
 .mixer-panel .card-icon {
   display: inline-flex; align-items: center; justify-content: center; gap: 3px;
   min-width: 28px; height: 28px; padding: 0 6px; border: 0; border-radius: 5px;
@@ -1437,7 +1436,7 @@ h2 .h2-sub { margin-left: 14px; color: var(--muted); font-weight: 400; letter-sp
 .master-row.over .master-value { color: var(--problem); }
 .level-bar { position: relative; flex: 1 1 120px; height: 6px; border-radius: 3px; background: var(--meter-track); overflow: hidden; }
 .level-fill { height: 100%; background: var(--ok); }
-/* The master card's bars (C20): green to amber to red along the whole track, so the
+/* The master card's bars: green to amber to red along the whole track, so the
    fill's end colour says how loud; the fill sets its own background-size. */
 .master-card .level-fill {
   border-radius: 3px;
@@ -1460,7 +1459,7 @@ h2 .h2-sub { margin-left: 14px; color: var(--muted); font-weight: 400; letter-sp
 .mix-row button.mute { padding: 0.2rem 0.6rem; }
 .mix-row button.mute.on { background: var(--problem); border-color: var(--problem); color: var(--panel); }
 .mix-row .routing[open] { flex: 1 0 100%; }
-/* Vertical meters (M2, M5): strips side by side, scrolling sideways. */
+/* Vertical meters: strips side by side, scrolling sideways. */
 .mix-strips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
 .mix-columns { display: flex; gap: 6px; }
 .mix-columns[hidden] { display: none; }
@@ -1656,7 +1655,7 @@ h2 .h2-sub { margin-left: 14px; color: var(--muted); font-weight: 400; letter-sp
 .plugin-meta { color: var(--muted); font-size: 0.8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .plugin-actions { display: flex; gap: 0.4rem; }
 .modal.plugin-dialog { width: var(--dialog-s); }
-/* Install plugin (C18): Folder and ID on the property grid, so it is a medium dialog. */
+/* Install plugin: Folder and ID on the property grid, so it is a medium dialog. */
 .modal.plugin-dialog.install-dialog { width: var(--dialog-m); }
 .plugin-dialog-body > .callout { margin: 0; }
 
@@ -1693,7 +1692,7 @@ h2 .h2-sub { margin-left: 14px; color: var(--muted); font-weight: 400; letter-sp
 .update-body, .settings-body { padding: 16px 18px; font-size: 13px; }
 .update-body p, .settings-check-note { margin: 0; }
 .update-detail, .settings-check-note { margin-top: 8px; color: var(--muted); font-size: 12px; }
-/* New, Open and Save as (C18): Open's recent files, then Location on the property grid,
+/* New, Open and Save as: Open's recent files, then Location on the property grid,
    then a one-line callout. */
 .modal.project-dialog { width: var(--dialog-m); }
 .project-body { display: flex; flex-direction: column; gap: 16px; padding: 16px; font-size: 13px; }
@@ -1733,7 +1732,7 @@ h2 .h2-sub { margin-left: 14px; color: var(--muted); font-weight: 400; letter-sp
 .about-icon { width: 80px; height: 80px; border-radius: 18px; }
 .about-name { margin: 10px 0 2px; font-size: 16px; font-weight: 600; }
 .about-tagline { margin: 0 0 16px; color: var(--muted); font-size: 12px; }
-/* The facts on the property grid's columns (C22). */
+/* The facts on the property grid's columns. */
 .about-facts { display: grid; grid-template-columns: 100px 1fr; gap: 8px 12px; width: 100%; margin: 0 0 16px; font-size: 12px; text-align: left; }
 .about-facts dt { color: var(--muted); }
 .about-facts dd { margin: 0; overflow-wrap: anywhere; }
@@ -1775,7 +1774,7 @@ h2 .h2-sub { margin-left: 14px; color: var(--muted); font-weight: 400; letter-sp
 .studio summary { cursor: pointer; color: var(--muted); }
 .studio .buttons { display: flex; flex-wrap: wrap; gap: 0.4rem; }
 .presets { display: grid; gap: 12px; }
-/* The preset toolbar (C21): the picker, or the name field while renaming, then + and ⋯. */
+/* The preset toolbar: the picker, or the name field while renaming, then + and ⋯. */
 .preset-bar { display: flex; align-items: center; gap: 4px; }
 .studio .preset-picker { flex: 0 1 260px; min-width: 0; height: 28px; }
 .preset-bar .bar-icon {
@@ -1798,20 +1797,20 @@ h2 .h2-sub { margin-left: 14px; color: var(--muted); font-weight: 400; letter-sp
 .segment input { position: absolute; opacity: 0; pointer-events: none; }
 .segment:focus-within { outline: 2px solid var(--accent); outline-offset: -2px; }
 .preset-editor .note { margin: 0; color: var(--dim); font-size: 12px; }
-/* A custom curve's points (ADR-0129): the drawing, then x1, y1, x2 and y2. */
+/* A custom curve's points: the drawing, then x1, y1, x2 and y2. */
 .curve-editor { display: grid; grid-template-columns: 96px 1fr; gap: 8px; align-items: start; }
 .curve-drawing { width: 96px; height: 96px; background: var(--line); border: 1px solid var(--border); border-radius: 4px; overflow: hidden; }
 .curve-guide { stroke: var(--border-strong); stroke-width: 0.5; stroke-dasharray: 2 2; }
 .curve-handle { stroke: var(--muted); stroke-width: 1; fill: none; }
 .curve-line { stroke: var(--accent); stroke-width: 2; fill: none; }
-/* A keyframe's timing of an item (ADR-0129): a field not set reads dim, beside its reset. */
+/* A keyframe's timing of an item: a field not set reads dim, beside its reset. */
 .timing-field { display: grid; gap: 2px; }
 .timing-field.unset input { color: var(--dim); }
 .overrides { border-collapse: collapse; width: 100%; font-size: 0.85rem; }
 .overrides th { text-align: left; color: var(--muted); font-weight: 600; }
 .overrides td, .overrides th { padding: 0.25rem 0.4rem 0.25rem 0; }
 
-/* The right-click menu (spec-workspace.md 5.1). */
+/* The right-click menu. */
 .ctx-catcher { position: fixed; inset: 0; z-index: 99; }
 .context-menu {
   position: fixed;
@@ -1849,7 +1848,7 @@ h2 .h2-sub { margin-left: 14px; color: var(--muted); font-weight: 400; letter-sp
   text-transform: uppercase;
 }
 
-/* Modal dialogs (spec-workspace.md 0.15, 0.16). */
+/* Modal dialogs. */
 .icon { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto; }
 .modal-backdrop {
   position: fixed;
@@ -1887,10 +1886,10 @@ h2 .h2-sub { margin-left: 14px; color: var(--muted); font-weight: 400; letter-sp
 .modal-footer .footer-left { margin-right: auto; }
 .modal input[type="radio"] { width: auto; margin: 0; accent-color: var(--accent); }
 
-/* The Add source dialog (spec-workspace.md 6.5). A fixed height, as Add filter's, so a
+/* The Add source dialog. A fixed height, as Add filter's, so a
    search that narrows the types leaves the dialog where it was; the list scrolls. */
 .modal.add-source { width: var(--dialog-l); height: min(620px, 100%); }
-/* The picker (C15): Add source and Add filter share it. A 320 px list on the left, its
+/* The picker: Add source and Add filter share it. A 320 px list on the left, its
    search on top and its groups under eyebrows, an icon on each row; on the right the
    pick's 40 px icon tile, name and one line, then what it needs. */
 .add-body { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: 320px minmax(0, 1fr); }
@@ -1921,13 +1920,13 @@ h2 .h2-sub { margin-left: 14px; color: var(--muted); font-weight: 400; letter-sp
 .add-existing-list { display: flex; flex-direction: column; gap: 4px; }
 .add-note { font-size: 11px; color: var(--dim); }
 
-/* The Properties dialog (spec-workspace.md 6.2): name and settings on the left, filters
+/* The Properties dialog: name and settings on the left, filters
    on the right; Defaults sits apart from Cancel and OK. */
 .modal.props-dialog { width: var(--dialog-l); height: min(640px, 100%); }
 /* With a picture on top, the settings keep the room they had. */
 .modal.props-dialog:has(.props-top) { height: min(660px, 100%); }
 .scene-props-dialog .props-settings { display: grid; align-content: start; gap: 12px; }
-/* Scene properties (C13): the property grid in General, Transitions, Output and Camera
+/* Scene properties: the property grid in General, Transitions, Output and Camera
    sections. */
 .scene-props-dialog .prop-section { margin: 0; }
 .scene-props-dialog .prop-section + .prop-section { margin-top: 8px; }
@@ -2065,7 +2064,7 @@ h2 .h2-sub { margin-left: 14px; color: var(--muted); font-weight: 400; letter-sp
 .props-preview-note { position: absolute; margin: 0; padding: 0 12px; text-align: center; font-size: 12px; color: var(--muted); }
 .modal-footer .props-defaults { margin-right: auto; }
 
-/* Filters (spec-panels.md 5, spec-workspace.md 6.2.6 to 6.4): the panel's header, the
+/* Filters: the panel's header, the
    chains and their 30 px rows, a filter open in place, and the Filter settings and Add
    filter dialogs. The Properties dialog shows the same rows. */
 .filters-panel { display: flex; flex-direction: column; gap: 10px; }
@@ -2075,7 +2074,7 @@ h2 .h2-sub { margin-left: 14px; color: var(--muted); font-weight: 400; letter-sp
 .filters-title { font-size: 14px; font-weight: 600; color: var(--text); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .filters-note { font-size: 11px; color: var(--muted); }
 .filters-later { margin: 0; font-size: 11px; color: var(--dim); }
-/* "Source | This item" (C14): which of the two lists shows; the item's own is one list
+/* "Source | This item": which of the two lists shows; the item's own is one list
    like its source's, with the Over the canvas toggle row under it. */
 .filters-panel-scopes { flex: 0 0 auto; }
 .filters-effects { display: flex; flex-direction: column; gap: 10px; }
@@ -2108,7 +2107,7 @@ h2 .h2-sub { margin-left: 14px; color: var(--muted); font-weight: 400; letter-sp
 .filter-summary { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: right; font-size: 12px; color: var(--dim); }
 .filter-summary.scene { font-family: inherit; font-style: italic; color: #b5ceff; }
 .filter-summary.no-scene { font-family: inherit; color: #e8a33d; }
-/* A quarantined effect-pack kind (ADR-0087): bypassed until a person re-enables it. */
+/* A quarantined effect-pack kind: bypassed until a person re-enables it. */
 .filter .badge.quarantined { flex: 0 0 auto; background: color-mix(in srgb, var(--problem) 22%, transparent); color: var(--problem); }
 .filter .badge.filter-file-failed { flex: 0 0 auto; background: color-mix(in srgb, var(--problem) 22%, transparent); color: var(--problem); cursor: help; }
 .filter.quarantined .filter-name { color: var(--dim); }
@@ -2191,7 +2190,7 @@ h2 .h2-sub { margin-left: 14px; color: var(--muted); font-weight: 400; letter-sp
 .add-filter-settings { display: flex; flex-direction: column; gap: 8px; }
 .add-filter-foot { margin: auto 0 0; }
 
-/* The Arrange panel (`.panel-transform`, spec-panels.md#transform-arrange-panel): the
+/* The Arrange panel (`.panel-transform`): the
    summary with the Align to switch, then headed rows: icon buttons for Align and
    Distribute, small buttons for Fit, Match, Rotate and Crop. */
 .transform { display: grid; gap: 8px; }
@@ -2223,7 +2222,7 @@ h2 .h2-sub { margin-left: 14px; color: var(--muted); font-weight: 400; letter-sp
 .panel-transform .tool-button:hover:not(:disabled) { background: var(--button-hover); color: var(--text); }
 .arrange-row { display: flex; flex-wrap: wrap; gap: 4px; }
 
-/* Labels (spec-panels.md S4, S7, S20, I1): chips, the tag popover under its row or the
+/* Labels: chips, the tag popover under its row or the
    Inspector's header, and the label manager. */
 .label-icon { display: inline-flex; align-items: center; }
 .label-chip {
@@ -2278,7 +2277,7 @@ h2 .h2-sub { margin-left: 14px; color: var(--muted); font-weight: 400; letter-sp
 }
 .new-label { padding-left: 0; }
 .inspector-head .head-icon { display: flex; color: var(--muted); }
-/* A menu line's colour swatch column (spec-workspace.md 5.1.2): transparent unless set. */
+/* A menu line's colour swatch column: transparent unless set. */
 .ctx-swatch { display: none; flex: 0 0 8px; width: 8px; height: 8px; margin-left: 6px; border-radius: 50%; }
 .ctx-swatch.set { display: block; }
 .output-head .output-icon { display: inline-flex; margin-right: 6px; color: var(--muted); vertical-align: middle; }
@@ -2373,12 +2372,12 @@ h2 .h2-sub { margin-left: 14px; color: var(--muted); font-weight: 400; letter-sp
   white-space: nowrap;
 }
 
-/* Stream stats (ST-01): the pill and uptime, two tiles, the health card, the bitrate
-   chart and the details, as spec-panels.md 6 draws them. */
+/* Stream stats: the pill and uptime, two tiles, the health card, the bitrate
+   chart and the details. */
 .stream-stats { display: flex; flex-direction: column; gap: 10px; }
 .stream-stats .problem { margin: 0; }
 .stats-status { display: flex; align-items: center; gap: 8px; min-width: 0; }
-/* The status line (C22): a dot and "Ready" or "Live" in words, no pill. */
+/* The status line: a dot and "Ready" or "Live" in words, no pill. */
 .stats-pill { display: inline-flex; align-items: center; gap: 8px; flex: none; font-weight: 600; color: var(--text); }
 .stats-pill .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); }
 .stats-pill.live { color: var(--danger-text); }
@@ -2392,7 +2391,7 @@ h2 .h2-sub { margin-left: 14px; color: var(--muted); font-weight: 400; letter-sp
 .stats-tile .label { font-size: 12px; color: var(--text-soft); }
 .stats-tile .value { font-size: 20px; line-height: 24px; }
 .stats-tile .sub { font-size: 11px; color: var(--dim); }
-/* The health in one line (C22): a dot, "Health: Excellent", the note after it. */
+/* The health in one line: a dot, "Health: Excellent", the note after it. */
 .stats-health { display: flex; gap: 8px; align-items: center; min-width: 0; margin: 0; font-size: 12px; color: var(--muted); }
 .stats-health .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--faint); }
 .stats-health.good .dot { background: var(--ok); }
@@ -2418,7 +2417,7 @@ h2 .h2-sub { margin-left: 14px; color: var(--muted); font-weight: 400; letter-sp
   font-size: 11px; color: var(--text); pointer-events: none;
 }
 .stats-axis { display: flex; justify-content: space-between; font-size: 11px; color: var(--dim); }
-/* No chart yet (C22): the empty state's icon over one line, no frame. */
+/* No chart yet: the empty state's icon over one line, no frame. */
 .stats-nodata {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; height: 72px;
   color: var(--dim); font-size: 12px;
@@ -2427,12 +2426,12 @@ h2 .h2-sub { margin-left: 14px; color: var(--muted); font-weight: 400; letter-sp
 .stats-details dt { color: var(--muted); }
 .stats-details dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
 
-/* Agent activity (AG-01): newest first, a mono meta line over the engine's sentence. */
+/* Agent activity: newest first, a mono meta line over the engine's sentence. */
 .agent-activity .problem { margin: 0; }
 /* A client names itself, so a long name wraps instead of widening the dialog. */
 .agent-prompt { max-width: min(480px, 100vw / var(--ui-scale, 1) - 32px); }
 .agent-name { overflow-wrap: anywhere; }
-/* Runs under an eyebrow of when (C22); the first run's head holds Clear. */
+/* Runs under an eyebrow of when; the first run's head holds Clear. */
 .activity-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 4px 0 2px; }
 .activity-head .eyebrow { margin: 0; }
 .activity-head button.link { border: none; background: none; padding: 2px 4px; color: var(--muted); font-size: 12px; cursor: pointer; }
@@ -2445,7 +2444,7 @@ h2 .h2-sub { margin-left: 14px; color: var(--muted); font-weight: 400; letter-sp
 .activity-who { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); font-size: 12px; }
 .activity-error { color: var(--problem); font-size: 12px; }
 .activity-log li.failed > .icon { color: var(--problem); }
-/* A panel with nothing to show (C22): an icon, a title and one line, centred. */
+/* A panel with nothing to show: an icon, a title and one line, centred. */
 .empty-state { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 32px 16px; text-align: center; color: var(--dim); }
 .empty-state > .icon { color: var(--muted); }
 .empty-state .empty-title { margin: 4px 0 0; color: var(--text-soft); font-size: 13px; }
@@ -2486,7 +2485,7 @@ h2 .h2-sub { margin-left: 14px; color: var(--muted); font-weight: 400; letter-sp
 .shader-save-as-row input { flex: 1 1 auto; min-width: 0; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .shader-save-as-open { margin-right: auto; }
 .shader-unsaved { margin-right: auto; align-self: center; font-size: 12px; color: var(--problem); }
-/* The shader library (ADR-0302): categories down the side, cards with previews. */
+/* The shader library: categories down the side, cards with previews. */
 .shader-editor .modal-header .shader-lib-open { margin-left: auto; margin-right: 8px; }
 .shader-code.hidden, .shader-body .add-note.hidden { display: none; }
 .shader-lib { display: flex; flex: 1 1 auto; min-height: 0; gap: 12px; }
@@ -2620,7 +2619,7 @@ input[type="checkbox"]:focus-visible, input[type="radio"]:focus-visible { outlin
 .modal .field.prop .field-warning,
 .modal .field.prop .problem { margin-left: 132px; }
 .field.prop .reset:disabled { visibility: hidden; }
-/* Controller learn (ADR-0178): a third column after the reset, on a live number or
+/* Controller learn: a third column after the reset, on a live number or
    switch. Quiet until it learns or holds a binding, which shows the control's name. */
 .field.prop:has(> .learn) { grid-template-columns: minmax(0, 1fr) auto auto; }
 .modal .field.prop:has(> .learn) { grid-template-columns: minmax(0, 1fr) 20px auto; }
@@ -2701,7 +2700,7 @@ input[type="checkbox"].toggle:checked::after { left: 14px; background: #fff; }
 /* Camera mode's text buttons in a 3D scene's tool bar. */
 .canvas-tool.canvas-tool-text { width: auto; padding: 0 8px; font-size: 12px; white-space: nowrap; }
 
-/* Channels (ADR-0183, UI-FEATURES VC-01, VC-02): the control button's chip, the channel search
+/* Channels: the control button's chip, the channel search
    and the Channels panel's card, with the 88 px label column of the Inspector. */
 button.learn.chip { padding: 0 8px; border-radius: 12px; background: var(--selected); border-color: transparent; color: var(--link); font-size: 12px; }
 .control-menu { width: 280px; }
@@ -2749,7 +2748,7 @@ button.learn.chip { padding: 0 8px; border-radius: 12px; background: var(--selec
 .chan-select { height: 28px; }
 .chan-delete { margin-top: 10px; justify-content: flex-start; color: var(--danger-text); }
 
-/* The Sequence panel (ADR-0184, UI-FEATURES SQ-01): a top bar, the trigger bar, then a
+/* The Sequence panel: a top bar, the trigger bar, then a
    ruler and one row per lane, a header column beside the lane's area. Points and the play
    head are placed in percent of the area, so the lanes stretch with the panel. */
 .seq-panel { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
@@ -2873,7 +2872,7 @@ button.seq-lane-name:hover:not(:disabled) { background: none; color: var(--link)
 .control-menu .menuitem.danger, .seq-panel .menuitem.danger, .chan-delete.menuitem.danger { background: transparent; border-color: transparent; color: var(--danger-text); font-weight: 400; }
 .control-menu .menuitem.danger:hover:not(:disabled), .seq-panel .menuitem.danger:hover:not(:disabled), .chan-delete.menuitem.danger:hover:not(:disabled) { background: var(--menu-hover); border-color: transparent; }
 
-/* The Mappings panel (UI-FEATURES MP-01, MP-02). `mp-`, apart from the Map control dialog's `map-`. */
+/* The Mappings panel: `mp-`, apart from the Map control dialog's `map-`. */
 .mp-panel { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .mp-tabs { align-self: flex-start; }
 .mp-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
@@ -2939,7 +2938,7 @@ button.seq-lane-name:hover:not(:disabled) { background: none; color: var(--link)
 .mp-triggers { display: flex; flex-direction: column; gap: 16px; max-width: 900px; }
 .chan-row.armed { background: var(--selected); }
 
-/* The Map control dialog (UI-FEATURES VC-03): a source picker over a mapping's range,
+/* The Map control dialog: a source picker over a mapping's range,
    smoothing and curve. */
 .modal.map-dialog { width: min(640px, calc(100vw - 32px)); }
 .map-body { display: flex; flex-direction: column; gap: 10px; min-height: 0; padding: 12px 16px; overflow: hidden; }
@@ -2989,7 +2988,7 @@ button.map-bypass.on { border-color: var(--warn, var(--accent)); color: var(--te
 .map-row.bypassed .map-row-name, .map-row.bypassed .hint { opacity: 0.5; text-decoration: line-through; }
 button.learn.bound.bypassed { color: var(--dim); text-decoration: line-through; }
 
-/* Mapping mode (UI-FEATURES VC-04): a bar naming the armed source, every mappable
+/* Mapping mode: a bar naming the armed source, every mappable
    setting marked as a drag target, and a mapping's amount in the accent colour. */
 .mapping-bar {
   display: flex; align-items: center; gap: 10px; padding: 6px 12px;
@@ -3003,7 +3002,7 @@ body.mapping-mode :has(> button.learn):hover { outline: 1px solid var(--accent);
 body.mapping-mode :has(> button.learn) * { cursor: ns-resize; }
 body.mapping-mode button.learn { border-color: var(--accent); }
 button.learn.amount { color: var(--accent); border-color: var(--accent); padding: 0 6px; font-variant-numeric: tabular-nums; font-size: 12px; width: auto; }
-/* A field a control can be mapped onto (VC-05): its mappings' offset as a tag on its top
+/* A field a control can be mapped onto: its mappings' offset as a tag on its top
    edge, and a drag target in mapping mode. */
 .number-field[data-map] .stepper { position: relative; }
 .stepper[data-map-amount]::after {
@@ -3381,9 +3380,9 @@ body.mapping-mode .number-field[data-map]:hover .stepper { outline: 1px solid va
 .show-row.current .show-row-flag, .show-row.here .show-row-flag { color: var(--show-bookmark); }
 .show-row.next { border-left-color: var(--accent); }
 .show-row.next .show-row-flag { color: var(--accent); }
-/* A mixer strip's name drags its audio onto the Show panel's tracks (ADR-0216). */
+/* A mixer strip's name drags its audio onto the Show panel's tracks. */
 .strip-name.carries { cursor: grab; touch-action: none; }
-/* Scene audio rows: read-only, each clip linked to its scene clip (ADR-0216). */
+/* Scene audio rows: read-only, each clip linked to its scene clip. */
 .show-track-linked .show-track-head { cursor: default; }
 .show-au.show-linked { opacity: 0.8; border-style: dashed; }
 .show-au.show-linked .show-link { font-style: normal; margin-right: 4px; font-size: 10px; }

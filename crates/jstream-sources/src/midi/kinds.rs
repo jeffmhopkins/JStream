@@ -1,6 +1,23 @@
-//! The MIDI visualization kinds (ADR-0137): `midi_keyboard`, `midi_piano_roll`,
-//! `midi_pads`, `midi_particles`, `midi_cc` and `midi_beat`. Each draws one input's state ([`MidiState`]) on the CPU at
-//! 30 fps, and only while something changes.
+//! The MIDI visualization kinds: `midi_keyboard`, `midi_piano_roll`, `midi_pads`,
+//! `midi_particles`, `midi_cc` and `midi_beat`. Each draws one input's state
+//! ([`MidiState`]) on the CPU at 30 fps, and only while something changes.
+//!
+//! `input` names the input (empty: every input) and `channel` the channel (1 to 16, 0
+//! for every one; `midi_beat` has none, since clock is the whole input's). A change of
+//! size or `input` restarts a source; everything else is live. A colour scales with
+//! velocity from 35% to full. The piano roll and the particles are rebuilt each frame
+//! from the state's note log, and a particle's direction and reach come from its note's
+//! time and key alone, so a burst is the same every frame and the kind keeps nothing
+//! between frames. The pads start at `first_key` (36, on channel 10, by default) and
+//! fade over `decay_ms` after a note-on, so a short drum hit shows.
+//!
+//! Each paints at 30 fps through a [`Painter`](crate::Painter) from a pool of four
+//! frames, and settles on one frame, polled every 250 ms, while its input has no new
+//! message and nothing it draws is moving. While a MIDI clock runs, each of its 24
+//! messages a beat is a change, so every source of that input redraws at 30 fps.
+//! `midi_beat` lights its bar's beat in `color`, the first in `downbeat`, flashing at
+//! full as the beat starts and dimming to 35%; stopped, the song's beat shows at 35%,
+//! and playing with no timing clock for half a second, nothing is lit.
 
 use super::{
     CHANNELS, Canvas, Draw, KEYS, MidiState, NoteEvent, bad, by_velocity, channel, channels, color,
@@ -393,7 +410,7 @@ impl Draw for Pads {
 const MAX_BEATS_PER_BAR: u64 = 16;
 
 /// The `midi_beat` kind: a row of a bar's beats, the one playing lit, from an input's
-/// MIDI clock (ADR-0142 §4).
+/// MIDI clock.
 pub(crate) struct BeatKind(KindDescriptor);
 
 impl BeatKind {

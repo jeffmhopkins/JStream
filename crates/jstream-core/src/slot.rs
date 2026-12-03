@@ -1,10 +1,129 @@
-//! Frame slots (ADR-0117 §2 and §3): a single-frame "latest frame" mailbox a live
+//! Frame slots: a single-frame "latest frame" mailbox a live
 //! source's producer writes into and every compositor reads at its tick, so a new
 //! frame of the same size reaches the picture without a re-plan.
 //!
 //! A shot names a slot in place of a frame ([`Frame::from_slot`](crate::snapshot::Frame::from_slot)),
 //! and each draw uploads whatever the slot holds then, by the slot frame's own version.
 //! Only a new size needs a plan, since where the frame is placed depends on it.
+//!
+//! # The frame slot
+//!
+//! **frame slot** (`slot.rs`): a one-frame mailbox made when the source is installed, which
+//! the plan shows as the source's frame (`Frame::from_slot`). The thread paints on its own
+//! wake, the earliest `Painter::next_change` rounded to the frame grid like a plan's, and
+//! stores each new frame in the slot (`FrameSlot::store_latest`) with no re-plan; every
+//! draw uploads what the slot holds then, by the slot frame's own version, reading it
+//! without a lock (an `ArcSwap`). The slot's writers, the plan and this thread, keep each
+//! frame they replace until no draw holds it and free it themselves, so the render thread
+//! never frees one (R-RT-003), and each stores the painter's frame as it is when it writes,
+//! so the slot never goes back to an older one; and a preview stream that skips an
+//! unchanged picture draws one whose slots changed (`Shot::slot_stamp`). Only a frame of
+//! another size waits for a plan, which the thread asks for, since where it is placed
+//! depends on its size. A painter whose frames aren't packed RGBA8 has no slot and re-plans
+//! as other animations do. The thread paints only the painters the latest round of plans
+//! looked at, the program's or a preview's (the same end-of-round
+//! `LiveSources::rest_undrawn` that rests a browser page), so one no mix draws costs
+//! nothing while something else re-plans every frame, and of those it paints one with a
+//! slot only once the time its last paint's `next_change` gave has come (rounded as its
+//! wake is), so a tick another source asked for (a page re-plans every program frame)
+//! leaves a timer whose text changes once a second alone, and `profile.get`'s `paints`
+//! counts its redraws, not the program's frames. A painter that polls (a settled scope or
+//! MIDI source every 250 ms, `chat_message` every 100 ms) so notices new sound, notes or a
+//! featured message within its own interval, as it does when it is alone; a plan that
+//! reaches one again paints it for the current time first, under the lock, so it never
+//! shows the frame it had when it was last drawn. Every other built kind makes its frames
+//! when built, or (a `media` file) decodes them ahead on a thread of its own, so apart from
+//! that catch-up the plan's `frame` calls under the lock never draw or decode. A still
+//! `image` is planned by its `jstream_sources::Still` (`Source::still`), whose pixels the
+//! plan never asks for: it shows a `still::ShownStill` (`Frame::from_still`), whose pixels
+//! the `jstream-stills` thread holds and lets go of (see *Snapshots*), and `source.sizes`
+//! takes its size from the still. Each plan is numbered (`begin_plan`), and each source
+//! remembers the last plan that reached it, starting from the plan current when it was
+//! built: one that a plan reaches after plans that didn't (its item was hidden, or its
+//! scene wasn't the program) is told so first (`Source::show`), so a media file can
+//! restart, including the first time it is shown, and a `timer` countdown or stopwatch
+//! (`Source::counts_from_zero`) starts its count again: its time zero moves to the plan's
+//! time, shared with the thread's paint under one lock (`Running::zero`) so a paint for the
+//! old zero can't land after the new one, and it is painted there before the plan shows it.
+//! Neither happens when `source.seek` sought it since the program last reached it
+//! (`LiveSources::seek`'s `sought`): then it plays on from the seek, and the plan clears
+//! the mark. Each source also remembers the last plan any mix looked at it in (the
+//! program's, a video mix's, or a scene or source preview's, all drawn in the same
+//! re-plan): after that re-plan, one none of them looked at is told nothing draws it
+//! (`Source::set_drawn(false)`), and the next look at it tells it it is drawn again, before
+//! its frame is taken. A `browser` page rests while nothing draws it. A source a warm scene
+//! draws never rests, and is cued when nothing draws it and it wasn't sought
+//! (`LiveSources::set_warm`; see *Preview streams*). Sources run on the media clock of the
+//! backends the host injects (`with_backends`), else on a monotonic clock of the engine's
+//! own. A clock swap restarts every running source's timing and drops the re-plan timed on
+//! the old clock: the thread re-plans at once on the new one. That clock is the engine's
+//! own holdable one (`clock.rs`, `HeldClock`), wrapping the injected clock, and the
+//! engine's state and MIDI read it too: `clock.hold` stops it, `clock.step` moves the held
+//! time on and wakes the sources thread (`LiveSources::clock_moved`), and `clock.release`
+//! lets it run again, never below the time it was held at. A clock swap releases it. The
+//! output pipeline keeps the injected clock, so `clock.hold` fails while an output runs and
+//! `output.start` while it is held. `media` sources play through the injected backends'
+//! media files (`Backends::media`); before any are injected a `media` source fails to build
+//! (`NoBackend`), and injecting them rebuilds every source. `collection` asset references
+//! resolve in the collection file's folder; without a collection file, and for every `app`
+//! reference, the asset is unreadable and the source draws nothing.
+//!
+//! `Engine::set_source_frame` stores the latest straight sRGB RGBA8 frame for a source id.
+//! It changes no `rev`, emits no event but a `source.size_changed` when the frame changes
+//! the source's size (*Source sizes* below), and a frame may arrive before the source
+//! exists. An applied `source.delete` drops the deleted source's frame, unless the same
+//! batch created a source under that id again, and then has the capture backend forget what
+//! it keeps for that source (`Capture::forget_source`, such as the portal's restore token),
+//! so a new source given the id asks again. So does a source an undo brings back: the grant
+//! isn't held for undo history, so it never outlives the source it was given to. That runs
+//! on `jstream-forget`, a thread the engine starts when backends are injected
+//! (`forget.rs`), since it can remove a file, never under the engine's lock; the deleted
+//! source's capture, if one runs, stops when the render thread takes the next snapshot.
+//! Without that thread (it failed to start, which is logged) deleted sources keep their
+//! grants. Width or height of zero, a buffer whose length is not `width * height * 4`, or a
+//! size that does not fit in memory is `SourceFrameError`.
+//!
+//! The work runs on `jstream-snapshot`, a thread the engine starts on the first snapshot,
+//! or before it to prime a collection's scenes (*Priming* above). It owns the compositor,
+//! serves requests in order (a scene to prime after any request waiting), and stops when
+//! the engine goes away. The compositor opens on its first job, on the engine's GPU context
+//! when it has one, so it draws the browser pages painted there, and otherwise on a device
+//! of its own, hardware adapter first, with lavapipe or WARP as the fallback
+//! (`OpenOptions::hardware`). A compositor whose device was lost opens again before the
+//! next job, on the context as it is then.
+//!
+//! The displays, windows and video devices a snapshot shows are captured by the snapshot
+//! thread itself, as the preview hub does: on a `jstream-capture` thread of its own, on the
+//! CPU path, with the engine's capture backends (`SnapshotWorker::set_capture`) and the
+//! shared video devices, so a webcam the program or the preview has open is read, not
+//! opened again. It can't read the program stage's captures, and a snapshot is taken with
+//! no stage running too. The first job that shows one starts them; a job waits until each
+//! it shows has a frame or has failed to start (`RenderCaptures::settled`), for at most 1.5
+//! s, and one still starting after that draws as nothing (logged at `info`). The captures
+//! keep running between jobs and stop after 10 s without one. Then too the snapshot thread
+//! lets go of what its last job drew with: its cache's layers (probe captures among them),
+//! its chains and the compositor's own model targets (`ResourceCache::drain`,
+//! `Compositor::let_go_of_kept`), so a snapshot of a costly 3D scene, at 8x anti-aliasing
+//! with reflections, holds no GPU memory once it is answered; the next job makes them
+//! again. A frame sheet's pictures all draw each capture's frame at the time the sheet is
+//! drawn, not at each sample's time. No adapter is `action_failed`, as for `output.start`,
+//! and the reason starts with `no wgpu adapter` and, on Linux, ends naming the software
+//! Vulkan driver to install (`mesa-vulkan-drivers`). On Linux the daemon asks the same
+//! thing at startup through `no_adapter_warning` (`lib.rs`): it lists the adapters wgpu can
+//! see, on every backend, without opening a device, and when there are none it returns "no
+//! graphics adapter, so scenes can't be drawn" for the daemon to log as a warning, with the
+//! same driver hint on Linux; it is `None` when an adapter is there. A failed open is
+//! cached: until its retry time, snapshots answer that error at once instead of probing
+//! adapters again. The first retry is 5 s after the failure, and each failure in a row
+//! doubles the wait, up to 5 minutes; a successful open clears it. A panic while drawing
+//! answers `internal`, and the compositor is reopened for the next snapshot. The readback
+//! is scaled so its longest side is at most 1280 (ARCH › MCP), nearest-neighbour. Equal
+//! sizes are not resampled. The PNG is standard base64 with padding and no line breaks.
+//!
+//! The collection lock is not held across the GPU wait (R-RT-002), and neither is the
+//! caller's thread: the call's future waits for the snapshot thread, so an async host's
+//! worker thread is free while the GPU renders, reads back and the PNG is encoded. This
+//! query is control-plane work, not the render thread.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};

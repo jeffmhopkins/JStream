@@ -1,7 +1,7 @@
 //! The engine process's own CPU time, for `stats.tick`'s load (protocol 0.48), the
 //! share of the GPU it keeps busy, for the same load (protocol 0.216), each
-//! of its threads' CPU time, for `profile.get` (protocol 0.73, ADR-0103), and the OS
-//! scheduling class of its real-time threads (ADR-0117 §8).
+//! of its threads' CPU time, for `profile.get` (protocol 0.73), and the OS
+//! scheduling class of its real-time threads.
 
 use std::time::Duration;
 
@@ -73,7 +73,7 @@ pub enum ThreadRole {
     Audio,
 }
 
-/// Puts a real-time thread in the OS's scheduling class for its role (ADR-0117 §8): on
+/// Puts a real-time thread in the OS's scheduling class for its role: on
 /// Windows the Multimedia Class Scheduler Service's `Playback` task for video and its
 /// `Pro Audio` task for audio.
 ///

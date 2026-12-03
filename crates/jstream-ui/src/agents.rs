@@ -1,5 +1,4 @@
-//! Asking the person before a new agent connects
-//! ([ADR-0131](../../../docs/adr/0131-ask-before-a-new-agent-connects.md)).
+//! Asking the person before a new agent connects.
 //!
 //! - **The prompt** ([`AgentPrompt`], in the shell): while an agent waits for an answer
 //!   (`agent.approval_requested`, or `agent.approved`'s `pending` when the page opens),
@@ -15,8 +14,6 @@
 //!
 //! A client's name is its own text, shown as data. A session with no server in front
 //! answers the calls `unsupported`, and all three stay hidden.
-//!
-//! Docs: crates/jstream-ui/README.md#design
 
 use crate::app::SessionContext;
 use crate::dialog::{Info, Modal};
@@ -32,7 +29,7 @@ use leptos::task::spawn_local;
 use serde_json::Value;
 use std::rc::Rc;
 
-/// The UI setting that turns asking off: `false` is off (ADR-0131 §6).
+/// The UI setting that turns asking off: `false` is off.
 pub const ASK_KEY: &str = "agents.ask";
 
 /// What `agent.approved` answered: whether the server asks, the approved list and the

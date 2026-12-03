@@ -1,11 +1,11 @@
-//! A backdrop's warp aimed straight ahead (ADR-0187): the rotations that lay its sky out
+//! A backdrop's warp aimed straight ahead: the rotations that lay its sky out
 //! around the scene's straight ahead when a warp starts, and hold the direction of
 //! travel near it while at warp.
 //!
 //! A rotation is a 3x3 matrix, rows by columns, that takes a direction in the frame it
 //! turns from into the scene's. An item's turn, tilt and rotation make one as
 //! [`jstream_render::Environment::sky_axes`] undoes it: the roll about `z`, then the
-//! turn about `y`, then the tilt about `x` (ADR-0022).
+//! turn about `y`, then the tilt about `x`.
 
 /// A rotation, rows by columns.
 pub(crate) type Rotation = [[f64; 3]; 3];
@@ -163,7 +163,7 @@ mod tests {
         assert!(close(&multiply(&quarter, &inverse(&quarter)), &IDENTITY));
     }
 
-    /// ADR-0187: a turn within the limit is kept, one past it is brought back to it, and
+    /// A turn within the limit is kept, one past it is brought back to it, and
     /// a roll about the travel is free.
     #[test]
     fn the_travel_is_held_within_its_limit() {

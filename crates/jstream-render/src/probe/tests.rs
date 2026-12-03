@@ -1,4 +1,4 @@
-//! Probe resampling goldens (ADR-0170 decision 3): six faces resampled into a panorama,
+//! Probe resampling goldens: six faces resampled into a panorama,
 //! placed in a scene and read back.
 
 use jstream_media::FrameSize;

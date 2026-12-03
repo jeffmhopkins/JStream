@@ -1,4 +1,4 @@
-//! Reading Core Audio HAL properties (ADR-0063 §4): the device list, the default
+//! Reading Core Audio HAL properties: the device list, the default
 //! devices, a device's UID, name, channels and nominal rate, its input streams' virtual
 //! formats, and the process objects.
 //!

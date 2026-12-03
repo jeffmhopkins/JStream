@@ -6,8 +6,6 @@
 //! Every field's change is one [`ShowPanel::set_show`], so one undo step, made by an edit
 //! in [`super::inspect_edits`]. What the page lists and how it labels it are the plain
 //! functions here, tested natively.
-//!
-//! Docs: crates/jstream-ui/README.md#design, docs/UI-FEATURES.md#inspector
 
 use super::inspect_edits::{self as ie, AtEnd};
 use super::{ShowPanel, edits, wire};

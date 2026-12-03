@@ -1,4 +1,4 @@
-//! The activity log over the protocol (ADR-0083): `activity.list` through
+//! The activity log over the protocol: `activity.list` through
 //! `InProcessControl`, with the sentences the engine writes.
 
 use super::{add, batch, block_on, code, connected, create, query, switch_call};

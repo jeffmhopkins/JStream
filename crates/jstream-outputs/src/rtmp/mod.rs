@@ -23,8 +23,6 @@
 //! # Ok(())
 //! # }
 //! ```
-//!
-//! Docs: crates/jstream-outputs/README.md#purpose
 
 mod chunk;
 mod error;

@@ -1,4 +1,4 @@
-//! A running show's audio tracks (ADR-0210 decision 3): each audio clip brings its
+//! A running show's audio tracks: each audio clip brings its
 //! source up for its span, and the show moves the source's fader through the clip's
 //! fades.
 //!
@@ -15,15 +15,13 @@
 //!   move: up to the clip's level and down again over its fades while a clip of it is up
 //!   ([`AudioClip::gain_db_at`]), at the floor (−100 dB) while none is, and down over a
 //!   short fade when a jump, a wrap or a stop cuts a clip off. The levels are live values
-//!   the collection is drawn and heard with (`Graph::with_values`, ADR-0213), under a
+//!   the collection is drawn and heard with (`Graph::with_values`), under a
 //!   live drag's and the value bindings', so the collection's own fader is never written.
 //! - **A hand takes over.** A source whose fader a person sets while the show drives it
 //!   is left alone until its next clip comes up (latest wins).
 //!
 //! When the show stops, the clips it had up fade down, then each source's fader goes
 //! back to its own level over the same short fade, and the show lets go of it. A show rehearsed on preview moves no fader and puts no source up.
-//!
-//! Docs: docs/adr/0210-shows-a-run-order-with-bookmarks.md
 
 use std::collections::BTreeMap;
 use std::task::Waker;
@@ -38,7 +36,7 @@ use super::State;
 const FADE_STEP: Duration = Duration::from_millis(33);
 
 /// How long a stopped show takes to hand a fader back to its own level, in
-/// milliseconds: the short fade a jump cuts a clip off with (ADR-0210 decision 6).
+/// milliseconds: the short fade a jump cuts a clip off with.
 const RELEASE_MS: u32 = 300;
 
 /// The prefix of the show scene's items that put an audio clip's source up.

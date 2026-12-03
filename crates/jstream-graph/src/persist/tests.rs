@@ -15,130 +15,119 @@ use serde_json::{Value, json};
 /// migration upgrades it, and a fixture of the new version is added beside it.
 const V1: &str = include_str!("fixtures/v1.json");
 
-/// A collection file at schema version 2: version 1 with scene filters and item effects
-/// (ADR-0065). It must keep loading as version 1 must.
+/// A collection file at schema version 2: version 1 with scene filters and item effects. It
+/// must keep loading as version 1 must.
 const V2: &str = include_str!("fixtures/v2.json");
 
 /// A collection file at schema version 3: version 2 with a keyframe scene that
-/// overrides an item's effects (ADR-0088). It must keep loading as version 1 must.
+/// overrides an item's effects. It must keep loading as version 1 must.
 const V3: &str = include_str!("fixtures/v3.json");
 
-/// A collection file at schema version 4: version 3 with an item's motion modifiers and
-/// a keyframe scene's override of them (ADR-0099). It must keep loading as version 1
-/// must.
+/// A collection file at schema version 4: version 3 with an item's motion modifiers and a
+/// keyframe scene's override of them. It must keep loading as version 1 must.
 const V4: &str = include_str!("fixtures/v4.json");
 
-/// A collection file at schema version 5: version 4 with a camera on scene `a`, its
-/// camera motion and a follow camera on a display capture (ADR-0113). It must keep
-/// loading as version 1 must.
+/// A collection file at schema version 5: version 4 with a camera on scene `a`, its camera
+/// motion and a follow camera on a display capture. It must keep loading as version 1 must.
 const V5: &str = include_str!("fixtures/v5.json");
 
 /// A collection file at schema version 6: version 5 with a timeline in scene `a` and a
-/// hotkey that plays it (ADR-0115). It must keep loading as version 1 must.
+/// hotkey that plays it. It must keep loading as version 1 must.
 const V6: &str = include_str!("fixtures/v6.json");
 
 /// A collection file at schema version 7: version 6 with its follow camera saved as a
-/// `follow_pointer` effect on the screen item (ADR-0120). It must keep loading as version
-/// 1 must.
+/// `follow_pointer` effect on the screen item. It must keep loading as version 1 must.
 const V7: &str = include_str!("fixtures/v7.json");
 
-/// A collection file at schema version 8: version 7, whose `browser` sources (it has
-/// none) would carry a checkbox per kind of page data (ADR-0124). It must keep loading
-/// as version 1 must.
+/// A collection file at schema version 8: version 7, whose `browser` sources (it has none)
+/// would carry a checkbox per kind of page data. It must keep loading as version 1 must.
 const V8: &str = include_str!("fixtures/v8.json");
 
-/// A collection file at schema version 9: version 8 with two controller bindings
-/// (ADR-0122). It must keep loading as version 1 must.
+/// A collection file at schema version 9: version 8 with two controller bindings. It must
+/// keep loading as version 1 must.
 const V9: &str = include_str!("fixtures/v9.json");
 
-/// A collection file at schema version 10: version 9 with keyframe scene
-/// `k`'s timing for item `i3` in transitions into it (ADR-0129). It must keep loading as
-/// version 1 must.
+/// A collection file at schema version 10: version 9 with keyframe scene `k`'s timing for
+/// item `i3` in transitions into it. It must keep loading as version 1 must.
 const V10: &str = include_str!("fixtures/v10.json");
 
 /// A collection file at schema version 11: version 10 with a label on its hotkey `F6`
-/// and its timeline `t_intro` (ADR-0133). It must keep loading as version 1 must.
+/// and its timeline `t_intro`. It must keep loading as version 1 must.
 const V11: &str = include_str!("fixtures/v11.json");
 
-/// A collection file at schema version 12: version 11 with the project's blending
-/// space, `linear` because its items use the linear modes (ADR-0126). It must keep
-/// loading as version 1 must.
+/// A collection file at schema version 12: version 11 with the project's blending space,
+/// `linear` because its items use the linear modes. It must keep loading as version 1 must.
 const V12: &str = include_str!("fixtures/v12.json");
 
-/// A collection file at schema version 13: version 12 with a motion modifier on `i4`
-/// that drives its `edge` effect's `width` (ADR-0138). It must keep loading as version 1
-/// must.
+/// A collection file at schema version 13: version 12 with a motion modifier on `i4` that
+/// drives its `edge` effect's `width`. It must keep loading as version 1 must.
 const V13: &str = include_str!("fixtures/v13.json");
 
 /// A collection file at schema version 14: version 13 with PTZ shots on scene `a` and
-/// its keyframe scene `k` (ADR-0146). It must keep loading as version 1 must.
+/// its keyframe scene `k`. It must keep loading as version 1 must.
 const V14: &str = include_str!("fixtures/v14.json");
 
-/// A collection file at schema version 15: version 14 with scene `b` kept warm (ADR-0117
-/// §7). It must keep loading as version 1 must.
+/// A collection file at schema version 15: version 14 with scene `b` kept warm. It must
+/// keep loading as version 1 must.
 const V15: &str = include_str!("fixtures/v15.json");
 
-/// A collection file at schema version 16: version 15 with group `b` sharing scene `a`'s
-/// 3D space and `a`'s camera riding with it (ADR-0164). It must keep loading as version
-/// 1 must.
+/// A collection file at schema version 16: version 15 with group `b` sharing scene `a`'s 3D
+/// space and `a`'s camera riding with it. It must keep loading as version 1 must.
 const V16: &str = include_str!("fixtures/v16.json");
 
-/// A collection file at schema version 17: version 16 with a motion modifier on `i4`
-/// that drives a material's glow on its source (ADR-0171). It must keep loading as
-/// version 1 must.
+/// A collection file at schema version 17: version 16 with a motion modifier on `i4` that
+/// drives a material's glow on its source. It must keep loading as version 1 must.
 const V17: &str = include_str!("fixtures/v17.json");
 
 /// A collection file at schema version 18: version 17 with scene `a`'s surfaces
-/// reflecting each other (ADR-0170 decision 2). It must keep loading as version 1 must.
+/// reflecting each other. It must keep loading as version 1 must.
 const V18: &str = include_str!("fixtures/v18.json");
 
 /// A collection file at schema version 19: version 18 with a value binding of a
-/// controller to the master's fader (ADR-0178). It must keep loading as version 1 must.
+/// controller to the master's fader. It must keep loading as version 1 must.
 const V19: &str = include_str!("fixtures/v19.json");
 
 /// A collection file at schema version 20: version 19 with a channel a controller drives
-/// and the master fader's binding scaled by it (ADR-0183). It must keep loading as
-/// version 1 must.
+/// and the master fader's binding scaled by it. It must keep loading as version 1 must.
 const V20: &str = include_str!("fixtures/v20.json");
 
 /// A collection file at schema version 21: version 20 with a sequence on scene `a`, a
 /// timeline with a lane on `power` that scene `a` going on program starts and `power`
-/// falling stops (ADR-0184). It must keep loading as version 1 must.
+/// falling stops. It must keep loading as version 1 must.
 const V21: &str = include_str!("fixtures/v21.json");
 
-/// A collection file at schema version 22: version 21 with a show that plays scene `a`
-/// then `b` with a pausing bookmark and a cue playing the sequence, a hotkey bound to
-/// its `show.go_to`, and scene `b` marked as the show scene (ADR-0210). It must keep
-/// loading as version 1 must.
+/// A collection file at schema version 22: version 21 with a show that plays scene `a` then
+/// `b` with a pausing bookmark and a cue playing the sequence, a hotkey bound to its
+/// `show.go_to`, and scene `b` marked as the show scene. It must keep loading as version 1
+/// must.
 const V22: &str = include_str!("fixtures/v22.json");
 
-/// A collection file at schema version 23: version 22 with scene `a`'s own folders
-/// (ADR-0222), `looks` and `intro` inside it, keyframe `k` filed in `intro` and the
-/// sequence `power_up` in `looks`, and a scene-list folder `shows` after them in folder
-/// order. It must keep loading as version 1 must.
+/// A collection file at schema version 23: version 22 with scene `a`'s own folders, `looks`
+/// and `intro` inside it, keyframe `k` filed in `intro` and the sequence `power_up` in
+/// `looks`, and a scene-list folder `shows` after them in folder order. It must keep
+/// loading as version 1 must.
 const V23: &str = include_str!("fixtures/v23.json");
 
 /// A collection file at schema version 24: version 23 with the recording output `rec`
-/// recording into its file's folder, `/home/me/Videos` (ADR-0262), as every older
-/// fixture's `rec` loads. It must keep loading as version 1 must.
+/// recording into its file's folder, `/home/me/Videos`, as every older fixture's `rec`
+/// loads. It must keep loading as version 1 must.
 const V24: &str = include_str!("fixtures/v24.json");
 
-/// A collection file at schema version 25: version 24, whose audio-only sources
-/// (`desk`, `mic`) keep it from gaining the default audio (ADR-0276). It must keep
-/// loading as version 1 must.
+/// A collection file at schema version 25: version 24, whose audio-only sources (`desk`,
+/// `mic`) keep it from gaining the default audio. It must keep loading as version 1 must.
 const V25: &str = include_str!("fixtures/v25.json");
 
 /// A collection file at schema version 26: version 25, with no scene drawn at a
-/// resolution of its own (ADR-0298). It must keep loading as version 1 must.
+/// resolution of its own. It must keep loading as version 1 must.
 const V26: &str = include_str!("fixtures/v26.json");
 
 /// A collection file at schema version 27, the current one: version 26, with no scene
-/// of a size of its own (ADR-0306).
+/// of a size of its own.
 const V27: &str = include_str!("fixtures/v27.json");
 
-/// The parity fixture's `webcam`, the follow camera's `follow_pointer` (ADR-0120),
-/// `audio_input`, the default microphone's kind (ADR-0276), and `color`, whose `follow`
-/// parameter refers to another source.
+/// The parity fixture's `webcam`, the follow camera's `follow_pointer`, `audio_input`, the
+/// default microphone's kind, and `color`, whose `follow` parameter refers to another
+/// source.
 fn kinds() -> Vec<KindDescriptor> {
     let mut kinds = parity::kinds();
     kinds.push(jstream_protocol::follow_pointer_descriptor());
@@ -249,7 +238,7 @@ fn frame(owner: FilterOwner, id: &str, enabled: Option<bool>) -> Edit {
 }
 
 /// The v1 fixture's collection, plus a disabled scene filter on scene `a` and an effect
-/// on item `i4` (ADR-0065), in one more batch: rev 3.
+/// on item `i4`, in one more batch: rev 3.
 fn v2_graph() -> Graph {
     let mut graph = fixture_graph();
     let applied = graph.apply(
@@ -275,9 +264,8 @@ fn v2_graph() -> Graph {
     graph
 }
 
-/// The v2 fixture's collection, plus keyframe scene `k` of `a`, which overrides item
-/// `i3`'s opacity and its effects with a `frame` tinted by `z_base` (ADR-0088), in one
-/// more batch: rev 4.
+/// The v2 fixture's collection, plus keyframe scene `k` of `a`, which overrides item `i3`'s
+/// opacity and its effects with a `frame` tinted by `z_base`, in one more batch: rev 4.
 fn v3_graph() -> Graph {
     let mut graph = v2_graph();
     let applied = graph.apply(
@@ -312,7 +300,7 @@ fn v3_graph() -> Graph {
 }
 
 /// The v3 fixture's collection, plus a sway on group item `i4` and keyframe scene `k`'s
-/// own motion for item `i3` (ADR-0099), in one more batch: rev 5.
+/// own motion for item `i3`, in one more batch: rev 5.
 fn v4_graph() -> Graph {
     use jstream_protocol::{
         Finite32, MotionClock, MotionKind, MotionModifier, MotionProperty, MotionShape,
@@ -386,7 +374,7 @@ fn v4_graph() -> Graph {
 
 /// The v4 fixture's collection, plus display capture `screen` placed in scene `a` as
 /// item `i_screen`, a framing camera on `a`, a handheld sway on that camera and a follow
-/// camera on `i_screen` (ADR-0113), in one more batch: rev 6.
+/// camera on `i_screen`, in one more batch: rev 6.
 fn v5_graph() -> Graph {
     use jstream_protocol::{
         CameraFollow, CameraMotionModifier, CameraProperty, Finite32, MotionClock, MotionKind,
@@ -442,8 +430,8 @@ fn v5_graph() -> Graph {
 }
 
 /// The v5 fixture's collection, plus timeline `t_intro` in scene `a`, which switches to
-/// scene `b`, shows an item and plays itself from a range, and hotkey `F6` that plays it
-/// (ADR-0115), in one more batch: rev 7.
+/// scene `b`, shows an item and plays itself from a range, and hotkey `F6` that plays it,
+/// in one more batch: rev 7.
 fn v6_graph() -> Graph {
     use jstream_protocol::{Action, Chord, TimelineCue, TimelineId, TimelineInfo, TimelineLoop};
     let mut graph = v5_graph();
@@ -497,7 +485,7 @@ fn v6_graph() -> Graph {
     graph
 }
 
-/// The v6 collection plus two controller bindings (ADR-0122): what version 9 saves.
+/// The v6 collection plus two controller bindings: what version 9 saves.
 fn v9_graph() -> Graph {
     use jstream_protocol::{Action, Trigger};
     let mut graph = v6_graph();
@@ -534,8 +522,7 @@ fn v9_graph() -> Graph {
 }
 
 /// The v9 collection plus keyframe scene `k`'s timing for item `i3`: a 120 ms delay, a
-/// cubic-bezier easing and a 900 ms duration (ADR-0129), in one more batch: what
-/// version 10 saves.
+/// cubic-bezier easing and a 900 ms duration, in one more batch: what version 10 saves.
 fn v10_graph() -> Graph {
     use jstream_protocol::{Bezier, Finite32, ItemEasing, KeyframeTiming};
     let f = |v: f32| Finite32::new(v).expect("finite");
@@ -561,8 +548,8 @@ fn v10_graph() -> Graph {
     graph
 }
 
-/// The v10 collection, plus label `l_show` on hotkey `F6` and timeline `t_intro`
-/// (ADR-0133), in one more batch: what version 11 saves.
+/// The v10 collection, plus label `l_show` on hotkey `F6` and timeline `t_intro`, in one
+/// more batch: what version 11 saves.
 fn v11_graph() -> Graph {
     use jstream_protocol::{Chord, LabelId, TimelineId};
     let mut graph = v10_graph();
@@ -609,14 +596,12 @@ fn color(id: &str, follow: Option<&str>) -> Edit {
 }
 
 /// The parity collection, plus `a_tint`, whose settings refer to `z_base`, which sorts
-/// after it, and scene `b` made a group, in one more batch: rev 2. That batch also
-/// deletes the virtual camera `vcam`, clears the hotkeys and the controller bindings
-/// (ADR-0122) and moves output `rec` back to
-/// the master bus, which the parity collection gained after the fixture was written;
-/// `a_virtual_camera_round_trips`, `hotkeys_round_trip` and
-/// `an_outputs_audio_bus_round_trips` cover them. The batch also sets the blending space
-/// to `linear`, which every older fixture loads as, since their items use the linear
-/// modes (ADR-0126).
+/// after it, and scene `b` made a group, in one more batch: rev 2. That batch also deletes
+/// the virtual camera `vcam`, clears the hotkeys and the controller bindings and moves
+/// output `rec` back to the master bus, which the parity collection gained after the
+/// fixture was written; `a_virtual_camera_round_trips`, `hotkeys_round_trip` and
+/// `an_outputs_audio_bus_round_trips` cover them. The batch also sets the blending space to
+/// `linear`, which every older fixture loads as, since their items use the linear modes.
 fn fixture_graph() -> Graph {
     let mut graph = Graph::new().with_kinds(kinds());
     let applied = graph.apply_batch(&parity::collection());
@@ -647,7 +632,7 @@ fn fixture_graph() -> Graph {
             Edit::CanvasSetBlending {
                 blending: Blending::Linear,
             },
-            // The fixtures before version 22 hold no show (ADR-0210).
+            // The fixtures before version 22 hold no show.
             Edit::ShowDelete {
                 show_id: jstream_protocol::ShowId::new("evening"),
             },
@@ -666,8 +651,8 @@ fn fixture_graph() -> Graph {
 }
 
 /// Output `rec` as a file from before version 24 loads it: recording into its file's
-/// folder (ADR-0262). No edit turns a file output into a folder output, so the state is
-/// changed directly.
+/// folder. No edit turns a file output into a folder output, so the state is changed
+/// directly.
 fn record_into_its_folder(graph: &mut Graph) {
     let Some(rec) = graph.state.outputs.get_mut(&OutputId::new("rec")) else {
         panic!("the parity collection has `rec`");
@@ -689,8 +674,7 @@ fn edit_file(edit: impl FnOnce(&mut Value)) -> String {
     value.to_string()
 }
 
-/// Version 12, with a modifier on `i4` that pulses its `edge` effect's `width`
-/// (ADR-0138).
+/// Version 12, with a modifier on `i4` that pulses its `edge` effect's `width`.
 fn v12_graph() -> Graph {
     use jstream_protocol::{
         FilterId, MotionClock, MotionEffect, MotionKind, MotionModifier, MotionProperty,
@@ -737,7 +721,7 @@ fn v12_graph() -> Graph {
 }
 
 /// [`v12_graph`] (the version 13 collection) with PTZ shots on scene `a` (a preset and a pose) and on its keyframe
-/// scene `k`, which replaces `a`'s shot of `close` (ADR-0146 §6).
+/// scene `k`, which replaces `a`'s shot of `close`.
 fn v14_graph() -> Graph {
     use jstream_protocol::{PtzPose, PtzShot};
     let mut graph = v12_graph();
@@ -778,7 +762,7 @@ fn v14_graph() -> Graph {
     graph
 }
 
-/// [`v14_graph`] with scene `b` kept warm (ADR-0117 §7).
+/// [`v14_graph`] with scene `b` kept warm.
 fn v15_graph() -> Graph {
     let mut graph = v14_graph();
     let b = SceneId::new("b");
@@ -800,7 +784,7 @@ fn v15_graph() -> Graph {
 }
 
 /// [`v15_graph`] with group `b` sharing scene `a`'s 3D space and `a`'s camera riding
-/// with it, through item `i2` (ADR-0164).
+/// with it, through item `i2`.
 fn v16_graph() -> Graph {
     let mut graph = v15_graph();
     let b = SceneId::new("b");
@@ -827,8 +811,7 @@ fn v16_graph() -> Graph {
     graph
 }
 
-/// [`v16_graph`] with a modifier on `i4` that drives a material's glow on its source
-/// (ADR-0171 decision 4).
+/// [`v16_graph`] with a modifier on `i4` that drives a material's glow on its source.
 fn v17_graph() -> Graph {
     use jstream_protocol::{
         MotionClock, MotionKind, MotionModifier, MotionProperty, MotionSetting, MotionShape,
@@ -873,7 +856,7 @@ fn v17_graph() -> Graph {
     graph
 }
 
-/// [`v17_graph`] with scene `a`'s surfaces reflecting each other (ADR-0170 decision 2).
+/// [`v17_graph`] with scene `a`'s surfaces reflecting each other.
 fn v18_graph() -> Graph {
     let mut graph = v17_graph();
     let a = SceneId::new("a");
@@ -894,7 +877,7 @@ fn v18_graph() -> Graph {
     graph
 }
 
-/// [`v18_graph`] with a controller bound to the master's fader (ADR-0178).
+/// [`v18_graph`] with a controller bound to the master's fader.
 fn v19_graph() -> Graph {
     use jstream_protocol::{
         Finite32, MotionCurve, MotionKind, MotionMidiControl, ValueBinding, ValueTarget,
@@ -929,7 +912,7 @@ fn v19_graph() -> Graph {
 }
 
 /// [`v19_graph`] with a channel `power` that a controller drives, and the master fader's
-/// binding scaled by it (ADR-0183).
+/// binding scaled by it.
 fn v20_graph() -> Graph {
     use jstream_protocol::{
         ChannelInfo, Finite32, MotionCurve, MotionKind, MotionMidiControl, ValueBinding,
@@ -965,7 +948,7 @@ fn v20_graph() -> Graph {
     graph
 }
 
-/// [`v20_graph`] with a sequence on scene `a` (ADR-0184).
+/// [`v20_graph`] with a sequence on scene `a`.
 fn v21_graph() -> Graph {
     use jstream_protocol::{
         ChannelEdge, Finite32, LaneCurve, LanePoint, LaneTarget, SceneEdge, TimelineId,
@@ -1021,7 +1004,7 @@ fn v21_graph() -> Graph {
 }
 
 /// [`v21_graph`] with a show, a hotkey that jumps to its bookmark, and the show scene
-/// marker (ADR-0210).
+/// marker.
 fn v22_graph() -> Graph {
     use jstream_protocol::{
         Action, Chord, ProgramClip, SequenceTrack, ShowBookmark, ShowCue, ShowId, ShowInfo,
@@ -1137,8 +1120,8 @@ fn the_v27_fixture_loads_exactly() {
     assert_eq!(loaded.as_ref().map(Graph::state), Ok(expected.state()));
 }
 
-/// Version 27 adds a scene's own size (ADR-0306): one in a version 26 file is refused,
-/// as version 26 refused it, and one saved loads back.
+/// Version 27 adds a scene's own size: one in a version 26 file is refused, as version 26
+/// refused it, and one saved loads back.
 #[test]
 fn a_scene_size_is_saved_from_version_27() {
     let mut value: Value = serde_json::from_str(V27).expect("the v27 fixture");
@@ -1175,8 +1158,8 @@ fn the_v26_fixture_loads_exactly() {
     assert_eq!(loaded.as_ref().map(Graph::state), Ok(expected.state()));
 }
 
-/// Version 26 adds a scene's own resolution (ADR-0298): one in a version 25 file is
-/// refused, as version 25 refused it, and one saved loads back.
+/// Version 26 adds a scene's own resolution: one in a version 25 file is refused, as
+/// version 25 refused it, and one saved loads back.
 #[test]
 fn a_scene_resolution_is_saved_from_version_26() {
     let mut value: Value = serde_json::from_str(V26).expect("the v26 fixture");
@@ -1217,10 +1200,10 @@ fn the_v25_fixture_loads_exactly() {
     assert_eq!(loaded.as_ref().map(Graph::state), Ok(expected.state()));
 }
 
-/// Version 25 holds the default audio as sources (ADR-0276): a version 24 file with no
-/// audio-only source gains the default microphone and desktop audio, each following
-/// its default device, heard always and sent to the master at 0 dB, so it sounds as it
-/// did; one with an audio-only source gains nothing.
+/// Version 25 holds the default audio as sources: a version 24 file with no audio-only
+/// source gains the default microphone and desktop audio, each following its default
+/// device, heard always and sent to the master at 0 dB, so it sounds as it did; one with an
+/// audio-only source gains nothing.
 #[test]
 fn a_version_24_collection_without_audio_gains_the_default_audio() {
     let audio_only = ["desk", "mic", "mic_copy"];
@@ -1280,9 +1263,9 @@ fn the_v24_fixture_loads_exactly() {
     assert_eq!(loaded.as_ref().map(Graph::state), Ok(expected.state()));
 }
 
-/// Version 24 records into folders (ADR-0262): a version 23 recording output records
-/// into its file's folder, a root's included, a file with no recording output gains the
-/// default one, and a version 23 `folder` is refused, as version 23 refused it.
+/// Version 24 records into folders: a version 23 recording output records into its file's
+/// folder, a root's included, a file with no recording output gains the default one, and a
+/// version 23 `folder` is refused, as version 23 refused it.
 #[test]
 fn a_version_23_recording_records_into_its_folder() {
     let older = |edit: &dyn Fn(&mut Value)| {
@@ -1352,9 +1335,9 @@ fn the_v23_fixture_loads_exactly() {
     assert_eq!(loaded.as_ref().map(Graph::state), Ok(expected.state()));
 }
 
-/// Version 23 adds a scene's own folders (ADR-0222): a folder's `scene`, a keyframe
-/// scene's `folder` and a timeline's `folder` in a version 22 file are each refused,
-/// as version 22 refused them.
+/// Version 23 adds a scene's own folders: a folder's `scene`, a keyframe scene's `folder`
+/// and a timeline's `folder` in a version 22 file are each refused, as version 22 refused
+/// them.
 #[test]
 fn a_version_22_scene_folder_is_refused() {
     let current: Value = serde_json::from_str(V23).expect("the v23 fixture");
@@ -1404,8 +1387,8 @@ fn the_v22_fixture_loads_exactly() {
     );
 }
 
-/// Version 22 adds shows and the show scene marker (ADR-0210): either in a version 21
-/// file is refused, as version 21 refused it.
+/// Version 22 adds shows and the show scene marker: either in a version 21 file is refused,
+/// as version 21 refused it.
 #[test]
 fn a_version_21_show_or_show_scene_is_refused() {
     let current: Value = serde_json::from_str(V22).expect("the v22 fixture");
@@ -1455,8 +1438,8 @@ fn the_v21_fixture_loads_exactly() {
     assert_eq!(loaded.as_ref().map(Graph::state), Ok(expected.state()));
 }
 
-/// Version 21 adds a timeline's lanes and triggers and `timeline.play`'s delay
-/// (ADR-0184): each in a version 20 file is refused, as version 20 refused it.
+/// Version 21 adds a timeline's lanes and triggers and `timeline.play`'s delay: each in a
+/// version 20 file is refused, as version 20 refused it.
 #[test]
 fn a_version_20_lane_trigger_or_delay_is_refused() {
     let mut sequence: Value = serde_json::from_str(V21).expect("the v21 fixture");
@@ -1484,8 +1467,8 @@ fn the_v20_fixture_loads_exactly() {
     assert_eq!(loaded.as_ref().map(Graph::state), Ok(expected.state()));
 }
 
-/// Version 20 adds channels, `amount` and the `note` control (ADR-0183): each in a
-/// version 19 file is refused, as version 19 refused it.
+/// Version 20 adds channels, `amount` and the `note` control: each in a version 19 file is
+/// refused, as version 19 refused it.
 #[test]
 fn a_version_19_channel_amount_or_note_is_refused() {
     let current: Value = serde_json::from_str(V20).expect("the v20 fixture");
@@ -1540,8 +1523,8 @@ fn an_older_file_refuses_reflections() {
     ));
 }
 
-/// Version 19 adds value bindings (ADR-0178): one in a version 18 file is refused, as
-/// version 18 refused it.
+/// Version 19 adds value bindings: one in a version 18 file is refused, as version 18
+/// refused it.
 #[test]
 fn a_version_18_value_binding_is_refused() {
     let mut value: Value = serde_json::from_str(V19).expect("the v19 fixture");
@@ -1560,8 +1543,8 @@ fn the_v17_fixture_loads_exactly() {
     assert_eq!(loaded.as_ref().map(Graph::state), Ok(expected.state()));
 }
 
-/// Version 17 adds motion that drives a source setting (ADR-0171): such a modifier in a
-/// version 16 file is refused, as version 16 refused it.
+/// Version 17 adds motion that drives a source setting: such a modifier in a version 16
+/// file is refused, as version 16 refused it.
 #[test]
 fn a_version_16_source_modifier_is_refused() {
     let mut value: Value = serde_json::from_str(V17).expect("the v17 fixture");
@@ -1635,8 +1618,8 @@ fn the_v13_fixture_loads_exactly() {
     assert_eq!(loaded.as_ref().map(Graph::state), Ok(expected.state()));
 }
 
-/// Version 13 adds motion that drives an effect setting (ADR-0138): such a modifier in
-/// a version 12 file is refused, as version 12 refused it.
+/// Version 13 adds motion that drives an effect setting: such a modifier in a version 12
+/// file is refused, as version 12 refused it.
 #[test]
 fn a_version_12_effect_modifier_is_refused() {
     let v13: Value = serde_json::from_str(V13).expect("the v13 fixture");
@@ -1656,8 +1639,7 @@ fn the_v12_fixture_loads_exactly() {
     assert_eq!(loaded.as_ref().map(Graph::state), Ok(expected.state()));
 }
 
-/// A keyframe scene sends its own shot for a camera and its parent's for the others
-/// (ADR-0146 §6).
+/// A keyframe scene sends its own shot for a camera and its parent's for the others.
 #[test]
 fn a_keyframe_scene_overrides_its_parents_shots_per_camera() {
     let graph = v14_graph();
@@ -1695,7 +1677,7 @@ fn the_v11_fixture_loads_as_linear_and_refuses_blending() {
 }
 
 /// A version 11 file whose items all used the `_srgb` modes loads as `srgb`, with those
-/// items `normal` and `additive`, so it keeps its browser look (ADR-0126 §5).
+/// items `normal` and `additive`, so it keeps its browser look.
 #[test]
 fn a_v11_file_of_srgb_modes_only_loads_browser_style() {
     let mut value: Value = serde_json::from_str(V11).unwrap_or_default();
@@ -1767,9 +1749,9 @@ fn the_v11_fixture_loads_exactly() {
     assert_eq!(loaded.as_ref().map(Graph::state), Ok(expected.state()));
 }
 
-/// Version 11 adds hotkey and timeline labels (ADR-0133). A version 10 hotkey's labels
-/// are refused, as version 10 refused them; a version 10 timeline's are dropped, as
-/// version 10 ignored them.
+/// Version 11 adds hotkey and timeline labels. A version 10 hotkey's labels are refused, as
+/// version 10 refused them; a version 10 timeline's are dropped, as version 10 ignored
+/// them.
 #[test]
 fn a_version_10_hotkey_label_is_refused_and_a_timeline_label_dropped() {
     let mut value: Value = serde_json::from_str(V10).unwrap_or_default();
@@ -1792,8 +1774,8 @@ fn the_v10_fixture_loads_exactly() {
     assert_eq!(loaded.as_ref().map(Graph::state), Ok(expected.state()));
 }
 
-/// A version 9 file has no keyframe timing (ADR-0129): one there is refused, and without
-/// it the file loads.
+/// A version 9 file has no keyframe timing: one there is refused, and without it the file
+/// loads.
 #[test]
 fn a_version_9_keyframe_timing_is_refused() {
     let mut value: Value = serde_json::from_str(V10).expect("the v10 fixture");
@@ -1842,7 +1824,7 @@ fn the_v8_fixture_loads_exactly() {
 }
 
 /// Version 8 turns on a `browser` source's page API checkbox for names or a bus it
-/// already grants (ADR-0124), and leaves every other source and setting as it was.
+/// already grants, and leaves every other source and setting as it was.
 #[test]
 fn the_v7_migration_keeps_a_page_api_grant() {
     let browser = json!({"type": "builtin", "kind": "browser"});
@@ -1869,8 +1851,8 @@ fn the_v7_migration_keeps_a_page_api_grant() {
     assert!(settings(2).get("page_api_shared_values").is_none());
 }
 
-/// A `browser` kind with the page API's settings (ADR-0124), as `jstream-sources`
-/// declares them, for loading a granted version-7 page through the graph.
+/// A `browser` kind with the page API's settings, as `jstream-sources` declares them, for
+/// loading a granted version-7 page through the graph.
 fn browser_kind() -> KindDescriptor {
     let param = |id: &str, ty: ParamType, default: Value| ParamDescriptor {
         warning: None,
@@ -1956,8 +1938,8 @@ fn the_v7_fixture_loads_exactly() {
     assert_eq!(loaded.as_ref().map(Graph::state), Ok(expected.state()));
 }
 
-/// Version 6 moves its follow camera onto its item as a `follow_pointer` effect
-/// (ADR-0120): it loads as the same collection, whose follow is that effect.
+/// Version 6 moves its follow camera onto its item as a `follow_pointer` effect: it loads
+/// as the same collection, whose follow is that effect.
 #[test]
 fn the_v6_fixture_loads_its_follow_as_an_effect() {
     let expected = v6_graph();
@@ -2012,8 +1994,8 @@ fn the_v4_fixture_loads_and_refuses_camera_motion() {
     ));
 }
 
-/// A follow camera goes with its item (ADR-0120): once the item is removed, the scene
-/// saves no follow camera.
+/// A follow camera goes with its item: once the item is removed, the scene saves no follow
+/// camera.
 #[test]
 fn a_removed_items_follow_camera_is_not_saved() {
     let mut graph = v5_graph();
@@ -2145,8 +2127,8 @@ fn a_virtual_camera_round_trips() {
     assert_eq!(load(&json), Ok(graph));
 }
 
-/// A locked item saves `locked` (ADR-0096) and loads locked; an unlocked one saves
-/// nothing, so the fixture needs no new version.
+/// A locked item saves `locked` and loads locked; an unlocked one saves nothing, so the
+/// fixture needs no new version.
 #[test]
 fn a_locked_item_round_trips() {
     let mut graph = fixture_graph();
@@ -2174,8 +2156,8 @@ fn a_locked_item_round_trips() {
     assert_eq!(locked, Some(true));
 }
 
-/// A canvas-space item saves `effects_space` (ADR-0106) and loads in canvas space; a
-/// box-space one saves nothing, so the fixture needs no new version.
+/// A canvas-space item saves `effects_space` and loads in canvas space; a box-space one
+/// saves nothing, so the fixture needs no new version.
 #[test]
 fn a_canvas_space_item_round_trips() {
     let mut graph = fixture_graph();
@@ -2332,8 +2314,8 @@ fn a_hotkey_and_a_binding_that_set_a_channel_round_trip() {
     assert_eq!(load(&graph.to_collection_json()), Ok(graph));
 }
 
-/// A chord and a trigger running several actions (ADR-0208) save one entry per action, in
-/// bind order, and load back the same, the chord's labels on each of its entries.
+/// A chord and a trigger running several actions save one entry per action, in bind order,
+/// and load back the same, the chord's labels on each of its entries.
 #[test]
 fn a_chord_and_a_trigger_with_several_actions_round_trip() {
     use jstream_protocol::Trigger;
@@ -3037,7 +3019,7 @@ fn opacity_blend_and_reserved_effects_are_checked() {
         "{:?}",
         load(&file)
     );
-    // Every mode is drawn (ADR-0082), so one loads and is written back.
+    // Every mode is drawn, so one loads and is written back.
     let file = edit_file(|v| v["scenes"][0]["items"][0]["blend"] = json!("multiply"));
     let graph = load(&file).expect("a multiply item loads");
     assert!(
@@ -3222,13 +3204,13 @@ fn a_preset_saved_by_another_kind_version_is_refused() {
     );
 }
 
-/// Folders, labels and organisation metadata survive a save and load (ADR-0024 §3 and
-/// §4), also with a folder ahead of its parent in folder order, and a collection without
-/// them saves none of their fields.
+/// Folders, labels and organisation metadata survive a save and load, also with a folder
+/// ahead of its parent in folder order, and a collection without them saves none of their
+/// fields.
 #[test]
 fn folders_labels_and_metadata_round_trip() {
     let mut graph = fixture_graph();
-    // A recording output's `"folder": true` (ADR-0262) is not a folder ID.
+    // A recording output's `"folder": true` is not a folder ID.
     let plain = graph.to_collection_json().replace("\"folder\": true", "");
     for field in [
         "folders",
@@ -3343,8 +3325,8 @@ fn a_scene_in_a_missing_folder_is_refused() {
     }
 }
 
-/// A version 2 file has no overridden effects (ADR-0088): its migration refuses one,
-/// and upgrades every other override unchanged.
+/// A version 2 file has no overridden effects: its migration refuses one, and upgrades
+/// every other override unchanged.
 #[test]
 fn a_version_2_override_has_no_effects() {
     let mut value: Value = serde_json::from_str(V3).unwrap_or_default();
@@ -3366,8 +3348,8 @@ fn a_version_2_override_has_no_effects() {
     assert_eq!(load(&value.to_string()).map(|g| g.rev()), Ok(Rev(4)));
 }
 
-/// A version 3 file has no motion (ADR-0099): its migration refuses an item's or an
-/// override's, and upgrades everything else unchanged.
+/// A version 3 file has no motion: its migration refuses an item's or an override's, and
+/// upgrades everything else unchanged.
 #[test]
 fn a_version_3_file_has_no_motion() {
     let mut value: Value = serde_json::from_str(V4).unwrap_or_default();

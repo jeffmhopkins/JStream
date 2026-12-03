@@ -1,6 +1,5 @@
-//! MIDI-driven modifiers ([ADR-0168](../../../docs/adr/0168-midi-controllers-drive-motion.md)):
-//! how a controller's value becomes a modifier's value. Each step is a pure function, so
-//! a client previews what the engine draws:
+//! MIDI-driven modifiers: how a controller's value becomes a modifier's value. Each step is
+//! a pure function, so a client previews what the engine draws:
 //!
 //! 1. The engine reads the controller's latest value and maps it onto `0..=1`
 //!    ([`Midi::normalize_cc`], [`Midi::normalize_bend`]).

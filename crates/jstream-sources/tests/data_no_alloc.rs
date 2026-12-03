@@ -1,5 +1,5 @@
-//! A live-data watch's cell is read without a lock or an allocation (ADR-0171
-//! decision 2, R-RT-003): the render thread only loads it.
+//! A live-data watch's cell is read without a lock or an allocation
+//! (R-RT-003): the render thread only loads it.
 //!
 //! This test binary installs `assert_no_alloc`'s allocator as its global allocator, so
 //! it is its own binary: no other test runs under it.

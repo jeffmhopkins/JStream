@@ -1,5 +1,5 @@
 //! `--register-vcam` and `--unregister-vcam`: the virtual camera's optional registration
-//! step, and its undo ([ADR-0066](../../../docs/adr/0066-portable-windows-distribution-v2.md)).
+//! step, and its undo ([D-005](../../../docs/DECISIONS.md#D-005)).
 //! Registering copies the `jstream_vcam_windows.dll` shipped beside the daemon to an
 //! administrators-only folder under `%ProgramFiles%` and registers that copy for the
 //! Windows camera Frame Server. Both steps are machine-wide, so a non-elevated daemon

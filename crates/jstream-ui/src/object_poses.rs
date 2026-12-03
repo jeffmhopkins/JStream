@@ -1,12 +1,10 @@
-//! A 3D model's object poses (ADR-0268): the `model` source's `object_poses` setting,
+//! A 3D model's object poses: the `model` source's `object_poses` setting,
 //! read and written as the Inspector and the canvas's gizmo edit one object of it.
 //!
 //! The setting maps an object's name, as `source.sizes` lists the model's objects, to
 //! `{"offset": [x, y, z], "rotation": [x, y, z]}`: an offset in the model's pixels (the
 //! size and depth `source.sizes` reports) and degrees about the object's centre, x its
 //! tilt, y its turn and z its roll. Everything here is pure and tested natively.
-//!
-//! Docs: crates/jstream-ui/README.md#design, docs/adr/0268-a-models-objects-move-and-turn-on-their-own.md
 
 use jstream_control::protocol::{Edit, Settings, SourceId};
 use serde_json::{Map, Value, json};

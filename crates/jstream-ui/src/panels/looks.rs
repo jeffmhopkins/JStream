@@ -1,4 +1,4 @@
-//! The editor for a `looks` setting (`ParamType::Looks`, ADR-0171 decision 9): a `grid`
+//! The editor for a `looks` setting (`ParamType::Looks`): a `grid`
 //! source's table from a cell's state text to how the cell looks. One row a state, with
 //! its colour (or the cell's own), brightness and blink rate, a remove button, a row to
 //! add a state, and a preset that fills the clip launcher states JTunnel's state
