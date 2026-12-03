@@ -1,4 +1,4 @@
-//! The 3D rendering switches (ADR-0170 decision 1): `studio.set_rendering` changes the
+//! The 3D rendering switches: `studio.set_rendering` changes the
 //! switches it names, `studio.get` reports them, and the host's file keeps them.
 
 use super::{block_on, connected};
@@ -77,7 +77,7 @@ fn the_switches_are_set_one_at_a_time_and_kept_in_their_file() {
     std::fs::remove_dir_all(&dir).expect("cleaned up");
 }
 
-/// The probes' resolution cap (ADR-0170 decision 3) is one of the face sizes: another is
+/// The probes' resolution cap is one of the face sizes: another is
 /// refused and changes nothing.
 #[test]
 fn a_probe_resolution_cap_is_one_of_the_face_sizes() {
@@ -111,7 +111,7 @@ fn a_probe_resolution_cap_is_one_of_the_face_sizes() {
     assert_eq!(rendering(&control), Some(capped), "nothing changed");
 }
 
-/// The steps a screen-space reflection's ray takes (ADR-0170 decision 4) are one of
+/// The steps a screen-space reflection's ray takes are one of
 /// the counts: another is refused and changes nothing.
 #[test]
 fn the_reflection_steps_are_one_of_the_counts() {
@@ -147,7 +147,7 @@ fn the_reflection_steps_are_one_of_the_counts() {
     assert_eq!(rendering(&control), Some(set_to), "nothing changed");
 }
 
-/// How many pixels 3D models are drawn with (ADR-0197) is the engine's choice, 0, or a
+/// How many pixels 3D models are drawn with is the engine's choice, 0, or a
 /// whole percentage from 50 to 100 (since 0.194): another is refused and changes nothing.
 #[test]
 fn the_model_resolution_is_the_engines_choice_or_a_percentage() {
@@ -230,7 +230,7 @@ fn the_smallest_model_resolution_is_a_percentage_from_50_to_100() {
     assert_eq!(rendering(&control), Some(set_to), "nothing changed");
 }
 
-/// ADR-0242 decision 2: models are drawn with 4 samples until it is set, and only a count
+/// Models are drawn with 4 samples until it is set, and only a count
 /// of `MODEL_ANTIALIASING` is taken.
 #[test]
 fn the_model_antialiasing_is_one_of_the_counts() {

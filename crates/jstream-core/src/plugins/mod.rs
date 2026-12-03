@@ -1,12 +1,12 @@
-//! CLAP plugins hosted out of process (ADR-0035): the filter kinds a scan finds, what the
+//! CLAP plugins hosted out of process: the filter kinds a scan finds, what the
 //! engine reports of its scans (`scan.rs`), and
 //! the supervisor that keeps each filter's host process running, and a CLAP filter in
 //! a source's audio chain. And, with the `wasm-plugins` feature, the sandboxed WASM
-//! automation plugins the engine runs in process (ADR-0069, ADR-0075).
+//! automation plugins the engine runs in process.
 //!
 //! # Behaviour
 //!
-//! **CLAP plugins** (`plugins/`, ADR-0035):
+//! **CLAP plugins** (`plugins/`):
 //! - `Engine::scan_clap_plugins(Arc<dyn PluginHosts>)` scans the CLAP search directories
 //!   (recursively, for `.clap` entries, each scanned in its own host process) and adds
 //!   every audio effect found to the graph's kinds as an audio-filter kind,
@@ -43,11 +43,11 @@
 //!   kills it after `STOP_GRACE`.
 //! - A CLAP filter runs as `plugins::filter::ClapFilter`, one host per filter. In a
 //!   source's audio chain the input's `filters::Chain` owns it (see `audio_sources`). On
-//!   the master stage's audio chain or an output's (ADR-0080), the program stage's
+//!   the master stage's audio chain or an output's, the program stage's
 //!   `jstream-audio-sources` thread owns it (`filters::ClapHosts`), and the routing puts
-//!   the filter on its host's block once that is ready (see the crate README's Audio routing): on the
+//!   the filter on its host's block once that is ready (*Audio routing* in `audio.rs`): on the
 //!   master bus's copy of the mixer's master chain, and on each other bus that feeds an
-//!   output (an output tap reads it) its copy on a host of that bus's own (ADR-0086).
+//!   output (an output tap reads it) its copy on a host of that bus's own.
 //!   A bus's copy delays its dry signal by the filter's latency while its host starts
 //!   and once the bus feeds no output. A collection holding one
 //!   loads before the scan describes its kind (the graph keeps such a filter verbatim),

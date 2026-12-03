@@ -1,5 +1,5 @@
 //! The Linux backend set: the backends this crate has, built together, with the audio
-//! backend chosen as ADR-0060 §4 says (PipeWire when a daemon runs, else ALSA) and
+//! backend chosen at run time (PipeWire when a daemon runs, else ALSA) and
 //! handed to V4L2 so webcams are paired with microphones that backend opens.
 
 #[cfg(any(all(target_os = "linux", target_pointer_width = "64"), test))]
@@ -59,7 +59,7 @@ mod set {
     /// portal screen capture, V4L2 video devices, the audio backend and VA-API codecs.
     ///
     /// The audio backend is PipeWire when its library loads and a daemon answers a
-    /// device listing, and ALSA otherwise (ADR-0060 §4); [`audio_backend`] says which,
+    /// device listing, and ALSA otherwise; [`audio_backend`] says which,
     /// and [`pipewire_unavailable`] why PipeWire wasn't used. The video devices are
     /// paired with that same backend's inputs, so a webcam's paired microphone is an ID
     /// [`audio`] opens. The choice is made once, when the set is built: a daemon that
@@ -127,7 +127,7 @@ mod set {
         }
 
         /// The engine's backend set, with the GPU interop and media-file decoders the
-        /// host supplies. The virtual camera is a [`LoopbackVcam`] (ADR-0156), which
+        /// host supplies. The virtual camera is a [`LoopbackVcam`], which
         /// opens nothing until it starts.
         pub fn into_backends(
             self,

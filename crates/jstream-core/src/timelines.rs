@@ -1,12 +1,108 @@
-//! The timelines playing ([ADR-0115](../../../docs/adr/0115-timelines-on-the-wire.md),
-//! ADR-0099 decision 4): studio state, like the program scene, which
+//! The timelines playing:
+//! studio state, like the program scene, which
 //! `timeline.play`, `timeline.stop` and `timeline.seek` change and `studio.get` reports.
 //!
 //! A timeline's cues fire on the animation clock: the media clock the sources and the
-//! render thread draw on (ADR-0099 decision 2), in nanoseconds here. Each playing timeline
+//! render thread draw on, in nanoseconds here. Each playing timeline
 //! keeps when it started, so a cue's time is fixed then, and how far its cues have been
 //! fired, so each fires once a pass however the ticks fall. The schedule itself is
 //! `jstream-anim`'s [`Timeline::due`]; the engine runs what it gives.
+//!
+//! # Timelines
+//!
+//! The engine plays timelines as studio state beside the program scene (`timelines.rs`):
+//! `Timelines` keeps, for each one playing, when its pass 0 started on the animation clock
+//! (the media clock the sources and the render thread draw on, in nanoseconds), how far its
+//! cues have fired, its pass, and the client and request that started it. Nothing of it is
+//! saved or undone. A timeline's labels are collection state the graph checks and saves;
+//! playing ignores them. The tests show a label gathering two keyframe scenes, their
+//! hotkeys and a timeline in one `label.members`, and their preset changed in one batch
+//! that one undo takes back.
+//! - **Schedule:** a stored `TimelineInfo` becomes `jstream-anim`'s `Timeline`
+//!   (`schedule`), whose `due` gives each cue's exact fire time in a window, `seek` the
+//!   state cues a seek runs, and `position` where it is. `Timelines::advance` takes the
+//!   cues due up to now, marks them fired (a half-open window, so each fires once a pass)
+//!   and reports a new pass (`looped`) or the end of a `once` timeline (`ended`, which
+//!   stops it); `next_due` is the next cue or pass boundary.
+//! - **Ticks:** the live ticker (`live_tick`, which also sends coalesced `live.changed`
+//!   events) runs the running show's tick (Shows), then `timeline_tick`, so a sequence the
+//!   show started is ticked with the others, then waits until the next timeline or show
+//!   point is due, as well as until its gestures are. A tick runs every playing timeline's
+//!   due cues in time order across timelines, in up to `MAX_ROUNDS` (16) rounds: a cue that
+//!   plays a timeline starts it at the cue's time, so that timeline's first cues are due in
+//!   the next round. A round sends each loop or end in time order with its cues, once the
+//!   cues due at or before that pass boundary (`boundary`) have run, and drops it when one
+//!   of them stopped that run or started the timeline again (`send_timeline_step`): a
+//!   stopped timeline sends no `looped`, and a run restarted before its end sends no
+//!   `ended` after the new run's `started`. A round collects every timeline's due fires
+//!   before it runs them, and skips a fire when an earlier cue in that round stopped its
+//!   timeline or started it again (`started_ns`); a timeline that only reached its own end
+//!   still runs the cues that were due before the end. When all 16 rounds ran with cues due
+//!   (timelines that start each other, or one that plays itself, at 0), the next tick waits
+//!   at least `CAPPED_WAIT_NS` (a frame at 60 fps), so such a cycle fires at most 16 cues a
+//!   frame instead of spinning the ticker. `timeline.play` and `timeline.seek` from a
+//!   client run a tick before they return and start the ticker while a timeline plays
+//!   (`start_ticker`), or, if it is already waiting, wake it to plan again: it waits on
+//!   `Shared::ticker`, a condvar of the collection lock, and goes on waiting only while
+//!   `ticker_rev`, which `start_ticker` counts up, is the count it planned with, so a
+//!   timeline started while it waits for a later cue is not held back. It holds the engine
+//!   at most `TICKER_HOLD` (250 ms) a wait, so a dropped engine is not kept for a far cue.
+//!   So do `clock.hold`, `clock.step` and `clock.release`: the ticker waits in real time,
+//!   so on a held clock a cue a step passed fires in that step's call, before the next
+//!   snapshot.
+//! - **A cue** runs through `State::action`, as the call would (with no audit or activity
+//!   entry of its own, and nothing logged), credited to the client and request that started
+//!   the timeline, with `cue_at` set to its exact time: `action_now` gives that time to
+//!   `scene.switch`, `item.show`/`hide`/`toggle`, `item.trigger_motion` and
+//!   `source.restart`, so the transition, appear effect, fire or file it starts begins at
+//!   the cue's time, however late the tick. Its result is `timeline.cue_fired`'s `error`.
+//! - **Seek:** `timeline.seek` validates `at_ms` (within a `once` timeline's length, before
+//!   a loop's jump back), starts the clock `at_ms` earlier, and runs at once the state cues
+//!   before `at_ms` that `Timeline::seek` keeps.
+//! - **Removal:** after every batch, undo or redo, `changed` stops each timeline the
+//!   collection no longer holds (`reconcile_timelines`), with `timeline.changed` `removed`.
+//! - **Lanes**: when a timeline plays or is sought, `ChannelDriver::lanes_start` gives each
+//!   of its lanes that is on its channel, from the channel's value then (a seek keeps the
+//!   value this timeline's lane already started from, so scrubbing never jumps); each
+//!   `jstream-values` tick moves every playing timeline's lanes to its position on the
+//!   animation clock (`lanes_at`) before the channels tick, and an end sets each lane's
+//!   last point. The values thread ticks every 16.7 ms while a lane drives a channel, and
+//!   while a channel's value or a binding's setting is still moving. See *Channels* in
+//!   Contents: motion.
+//! - **Triggers and waits** (`sequences.rs`): `Sequences` keeps the timelines waiting on a
+//!   `delay_ms`, which the values tick plays when due, credited to the engine, and the
+//!   state of each `starts` and `stops` trigger. After the channels and value bindings each
+//!   tick, `check` compares the program scene, the keyframe each scene is drawn through (a
+//!   placement's, or a keyframe scene on program), each channel's value and switch, and the
+//!   timeline events `timeline_play` and `send_timeline_step` noted (`starts`, `ends`,
+//!   `loops`), and plays (at once, or after the trigger's delay) or stops each timeline
+//!   whose trigger fired. The first check after the engine starts or a collection opens
+//!   (`restart`) only looks, and a channel trigger's first check notes which side of its
+//!   level the channel is on, so a rise fires only from a side a check saw. A channel
+//!   trigger crosses back only past a 0.02 dead band and fires at most once every 50 ms; an
+//!   edge that limit holds back fires once it is over, if the channel is still on that
+//!   side. The values thread runs while any timeline has a trigger or a wait.
+//!   `src/tests/sequences.rs` checks a lane gliding down from where its channel was, never
+//!   rising and passing through several values, and holding its end, driven by the sequence
+//!   (on a fake media clock stepped 50 ms at a time, so a slow runner still samples the
+//!   glide's middle); a channel rising (from a value a tick saw) playing a timeline after
+//!   its delay, listed in `waiting` meanwhile, falling stopping it, and a stop cancelling a
+//!   delayed play; and a seek to 0 returning a lane to the value it started from.
+//! - **`source.restart`** calls `LiveSources::restart` at `action_now` (the cue's time
+//!   while a cue runs, otherwise the clock's now), which restarts the source's running
+//!   instance (`Source::restart`): a `browser` page reloads, a `media` file seeks to 0 and
+//!   an effect pack's stand-in starts its program again. A `timer`
+//!   (`Source::counts_from_zero`) is started again by moving its time zero instead
+//!   (`Entry::rezero`). A source with no running instance has nothing to restart.
+//! - **`source.seek`** (not a cue, so `action_now` is the clock's now) is `not_found` for a
+//!   source the collection doesn't hold, and otherwise calls `LiveSources::seek`, which
+//!   plays the running instance on from the point (`Source::seek`: a `media` file restarts
+//!   its timeline there; a kind with nothing to seek restarts; a `timer`'s time zero moves
+//!   to `at_ms` before now, so it counts on from there) and marks it sought. A sought
+//!   source isn't started again by the next plan that shows it (`Source::show`), nor cued
+//!   at its start meanwhile, so a switch to its scene and the seek may come in either
+//!   order. Its length, when it has one (`Source::duration`), is reported beside its size
+//!   (`source.sizes`' `duration_ms`, `Engine::sync_sizes`).
 
 use std::collections::BTreeMap;
 

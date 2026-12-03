@@ -1,4 +1,4 @@
-//! Ground goldens (ADR-0308): the ground drawn into a layer through a camera, placed over
+//! Ground goldens: the ground drawn into a layer through a camera, placed over
 //! a red background and read back.
 
 use jstream_media::FrameSize;
@@ -407,7 +407,7 @@ fn golden_ground_mirrors_the_scene_on_glossy_surfaces() {
     );
 }
 
-/// Through a camera with depth of field (ADR-0313) the ground is blurred by its own
+/// Through a camera with depth of field the ground is blurred by its own
 /// distance: focused near the camera, the far grid's lines lose their edges, and its
 /// blur spreads above the horizon only as far as its radius.
 #[test]

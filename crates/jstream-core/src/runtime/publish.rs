@@ -241,7 +241,7 @@ impl LivePublish for RtmpPublish {
 }
 
 /// How long the handshake and the publish sequence may wait on one read or write,
-/// and the bound on one write once publishing (a stalled peer, see the README).
+/// and the bound on one write once publishing (a stalled peer).
 const RTMP_IO_TIMEOUT: Duration = Duration::from_secs(10);
 /// The read timeout once publishing: short, so the output thread's `poll` returns at
 /// once when the server has sent nothing.

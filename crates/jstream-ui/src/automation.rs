@@ -10,8 +10,6 @@
 //! It is pure: it reads a [`Collection`] and gives back [`Driver`] rows, so it is tested
 //! natively. The edits that switch a row off or remove it are
 //! [`crate::mapping_index`]'s, for the rows it holds too.
-//!
-//! Docs: crates/jstream-ui/README.md#design, docs/UI-FEATURES.md#mappings
 
 use crate::bindings::{self, When};
 use crate::mapping_index::Holder;
@@ -73,7 +71,7 @@ pub enum Origin {
         /// The scene.
         scene_id: SceneId,
     },
-    /// A browser source's page, granted live data (ADR-0124).
+    /// A browser source's page, granted live data.
     PageApi {
         /// The source.
         source_id: SourceId,

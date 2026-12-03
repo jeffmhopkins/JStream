@@ -1,6 +1,5 @@
-//! Timelines on the wire ([ADR-0099](../../../docs/adr/0099-native-motion-modifiers-and-timelines.md)
-//! decision 4, [ADR-0115](../../../docs/adr/0115-timelines-on-the-wire.md)): timed cues a
-//! scene holds, each running a protocol action at a time from the timeline's start.
+//! Timelines on the wire: timed cues a scene holds, each running a protocol action at a
+//! time from the timeline's start.
 //!
 //! A scene holds its timelines in `SceneInfo.timelines`, which `timeline.set` and
 //! `timeline.delete` edit. What is playing is studio state, like the program scene:
@@ -14,11 +13,11 @@ use crate::{Finite32, check_channel_id};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// The most timelines one scene holds (ADR-0099 decision 5).
+/// The most timelines one scene holds.
 pub const MAX_TIMELINES: usize = 32;
-/// The most cues one timeline holds (ADR-0099 decision 5).
+/// The most cues one timeline holds.
 pub const MAX_CUES: usize = 256;
-/// The longest a timeline runs, in milliseconds: one hour (ADR-0099 decision 5).
+/// The longest a timeline runs, in milliseconds: one hour.
 pub const MAX_TIMELINE_MS: u32 = 3_600_000;
 
 /// The shortest a repeat may be, in milliseconds: a `loop` timeline's `duration_ms`,
@@ -30,16 +29,16 @@ pub const MAX_TIMELINE_ID_LEN: usize = 64;
 /// The longest timeline name, in bytes.
 pub const MAX_TIMELINE_NAME_LEN: usize = 256;
 
-/// The most lanes one timeline holds (ADR-0184).
+/// The most lanes one timeline holds.
 pub const MAX_LANES: usize = 32;
 
-/// The most points one lane holds (ADR-0184).
+/// The most points one lane holds.
 pub const MAX_LANE_POINTS: usize = 256;
 
-/// The most triggers in a timeline's `starts`, and in its `stops` (ADR-0184).
+/// The most triggers in a timeline's `starts`, and in its `stops`.
 pub const MAX_TRIGGERS: usize = 16;
 
-/// The longest wait before a play, in milliseconds: one minute (ADR-0184). It bounds a
+/// The longest wait before a play, in milliseconds: one minute. It bounds a
 /// trigger's `delay_ms` and `timeline.play`'s.
 pub const MAX_TRIGGER_DELAY_MS: u32 = 60_000;
 
@@ -62,30 +61,30 @@ pub struct TimelineInfo {
     /// cues at the same time fire in list order. At most 256.
     #[serde(default)]
     pub cues: Vec<TimelineCue>,
-    /// The labels it carries (ADR-0133, since 0.100), ordered by ID, each at most once.
+    /// The labels it carries (since 0.100), ordered by ID, each at most once.
     /// Every one must exist. Omitted for none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub labels: Vec<LabelId>,
-    /// Its lanes (ADR-0184, since 0.170): each moves one channel over time while the
+    /// Its lanes (since 0.170): each moves one channel over time while the
     /// timeline plays, as one more input of that channel. At most 32. Omitted for none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub lanes: Vec<TimelineLane>,
-    /// What plays it (ADR-0184, since 0.170): each trigger, when it fires, plays it from
+    /// What plays it (since 0.170): each trigger, when it fires, plays it from
     /// its start after the trigger's `delay_ms`. At most 16. Omitted for none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub starts: Vec<TimelineTrigger>,
-    /// What stops it (ADR-0184, since 0.170), the same way. At most 16. Omitted for
+    /// What stops it (since 0.170), the same way. At most 16. Omitted for
     /// none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stops: Vec<TimelineTrigger>,
-    /// The folder it is filed in under its scene (ADR-0222, since 0.190): a folder of
+    /// The folder it is filed in under its scene (since 0.190): a folder of
     /// the scene that holds it, or of that scene's parent for a keyframe scene's, else
     /// `invalid_argument`. Folders organise only. Omitted for none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder: Option<FolderId>,
 }
 
-/// One lane: a channel moved through points while its timeline plays (ADR-0184).
+/// One lane: a channel moved through points while its timeline plays.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct TimelineLane {
     /// What it moves.
@@ -194,7 +193,7 @@ impl TimelineLane {
     }
 }
 
-/// What fires a timeline's `starts` or `stops` entry (ADR-0184), tagged by `type`. Each
+/// What fires a timeline's `starts` or `stops` entry, tagged by `type`. Each
 /// fires on a change only, never when a collection opens, and waits `delay_ms` (at most
 /// 60000) first.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -406,7 +405,7 @@ pub struct PlayingTimeline {
     pub pass: u64,
 }
 
-/// A timeline waiting to play, as `studio.get` reports it (ADR-0184): a `timeline.play`
+/// A timeline waiting to play, as `studio.get` reports it: a `timeline.play`
 /// with a `delay_ms`, or a trigger with one, not yet due.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct WaitingTimeline {
@@ -746,7 +745,7 @@ mod tests {
         }
     }
 
-    /// ADR-0184 rule 2: a lane with no point at 0 starts from where the channel was.
+    /// A lane with no point at 0 starts from where the channel was.
     #[test]
     fn a_lane_starts_from_the_value_given_and_holds_its_last_point() {
         let down = lane(vec![point(3000, 0.0, LaneCurve::Linear)]);

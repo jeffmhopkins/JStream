@@ -356,7 +356,7 @@ impl Item {
     /// This item as query results report it.
     ///
     /// A geometry item's deprecated `transform` is the view computed from its geometry
-    /// alone (ADR-0022), so it changes only with an edit.
+    /// alone, so it changes only with an edit.
     pub fn to_info(&self) -> ItemInfo {
         let (transform, geometry) = match self.placement {
             Placement::Legacy(transform) => (transform, None),

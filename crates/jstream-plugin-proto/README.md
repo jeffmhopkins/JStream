@@ -1,104 +1,61 @@
-<!-- @doc
-id = "CRATE-jstream-plugin-proto"
-title = "jstream-plugin-proto"
-kind = "normative"
-status = "active"
-review_every = "90d"
--->
-
 # jstream-plugin-proto
 
 <a id="purpose"></a>
 ## Purpose
-<!-- @section
-covers = ["crates/jstream-plugin-proto/src/**"]
-depends_on = ["docs/ARCHITECTURE.md#crate-map/jstream-plugin-proto", "docs/adr/0035-clap-plugins-out-of-process.md#decision"]
--->
 
-Layer-0 contract between the engine's mixer and the out-of-process CLAP plugin host
-([ADR-0035](../../docs/adr/0035-clap-plugins-out-of-process.md)): the shared-memory
-block one CLAP filter instance uses. No dependencies, no `unsafe` and no OS bindings,
-so the mixer, the host and the tests share one definition and its tests run on any
-host. It follows `jstream-vcam-proto`'s pattern.
+The contract between the engine's mixer and the out-of-process CLAP plugin host: the
+shared-memory block one CLAP filter instance uses, and the framed control channel over the
+host's standard input and output. Layer 0: no dependencies, no `unsafe` and no OS bindings,
+so the mixer, the host and the tests share one definition and its tests run anywhere. Each
+side treats what the other wrote as untrusted, and nothing the engine counts about the host
+may live where the host can write it. Mapping the block and starting the host are
+`jstream-platform-windows`'s; watching and restarting it is `jstream-core`'s
+`HostSupervisor`; the host itself is `jstream-plugin-host`.
 
-Contents:
-- `Shared`: the `repr(C)` block at offset 0 of the mapping, exactly its size. Every
-  field is atomic (samples are `AtomicU32`s holding `f32` bits), so either process can
-  read any field at any time and every bit pattern, the OS's zero fill included, is
-  valid. Compile-time assertions pin every offset.
-- `Status`: the engine's configuration (rate, block size, pipeline depth, channels),
-  the host's state (`STATE_*`), error (`ERROR_*`) and plugin latency, the engine's
-  `stop` and `reset_seq` requests, and the host's heartbeat and counters. Each field
-  has one writer. The mixer's miss counters aren't here (`VERSION` 2), since the host
-  could reset them there; they are in `EngineBlock` (below).
-- `Shared::init` (engine): unpublishes the block, clears it, writes the `Config` and
-  publishes it with `MAGIC` and `VERSION`. `Shared::config` (host): the configuration
-  only when both match and every field is in range. `Shared::publish_ready` (host) and
-  `Shared::ready_latency` (engine): the plugin's latency, then the ready state; the
-  engine refuses a latency over `MAX_PLUGIN_LATENCY`. `Shared` is `AsRef<Shared>`, so
-  a heap block and a mapped one go through the same `AsRef` bound.
-- `EngineBlock`: the engine's handle on one block, the mapping plus `MixerMisses` (the
-  mixer's misses in all and in a row) in the engine's own memory, so a host can't
-  hide a degraded filter (#351). The mixer's filter and the supervisor share one.
-- `BlockRing`, one each way: `SLOTS` (8) slots of up to `MAX_BLOCK_FRAMES` (2048)
-  interleaved stereo frames, block `n` in slot `n % SLOTS`. A slot's sequence word is
-  cleared before it is rewritten and set to `n + 1` after, and `read` re-checks it after
-  copying, so a copy that raced a rewrite is rejected (the same seqlock check as the
-  mixer's input rings). `head` is one past the newest block written.
-- The hand-off: the mixer writes block `n` and reads block `n − depth` in the same
-  block, never waiting. `depth` is 1 to `MAX_DEPTH` (6), default `DEFAULT_DEPTH` (2),
-  so two slots stay spare and neither side rewrites a slot the other reads in normal
-  running. `first_useful(head, depth)` is the oldest block the mixer can still read,
-  where a host that fell behind resumes.
-- `ParamRing`, one each way: single-producer, single-consumer queues of 256
-  `ParamEvent`s (a CLAP parameter id and its `f64` value), from the engine (the
-  filter's settings) and from the plugin (its own editor). Counts further apart than
-  the ring's size read as empty and full, since the other process wrote them.
-- `LIVENESS_MS`: how long a heartbeat may stand still before the host counts as hung.
-- `control`: the control channel, framed messages over the host's stdin and stdout
-  for what is rare and variable-sized. The engine sends `Block` first where the
-  platform hands the block over as a handle (Windows: the unnamed section's handle,
-  already duplicated into the host), then `Start` (with a saved state to restore, or
-  none), `SaveState` and `Stop`. The host sends `Params` (the plugin's
-  parameter list, after it starts and after a restart), `State` (answering
-  `SaveState`), `StateDirty`, `ParamChanged`, `Plugins` (a scan's answer: each audio
-  effect's id, name, vendor, version, description and parameters) and `Error`. A frame
-  is a little-endian `u32` length and a payload of at most `MAX_FRAME` (4 MiB, room for
-  a 2 MiB state): a tag byte, then the fields, strings and byte strings
-  length-prefixed. `read_frame` reads one, and `decode` refuses an unknown tag, a field
-  past the end, a list over `MAX_LIST`, a string that isn't UTF-8 and trailing bytes,
-  since each side treats the other's frames as untrusted.
-- Checking what a host sends back, for the engine (#351): `ParamDesc::is_valid` (a
-  finite range with the default inside it), `valid_params` (drops invalid descriptions
-  and repeated ids, and counts them), `check_param_event` (a change must name a
-  described parameter, and its value be finite and within range) and `MAX_STATE`
-  (2 MiB, the largest saved state the engine takes).
+<a id="map"></a>
+## Map
 
-**One filter per block at a time.** The mixer's side numbers its blocks on from the
-input ring's head and fixes its latency from the host's ready latency when it is built.
-When the engine rebuilds a chain, a new filter can go on a block whose filter was
-removed, and the host carries on. A restarted host gets a new block and the filter is
-built again, since its plugin latency may differ.
+| Module | What it holds |
+|---|---|
+| `lib.rs` | The crate docs (the per-block hand-off, tearing, trust, compatibility), `MAGIC`, `VERSION`, depths, `LIVENESS_MS`, `first_useful` |
+| `shared.rs` | `Shared`: the whole `repr(C)` block, `Shared::init`, `Shared::config`, the ready hand-shake |
+| `status.rs` | `Status`: the engine's configuration, the host's state, error, latency, heartbeat and counters |
+| `ring.rs` | `BlockRing`: audio blocks in slots, published with a sequence word |
+| `params.rs` | `ParamRing`, `ParamEvent`: parameter changes each way |
+| `engine.rs` | `EngineBlock`, `MixerMisses`: what the engine keeps in its own memory |
+| `control.rs` | The control channel's messages and framing, and the checks on what a host sends back |
 
-**Trust.** Each side treats what the other wrote as untrusted: a slot's frame count
-must match the reader's buffer exactly, a corrupt parameter ring is empty, the
-configuration is range-checked and the plugin's latency is capped. The mixer side also
-turns non-finite samples into silence (`jstream-audio`). Nothing the engine counts about
-the host lives in the block, and the engine's supervisor checks parameters, values and
-states coming back with the helpers above.
+<a id="invariants"></a>
+## Invariants
 
-**Tests:** ring round trips, rejected block numbers and lengths, overwritten slots,
-and a two-thread test that no torn block is ever accepted; parameter rings in order,
-full, wrapped, corrupt and across threads; `init` publishing, refusing bad
-configurations and clearing what a previous host left; the ready latency's checks; a
-host thread halving blocks against a mixer loop that never waits, every block it gets
-back being the one `depth` blocks earlier; and every control message round-tripping
-through a stream, malformed payloads and every truncation refused, and streams ending
-cleanly or inside a frame; descriptions with non-finite, inverted or default-outside
-ranges and repeated ids dropped; changes for unknown ids, non-finite or out of range
-refused; and an `EngineBlock`'s counts surviving a host rewriting the status block.
+- Every field of the block is atomic and every bit pattern is valid, the OS's zero fill
+  included; compile-time assertions pin every offset.
+- Any change to the layout, or to a field's meaning, bumps `VERSION`; a host uses a block
+  only when `Shared::config` finds `MAGIC` and `VERSION` and every field in range.
+- The mixer never waits: it writes block `n` and reads block `n − depth` in the same block.
+  With `SLOTS` slots and `depth` at most `MAX_DEPTH`, neither side rewrites a slot the other
+  reads in normal running, and a copy that raced a rewrite is rejected.
+- The mixer's miss counts live in `EngineBlock`, never in the mapping, so a host can't
+  reset them to hide a degraded filter.
+- `decode` refuses an unknown tag, a field past the end, an oversized list, a string that
+  isn't UTF-8 and trailing bytes; a frame is at most `MAX_FRAME`.
+- A parameter list or change from a host is checked (`valid_params`,
+  `check_param_event`) before the engine uses it, and a saved state is at most `MAX_STATE`.
 
-**Not here:** mapping and handing over the block (`jstream-platform-windows`'s
-`PluginBlock`), starting the host process (its `WindowsPluginHosts`), watching and
-restarting it (`jstream-core`'s `HostSupervisor`), and the host itself
-(`jstream-plugin-host`, with `jstream-plugin-clap`).
+<a id="testing"></a>
+## Testing
+
+`cargo test -p jstream-plugin-proto`. No hardware and no OS calls. Two-thread tests check
+that no torn block is ever accepted and that a host loop running against a mixer loop that
+never waits returns each block `depth` blocks later. Every control message round-trips
+through a stream, and every truncation and malformed payload is refused.
+
+<a id="pitfalls"></a>
+## Pitfalls
+
+- A filter numbers its blocks on from the input ring's head when it is built, so when the
+  engine rebuilds a chain a new filter can take over a block whose filter was removed, and
+  the host carries on. A restarted host gets a new block, and the filter is built again,
+  since its plugin latency may differ.
+- Parameter-ring counts further apart than the ring's size read as empty and full, since
+  the other process wrote them.

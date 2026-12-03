@@ -808,7 +808,7 @@ async fn a_stream_reaches_a_real_receiver_with_its_encoder_settings_and_stats() 
     drop(receiver.finish());
 }
 
-/// Opting into 60 fps (ADR-0119) makes the program stream run at 60. FLV stamps are
+/// Opting into 60 fps makes the program stream run at 60. FLV stamps are
 /// whole milliseconds, so a 16.7 ms frame is 16 or 17 ms and the measured rate is a
 /// few fps either side of 60. The profile's one-second keyframe is 60 frames.
 #[ignore = "needs ffmpeg, ffprobe and a GPU adapter: cargo xtask e2e-stream"]

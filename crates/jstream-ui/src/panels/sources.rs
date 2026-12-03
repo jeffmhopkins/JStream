@@ -1,4 +1,4 @@
-//! The Sources panel (spec-panels.md 2's Scene objects panel): the selected scene's items, top of the
+//! The Sources panel: the selected scene's items, top of the
 //! stack first, under the `In “<scene>”, top to bottom` caption and the search box and
 //! favourites and labels filter. Each row shows its source's type icon and name (in
 //! italics when the source is placed in other scenes too), the chips of its labels, a
@@ -7,22 +7,20 @@
 //! A click selects an item (Shift adds or takes it out), a double click opens its
 //! Properties dialog, F2 renames its source in place and Del removes it from the scene;
 //! rows are reordered by dragging them (`item.reorder`). A nested scene's row has a caret
-//! that shows its items under it (OB-04): a click on one of them opens that scene with
+//! that shows its items under it: a click on one of them opens that scene with
 //! it selected, and a drop on the nested scene's row, or beside one of its items, moves
 //! the dragged item into it (`item.move`). A right-click on a row opens the
 //! selected items' menu (`item_menu.rs`), plus deleting the source everywhere through
 //! `delete.plan`, and one on the panel's empty space opens the panel's menu, whose Add
 //! source opens the Add source dialog (`add_source.rs`). The tool bar under the rows
-//! (OB-10) adds a source, removes the selected items, opens the primary one's Properties
+//! adds a source, removes the selected items, opens the primary one's Properties
 //! or Filters, and moves the selection one step up or down the stack.
 //!
-//! A keyframe scene lists its parent's items as it shows them (ADR-0049): the eye
+//! A keyframe scene lists its parent's items as it shows them: the eye
 //! writes the keyframe's override, and what would change the parent's items (Del,
 //! dragging, Add source) is off, as the caption says. The children of the groups in its
 //! tree list at its overrides too, and a click selects one there, so the Inspector
 //! writes its override (#846).
-//!
-//! Docs: crates/jstream-ui/README.md#design, docs/UI-FEATURES.md#objects
 
 use crate::app::SessionContext;
 use crate::dock::PanelId;
@@ -58,7 +56,7 @@ struct Row {
     /// The source's type icon.
     icon: &'static str,
     visible: bool,
-    /// Whether the item's canvas box is locked (ADR-0096).
+    /// Whether the item's canvas box is locked.
     locked: bool,
     /// Whether the source is placed in other scenes too.
     shared: bool,
@@ -77,7 +75,7 @@ struct Row {
     /// Whether a search keeps it open, for a match inside it.
     kept: bool,
     /// The scenes its filters use (a mask, matte, clip or effect source), shown as
-    /// child rows under it while it is open (OB-05).
+    /// child rows under it while it is open.
     refs: Vec<SceneRef>,
     /// The labels the source carries, for the filter. The row's chips follow the
     /// collection themselves, so a label put on doesn't rebuild the row and close its
@@ -85,7 +83,7 @@ struct Row {
     label_ids: Vec<LabelId>,
 }
 
-/// A scene one of a row's filters uses, for its child row (spec-panels.md O6).
+/// A scene one of a row's filters uses, for its child row.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct SceneRef {
     /// The filter that uses it.
@@ -288,7 +286,7 @@ impl Walk<'_> {
     }
 }
 
-/// A scene-reference child row (spec-panels.md O6): its role badge, then the scene's
+/// A scene-reference child row: its role badge, then the scene's
 /// name. A click selects the scene. It has no tag, star or eye, and isn't dragged.
 fn ref_row(studio: Studio, r: SceneRef, depth: usize) -> impl IntoView {
     let title = r.title();
@@ -320,7 +318,7 @@ fn ref_row(studio: Studio, r: SceneRef, depth: usize) -> impl IntoView {
 
 /// One object of a model item's source (protocol 0.198): its name, under the model's
 /// row. The pointer over it shows that object's box on the canvas; a click selects the
-/// model's item and the object (ADR-0268), which the Inspector and the canvas's gizmo
+/// model's item and the object, which the Inspector and the canvas's gizmo
 /// then move and turn. It has no tag, star or eye, and isn't dragged.
 fn object_row(
     studio: Studio,
@@ -356,8 +354,8 @@ fn object_row(
     }
 }
 
-/// One named material's base-colour texture of a model item's source (ADR-0300), or its
-/// emissive or normal map (ADR-0309), under the model's row. A click opens the scene
+/// One named material's base-colour texture of a model item's source, or its
+/// emissive or normal map, under the model's row. A click opens the scene
 /// that layers it: the one the model's texture slot on that material and map shows,
 /// or, the first time, a new one made with the file's texture placed in it and put in
 /// the model's first free slot. There the
@@ -469,8 +467,7 @@ pub fn Sources() -> impl IntoView {
     let pasting = crate::clipboard::Pasting::from_page();
     let filter = Filter::new();
     let reorder = Reorder::new();
-    // A row with audio dragged out towards the Show panel's tracks: its source's audio
-    // (ADR-0216's "Add source audio").
+    // A row with audio dragged out towards the Show panel's tracks: its source's audio.
     let show_panel = use_context::<crate::panels::show::ShowPanel>();
     let carry = move |event: &leptos::ev::PointerEvent, dropped: bool| {
         let Some(panel) = show_panel else { return };
@@ -703,7 +700,7 @@ pub fn Sources() -> impl IntoView {
                 })
             })
         };
-        // A badge while the source's page is granted anything (ADR-0124).
+        // A badge while the source's page is granted anything.
         let page_badge = {
             let id = source_id.clone();
             move || {
@@ -799,7 +796,7 @@ pub fn Sources() -> impl IntoView {
         // F2 renames the source, Del removes the item from the scene, and Ctrl+D and
         // Ctrl+Shift+D duplicate it as a reference or a clone, as the menu's hints say.
         // Ctrl+C copies the selection, or the row's item when it isn't selected, and
-        // Ctrl+V pastes into the selected scene (KB-05). In a keyframe, Del, the
+        // Ctrl+V pastes into the selected scene. In a keyframe, Del, the
         // duplicates and Ctrl+V do nothing, and run no hotkey either.
         let on_key = {
             let item = item_id.clone();
@@ -1002,8 +999,8 @@ pub fn Sources() -> impl IntoView {
                 })
                 .collect_view()
         });
-        // A model's named materials' textures, each a layer of its own (ADR-0300), their
-        // emissive and normal maps too (ADR-0309).
+        // A model's named materials' textures, each a layer of its own, their
+        // emissive and normal maps too.
         let textures: Vec<(String, TextureMap)> = studio.textures.with_untracked(|known| {
             known
                 .get(&source_id)
@@ -1132,7 +1129,7 @@ pub fn Sources() -> impl IntoView {
         }
     };
 
-    // A right-click in the panel opens its menu (spec-workspace.md 5.2.4).
+    // A right-click in the panel opens its menu.
     let on_context = move |event: leptos::ev::MouseEvent| {
         let (Some(menus), Some(scene_id)) = (menus, scene()) else {
             return;
@@ -1183,7 +1180,7 @@ pub fn Sources() -> impl IntoView {
         );
     };
 
-    // The tool bar (OB-10) acts on the selected items of the shown scene, top first.
+    // The tool bar acts on the selected items of the shown scene, top first.
     let chosen = move || {
         let Some(scene_id) = scene() else {
             return Vec::new();
@@ -1365,8 +1362,8 @@ pub fn auto_tip(lines: &[String]) -> Option<String> {
 }
 
 /// What a `browser` source's page is granted, as its Sources badge's tooltip ("Page API:
-/// clock, visibility, scenes, audio levels (Mic)"), or `None` while `page_api` is off
-/// (ADR-0124). It reads the settings as the engine does: each kind only while its own
+/// clock, visibility, scenes, audio levels (Mic)"), or `None` while `page_api` is off.
+/// It reads the settings as the engine does: each kind only while its own
 /// checkbox is on.
 pub fn page_api_grant(source: &SourceInfo, buses: &[BusInfo]) -> Option<String> {
     let builtin = matches!(&source.kind, SourceKind::Builtin { kind } if kind == "browser");

@@ -1,4 +1,4 @@
-// Scene-input filter rows (OB-05): a filter that uses another scene shows that scene as a
+// Scene-input filter rows: a filter that uses another scene shows that scene as a
 // child row of the object, with its role badge; the object's caret folds it, and a click
 // on the row selects the scene. The mock engine describes no kinds, so the page's socket
 // answers for a scene mask (`describeKinds`).

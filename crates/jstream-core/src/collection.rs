@@ -1,5 +1,5 @@
 //! The collection file: loaded when the host names it, and written only when someone
-//! saves (ADR-0299). Every change in between goes to a recovery file instead.
+//! saves. Every change in between goes to a recovery file instead.
 //!
 //! `jstream-graph` turns the collection into versioned JSON and back
 //! ([`Graph::to_collection_json`], [`Graph::with_collection_json`]); this module does the
@@ -22,7 +22,58 @@
 //!   left out ([`content`]). An undo back to the saved collection is saved again, and a
 //!   change that moves only `rev` changes nothing.
 //!
-//! Docs: crates/jstream-core/README.md#design, docs/ARCHITECTURE.md#persistence
+//! # Collection file
+//!
+//! `Engine::with_collection_file(path)` loads the collection from `path` (`jstream-graph`'s
+//! `Graph::with_collection_json`, checked against the engine's kinds) and replaces the
+//! engine's collection and `rev` with it; the outputs' runtime state follows, so a loaded
+//! output is `stopped`. With no file at `path` it saves the current collection there at
+//! once, with `Graph::with_sample_labels`'s four labels when it has none and
+//! `Graph::with_default_recording`'s `recording` output when it has no recording output,
+//! still at its `rev`, and keeps that as the engine's collection, so the file and the
+//! engine agree and an unwritable path fails at startup rather than at the first change. A
+//! file that doesn't read or load is refused with `CollectionFileError` (`Read`, `Load` or
+//! `Create`, each naming the path but never the contents) and left as it is. A loaded
+//! collection's channels, bindings and triggers are followed at once (the `jstream-values`
+//! thread starts with it), as an opened one's are. It is configured before `connect`, like
+//! the other builders.
+//!
+//! The file is written only when someone saves it: `collection.save`
+//! (`Engine::save_collection_file`), `collection.save_as`, `collection.new`, and the start
+//! above that creates a missing file. After each applied batch, undo or redo,
+//! `Engine::execute` takes the change in (`Engine::autosave`) before the call returns: it
+//! takes the collection file's mutex, then the collection lock only long enough to
+//! serialize the graph, and works with only the file's mutex held, so one whose `rev` it
+//! has already seen does nothing. `CollectionFile::changed` hashes the JSON with its
+//! top-level `rev` left out (`collection::content`) and compares it with the file's: a
+//! different collection is *unsaved*, the same one (an undo back to it) saved again. The
+//! show scene marker is in the file but is no revision, so `Engine::set_show_scene` takes
+//! it in whatever the `rev` (`Shared::save_marker`). When the unsaved flag changes, every
+//! client gets `collection.unsaved_changed`, and `collection.info` reports it with
+//! `recovered`. `Engine::collection_unsaved` answers it for a host.
+//!
+//! **Recovery file.** With a folder named (`Engine::with_recovery_folder`, before
+//! `with_collection_file`), an unsaved collection is also written to
+//! `<folder>/<key scope>.json`, the scope being the project path's hash
+//! (`collection::recovery_path`), once per different content; a save, a revert, a change
+//! back to the saved collection or `Engine::discard_unsaved` (a host's quit without saving)
+//! removes it. Loading a project (`CollectionFile::open` at start, `CollectionFile::load`
+//! for `collection.open`) reads its recovery file too and, when it loads and differs from
+//! the file, uses it as the collection, unsaved and *recovered*, at the later of the two
+//! `rev`s; one that doesn't load is logged and left, and one equal to the file is removed.
+//! A failed write of the recovery file is logged at `error` and leaves the call's result as
+//! it is.
+//!
+//! Every write is atomic: a temporary `.<name>.<pid>.tmp` beside the file, flushed to disk,
+//! renamed over it, and on Unix the directory flushed too. The temporary file is user-only
+//! (mode `0600` on Unix, a protected DACL for SYSTEM and the user on Windows, which the
+//! rename keeps), so a file that only inherited its folder's ACL is replaced by a private
+//! one at the first save; it is not checked on load. A failed `collection.save` is
+//! `action_failed` with the path and the OS error, removes the temporary file, and leaves
+//! the changes unsaved. Undo history, idempotency keys and the program and preview scenes
+//! are not saved (see *Program scene*).
+//!
+//! `jstream-daemon`'s `--collection` option turns this on (see `jstream-daemon`).
 
 use jstream_graph::{Graph, LoadError};
 use jstream_protocol::Rev;
@@ -133,8 +184,8 @@ impl CollectionFile {
     /// sources), or, when there is no file there, creates it: `graph` with the sample
     /// labels when it has none yet ([`Graph::with_sample_labels`]), the default
     /// recording output when it has no recording output
-    /// ([`Graph::with_default_recording`], ADR-0262) and the default audio sources when
-    /// it has no audio-only source ([`Graph::with_default_audio`], ADR-0276), saved
+    /// ([`Graph::with_default_recording`]) and the default audio sources when
+    /// it has no audio-only source ([`Graph::with_default_audio`]), saved
     /// there. A loaded project's recovery file in `recovery` is restored
     /// ([`load`](Self::load)).
     pub(crate) fn open(
@@ -169,8 +220,8 @@ impl CollectionFile {
     }
 
     /// The project in the file at `path`, loaded into a copy of `graph` (whose kinds
-    /// check its sources), for `collection.open` and `collection.revert` (ADR-0121,
-    /// ADR-0299). Unlike [`open`](Self::open), a missing file is an error, and nothing is
+    /// check its sources), for `collection.open` and `collection.revert`.
+    /// Unlike [`open`](Self::open), a missing file is an error, and nothing is
     /// created or written. With `restore`, the project's recovery file in `recovery`,
     /// when there is one that loads and differs from the file, is the collection
     /// returned, marked unsaved and recovered; without it, or when it doesn't load or
@@ -259,8 +310,8 @@ impl CollectionFile {
     }
 
     /// Writes `graph` to a new file at `path`, failing with `AlreadyExists` if anything
-    /// is there, so `collection.new` and `collection.save_as` never replace a file
-    /// (ADR-0121 §2). The check and the create are one step. A write that fails after
+    /// is there, so `collection.new` and `collection.save_as` never replace a file.
+    /// The check and the create are one step. A write that fails after
     /// the create removes the file again. The project is clean.
     pub(crate) fn create_new(
         path: PathBuf,

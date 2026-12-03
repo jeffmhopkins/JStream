@@ -1290,10 +1290,9 @@ impl<T: Ord + Clone> Runner<T> {
             });
         }
         self.applied.overlays = target.overlays.keys().copied().collect();
-        // Audio: down first, then up. A clip that ends while playing is already down by
-        // its own fade out; one a jump, a wrap or a stop cuts off fades over the short
-        // fade (ADR-0210 decision 6). One that stays up through a jump or a wrap is sought
-        // to its place again.
+        // Audio: down first, then up. A clip that ends while playing is already down by its
+        // own fade out; one a jump, a wrap or a stop cuts off fades over the short fade.
+        // One that stays up through a jump or a wrap is sought to its place again.
         let old = std::mem::take(&mut self.applied.audio);
         for &clip in &old {
             if target.audio.contains_key(&clip) {

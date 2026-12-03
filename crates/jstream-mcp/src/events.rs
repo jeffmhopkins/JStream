@@ -3,8 +3,7 @@
 //!
 //! Each event gets a sequence number from 1 up, local to this server. When the buffer is
 //! full, the oldest event is dropped, and a read that asked for it reports how many it
-//! missed (`dropped`), so an agent always knows when it has a gap
-//! (docs/adr/0036-mcp-events-polling-tool.md).
+//! missed (`dropped`), so an agent always knows when it has a gap.
 //!
 //! A thread drains the subscription while no tool call reads it, so the
 //! [`Control`](jstream_control::Control)'s own (unbounded) stream buffer never grows: the
@@ -14,15 +13,15 @@
 //!
 //! `stats.tick` is not buffered: it arrives about once a second per running pipeline and
 //! would soon push `state.changed` and `output.state_changed` out of the buffer
-//! (ADR-0036, Consequences). Each tick carries running totals, so the newest one says
+//! (Consequences). Each tick carries running totals, so the newest one says
 //! everything the earlier ones did: the feed keeps only that one, outside the buffer,
-//! and every read returns it as `stats`. So an agent still sees the drop counts (ADR-0006:
-//! every protocol capability over MCP), and ticks take no sequence number, leave no
+//! and every read returns it as `stats`. So an agent still sees the drop counts (every
+//! protocol capability is over MCP), and ticks take no sequence number, leave no
 //! gap and evict nothing. `meters.tick` comes about ten times a second while the mixer
 //! runs and each one is a full reading, so it is kept the same way, as `meters`.
 //!
-//! `live.changed` comes up to 30 times a second per gesture while someone drags
-//! (ADR-0032), so it would do the same. Each carries the newest values of what changed,
+//! `live.changed` comes up to 30 times a second per gesture while someone drags,
+//! so it would do the same. Each carries the newest values of what changed,
 //! so a newer one can stand in for an older one of the same gesture: the feed merges the
 //! newer values over the older event's, in place, when no read has returned that event
 //! yet, only `live.changed` events follow it, and none of those sets a parameter the
@@ -32,9 +31,7 @@
 //!
 //! `youtube.*` and `plugin.*` events are dropped on arrival: YouTube and plugins are for
 //! people, through the UI, so agents see neither YouTube's sign-in state and stream
-//! health (ADR-0058 §3) nor a plugin's state (ADR-0069).
-//!
-//! Docs: crates/jstream-mcp/README.md#design, docs/adr/0036-mcp-events-polling-tool.md
+//! health nor a plugin's state.
 
 use crate::tools::PEOPLE_ONLY;
 use jstream_control::EventStream;
@@ -121,7 +118,7 @@ impl Buffer {
     /// a `meters.tick` replaces the kept one of its type instead and takes no sequence
     /// number, and a `live.changed` may be merged into an unread one instead
     /// ([`Buffer::supersede`]). A people-only event (a `youtube.*` or `plugin.*`
-    /// one) is not kept: agents don't see it (ADR-0058 §3, ADR-0069).
+    /// one) is not kept: agents don't see it.
     pub(crate) fn push(&mut self, event: Event) {
         if is_people_only(&event) {
             return;
@@ -487,7 +484,7 @@ mod tests {
         );
     }
 
-    /// YouTube and plugins are for people, through the UI (ADR-0058 §3, ADR-0069): their
+    /// YouTube and plugins are for people, through the UI: their
     /// events never reach the feed, and take no sequence number.
     #[test]
     fn youtube_events_are_not_kept() {

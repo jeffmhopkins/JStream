@@ -4,8 +4,6 @@
 //! `jstream-protocol`, WASM-safe, no runtime requirement on callers. The `ws` feature adds
 //! `WsControl`, the WebSocket client: on native targets it runs its own runtime, and on
 //! `wasm32` it wraps the browser's `WebSocket`.
-//!
-//! Docs: docs/ARCHITECTURE.md#crate-map, docs/ARCHITECTURE.md#protocol, crates/jstream-control/README.md#purpose, crates/jstream-control/README.md#design, docs/adr/0001-library-first-engine.md
 
 #![forbid(unsafe_code)]
 

@@ -420,7 +420,7 @@ fn shaders_are_checked_against_the_contract() {
             "@fragment\nfn fs(in: VsOut) -> @location(0) vec4<f32> { return p.missing; }\n",
             "line 2:",
         ),
-        // #349: memory a fragment shader has no business holding.
+        // Memory a fragment shader has no business holding.
         (
             "huge-local",
             "@fragment\nfn fs(in: VsOut) -> @location(0) vec4<f32> {\n\
@@ -688,7 +688,7 @@ fn a_pack_that_panics_fails_alone() {
 }
 
 /// Each pack loads on a [`crate::LOAD_THREAD`], so an app's panic hook can tell its
-/// caught panics from others (#999).
+/// caught panics from others.
 #[test]
 fn a_pack_loads_on_its_own_named_thread() {
     let temp = Temp::new("load-thread");
@@ -731,7 +731,7 @@ pub(crate) struct Opened {
 
 /// The test compositor, or `None` (a skip) where no adapter exists outside CI. One at a
 /// time: WARP (Microsoft Basic Render Driver) access-violates, `0xc0000005`, when several
-/// tests create and drop Dx12 devices at once, as jstream-render's tests found (#1124).
+/// tests create and drop Dx12 devices at once, as jstream-render's tests found.
 pub(crate) fn compositor() -> Option<Opened> {
     static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _lock = LOCK

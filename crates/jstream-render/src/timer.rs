@@ -1,4 +1,4 @@
-//! GPU time of effect-pack passes (#349): the guard that turns a pack effect off before
+//! GPU time of effect-pack passes and the 3D extras: the guard that turns a pack effect off before
 //! the OS resets a GPU it hangs (Windows' TDR, about 2 s) needs to know how long each
 //! of its passes runs on the GPU, which a CPU clock can't see.
 //!
@@ -11,6 +11,13 @@
 //! without waiting. A device without the feature (or an application when every slot is
 //! still on its way) is not timed. The times go to
 //! [`Compositor::gpu_times`](crate::Compositor::gpu_times).
+//!
+//! The built-in 3D extras `ambient_occlusion`, `volumetric_fog` and
+//! `screen_space_reflections` are timed too, under their own kind (which has no `/`), so
+//! `jstream-core` can draw them cheaper when one runs too long; every other built-in kind
+//! is not. Where the device has `TIMESTAMP_QUERY_INSIDE_ENCODERS` the stamps are bare
+//! writes rather than empty compute passes. Timing allocates nothing: a slot's label
+//! string is reused.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};

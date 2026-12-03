@@ -1,6 +1,40 @@
 //! Item placement: a legacy 0.3 transform through [`jstream_protocol::legacy_quad`], or
-//! an ADR-0022 geometry through [`ItemGeometry::content`] and [`ItemGeometry::place`],
-//! and with 3D through ADR-0050's [`ItemGeometry::drawn_polygon`].
+//! an item geometry through [`ItemGeometry::content`] and [`ItemGeometry::place`],
+//! and with 3D through [`ItemGeometry::drawn_polygon`].
+//!
+//! Canvas coordinates: x right, y down, origin at the top left. Every quad comes from the
+//! protocol's shared formulas, so what the compositor draws and what a UI overlay
+//! computes cannot disagree. The canvas then maps to clip space as
+//! `x_ndc = x / w · 2 − 1`, `y_ndc = 1 − y / h · 2`.
+//!
+//! **Geometry.** `ItemGeometry::content` gives the cropped image's rectangle in the box's
+//! local frame and its UVs: the whole box for `stretch`, the largest centred rectangle of
+//! the crop's aspect for `fit`, the smallest covering one for `fill`. `flip_h` and `flip_v`
+//! swap a UV pair, mirroring the image about the box centre. This module intersects that
+//! rectangle with the box (which only changes `fill`) and cuts the UVs in proportion, so
+//! clipping needs no scissor and is exact for any in-plane rotation. With neutral 3D the
+//! map to the canvas is affine.
+//!
+//! **3D.** With non-neutral 3D, the drawn polygon is the content clipped to the box and the
+//! near plane: three to five vertices with a canvas point, UV and `w`. Its edge lines go to
+//! the shader for antialiased coverage, and each vertex is pushed out a pixel (at most 4
+//! from a sharp corner) and mapped back into the plane, so its `w` and UV stay exact. An
+//! item seen edge-on or wholly behind the viewer draws nothing. An item with a camera
+//! takes the `_seen` forms, which place the box by its pose in the scene; one the camera
+//! can't place draws nothing rather than failing the frame.
+//!
+//! **Depth of field on cards.** Through a camera with a focus and blur, each fragment
+//! blurs by its own distance: `r = blur · |w − focus| / w`, capped at the shape's largest
+//! blur and 64 px, averaged over 16 taps on a golden-angle spiral at the mip level of the
+//! taps' spacing, in linear light. Every vertex is pushed out by the larger of a pixel and
+//! the largest blur radius at the shape's corners, so the soft edge falls off whole; one
+//! that blur pushes past the horizon is pushed by a pixel instead.
+//!
+//! **Legacy.** `legacy_quad` crops in source pixels, scales by `scale`, puts the top-left
+//! at `position` and rotates clockwise about that corner. Where finite fields overflow
+//! `f32` (a scale like `1e35`, which the graph may store), the item draws nothing rather
+//! than failing the frame. Opacity outside `[0, MAX_OPACITY]` and any non-finite field is
+//! `RenderError::Invalid`, not a clamped draw.
 
 use jstream_protocol::{
     CameraView, CanvasPoint, ContentRect, Crop as ProtocolCrop, DrawnVertex, Finite32,
@@ -22,7 +56,7 @@ pub(crate) const NO_EDGE: [f32; 3] = [0.0, 0.0, 1.0e9];
 pub(crate) const NO_UV_BOUNDS: [f32; 4] = [-1.0e9, -1.0e9, 1.0e9, 1.0e9];
 
 /// How far, in canvas pixels, a 3D item's polygon is pushed out so the pixels its edges
-/// partly cover are drawn (ADR-0050 decision 6).
+/// partly cover are drawn.
 const PUSH_OUT: f32 = 1.0;
 
 /// One drawn vertex: a canvas point (pixels, y down), its texture coordinate, and `w`,
@@ -38,7 +72,7 @@ pub(crate) struct Vertex {
 /// its coverage is measured from.
 ///
 /// A 2D item is the four corners top-left, top-right, bottom-right, bottom-left, and has
-/// only [`NO_EDGE`]s. A 3D item is ADR-0050's drawn polygon pushed out by a pixel, and
+/// only [`NO_EDGE`]s. A 3D item is its drawn polygon pushed out by a pixel, and
 /// its edges are the polygon's own, before the push: `[nx, ny, c]`, where
 /// `nx · x + ny · y + c` is the signed distance in canvas pixels, positive inside.
 pub(crate) struct Shape {
@@ -54,7 +88,7 @@ pub(crate) struct Shape {
     /// never recovered from its texture coordinates, which don't round-trip through
     /// `f32`. `None` for a layer, which is drawn at its own size.
     pub crop: Option<Region>,
-    /// The camera's depth of field in the shader's terms (ADR-0108): the focus distance
+    /// The camera's depth of field in the shader's terms: the focus distance
     /// as a `w` (`focus / f`), the far blur in canvas pixels, and the largest blur any
     /// fragment of the shape takes, the radius its vertices were pushed out by. `[0, 0,
     /// 0]`, no blur, without one.
@@ -101,7 +135,7 @@ impl Shape {
     }
 
     /// Cuts a 2D quad down to the part whose texture coordinates are inside `keep`,
-    /// `[u0, v0, u1, v1]`, which samples the same texels where it is drawn (#1070).
+    /// `[u0, v0, u1, v1]`, which samples the same texels where it is drawn.
     /// False when no part of it is. A 3D shape, a polygon that is not a quad, and a quad
     /// whose texture is not laid along its sides are kept whole.
     pub(crate) fn trim_to(&mut self, keep: [f32; 4]) -> bool {
@@ -244,13 +278,13 @@ pub(crate) fn shape(
 }
 
 /// The shape for one item, or `Ok(None)` when the crop, the scale or the 3D leaves
-/// nothing to draw. `view` is the scene's camera (ADR-0094), through which a geometry
+/// nothing to draw. `view` is the scene's camera, through which a geometry
 /// item is placed in the scene's space; `None` in a 2D scene.
 ///
 /// A non-finite component is [`RenderError::Invalid`]. A product of finite components
 /// that overflows draws nothing instead: a geometry the graph stored draws or draws
-/// nothing (#629, #1046), so a neutral box too large for `f32` draws nothing, and so
-/// does a legacy transform whose scale times the source's size overflows (#1130).
+/// nothing, so a neutral box too large for `f32` draws nothing, and so
+/// does a legacy transform whose scale times the source's size overflows.
 ///
 /// # Errors
 /// [`RenderError::Invalid`] when a placement component is not finite or not drawable.
@@ -281,7 +315,7 @@ pub(crate) fn shape_seen(
 }
 
 /// How far in front of a scene camera an item is, along its axis: what a 3D scene sorts
-/// by (ADR-0094 decision 4). A legacy placement isn't in the scene's space and sorts as
+/// by. A legacy placement isn't in the scene's space and sorts as
 /// if at the canvas centre.
 pub(crate) fn depth(view: &CameraView, placement: Placement) -> f64 {
     match placement {
@@ -292,11 +326,11 @@ pub(crate) fn depth(view: &CameraView, placement: Placement) -> f64 {
 
 /// Corners and UVs from [`legacy_quad`], or `Ok(None)` when finite components overflow.
 ///
-/// The graph stores any finite legacy transform, and ADR-0022 decision 5 keeps every
-/// write 0.3 accepted, so a scale like `1e35` can't be refused when it is written. It
+/// The graph stores any finite legacy transform, and every
+/// write protocol 0.3 accepted is still accepted, so a scale like `1e35` can't be refused when it is written. It
 /// is evaluated against the source's current size, and once that product or a corner
 /// overflows `f32` the item draws nothing rather than failing the frame, as an
-/// oversized neutral geometry does (#1046, #1130).
+/// oversized neutral geometry does.
 fn legacy(
     source_width: u32,
     source_height: u32,
@@ -340,14 +374,14 @@ fn boxed(
         Err(_) if view.is_some() => return Ok(None),
         // A neutral box `check_drawable` accepts by its finite corners can still be so
         // large that its content overflows `f32`: it draws nothing rather than failing
-        // the frame (#1046).
+        // the frame.
         Err(GeometryError::NotFinite) if geometry.is_neutral_3d() => return Ok(None),
         Err(err) => return Err(placement_error(err)),
     };
     let Some(content) = content else {
         return Ok(None);
     };
-    // Every item of a 3D scene is drawn in 3D (ADR-0094 decision 3).
+    // Every item of a 3D scene is drawn in 3D.
     if view.is_some() || !geometry.is_neutral_3d() {
         return drawn(
             geometry,
@@ -375,7 +409,7 @@ fn boxed(
         // A defence, not a path any test reaches: the corners are clipped to the box,
         // whose own corners `check_drawable` placed finitely, and each step of `place`
         // is monotonic in the corner, so a clipped corner can't overflow where the box's
-        // didn't. Were it to, it would draw nothing, as the content above does (#1046).
+        // didn't. Were it to, it would draw nothing, as the content above does.
         corners[i] = match geometry.place(x, y) {
             Ok(Placed::At(point)) if point.x.is_finite() && point.y.is_finite() => {
                 [point.x, point.y]
@@ -410,10 +444,10 @@ fn crop_region(source_width: u32, source_height: u32, crop: ProtocolCrop) -> Reg
     }
 }
 
-/// A 3D item (ADR-0050 decisions 1, 2 and 6): the drawn polygon, clipped to the box and
+/// A 3D item: the drawn polygon, clipped to the box and
 /// the near plane, with its edge lines, and every vertex pushed out along both its edges
 /// by [`PUSH_OUT`], or by the largest blur radius of the polygon's corners where the
-/// camera's depth of field blurs it more (ADR-0108 decision 4); `Shape.dof` carries that
+/// camera's depth of field blurs it more; `Shape.dof` carries that
 /// radius so the shader caps each fragment's blur at it. The pushed point is mapped back
 /// into the plane, so its `w` and texture coordinate stay exact; where it can't be (past
 /// the near plane), the vertex stays.
@@ -424,7 +458,7 @@ fn drawn(
     crop: Region,
 ) -> Result<Option<Shape>, RenderError> {
     // Through a camera, a geometry the graph accepted draws or draws nothing, never
-    // fails the frame (ADR-0022): `check_drawable` bounds only a non-neutral item's
+    // fails the frame: `check_drawable` bounds only a non-neutral item's
     // inputs, so a neutral one can be too large for a close camera to place finitely.
     let polygon = match geometry.drawn_polygon_seen(view, content) {
         Ok(polygon) => polygon,
@@ -482,8 +516,8 @@ fn drawn(
             })
         };
         // A point pushed by a large blur that can't be mapped back (past the horizon) is
-        // pushed by a pixel instead, so it keeps its anti-aliasing band (#1122 review
-        // N5); one that still can't (past the near plane) keeps the vertex.
+        // pushed by a pixel instead, so it keeps its anti-aliasing band;
+        // one that still can't (past the near plane) keeps the vertex.
         let mut pushed = pushed_by(by)?;
         if pushed.is_none() && by > PUSH_OUT {
             pushed = pushed_by(PUSH_OUT)?;
@@ -712,7 +746,7 @@ mod tests {
         assert!(shape(4, 2, placement, Crop::NONE).is_err());
     }
 
-    /// #1130: finite fields whose product with the source's size overflows `f32` draw
+    /// Finite fields whose product with the source's size overflows `f32` draw
     /// nothing instead of failing the frame, whether the scale, the rotated offset or
     /// the position takes a corner past `f32::MAX`.
     #[test]
@@ -1001,7 +1035,7 @@ mod tests {
         }
     }
 
-    /// Every geometry an edit may store draws (#629 rounds 1 and 2, B1 and B4): each 3D
+    /// Every geometry an edit may store draws: each 3D
     /// item `check_drawable` accepts, from a sweep of every input up to past
     /// `MAX_DRAWN_PX`, gives a shape for every source, thin ones included, and with and
     /// without a crop, not a placement error that would fail its whole frame.
@@ -1010,7 +1044,7 @@ mod tests {
         let mut accepted = 0;
         let mut neutral = 0;
         // Each sweep geometry, and the same box with neutral 3D, which `check_drawable`
-        // bounds only by finite corners (#1046).
+        // bounds only by finite corners.
         let sweep = crate::tests::extreme_geometries(40_000)
             .into_iter()
             .flat_map(|geometry| {
@@ -1053,7 +1087,7 @@ mod tests {
         assert!(neutral > 5_000, "{neutral} neutral");
     }
 
-    /// #1122 review N5: pushed out by a large blur, a floor's far corners near the horizon
+    /// Pushed out by a large blur, a floor's far corners near the horizon
     /// can't be mapped back to the plane; they are pushed by a pixel instead, so they
     /// keep their anti-aliasing band rather than stay where the polygon ends.
     #[test]
@@ -1095,7 +1129,7 @@ mod tests {
         }
     }
 
-    /// #1046: a box with neutral 3D so large that its content overflows `f32` draws
+    /// A box with neutral 3D so large that its content overflows `f32` draws
     /// nothing in a 2D scene, rather than failing the frame.
     #[test]
     fn a_huge_neutral_box_draws_nothing() {
@@ -1115,7 +1149,7 @@ mod tests {
         assert!(drawn.is_none());
     }
 
-    /// ADR-0094 with #629's invariant (#1044 round 1, B1): through any valid camera,
+    /// Through any valid camera,
     /// close to the canvas plane, oblique or rolled, every geometry an edit may store,
     /// neutral ones of any size included, gives a shape or nothing, never an error that
     /// would fail its whole frame.
@@ -1201,7 +1235,7 @@ mod tests {
 
     /// A 3D item's mip region is its crop's texels exactly, at sizes where `k / W * W`
     /// isn't `k` in `f32`: 1920 × 1080 cropped to columns 63..241 and rows 7..69 is
-    /// (63, 7, 178, 62), not a texel wider on each side (#687 round 1 B1). Every whole
+    /// (63, 7, 178, 62), not a texel wider on each side. Every whole
     /// left and top edge at 1920 × 1080 comes out as itself. A 2D item has the same
     /// region, which its chain is built from when it is drawn small.
     #[test]
@@ -1289,7 +1323,7 @@ mod tests {
         close(at(100.0, 100.0, 0.0), (2.0, 4.0));
         close(at(100.0, 100.0, 33.0), (2.0, 4.0));
         close(at(800.0, 50.0, 0.0), (0.5, 4.0));
-        // A density of 2 (ADR-0073): twice the texels for the same extent.
+        // A density of 2: twice the texels for the same extent.
         let dense = shape(
             400,
             200,
@@ -1333,7 +1367,7 @@ mod tests {
     }
 
     /// A rotated, scaled quad trimmed to a quarter of its texture keeps that quarter's
-    /// corners where the whole quad drew them (#1070).
+    /// corners where the whole quad drew them.
     #[test]
     fn a_trimmed_quad_keeps_its_texels_where_they_were() {
         let placement = Placement::Legacy(LegacyTransform {

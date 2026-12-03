@@ -1,5 +1,5 @@
 //! The live preview under the canvas: which stream to ask for, and the decisions about
-//! each frame that don't need a browser (ADR-0045, `preview.subscribe` in
+//! each frame that don't need a browser (`preview.subscribe` in
 //! `jstream-protocol`).
 //!
 //! The canvas opens one preview stream on its session's binary channel: the program
@@ -10,8 +10,6 @@
 //! fallback when the browser has no `VideoDecoder` or the decoder fails. The program
 //! mix is the canvas fitted into the picture, so the picture has the canvas's aspect
 //! ratio and lies exactly under the item boxes.
-//!
-//! Docs: crates/jstream-ui/README.md#canvas
 
 use jstream_control::protocol::{Action, PreviewCodec, PreviewSettings, SceneId};
 
@@ -19,7 +17,7 @@ use jstream_control::protocol::{Action, PreviewCodec, PreviewSettings, SceneId};
 /// stream this session opens, so any number does; each later stream takes the next.
 pub const CHANNEL: u32 = 1;
 /// Pictures per second asked for while the collection's base rate is not known yet: the
-/// default base rate (ADR-0119).
+/// default base rate.
 pub const FPS: u32 = 30;
 
 /// Pictures per second the canvas asks for at a base rate of `base_fps`: the program's

@@ -1,4 +1,4 @@
-//! Hotkeys in the page (ADR-0024 §5): the collection's bindings, run while the page has
+//! Hotkeys in the page: the collection's bindings, run while the page has
 //! the focus. The engine stores the bindings and never listens for keys; the web UI
 //! listens for in-page ones. A key press that a field or a focused row already handled
 //! (its default prevented, or typed in a field) is left alone, so F2 still renames a
@@ -6,19 +6,17 @@
 //! chord pressed there is bound to `scene.switch` of the scene, taking it from whatever
 //! it ran before. The scene's Properties dialog also sets its first chord, and refuses
 //! one bound to something else. An item's Hotkeys section binds chords the same way to
-//! `item.toggle`, `item.show` and `item.hide` of the item (ADR-0101), which show and hide
+//! `item.toggle`, `item.show` and `item.hide` of the item, which show and hide
 //! it with its own appear and disappear effects.
 //!
-//! A chord whose action has a release ([`Action::on_release`], ADR-0207: push-to-talk,
+//! A chord whose action has a release ([`Action::on_release`]: push-to-talk,
 //! push-to-mute, a channel held on or off) runs that release when its key goes up, or
 //! when the page loses the focus or is hidden while it is held, so a key never stays
 //! held down by a key-up the page didn't hear ([`Held`]).
 //!
-//! A chord may end in the wheel (`Ctrl+WheelUp`, ADR-0112 §3): while the page has the
+//! A chord may end in the wheel (`Ctrl+WheelUp`): while the page has the
 //! focus, each notch of a bound wheel chord runs its action once ([`WheelNotches`]),
 //! and the browser's own use of it (Ctrl+wheel zooms the page) is prevented.
-//!
-//! Docs: crates/jstream-ui/README.md#design, docs/UI-FEATURES.md#keyboard
 
 use crate::app::SessionContext;
 use crate::store::{Collection, Studio};
@@ -146,8 +144,8 @@ pub fn wheel_delta(delta_x: f64, delta_y: f64, shift: bool) -> f64 {
     }
 }
 
-/// The wheel chord a turn of the wheel names, for a hotkey field taking the next chord
-/// (ADR-0112 §3): `delta` is [`wheel_delta`]'s, negative for up. None for a turn with no
+/// The wheel chord a turn of the wheel names, for a hotkey field taking the next chord:
+/// `delta` is [`wheel_delta`]'s, negative for up. None for a turn with no
 /// modifier held, which scrolls as usual: bound, a bare `WheelUp` would take every
 /// scroll of the page.
 pub fn wheel_chord(ctrl: bool, alt: bool, shift: bool, meta: bool, delta: f64) -> Option<Chord> {
@@ -187,7 +185,7 @@ pub fn switch_to(scene_id: &SceneId) -> Action {
     }
 }
 
-/// The default zoom bindings for `scene_id`'s follow camera (ADR-0112 §4):
+/// The default zoom bindings for `scene_id`'s follow camera:
 /// `Ctrl+WheelUp` zooms in a step and `Ctrl+WheelDown` out. None when either chord is
 /// bound already, to anything, so the offer never takes a chord from another action.
 pub fn default_zoom_edits(collection: &Collection, scene_id: &SceneId) -> Option<Vec<Edit>> {
@@ -208,7 +206,7 @@ pub fn default_zoom_edits(collection: &Collection, scene_id: &SceneId) -> Option
 
 /// The edits that bind `chord` to `action` (a scene's [`switch_to`], an item's
 /// `item.toggle`, `item.show` or `item.hide`, or any other action a row binds). Empty
-/// when the chord runs it already. A chord runs several actions (ADR-0208), so the
+/// when the chord runs it already. A chord runs several actions, so the
 /// chord keeps every other action, except one `action` would fight: another scene's
 /// switch, or another of the same item's show, hide or toggle, each unbound by name
 /// (`hotkey.clear` with its `action`) before the `hotkey.set`.
@@ -232,7 +230,7 @@ pub fn bind_edits(collection: &Collection, action: &Action, chord: &Chord) -> Ve
     edits
 }
 
-/// The held keys whose bound action runs something on release (ADR-0207): a
+/// The held keys whose bound action runs something on release: a
 /// `push_to_talk` or `push_to_mute` mute, or a `channel.switch` hold, keyed by the
 /// chord's last key (`KeyboardEvent.code`), so letting go of that key releases it
 /// whichever modifier went up first.
@@ -242,7 +240,7 @@ pub struct Held {
 }
 
 impl Held {
-    /// Notes that the key `code` was pressed and ran `actions` (ADR-0208: a chord may run
+    /// Notes that the key `code` was pressed and ran `actions` (a chord may run
     /// several): the key now holds the release of each that has one, in their order, in
     /// place of what it held before.
     pub fn press(&mut self, code: &str, actions: &[Action]) {
@@ -311,7 +309,7 @@ pub(crate) fn overlay_open() -> bool {
 }
 
 /// Runs the collection's hotkeys while the page has the focus: a bound chord sends each
-/// of its actions, in the order they were bound (ADR-0208), as `action` calls, and the browser's own use of the key (F5 reloads) is
+/// of its actions, in the order they were bound, as `action` calls, and the browser's own use of the key (F5 reloads) is
 /// prevented. Nothing runs while a dialog or a menu is open. Mounted once, in the shell.
 #[component]
 pub fn Hotkeys() -> impl IntoView {
@@ -340,7 +338,7 @@ pub fn Hotkeys() -> impl IntoView {
             }
         }
     });
-    // A held key's release (ADR-0207): its key going up, or the page losing the keys.
+    // A held key's release: its key going up, or the page losing the keys.
     let release = move |releases: Vec<Action>| {
         if let Some(s) = session.get() {
             for action in releases {
@@ -647,7 +645,7 @@ mod tests {
             1,
             "one key holds one press's releases"
         );
-        // A chord running several actions (ADR-0208) holds each one's release, in order.
+        // A chord running several actions holds each one's release, in order.
         let music = Action::BusMute {
             bus_id: BusId::new("music"),
             to: MuteTo::PushToMute,
@@ -697,7 +695,7 @@ mod tests {
         assert!(collection.scene_chords(&a).is_empty());
     }
 
-    /// A chord running several actions (ADR-0208) keeps the ones the new action doesn't
+    /// A chord running several actions keeps the ones the new action doesn't
     /// fight: re-binding an action it runs is nothing, and another item's toggle is added.
     #[test]
     fn binding_keeps_a_chords_other_actions() {

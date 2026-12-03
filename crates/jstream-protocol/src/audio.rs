@@ -1,6 +1,6 @@
-//! Audio in the collection (ADR-0028, docs/adr/0028-audio-model-v2.md): each audio
-//! source's settings, the buses, and the send matrix that routes sources into buses,
-//! plus the meter readings the engine pushes while the mixer runs.
+//! Audio in the collection: each audio source's settings, the buses, and the send matrix
+//! that routes sources into buses, plus the meter readings the engine pushes while the
+//! mixer runs.
 //!
 //! Sources, buses and sends are collection state, changed by undoable edits
 //! (`source.set_audio`, `bus.*`, `send.*`). Meters and loudness are runtime state: they
@@ -34,7 +34,7 @@ pub fn gain_db_problem(gain_db: Finite32) -> Option<&'static str> {
     }
 }
 
-/// When a source's audio is heard (ADR-0028, D18). Serialized as a snake_case string.
+/// When a source's audio is heard. Serialized as a snake_case string.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
@@ -49,7 +49,7 @@ pub enum AudioFollow {
     WhenShown,
 }
 
-/// What `source.mute` and `bus.mute` do to a mute (ADR-0207, since 0.187). Serialized as
+/// What `source.mute` and `bus.mute` do to a mute (since 0.187). Serialized as
 /// a snake_case string.
 ///
 /// `push_to_talk` and `push_to_mute` are for a held key or note: pressing it runs the
@@ -97,7 +97,7 @@ impl MuteTo {
 /// audio source has them: a source whose kind produces audio, or a `scene` source (a
 /// nested scene, whose audio is its contents').
 ///
-/// Signal order (ADR-0028): the source's stream, then its fader and mute, then the
+/// Signal order: the source's stream, then its fader and mute, then the
 /// activity gain `follow` sets, then each send's gain into its bus.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct SourceAudio {
@@ -150,7 +150,7 @@ pub struct BusInfo {
 /// The most bytes a [`BusMonitor`]'s `device` holds.
 pub const MAX_MONITOR_DEVICE_LEN: usize = 512;
 
-/// A bus's monitor (ADR-0028, D22): an output device the engine plays the bus on while
+/// A bus's monitor: an output device the engine plays the bus on while
 /// the program mixer runs, for the operator to hear. Collection state, set by
 /// `bus.set_monitor`. A monitor hears the bus through its fader and mute and never
 /// through the master's filters, so it is not what an output carries.
@@ -190,7 +190,7 @@ impl BusMonitor {
     }
 }
 
-/// Where a bus's monitor listens (ADR-0028, D22). Serialized as a snake_case string.
+/// Where a bus's monitor listens. Serialized as a snake_case string.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]

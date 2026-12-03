@@ -1,4 +1,4 @@
-//! SPA pods for the PipeWire audio streams (ADR-0060 §4): the one raw audio format a
+//! SPA pods for the PipeWire audio streams: the one raw audio format a
 //! stream asks for, and the format PipeWire settles on. Platform-independent, so it is
 //! tested everywhere.
 //!

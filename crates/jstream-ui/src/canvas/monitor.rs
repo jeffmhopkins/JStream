@@ -9,8 +9,6 @@
 //! open stream there on its channel (`preview.show`), keeping the last picture until the
 //! new one's first; a decoder that falls behind asks for a keyframe
 //! (`preview.request_keyframe`).
-//!
-//! Docs: crates/jstream-ui/README.md#canvas
 
 use super::preview::{self, Stream};
 use super::screen::Screen;
@@ -93,8 +91,8 @@ pub fn Monitor(
             .collection
             .with(|c| preview::live_fps(c.as_ref().map_or(preview::FPS, |c| c.base_fps)))
     });
-    // What the monitor did with its pictures, reported to the engine (`preview.report`,
-    // ADR-0132), as the canvas's are.
+    // What the monitor did with its pictures, reported to the engine (`preview.report`),
+    // as the canvas's are.
     let tally = crate::views::ViewTally::default();
     {
         let tally = tally.clone();

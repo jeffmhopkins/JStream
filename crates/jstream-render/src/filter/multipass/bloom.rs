@@ -171,7 +171,7 @@ mod tests {
         assert_eq!((s.threshold, s.intensity, s.radius), (1.0, 0.0, 100.0));
         assert_eq!(s.tint, [1.0, 0.0, 0.0]);
         assert_eq!(super::descriptor().max_outset_px, Some(100));
-        // The frame keeps its size (ADR-0065 §5).
+        // The frame keeps its size.
         assert_eq!(filter(KIND, json!({})).output_size(20, 12), (20, 12));
     }
 

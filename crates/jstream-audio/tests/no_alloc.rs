@@ -10,8 +10,8 @@
 //! (`AudioInputHandler::on_packet`), then `Mixer::poll` until no block is due (which runs
 //! the input, bus, master and output-tap filter chains) and a read of each output tap's
 //! block and of each input's own block (a drawn source's scope, #459), then a keyed
-//! compressor and the meters on each mixed block, as the mixer thread will run them
-//! (ADR-0028; sidechain keys and meters aren't in the mixer yet). Two bus monitors take
+//! compressor and the meters on each mixed block, as the engine's mixer thread runs
+//! them. Two bus monitors take
 //! each block, one before the master's filters and one after, and their devices' audio
 //! threads (`AudioOutputHandler::render`, on the socket each player is plugged into)
 //! play a tick's worth each tick.
@@ -314,7 +314,7 @@ struct Sim {
     input_blocks: u64,
     /// The mixer thread does not run until this tick (a stall).
     mixer_stalled_until: u64,
-    /// Bus monitors (ADR-0028, D22): each one's feed and counters, the socket its
+    /// Bus monitors: each one's feed and counters, the socket its
     /// device stream plays (its player plugged in), its tap, and its device's buffer
     /// for one tick, which the socket fills every tick.
     monitors: Vec<(
@@ -458,7 +458,7 @@ mod rt {
             .control
             .add_filter(FilterSpec::Compressor(CompressorParams::default()))
             .expect("valid compressor");
-        // The loopback ducks under the mic (ADR-0028's sidechain key), and the 5.1
+        // The loopback ducks under the mic (a sidechain key), and the 5.1
         // input under the loopback, so the mixer orders three inputs by their keys.
         let mic_id = sim.devices[0].control.id();
         let loopback_id = sim.devices[1].control.id();
@@ -575,7 +575,7 @@ mod rt {
                 }
                 2_450 => assert!(clap.take().expect("added").remove(), "removal queued"),
                 // A CLAP filter on the master chain whose copy on the aux bus, which
-                // feeds the aux tap, runs on a host of its own (ADR-0086), then goes
+                // feeds the aux tap, runs on a host of its own, then goes
                 // back to delayed dry; neither host is served, so both miss every block.
                 1_590 => {
                     let block = sim.mixer.config().block_frames;
@@ -693,7 +693,7 @@ mod rt {
                 let db = if tick % 200 == 0 { -6.0 } else { 0.0 };
                 sim.devices[0].control.set_gain_db(db);
                 sim.devices[1].control.set_muted(tick % 300 == 0);
-                // A scene switch moves activity gains (ADR-0028's `when_shown`).
+                // A scene switch moves activity gains (`when_shown`).
                 sim.devices[0]
                     .control
                     .set_activity_gain(if tick % 400 == 0 { 0.0 } else { 1.0 });

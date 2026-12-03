@@ -1,5 +1,4 @@
-//! The program mixer follows the collection's audio (ADR-0028,
-//! docs/adr/0028-audio-model-v2.md): each bus of the collection gets a mixer bus, with
+//! The program mixer follows the collection's audio: each bus of the collection gets a mixer bus, with
 //! its fader and mute, and each source with a mixer input gets its fader, its mute and
 //! its sends. The engine syncs after every applied batch, undo and redo, and when the
 //! program stage opens its mixer; the mixer's own controls are a few atomics each, so a
@@ -23,7 +22,7 @@
 //! is off, or that has no mixer input now (its stream isn't open) is fed silence, so
 //! it draws what the audience hears from it.
 //!
-//! Each bus with a monitor (ADR-0028's D22) is played on its output device while the
+//! Each bus with a monitor is played on its output device while the
 //! mixer runs. Each sync hands the program stage's audio thread the monitors to play,
 //! each with the mixer bus that feeds it (`crate::audio_sources::Wanted::set_monitors`);
 //! that thread opens the device off the collection lock and hands the monitor's feed to
@@ -35,7 +34,7 @@
 //! each source's filter chain); this module only sets them up.
 //!
 //! The master stage's audio chain runs on the mixer's master chain, so on every bus that
-//! feeds an output (ADR-0080, docs/adr/0080-program-master-and-output-chains-v2.md). An
+//! feeds an output. An
 //! output that starts with an audio chain of its own, or that carries a bus other than
 //! the master (`output.set_audio_buses`), gets an output tap on its bus, which runs its
 //! chain after the master's; the output encodes its audio from the tap instead of
@@ -43,20 +42,131 @@
 //! Each sync brings both chains in line with the collection, so their filters change
 //! live.
 //!
-//! A CLAP filter on either (ADR-0035) runs in a plugin host process, which the program
+//! A CLAP filter on either runs in a plugin host process, which the program
 //! stage's audio thread starts and supervises off the collection lock
 //! (`crate::audio_sources::Wanted::set_routed_chains`). Each sync names both chains to
 //! that thread and puts each CLAP filter on its host's block once it is ready; until
 //! then the filter is bypassed. The next `meters.tick` syncs again when a block changes.
 //!
-//! A master CLAP filter runs one host per bus that feeds an output (ADR-0086,
-//! docs/adr/0086-master-clap-filter-one-host-per-output-bus.md): the master bus's copy
+//! A master CLAP filter runs one host per bus that feeds an output: the master bus's copy
 //! of the filter runs on the host it was added with, and each other bus an output tap
 //! reads gets hosts of its own for the master chain's CLAP filters, named to the same
 //! thread. Each sync puts every such bus's copy on its own host's block once both that
 //! block and the master bus's filter are ready; until then the copy passes the bus's
 //! dry signal at the filter's latency, as it does again once the bus feeds no output.
 //! Every host gets the filter's settings, and each keeps its own state.
+//!
+//! # Audio routing
+//!
+//! the mixer lives in the program stage, so the collection's audio reaches it only while an
+//! output runs. When the program stage opens, it hands the engine its mixer's controls
+//! (`MixerControl`, the master's `BusControl`) and the master meters, and the engine routes
+//! the collection into it (`audio.rs`); when the stage stops, it detaches them again. Each
+//! attach is numbered, so a stage that stops after another has opened detaches only its
+//! own. After every applied batch, undo and redo, and on attach and collection load,
+//! `AudioRouting::sync` brings the mixer in line with the collection under the collection
+//! lock:
+//! - each bus other than the master gets a mixer bus (`MixerControl::add_bus`), and a mixer
+//!   bus whose collection bus is gone is removed; a bus the mixer refuses to add or remove
+//!   is retried on the next sync (a refused add is logged). The mixer has a slot for every
+//!   bus a collection can hold: `audio.rs` asserts at compile time that
+//!   `jstream_audio::MAX_BUSES` equals `jstream_protocol::MAX_BUSES`;
+//! - every bus's fader and mute, the master's on `Mixer::bus`;
+//! - for each source with a mixer input, its fader and a send into each mixer bus as the
+//!   collection's sends say, removing the others. A `muted` source keeps its sends at
+//!   silence, so its post-fader meter still reads, as the mute requires, and its input is
+//!   silenced as a key (`set_key_silenced`), so a compressor keyed on it ducks nothing
+//!   while it is muted. A source whose audio is off has no input, since the program stage
+//!   closes it; until it has, the routing mutes it and leaves it out of `meters.tick`. The
+//!   inputs are the ones the program stage's audio sources thread lists in `Routed` as it
+//!   opens and closes them (see *Audio sources*); it removes them from the mixer itself. An
+//!   input it opened since the last sync is routed on the next `meters.tick` at the latest,
+//!   and stays muted until then. Every control is a few atomics, so a sync never waits on
+//!   the mixer thread (R-RT-003), and the `Routed` lock is the last one taken. The program
+//!   stage's microphone and desktop inputs are not sources and keep sending to the master
+//!   at unity.
+//! - each such input's activity gain (`activity.rs`'s "shown"): 1 for a source that follows
+//!   `always`; for a `when_shown` one, `min(1, Σ w)` over the roots that reach it through
+//!   visible items (at the keyframe a placed scene is switched to, Keyframe tracks) and
+//!   nested scene sources whose audio is on, into scenes whose `include_audio` option is
+//!   on. The roots are the program scene (weight 1, whatever its own `include_audio`), the
+//!   internal show scene (weight 1), whose overlays are drawn over program and so are heard
+//!   as program is, and every nested scene source whose audio is on, whose scene's
+//!   `include_audio` is on, and that follows `always` (weight 1 each). The mixer applies it
+//!   after the input's fader and meter, scaling every send, and ramps to it over one block,
+//!   so a cut never clicks and the meter still reads a source that is off program.
+//!   `scene.switch` and a batch that moves program sync too, after program is reconciled;
+//! - the bus scopes: every bus a source's settings refer to (a `waveform` or `spectrum`
+//!   drawing it), or an item's or keyframe override's `audio` motion modifier, a channel's
+//!   `audio` input or a value binding's hears (`heard_by_motion`), keeps a scope in the
+//!   engine's `AudioScopes`, and the others are dropped (`AudioScopes::retain`). The live
+//!   sources do this before they queue the edit's builds, and the sync again: a source
+//!   drawing a new bus then finds its scope, and one still being built from settings from
+//!   before the edit can't make a dropped scope again. The list of mixer buses that feed
+//!   them (the master's `BusControl` for `master`, else the bus's own; a bus the mixer
+//!   doesn't hold yet is left out) goes to the mixer thread as an immutable `ScopeTaps`
+//!   list through `arc-swap`, stored only when it changed. The mixer thread loads it
+//!   without a lock after each block, pushes `Mixer::bus_block` of each into its scope, and
+//!   hands a list it replaces, and its last one when it stops, to the collector, since it
+//!   may hold a scope's last reference (R-RT-003). The program stage makes the list and
+//!   hands it to the engine with the mixer's controls;
+//! - the monitors: every bus with a monitor, on the mixer bus the routing holds for it,
+//!   goes to the program stage's audio sources thread, which plays it (see *Bus monitors*);
+//! - the source scopes: every source a `waveform` or `spectrum` draws through its
+//!   `audio_source` (`jstream_sources::drawn_source`), or an `audio` motion modifier,
+//!   channel input or value binding hears through its own, keeps a scope too
+//!   (`AudioScopes::retain_sources`), listed in the same `ScopeTaps` after the buses. It is
+//!   fed from the source's mixer input (`Mixer::input_block`: after its filters, fader,
+//!   mute and activity gain, before its sends, the point gives a sidechain key, so what the
+//!   audience hears from that source) while the source is unmuted, its audio on and its
+//!   input open, and silence otherwise (the mixer thread pushes a block of zeros, kept from
+//!   its start), so a muted, off or not yet playing source draws silence at once. A
+//!   source's mute silences its sends, not its input, so the routing turns it into silence
+//!   here. The graph refuses a source that produces no audio, a `scene` source among them
+//!   (it has no channel of its own), and a drawn source's delete until `delete.plan` clears
+//!   the reference;
+//! - the master stage's audio chain on the mixer's master chain (`MixerControl::master`),
+//!   which runs on every bus that feeds an output, and each running output tap's chain
+//!   (below), with `filters::Chain::apply`: a filter whose kind and position are unchanged
+//!   is updated in place, anything else rebuilds the chain. A filter the mixer refuses to
+//!   add is bypassed, and new settings it refuses leave the filter on its old ones until
+//!   the next routing sync tries again; each refusal is logged at `warn`. A CLAP filter on
+//!   either goes on its host's block once the program stage's thread lists it ready (see
+//!   *Audio sources*), bypassed until then, and a new tap for an output that already has
+//!   one queues the old tap's removal first, so a block never feeds two taps; while the
+//!   mixer hasn't taken that removal, the new tap's CLAP filters wait. A master CLAP filter
+//!   runs one host per bus that feeds an output: the master bus's copy on the filter's own
+//!   host, and each other bus a running tap reads on hosts of that bus's own, which the
+//!   routing names to the same thread (`RoutedChains::buses`) and puts on that bus's copy
+//!   with `FilterControl::set_bus_host` once both the bus's host and the master bus's
+//!   filter are ready and the master chain has no removal pending. Until then, and once the
+//!   bus feeds no output, the copy passes the bus's dry signal at the filter's latency. A
+//!   host whose latency differs from the master bus's is refused, logged once per block,
+//!   and the copy stays dry. Every host gets the filter's settings; each keeps its own
+//!   state.
+//!
+//! An output whose audio chain holds a filter, even a disabled one, or that carries a bus
+//! other than the master (`output.set_audio_buses`), gets an output tap on its bus when it
+//! starts (`Engine::add_output_tap`), and its own audio encode fed from the tap's blocks,
+//! stamped earlier by its chain's latency. The graph refuses to move a running output to
+//! another bus, so the bus its tap reads can't be deleted while it runs. Its video still
+//! shares a session as *Encoder profiles* says. The other outputs on its video session (the
+//! same video mix and encoder profile) share one audio encode of the master bus, opened
+//! when the first of them starts; each video session has its own. The tap is removed when
+//! the output stops; a chain added to a running output takes effect at its next start,
+//! while edits to an existing tap's chain apply live.
+//!
+//! The `jstream-stats` sampler also emits `meters.tick` on each of its 100 ms wakes: a
+//! reading of every routed source's meter (if its audio is on) and every bus's, peak (held
+//! since the last reading) and RMS, linear per channel. The master adds its true peak and
+//! BS.1770 loudness, which the mixer thread measures on every block it mixes
+//! (`MasterMetering`, whose meters are built before the thread starts, since the loudness
+//! meter allocates, and never allocate after) and publishes through atomics
+//! (`MasterMeters`). An `audio.reset_loudness` sets a flag the mixer thread reads before
+//! its next block, which restarts the integrated loudness. With no program stage running,
+//! no `meters.tick` is emitted and `audio.reset_loudness` does nothing. A page granted a
+//! bus reads the buses' meters too (`page_levels`), without restarting the held peaks, so
+//! `meters.tick` still sees every peak.
 
 use crate::activity::activity_gains;
 use crate::audio_sources::{RoutedChains, Wanted, WantedMonitor};
@@ -109,7 +219,7 @@ struct Attached {
     /// than the master.
     output_taps: BTreeMap<OutputId, Tap>,
     /// Each bus other than the master that feeds an output, by bus: the master chain's
-    /// CLAP filters its copies run on hosts of their own (ADR-0086).
+    /// CLAP filters its copies run on hosts of their own.
     bus_hosts: BTreeMap<BusId, BusHosts>,
     /// Output taps whose removal the mixer refused, by output: each sync tries again.
     removing_taps: Vec<(OutputId, OutputTapControl)>,
@@ -127,7 +237,7 @@ struct Tap {
     chain: Chain,
 }
 
-/// The master CLAP filters one bus's copies run on hosts of their own (ADR-0086).
+/// The master CLAP filters one bus's copies run on hosts of their own.
 struct BusHosts {
     /// The mixer bus they are on.
     mixer: jstream_audio::BusId,
@@ -259,7 +369,7 @@ pub(crate) fn retain_scopes(scopes: &AudioScopes, state: &State) {
 }
 
 /// Every bus a source's settings refer to, and every bus an audio motion modifier
-/// hears (ADR-0100): the buses whose scopes are drawn.
+/// hears: the buses whose scopes are drawn.
 fn drawn_buses(state: &State) -> BTreeSet<BusId> {
     state
         .sources()
@@ -277,7 +387,7 @@ fn drawn_buses(state: &State) -> BTreeSet<BusId> {
 
 /// What every audio reader of the collection hears: each audio motion modifier on a
 /// scene's items and in a keyframe scene's motion overrides, and each `audio` input of a
-/// channel or a value binding (ADR-0206).
+/// channel or a value binding.
 pub(crate) fn heard_by_motion(state: &State) -> impl Iterator<Item = crate::reactive::Hearing> {
     let motion = state.scenes().iter().flat_map(|scene| {
         let own = scene.items().iter().flat_map(|item| item.motion().iter());
@@ -299,7 +409,7 @@ pub(crate) fn heard_by_motion(state: &State) -> impl Iterator<Item = crate::reac
 }
 
 /// Every source a scope source's `audio_source` draws (#459), and a shader source's
-/// that hears audio (ADR-0093).
+/// that hears audio.
 fn drawn_sources(state: &State) -> BTreeSet<SourceId> {
     state
         .sources()
@@ -346,7 +456,7 @@ impl Attached {
     /// Puts each bus that feeds an output, but the master, on its own hosts for the
     /// master chain's CLAP filters, once both the host's block in `blocks` and the master
     /// bus's filter are ready, and back on the stand-in when it no longer feeds one or
-    /// its host goes (ADR-0086).
+    /// its host goes.
     fn sync_bus_hosts(&mut self, blocks: &BTreeMap<BusId, BTreeMap<FilterId, HostBlock>>) {
         let fed: BTreeMap<BusId, jstream_audio::BusId> = self
             .routed
@@ -486,11 +596,10 @@ impl AudioRouting {
     }
 
     /// Adds an output tap for `output_id` on the bus it carries, running its audio chain
-    /// as `state` says, for an output that encodes its own audio (ADR-0080). The engine
+    /// as `state` says, for an output that encodes its own audio. The engine
     /// keeps the tap's chain in line on every sync, until
     /// [`remove_output_tap`](Self::remove_output_tap), and a bus other than the master
-    /// that a tap reads gets hosts of its own for the master chain's CLAP filters
-    /// (ADR-0086).
+    /// that a tap reads gets hosts of its own for the master chain's CLAP filters.
     ///
     /// # Errors
     /// When no mixer runs, the mixer has no bus for the output's bus yet, or the mixer
@@ -773,12 +882,11 @@ impl AudioRouting {
             }
             input.set_gain_db(audio.gain_db.get());
             // Muted by its sends, its block still sounds; a compressor keyed on it must
-            // hear the mute (ADR-0028).
+            // hear the mute.
             input.set_key_silenced(audio.muted);
             // Off, the program stage closes the source's input (`crate::audio_sources`);
             // until it has, the input is silent and unmetered here. A mute keeps the
-            // sends but silences them, so the input's post-fader meter still reads
-            // (ADR-0028).
+            // sends but silences them, so the input's post-fader meter still reads.
             input.set_muted(!audio.enabled);
         }
     }
@@ -826,7 +934,7 @@ impl AudioRouting {
     }
 
     /// Each bus's levels after its fader, the master's included, for the pages granted a
-    /// bus (ADR-0102 decision 8); empty while no mixer runs. It leaves each meter's held
+    /// bus; empty while no mixer runs. It leaves each meter's held
     /// peak for the next [`meters`](Self::meters), so the peak read is the one held
     /// since the last `meters.tick`.
     pub(crate) fn page_levels(&self) -> BTreeMap<BusId, jstream_sources::BusLevels> {

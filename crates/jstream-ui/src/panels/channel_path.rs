@@ -1,4 +1,4 @@
-//! Channel names as paths. A channel's name stays free text (ADR-0183), but the UI reads
+//! Channel names as paths. A channel's name stays free text, but the UI reads
 //! it as a path from an object to what it sets, its parts joined by `.`:
 //! `Logo.Opacity`, `Ship.Cabin.Light.Intensity`. A `›` joins parts too, as names made
 //! before paths read (`Logo › Opacity`).
@@ -10,8 +10,6 @@
 //! names share a first part sit under a header named after it, which folds them away,
 //! and each lane shows the rest of its name. Renaming a channel moves its lane to
 //! another group, so a group is made by naming, not by a separate list.
-//!
-//! Docs: docs/UI-FEATURES.md#automation
 
 use crate::panels::map_target::MapTarget;
 use crate::store::Collection;

@@ -1,4 +1,4 @@
-//! Preview streams (U1, ADR-0045): `preview.subscribe` sends the program mix to the
+//! Preview streams (U1): `preview.subscribe` sends the program mix to the
 //! session that asked, as binary frames on its channel, in H.264 when the platform has
 //! an encoder and JPEG otherwise; a reader that falls behind loses frames up to a
 //! keyframe, and the streams end with `preview.unsubscribe` or the session. A stream may
@@ -191,7 +191,7 @@ fn without_an_encoder_the_preview_is_jpeg_and_follows_the_mix() {
     assert_eq!(decode(&resized.payload), (360, 360));
 }
 
-/// A client taking a screenshot asks for PNG (ADR-0096): every frame a lossless
+/// A client taking a screenshot asks for PNG: every frame a lossless
 /// keyframe, at the size asked for.
 #[test]
 fn a_client_that_asks_for_png_gets_lossless_pictures() {
@@ -361,7 +361,7 @@ fn a_slow_reader_holds_a_bounded_queue_and_resumes() {
     );
 }
 
-/// A live value (ADR-0032) is drawn into the preview as it is into the program, with no
+/// A live value is drawn into the preview as it is into the program, with no
 /// new rev: a `live.set` makes the stream due at once, not at its next keyframe.
 #[test]
 fn a_live_value_is_sent_without_waiting_for_a_keyframe() {
@@ -1000,8 +1000,8 @@ fn a_source_stream_avoids_the_collection_s_ids() {
     assert_eq!(first.header.channel, 4);
 }
 
-/// A program stream in H.264 is drawn by the program stage, not the preview thread
-/// (ADR-0117 §6): subscribing opens the stage with no output, its render thread draws
+/// A program stream in H.264 is drawn by the program stage, not the preview thread:
+/// subscribing opens the stage with no output, its render thread draws
 /// the program at the stream's size and feeds the stream's encoder, and the last such
 /// stream going stops the stage again.
 #[test]
@@ -1093,7 +1093,7 @@ fn views(control: &dyn Control) -> Vec<jstream_protocol::ViewProfile> {
     }
 }
 
-/// `preview.report` (0.103, ADR-0132): a session's view reports its running totals, and
+/// `preview.report` (0.103): a session's view reports its running totals, and
 /// `profile.get` lists them under the session's client name, an ended session's too
 /// while a window reaches back to its last report; bad labels are refused.
 #[test]
@@ -1123,7 +1123,7 @@ fn a_views_report_shows_in_the_profile() {
     assert_eq!(seen[0].view, "projector");
 }
 
-/// A stream is never faster than the collection's base rate (ADR-0119): 60 fps asked of
+/// A stream is never faster than the collection's base rate: 60 fps asked of
 /// a 30 fps collection is 30, and of a 60 fps one is 60.
 #[test]
 fn a_stream_runs_no_faster_than_the_base_rate() {
@@ -1144,7 +1144,7 @@ fn a_stream_runs_no_faster_than_the_base_rate() {
     assert_eq!(rates, vec![15, 30, 60]);
 }
 
-/// A scene stream in H.264 is drawn by the program stage too (ADR-0117 §6): the stage
+/// A scene stream in H.264 is drawn by the program stage too: the stage
 /// opens for it with no output and draws the scene's own snapshot as an extra mix at
 /// the stream's size, off program, and stops once the stream goes.
 #[test]
@@ -1317,7 +1317,7 @@ fn streams_of_the_same_picture_share_one_encoder_session() {
 }
 
 /// JPEG and PNG streams of the program and of a scene are drawn by the program stage
-/// too (ADR-0117 §6): the stage reads each back, and the stream's own thread encodes
+/// too: the stage reads each back, and the stream's own thread encodes
 /// it, so the preview thread draws nothing.
 #[test]
 fn the_program_stage_draws_jpeg_and_png_streams() {
@@ -1679,7 +1679,7 @@ fn cameras() -> Vec<Edit> {
     ]
 }
 
-/// An editor's view (`preview.set_view`, ADR-0267): a scene stream the program stage
+/// An editor's view (`preview.set_view`): a scene stream the program stage
 /// draws moves to the preview thread, which draws the scene with the view; the view
 /// goes with `preview.show`, and a stream with none goes back to the stage.
 #[test]

@@ -1,11 +1,11 @@
-//! A scene camera's live aim (ADR-0152, #1181): the pan, tilt and zoom an operator gives
+//! A scene camera's live aim: the pan, tilt and zoom an operator gives
 //! a scene's camera at runtime, as a PTZ controller drives a head, on top of the camera
-//! the scene stores and whatever moves it (ADR-0113). The aim (0, 0, 1) is the stored
+//! the scene stores and whatever moves it. The aim (0, 0, 1) is the stored
 //! camera itself, which is the aim's home. `scene.drive_camera` drives it at
 //! signed speeds, `scene.aim_camera` moves it to an absolute aim, and
 //! `scene.camera_aim` reads it. None of it is stored or undone.
 //!
-//! The speeds are VISCA's steps, as `ptz.drive` takes them (ADR-0146 §9); the aim is in
+//! The speeds are VISCA's steps, as `ptz.drive` takes them; the aim is in
 //! degrees and a zoom factor, since a virtual camera has no counts of its own.
 
 use crate::finite::Finite32;

@@ -15,7 +15,7 @@
 //!   placeholder is replaced by a fresh random nonce, which the policy names.
 //! - **Methods.** `GET` and `HEAD`; any other is 405.
 //!
-//! Docs: apps/jstream-desktop/README.md#design
+//! Docs: apps/jstream-desktop/README.md#map
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};

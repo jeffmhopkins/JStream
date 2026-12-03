@@ -3,8 +3,7 @@
 //!
 //! The engine sends [`write_query`]'s datagram to the mDNS group from an ordinary UDP
 //! port, a one-shot query (RFC 6762 §5.1), so devices answer straight to that port and
-//! JStream needs neither port 5353 nor a multicast membership. It announces nothing
-//! (ADR-0281).
+//! JStream needs neither port 5353 nor a multicast membership. It announces nothing.
 //!
 //! A device answers with a PTR record naming its instance, an SRV record with its port
 //! and host name, a TXT record and usually an A record for the host. The TXT keys used

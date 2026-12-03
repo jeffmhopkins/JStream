@@ -1,4 +1,4 @@
-//! Opus audio through `rusty-opus`, a pure-Rust decoder (ADR-0159): the
+//! Opus audio through `rusty-opus`, a pure-Rust decoder: the
 //! identification header (`OpusHead`, RFC 7845 §5.1), and the packets of one stream or
 //! several (channel mapping families 0, 1 and 255) decoded to interleaved `f32` at
 //! 48 kHz.

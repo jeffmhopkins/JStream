@@ -1,4 +1,4 @@
-//! Joining a sender's state messages from their pieces (ADR-0171 decision 1).
+//! Joining a sender's state messages from their pieces.
 
 use crate::wire::{MAX_STATE_PIECES, StatePiece};
 use std::collections::HashMap;
@@ -7,7 +7,7 @@ use std::collections::HashMap;
 /// one that waited longest.
 pub const MAX_PARTIAL_STATE: usize = 128;
 /// The most keys whose last whole message is remembered, so a resend of it is known for
-/// one: a sender holds no more than this many keys (ADR-0171 decision 1).
+/// one: a sender holds no more than this many keys.
 pub const MAX_STATE_KEYS: usize = 1024;
 
 /// What one piece did, from [`StateAssembler::push`].

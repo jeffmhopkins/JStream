@@ -1,5 +1,5 @@
 //! The daemon's `Info.plist` carries the usage strings macOS shows in its camera,
-//! microphone and system audio recording prompts (ADR-0063 §11), and the bundle
+//! microphone and system audio recording prompts, and the bundle
 //! identifier `docs/facts.toml` pins. On macOS the built binary embeds it, so the prompts
 //! work without an app bundle (apps/jstream-daemon/README.md#purpose).
 

@@ -1,5 +1,5 @@
 // What a shared scene pass draws over (a sky), copied into every sample of its
-// multisampled colour before the models are drawn (ADR-0264): the resolve then averages
+// multisampled colour before the models are drawn: the resolve then averages
 // the same value back wherever no model covers a sample, so the picture outside the
 // models is unchanged.
 

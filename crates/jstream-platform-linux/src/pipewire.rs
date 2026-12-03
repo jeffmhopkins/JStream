@@ -1,13 +1,13 @@
-//! PipeWire, loaded at run time (ADR-0060 §4, §8).
+//! PipeWire, loaded at run time.
 //!
-//! [`PipeWire`] loads libpipewire and checks its version against ADR-0060's floor. The
+//! [`PipeWire`] loads libpipewire and checks its version against [`PIPEWIRE_FLOOR`]. The
 //! video stream the ScreenCast portal hands over is [`stream`]. [`PipeWireAudio`] is the
 //! `AudioIo` backend built on it: it lists devices and applications from the registry
 //! ([`graph`]) and records and plays through audio streams ([`audio`]): input, output,
 //! a sink's monitor for desktop audio and an application's stream for application
 //! audio. The C API they share is [`ffi`].
 
-/// The oldest PipeWire ADR-0060 supports: 1.0.
+/// The oldest PipeWire JStream supports: 1.0.
 pub const PIPEWIRE_FLOOR: (u32, u32, u32) = (1, 0, 0);
 
 /// Whether a PipeWire version string (such as `1.0.5`, as `pw_get_library_version`
@@ -117,7 +117,7 @@ mod backend {
         }
     }
 
-    /// Audio I/O through PipeWire (ADR-0060 §4), on the user's PipeWire daemon.
+    /// Audio I/O through PipeWire, on the user's PipeWire daemon.
     ///
     /// Each call reads the registry on a new connection, and each stream has its own
     /// connection and thread. A stream asks for interleaved `f32` at the graph's clock

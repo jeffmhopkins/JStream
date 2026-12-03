@@ -9,6 +9,68 @@
 //! A source's `drops` runs on the control thread. It must only load atomics (or take
 //! locks no real-time thread waits on), must not call back into the engine, and must
 //! not panic.
+//!
+//! # Drop counts
+//!
+//! R-RT-004 says overload drops are counted and reported in `stats.tick`. The stages
+//! already count. The engine does not count a second time. The `output.start` or preview
+//! stream (see Preview streams) that opens the program stage registers its sources
+//! (capture, render, mixer inputs, mix bus) and starts a sampler thread, `jstream-stats`,
+//! that calls [`Engine::emit_stats_tick`](src/engine.rs) about once a second. Each encoder
+//! session registers its two sources (input and subscriber drops) when it opens, and each
+//! output its own (muxer, stop drain, publish link) when it starts, so a tick sums every
+//! running output. The sampler is not a real-time thread. Removing a source latches its
+//! last totals so the next tick does not shrink. When the last output stops, the program
+//! stage joins the sampler and emits one final tick, so the run's last drops are reported
+//! when it stops (before `stopped`, or after `failed`). `seq` starts at 1. Registering two
+//! sources for the same drop adds it twice.
+//!
+//! A source reports running totals. The tick is the sum, so a client subtracts the previous
+//! tick.
+//!
+//! A mixer input's source also reports its own counters (`DropSource::audio_input`), so
+//! `profile.get`'s `mixer` sums the inputs' underruns and drops, removed inputs' latched
+//! with the rest.
+//!
+//! What each stage contributes:
+//!
+//! | Stage | Read from | Fields |
+//! |---|---|---|
+//! | Capture mailbox | the frames a stream replaced (`CaptureStats::frames_skipped`) beside a read that took no new frame (`Pace` in [`runtime/captures.rs`](src/runtime/captures.rs)), a device's once across its captures, published by the render thread | `capture_frames` |
+//! | Render loop | ticks skipped to catch up with the media clock, and frames an output's or a virtual camera's readback missed, published by the render thread; a picture only preview streams take counts in `profile.get`'s `preview_skipped` instead, as no output missed it | `render_ticks` |
+//! | Mixer input | overrun and late frames, each input while it records | `audio_frames` |
+//! | Mix bus | frames skipped when the mixer falls behind the clock | `audio_frames` |
+//! | Encode ring | frames dropped for the GPU encoder sessions because a queued or encoding frame still holds every encode target, or because the GPU has not finished the conversions of two earlier ticks, one per such session, published by the render thread | `encode_frames` |
+//! | Video encode session | input drops (`dropped_queue_full` + `dropped_encoder_busy`) | `encode_frames` |
+//! | Audio encode session | the same input drops | `encode_blocks` |
+//! | Encode subscriber queue | `subscriber_drops` | `output_packets` |
+//! | Muxer | a packet the FLV tagger rejects | `output_packets` |
+//! | Stop drain | packets still queued when a stop's drain deadline passes, or when a send fails while stopping, dropped by the output thread, or by the stop when it leaves that thread behind | `output_packets` |
+//! | Publish link | tags the publish target dropped while its link was down (`LivePublish::dropped`; for RTMP, `ReconnectStats::dropped`), published by the output thread | `output_packets` |
+//!
+//! A render tick that falls a whole period or more behind the clock is not drawn late: the
+//! loop skips to the current tick, stamps the frame with it and counts the skipped ticks in
+//! `render_ticks`, so video stays on the clock that stamps audio (R-RT-004). Both
+//! render-thread counters count base ticks (1/30 s by default, 1/60 s when the collection
+//! opts into it), whatever the video mixes' rates: `render_ticks` counts every skipped base
+//! tick, including ones on which no mix was due. The ticks a mix's first draw runs over are
+//! the exception when nothing but preview pictures was drawn beside it on that tick: no
+//! output had been owed a frame, so none was dropped, and the next tick is drawn at the
+//! clock (Runtime, `Frames::only_primed`). The capture mailbox is read only on ticks that
+//! draw, and a frame a capture replaced between two reads counts in `capture_frames` only
+//! when a read beside it took no new frame, so the canvas repeated a frame it could have
+//! shown. A capture faster than the canvas (a 60 fps webcam on a 30 fps canvas), or than
+//! mixes that all have a divisor above 1, replaces frames no tick could show, and those are
+//! not drops. Captures of one device in different formats read the same frames, so a drop
+//! of the device counts once. There is no separate output queue in front of the network.
+//! Underruns, device gaps and encoder gap-fill silence are not drops: the mixer plays
+//! silence for them, and the late or overwritten frames are already in `audio_frames`. A
+//! late plugin block is the same kind of audio drop; the mixer does not count it yet, and
+//! when it does that total belongs in `audio_frames`. The capture cell is a
+//! [`DropSnapshot`](src/drops.rs) (atomics only, R-RT-003). Encode sessions and mixer
+//! handles are shared, and their sources load the counters those handles expose. `drops`
+//! runs on the sampler thread and must not call back into the engine. The fake capture
+//! generates a frame when it is read, so it does not simulate mailbox skips.
 
 use crate::lock;
 use crate::profile::InputTotals;

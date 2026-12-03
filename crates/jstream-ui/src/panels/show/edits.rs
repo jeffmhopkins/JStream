@@ -5,8 +5,6 @@
 //! The program track ripples by itself: its clips carry lengths, not starts, so trimming
 //! or moving one moves every clip after it and program never has a gap. Bookmarks, loops,
 //! keyframes and cues sit at times of their own and stay where they are.
-//!
-//! Docs: crates/jstream-ui/README.md#design
 
 use jstream_control::protocol::{
     AudioClip, AudioTrack, KeyframeMarker, MAX_SHOW_TRACKS, MIN_SHOW_LOOP_MS, OverlayClip,

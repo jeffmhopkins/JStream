@@ -116,7 +116,7 @@ fn a_url_opens_a_web_page_of_the_set_size_and_rate() {
     assert_eq!((spec.size.width(), spec.size.height()), (640, 360));
     assert_eq!(spec.fps, 60);
     assert_eq!(spec.css, DEFAULT_CSS);
-    // #347: off by default, so the page from the internet can't reach the local network.
+    // Off by default, so the page from the internet can't reach the local network.
     assert!(!spec.local_network);
     assert!(!pages[0].request("http://127.0.0.1:8080/"));
     assert!(pages[0].request("https://example.com/font.woff2"));
@@ -136,7 +136,7 @@ fn a_url_opens_a_web_page_of_the_set_size_and_rate() {
     assert!(pages[0].is_closed());
 }
 
-/// ADR-0095: a page whose backend paints on the CPU (CEF on Linux) shows its latest
+/// A page whose backend paints on the CPU (CEF on Linux) shows its latest
 /// paint as the source's frame, and is looked at again every frame of its rate.
 #[test]
 fn a_page_that_paints_on_the_cpu_shows_its_paint_each_frame() {
@@ -272,7 +272,7 @@ fn restart_on_show_reloads_the_page_when_shown() {
     assert_eq!(pages[1].reloads(), 2);
 }
 
-/// `source.restart` (ADR-0115) loads the page again whatever `restart_on_show`.
+/// `source.restart` loads the page again whatever `restart_on_show`.
 #[test]
 fn a_restart_reloads_the_page() {
     let browser = FakeBrowser::new();
@@ -282,7 +282,7 @@ fn a_restart_reloads_the_page() {
     assert_eq!(browser.pages()[0].reloads(), 1);
 }
 
-/// #347: the source's opt-in lets a page from the internet reach a local app.
+/// The source's opt-in lets a page from the internet reach a local app.
 #[test]
 fn local_network_opts_a_page_in() {
     let browser = FakeBrowser::new();
@@ -301,7 +301,7 @@ fn local_network_opts_a_page_in() {
     assert!(page.request("http://192.168.1.10/"));
 }
 
-/// ADR-0102: off by default; on, the page opens with its grant, and the engine's view
+/// Off by default; on, the page opens with its grant, and the engine's view
 /// reaches it filtered to that grant, sending only what changed.
 #[test]
 fn the_page_api_is_opt_in_and_sends_only_what_the_grant_covers() {
@@ -395,7 +395,7 @@ fn the_page_api_is_opt_in_and_sends_only_what_the_grant_covers() {
     assert!(matches!(bad, Err(SourceError::Setting { param, .. }) if param == "page_api_values"));
 }
 
-/// ADR-0124 §7: the engine's `tempo.*` values reach a page only through `page_api_tempo`,
+/// The engine's `tempo.*` values reach a page only through `page_api_tempo`,
 /// whatever its shared values grant names.
 #[test]
 fn the_tempo_values_need_their_own_checkbox() {
@@ -508,7 +508,7 @@ fn bad_settings_and_a_missing_backend_are_errors() {
         )),
         "url"
     );
-    // 0 is the program's rate (#1405), not an error; a fraction is.
+    // 0 is the program's rate, not an error; a fraction is.
     assert_eq!(
         param_of(create(&ctx, &settings(&[("fps", json!(29.97))]))),
         "fps"
@@ -596,7 +596,7 @@ fn the_pages_audio_is_the_sources_own() {
     assert_eq!(heard.lock().expect("lock").len(), 1);
 }
 
-/// ADR-0147: a page granted MIDI gets its input's held notes, controllers, latest notes
+/// A page granted MIDI gets its input's held notes, controllers, latest notes
 /// and tempo as `jstream.midi()`'s reading, a page frame after each change, and a look
 /// every quarter second while the input rests. Without the grant, it gets none.
 #[test]
@@ -682,7 +682,7 @@ fn a_page_granted_midi_reads_its_input() {
             &jstream_midi::Message::TimingClock,
         );
     }
-    // Without the tempo checkbox, a MIDI page reads no tempo (ADR-0124 §7): its reading
+    // Without the tempo checkbox, a MIDI page reads no tempo: its reading
     // doesn't change.
     granted.page_view(&view(1900));
     assert!(page.take_data().iter().all(|data| data.midi.is_none()));

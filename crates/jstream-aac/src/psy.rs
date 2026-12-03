@@ -2,7 +2,8 @@
 //! entropy that rate control spends bits by, and the attack detector that chooses short
 //! windows.
 //!
-//! Sources, all published before 2003, as ADR-0062 asks:
+//! Sources, all published before 2003, as the encoder's licensing limits ask (see the
+//! crate docs):
 //! - The threshold follows J. D. Johnston, "Transform coding of audio signals using
 //!   perceptual noise criteria", IEEE JSAC 6(2), 1988: band energies spread across
 //!   critical bands, an offset between a tone-masking-noise value (14.5 + z dB) and a

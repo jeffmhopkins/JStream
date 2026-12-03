@@ -1,4 +1,4 @@
-//! `floor_reflection` (ADR-0151 decision 4): mirrors a 3D scene in a horizontal floor.
+//! `floor_reflection`: mirrors a 3D scene in a horizontal floor.
 //! The engine draws the scene a second time through its camera mirrored in the plane
 //! `y = floor_y_px`, with that picture's own view depth ([`DepthReflection`]). Each pixel
 //! whose view depth puts it on the plane takes the mirrored picture where its viewing
@@ -33,20 +33,20 @@ const MAX_BLUR: f64 = 64.0;
 /// The floor's height when its setting is missing: the bottom of a 1080p canvas.
 pub(super) const DEFAULT_FLOOR: f32 = 1080.0;
 
-/// The blur, in canvas pixels, from which the mirror is drawn at half the canvas each way
-/// (ADR-0310 decision 3): the disc's taps then spread over at least a mirror texel, so
+/// The blur, in canvas pixels, from which the mirror is drawn at half the canvas each way:
+/// the disc's taps then spread over at least a mirror texel, so
 /// the halved resolution doesn't show.
 const HALF_SIZE_BLUR: f32 = 2.0;
 
 /// How far from a floor pixel, in canvas pixels, a filter with `settings` reads the
 /// mirror: its blur disc's radius, and a texel for the read's rounding. The engine draws
-/// only the floor's part of the canvas widened by this (ADR-0310).
+/// only the floor's part of the canvas widened by this.
 pub(super) fn mirror_reach(settings: &Settings) -> f32 {
     values(settings).blur + 1.0
 }
 
 /// How many times smaller than the canvas, each way, the engine draws the mirror for a
-/// filter with `settings`: 2 for a blurred one, 1 for a sharp one (ADR-0310 decision 3).
+/// filter with `settings`: 2 for a blurred one, 1 for a sharp one.
 pub(super) fn mirror_divisor(settings: &Settings) -> u32 {
     if values(settings).blur >= HALF_SIZE_BLUR {
         2
@@ -204,7 +204,7 @@ impl Pass for FloorReflection {
         // doesn't, and with no camera there is no ray.
         let size = (input.width(), input.height());
         let fits = |image: &Image| (image.width(), image.height()) == size;
-        // The mirror may be drawn smaller than the picture (ADR-0310 decision 3); its
+        // The mirror may be drawn smaller than the picture; its
         // picture and its depth are one size, and no larger.
         let mirror = |r: &DepthReflection| {
             let (w, h) = (r.image.width(), r.image.height());

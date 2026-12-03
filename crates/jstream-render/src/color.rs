@@ -68,7 +68,7 @@ pub(crate) fn premultiplied_linear(color: Color) -> [f32; 4] {
 }
 
 /// `color` premultiplied, its straight sRGB values kept: the clear colour of a target
-/// that holds sRGB-encoded colour (ADR-0126 §3).
+/// that holds sRGB-encoded colour.
 pub(crate) fn premultiplied_srgb(color: Color) -> [f32; 4] {
     let a = color.a;
     [color.r * a, color.g * a, color.b * a, a]

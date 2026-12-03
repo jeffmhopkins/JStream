@@ -9,7 +9,17 @@
 //! `@fragment fn fs(in: VsOut) -> @location(0) vec4<f32>` and nothing the host has to
 //! bind: no bindings, no immediates, no overrides, no other entry points. Its memory is
 //! bounded too ([`MAX_VALUE_BYTES`]), since a huge array is a cheap way to make a driver
-//! spill to scratch memory or stall compiling it (#349).
+//! spill to scratch memory or stall compiling it.
+//!
+//! Values reach `p` as the settings hold them. The host can't tell which parameters count
+//! in pixels, so it scales none: a pack's pixel parameter counts in the input's texels
+//! (`frame.in_size`), where a built-in kind's counts in the input's extent. On an image
+//! drawn with fewer texels than it is placed at (a model's smaller layer, say), a pack
+//! effect therefore reaches further across the picture than a built-in one.
+//!
+//! Validation uses every naga flag and no optional capability, so a pack that loads runs
+//! on every adapter. The prelude is validated on its own first, so a host mistake is
+//! named as one, and errors carry the line in the effect's own file.
 
 use std::collections::BTreeSet;
 use std::error::Error as _;

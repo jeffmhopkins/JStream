@@ -9,20 +9,20 @@ publish.workspace = true
 
 [package.metadata.jstream]
 layer = 3
-summary = "WGSL effect packs (ADR-0025, ADR-0035): `effect.toml` manifests, WGSL validation with naga, parameters as `<pack>/<effect>` kind descriptors with a uniform layout, and hot reload by polling the pack folders. Drawn through `jstream-render`'s filter harness; no GPU device of its own."
+summary = "WGSL effect packs: `effect.toml` manifests, WGSL validation with naga, parameters as `<pack>/<effect>` kind descriptors with a uniform layout, and hot reload by polling the pack folders. Drawn through `jstream-render`'s filter harness; no GPU device of its own."
 unsafe_allowed = false
 
 [lints]
 workspace = true
 
 [dependencies]
-# Kind descriptors and settings (ADR-0025).
+# Kind descriptors and settings.
 jstream-protocol.workspace = true
 # The filter harness that draws an effect, and its prelude (layer 2).
 jstream-render.workspace = true
 # WGSL parsing and validation. The same exact version wgpu already brings in.
 naga.workspace = true
-# Shader sources' images (ADR-0093): the PNG and JPEG decoders `jstream-sources` already
+# Shader sources' images: the PNG and JPEG decoders `jstream-sources` already
 # uses, so nothing new enters the tree.
 png.workspace = true
 serde.workspace = true

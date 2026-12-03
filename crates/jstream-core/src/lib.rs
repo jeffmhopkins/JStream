@@ -3,7 +3,7 @@
 //! idempotency keys, per-client undo and redo, queries, and output actions, with every
 //! event fanned out to every
 //! subscription. [`InProcessControl`] serves it through the `Control` trait in the same
-//! process, one session per [`Engine::connect`] (ADR-0001). Layer 5.
+//! process, one session per [`Engine::connect`]. Layer 5.
 //!
 //! Without platform backends, outputs are a placeholder state machine.
 //! [`Engine::with_backends`](engine::Engine::with_backends) and
@@ -16,7 +16,98 @@
 //! [`Engine::with_collection_file`](engine::Engine::with_collection_file), the collection
 //! is loaded from a file and saved there after every change.
 //!
-//! Docs: docs/ARCHITECTURE.md#crate-map, crates/jstream-core/README.md#purpose, crates/jstream-core/README.md#contents-engine, crates/jstream-core/README.md#contents-records, crates/jstream-core/README.md#contents-plugins, crates/jstream-core/README.md#contents-sources, crates/jstream-core/README.md#contents-motion, crates/jstream-core/README.md#contents-media, crates/jstream-core/README.md#contents-tests, crates/jstream-core/README.md#design, crates/jstream-core/README.md#timelines, crates/jstream-core/README.md#shows, crates/jstream-core/README.md#keyframe-tracks, crates/jstream-core/README.md#dependencies, crates/jstream-core/README.md#calls, crates/jstream-core/README.md#undo, crates/jstream-core/README.md#live-values, crates/jstream-core/README.md#program-scene, crates/jstream-core/README.md#privacy, crates/jstream-core/README.md#snapshots, crates/jstream-core/README.md#frame-sheets, crates/jstream-core/README.md#preview-streams, crates/jstream-core/README.md#device-cameras, crates/jstream-core/README.md#events, crates/jstream-core/README.md#drop-counts, crates/jstream-core/README.md#engine-load, crates/jstream-core/README.md#output-stats, crates/jstream-core/README.md#audio-routing, crates/jstream-core/README.md#outputs, crates/jstream-core/README.md#wasm-plugins, crates/jstream-core/README.md#locking, crates/jstream-core/README.md#logging, crates/jstream-core/README.md#audit-log, crates/jstream-core/README.md#collection-file, crates/jstream-core/README.md#runtime, docs/adr/0001-library-first-engine.md, docs/adr/0013-command-model.md, docs/adr/0030-studio-state-and-scene-switching.md, docs/adr/0032-live-edits-and-undo.md, crates/jstream-core/README.md#shared-values, docs/security/threat-model.md#lan-inputs
+//! # Dependencies
+//!
+//! `jstream-protocol` (the messages), `jstream-control` (the `Control` trait),
+//! `jstream-graph` (the collection and every edit rule), `jstream-media` (frames, the
+//! canvas `FrameSize` and the media clock's time base), `jstream-render` (the snapshot and
+//! the pipeline compositor), `jstream-platform` (backend traits the host injects, and the
+//! capture counters a `stats.tick` reads), `jstream-audio` (the mixer and its drop
+//! counters), `jstream-encode` (the H.264 and AAC sessions and their drop counters),
+//! `jstream-mux` (FLV and fragmented MP4), `jstream-outputs` (the reconnecting RTMP
+//! publisher and the recording file sink), `jstream-sources` (the built-in kinds: their
+//! descriptors and the sources that draw them), `jstream-jtunnel` (JTunnel's packets and
+//! the playout the JTunnel receiver drives), `jstream-plugin-proto` (the CLAP host
+//! supervisor's block and control messages), `jstream-visca` (the VISCA commands, inquiries
+//! and replies the PTZ heads exchange), `jstream-plugin-wasm` (the wasmtime host the WASM
+//! automation plugins run on; optional, behind the `wasm-plugins` feature, which is on by
+//! default), `jstream-cast` (the cast output's HLS window and session states), `serde` (the
+//! derives of the installed plugins' file), `jstream-youtube` (Google sign-in and the Live
+//! API client behind the YouTube commands and `youtube` outputs), `serde_json` (settings
+//! values: the audio filter kinds' defaults, what the mixer kernels read from a filter's
+//! settings, and the CLAP kinds' parameter defaults), `socket2` (the JTunnel receiver's
+//! mDNS listener, which must set address reuse before it binds port 5353; already in the
+//! tree under tokio with the same `all` feature), `png` (encodes the snapshot readback;
+//! default features off, deflate stays pure Rust, allowed by), `thiserror`
+//! (`SourceFrameError`), `futures-core` (the `Stream` trait of event streams), `arc-swap`
+//! (the published render snapshot and the mixer thread's list of bus and source scopes),
+//! `blake3` (the digests a quarantine keeps of each blamed shader, and a project's
+//! stream-key scope, a hash of its path; already in the tree through `jstream-server`),
+//! `jiff` (the local date and time a folder recording's file is named after; already in the
+//! tree through `jstream-sources`), `tracing` (see *Logging*) and, on Windows only,
+//! `jstream-platform-windows` (`create_private_file` and `check_private_file` for the audit
+//! log and the collection file, `src/private_file.rs`; the GPU capture hardware test,
+//! `src/tests/windows_gpu.rs`, compiled only with this crate's `hw-tests` feature, uses it
+//! too). No async runtime: `output.start` blocks the call until the pipeline is up or has
+//! failed, and `video.snapshot` runs on a plain thread. Dev-dependencies:
+//! `jstream-control`'s `mock` feature and `jstream-protocol`'s `fixtures` feature (the
+//! differential and parity tests), `jstream-platform`'s `fake` feature (the pipeline test
+//! and `tests/scenarios.rs`, and the CLAP fake hosts), `jstream-youtube`'s `fake` feature
+//! (`src/tests/youtube.rs`), `rusty-opus` (the JTunnel receiver's Opus test codes its
+//! stream with its encoder), `jstream-browser`'s `fake` feature (the browser pages in
+//! `src/tests/audio.rs`, and the page API's updates in `src/tests/page_api.rs`: a granted
+//! page's visibility on program and preview, directly and through a nested scene, the two
+//! scenes, only the values its grant covers and a removal, an update held to the next page
+//! frame going out as the clock moves on, nothing more once nothing changes, and nothing at
+//! all for a page without the grant; and a page given a bus reading `null`, then its levels
+//! and bands while an output runs, then `null` again; and a page granted live data reading
+//! its sender's keys as they land, and a key that goes as `null`), `jstream-crash` (the
+//! crash redaction's `Secrets` fed by the YouTube secret hook, in `src/tests/youtube.rs`),
+//! `zune-jpeg` (decoding the preview's JPEG pictures in tests), `insta` (the built-in
+//! kinds' snapshot, `schema/kinds.snap`), `wat` (the text-format test plugins of
+//! `src/tests/automation.rs`), `jstream-midi` (the MIDI messages `src/reactive.rs`'s tests
+//! feed the MIDI modifiers) and `jstream-mcp` (`tests/mcp.rs`); the tests also use
+//! `serde_json` for settings values and saved collection files. All of them are in lower
+//! layers (R-ARCH-002), and none of the clients depends on this crate.
+//!
+//! # Logging
+//!
+//! Spans and events go through `tracing` (R-RS-005); the crate installs no subscriber, the
+//! host app does. Each session has an `info` span `session`, which records `client_id` once
+//! `hello` succeeds; its `hello`, its calls and its drop are entered in it, and a session
+//! created inside another span (the server's `connection`) nests under that one. Each call
+//! runs in an `info` span `command` with the command's name (`batch`, or the action's or
+//! query's name), `client_id` and the session's `request_id`. The outcome is logged after
+//! the engine's lock is released: `info` for an output action (with `output_id`, and the
+//! error code when it fails), `debug` for everything else (the new `rev`, or the error
+//! code). A refused `hello`, with the client's name and protocol version, and a call before
+//! `hello` are `debug`. Only names, IDs, revisions and error codes are logged, never a
+//! call's arguments (R-SEC-001). A timeline's cues are not calls, so they log nothing:
+//! `timeline.cue_fired` reports each, with its error. A running show's effects aren't calls
+//! either and log nothing; `show.changed` reports what the show did. A CLAP scan, at start
+//! or from `plugin.clap_rescan`, logs a `warn` for each file it couldn't read (its path and
+//! the host's error) and an `info` with how many effects it found. A `tempo.*` value the
+//! shared values refuse is a `debug`, and a `jstream-tempo` thread that can't start a
+//! `warn`, as is a `jstream-jtunnel-events` thread that can't start (`jtunnel.senders`
+//! still answers; only its event is missing), a `jstream-cast-scan` thread that can't start
+//! or a scan whose socket fails (`cast.devices` then lists no new devices), and a cast that
+//! opens logs an `info` with the device's name and address. A `jstream-values` thread that
+//! can't start is a `warn`; the value bindings, channels, MIDI action bindings and data
+//! triggers then wait for the next batch or channel action to start it. An action a MIDI
+//! binding or a data trigger runs logs as any call does, its failure at `debug` with the
+//! error code. A source that can't be started logs a `warn` with its ID, kind and error,
+//! which names the file by the path its setting holds, as `source.sizes` reports it; a
+//! model that leaves part of its file out logs a `warn` with its path and what it leaves
+//! out (`jstream-sources`), and a browser page that didn't load a `warn` with CEF's error
+//! code, the HTTP status and the sentence `source.sizes` reports, once each time the reason
+//! changes and never with its URL (`jstream-browser`). A video filter's file that fails to
+//! load logs a `warn` with its root, path and reason, the sentence `filter.assets` reports.
+//! A device starting or stopping to feed a phone camera is an `info` with the source's ID
+//! (and the channel when it starts); a `jstream-camera` decoder thread that can't start is
+//! a `warn`, as is a decoder that won't open for its pictures, and a picture that doesn't
+//! decode is a `debug`. Frames are never logged.
+//!
+//! Docs: crates/jstream-core/README.md, docs/ARCHITECTURE.md#crate-map
 
 #![forbid(unsafe_code)]
 

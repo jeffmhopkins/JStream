@@ -1,5 +1,5 @@
 //! One engine GPU context, lent to every compositor and to the browser engine
-//! ([`SharedGpu`], ADR-0117 §5).
+//! ([`SharedGpu`]).
 //!
 //! The platform's GPU interop opens a device on the media adapter. Before this, each
 //! holder opened its own: the host's browser device, every program stage, the preview
@@ -19,6 +19,87 @@
 //! ([`SharedGpu::on_replaced`]) and hands it to the browser engine, so pages move to it
 //! whichever holder saw the loss first. A failed open is not kept: the next one tries
 //! again.
+//!
+//! # A lost device
+//!
+//! **A lost device** (a driver reset after a hang, Windows' TDR, a removed GPU) is one
+//! event, not a run of errors. `gpu_draw` asks `Compositor::lost` at the start of every
+//! tick, since calls on a destroyed device can all succeed and a tick that waited for one
+//! to fail could draw on it for good, and turns a draw that failed on a lost device into
+//! `DrawError::Lost`, as it does a tick that skips a mix's composite on a full readback
+//! ring while the device is lost, since a lost device's maps may never finish (DX12) and no
+//! draw would fail. It also starts each draw with `Compositor::lost_already`, which reads
+//! what wgpu's callback reported without polling: on lavapipe a destroyed device's submits
+//! can go quietly and its maps fail at once, so no draw fails and the frames stop with no
+//! loss counted. Then the render thread starts the same switch at once, without counting to
+//! 10. On the context, it is the fallback above, so the captures move to the CPU path. On
+//! the render thread's own device, it is a new device (`open(None)` again, hardware adapter
+//! first), and the captures stay where they are. Meanwhile the output repeats its last
+//! frames and stays `active`. Encoders on the CPU path take the readback, so they don't
+//! reopen; a session on the GPU encode path rules out leaving the context, as below. A
+//! virtual camera gets the repeated frame, not its test pattern. Each loss is logged as a
+//! warning and counted (`OutputStats::gpu_device_losses`; leaving the context also counts
+//! in `gpu_fallbacks`). The third loss within 60 s fails the output instead ("the GPU was
+//! lost... and the compositor could not reopen"), as does a switch that fails as above. The
+//! render thread then sends a `DeviceLoss` over a channel to `jstream-device-losses`
+//! (`Engine::device_loss_watch`), with the cause, whether it is switching, and the
+//! effect-pack kinds the held shot draws (`Shot::pack_kinds`): the frames submitted just
+//! before the loss drew the same, unless the shot changed in the frame or two a loss takes
+//! to surface. That thread blames and quarantines them (Design, *Effect packs*), which
+//! takes the packs' and the collection's locks, writes the quarantine file and publishes a
+//! render snapshot without them, and then sends `gpu.device_lost`; the render thread does
+//! none of it. It doesn't adopt the new device until the engine has handled the loss
+//! (`LossHandled`, set once the snapshot is published, or when the loss is dropped
+//! unhandled), and adopts that snapshot first, so a shader that hangs at once isn't drawn
+//! again.
+//!
+//! The GPU-time guard (`runtime/pass_guard.rs`) turns a pack kind off before it hangs the
+//! device. The program stage's meter carries a `PassGuard` (`DrawMeter::guard_passes`; a
+//! preview's doesn't), and while it does, the draw asks its compositor to time each pack
+//! kind's pass with timestamp queries (`Compositor::time_passes`, where the GPU has them).
+//! At the start of each tick it hands the guard the times that came back, a tick or two
+//! late and without waiting (`Compositor::gpu_times`). A kind whose longest pass in a tick
+//! ran over half the frame budget in 30 ticks running (a tick within the limit starts the
+//! count again, one with no time back for it leaves it) goes to `jstream-device-losses` as
+//! `GpuEvent::Slow`, beside the losses (`GpuEvent::Lost`). The engine quarantines it there,
+//! as above, and sends `gpu.effect_slow`; its passes draw until the new snapshot is
+//! adopted. The built-in 3D extras (`ambient_occlusion`, `volumetric_fog`,
+//! `screen_space_reflections`) are timed and counted the same way, under their own kinds;
+//! one reported (a kind ID with no `/`, `PassGuard::take_built_in`) is not sent to the
+//! engine but makes the governor hold economy for the rest of the stage's run, whatever the
+//! load or a fixed size (`Governor::hold_economy`,
+//! `a_built_in_kind_is_taken_apart_from_a_packs`,
+//! `a_held_economy_stays_whatever_the_load_and_size`). A GPU without timestamp queries
+//! times nothing, and only a device loss guards it. Each tick then takes the units' GPU
+//! times that came back and, one tick in four, times its own (`DrawMeter::begin_gpu`,
+//! closed with `end_gpu` once the tick has drawn), for `profile.get`'s `gpu_ms` (the
+//! Profile paragraph in Contents).
+//!
+//! A session on the GPU encode path rules the fallback out: its encode targets are the
+//! context's, which a compositor on its own device can't write. If one runs when the errors
+//! reach that count, there is no fallback and the errors run on: the outputs fail at the
+//! 31st in a row, as they did before the fallback existed. If one runs when the context's
+//! device is lost, the outputs fail at once, since nothing can draw into its targets. Once
+//! the render thread has left the context (a fallback, or a lost context device), it says
+//! so to the program stage, which from then on opens each new video session without the
+//! context: on the CPU path, taking the readback like any other, so a recording started
+//! after a fallback encodes and fails nothing. A session that opens on the GPU path claims
+//! the context first, and holds the claim until the render thread has its tap. A fallback
+//! for composite errors that falls due meanwhile waits for the tap, which then rules it out
+//! as above: the session no longer arrives with no encode targets, and the errors run on to
+//! the 31st, as with any session on the GPU path. The two sides meet at one gate
+//! (`GpuGate`): the fallback shuts it and then looks for claims, and a session claims it
+//! and then looks whether it is shut, so one always sees the other. A lost context device
+//! shuts it whatever the claims, so a claimed session whose tap arrives after the loss
+//! fails the stage, as one already attached does. The claim is taken before the encoder
+//! opens, so it also holds a fallback off while an encoder that ends up on the CPU path is
+//! opening.
+//!
+//! The render loop drops the held frames, the compositor and the capture streams before the
+//! context, at a fallback and at the end, so the platform's state goes first as
+//! `GpuContext` requires. A pipeline thread being stopped is a `debug` line, and one that
+//! takes 250 ms or more to stop an `info` line naming it and how long it took, so a slow
+//! exit's log says which thread it waited on.
 
 use std::sync::{Arc, Mutex};
 

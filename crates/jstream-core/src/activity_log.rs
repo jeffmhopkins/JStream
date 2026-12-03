@@ -1,4 +1,4 @@
-//! The activity log (ADR-0083): the last [`MAX_ACTIVITY_ENTRIES`] audit entries, kept in
+//! The activity log: the last [`MAX_ACTIVITY_ENTRIES`] audit entries, kept in
 //! memory for `activity.list`, each with one English sentence that
 //! says what the call did.
 //!
@@ -6,8 +6,6 @@
 //! object keeps its name and a setter can say what it changed from. It names objects and
 //! gives numeric, on/off and enum values only: never a source's or filter's settings, an
 //! output's target or a stream key (R-SEC-001). It is not written to the audit file.
-//!
-//! Docs: docs/adr/0083-activity-log-over-the-protocol.md, crates/jstream-core/README.md#design
 
 use crate::audit::AuditEntry;
 use jstream_graph::State;
@@ -809,7 +807,7 @@ fn source_plain(state: &State, source_id: &SourceId) -> String {
         .map_or_else(|| source_id.as_str().to_owned(), |s| s.name().to_owned())
 }
 
-/// A channel, by its name, or its ID when it has none or isn't known (ADR-0183).
+/// A channel, by its name, or its ID when it has none or isn't known.
 fn channel(state: &State, channel_id: &str) -> String {
     match state.channel(channel_id) {
         Some(info) if !info.name.is_empty() => quote(&info.name),

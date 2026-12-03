@@ -97,7 +97,7 @@ fn daemon() -> Command {
     command.env_remove("XDG_DATA_HOME");
     // Off the developer's desktop session: on Linux the daemon is live, so it would
     // otherwise list their PipeWire devices and move its key store's file into their
-    // keyring (ADR-0071), and `XDG_CONFIG_HOME` would name their real config folder.
+    // keyring, and `XDG_CONFIG_HOME` would name their real config folder.
     command.env_remove("XDG_CONFIG_HOME");
     command.env_remove("XDG_RUNTIME_DIR");
     command.env_remove("DBUS_SESSION_BUS_ADDRESS");
@@ -319,7 +319,7 @@ async fn serves_the_engine_and_stops_on_a_signal() {
         timely(events.next()).await,
         Some(Event::StudioChanged { .. })
     ));
-    // The edit waits for a save (ADR-0299), which writes `--collection`'s file.
+    // The edit waits for a save, which writes `--collection`'s file.
     assert_eq!(
         timely(events.next()).await,
         Some(Event::CollectionUnsavedChanged { unsaved: true })
@@ -363,7 +363,7 @@ async fn serves_the_engine_and_stops_on_a_signal() {
     assert_eq!(status, 200, "{body}");
     assert!(body.contains("\"isError\":false"), "{body}");
     assert!(body.contains("main"), "{body}");
-    // Agents never get YouTube (ADR-0058): MCP lists no `youtube` tool.
+    // Agents never get YouTube: MCP lists no `youtube` tool.
     let tools = r#"{"jsonrpc":"2.0","id":3,"method":"tools/list"}"#;
     let (status, _, body) = mcp_post(&authority, token, Some(&session), tools);
     assert_eq!(status, 200, "{body}");
@@ -706,7 +706,7 @@ fn exchange(authority: &str, request: &str) -> (u16, String) {
     (status, body.to_owned())
 }
 
-/// ADR-0044 through the daemon: a client starts pairing, a device pairs, its token's
+/// Pairing through the daemon: a client starts pairing, a device pairs, its token's
 /// digest lands in the user-only device file beside the token file (never the token),
 /// its calls are audited as `device:<name>`, and a restart keeps it paired.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

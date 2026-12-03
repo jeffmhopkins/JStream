@@ -5,8 +5,6 @@
 //! It is built from the engine's show (`show.*`) and the runner's state in `studio.get`.
 //! Times are in ms of show time, which stops during a pause: a pause has no length, so a
 //! pausing bookmark is a single point.
-//!
-//! Docs: crates/jstream-ui/README.md#design
 
 /// A show as the panel draws it.
 #[derive(Clone, Debug, PartialEq)]
@@ -84,7 +82,7 @@ pub enum TrackKind {
     /// A1 and up: audio clips. Numbered from 1.
     Audio(u8),
     /// The scene audio of video track V`n` (1 for program): drawn from its clips'
-    /// scenes, read only, each clip linked to its scene clip (ADR-0216).
+    /// scenes, read only, each clip linked to its scene clip.
     Linked(u8),
 }
 

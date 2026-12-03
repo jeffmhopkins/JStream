@@ -1,11 +1,11 @@
 //! The resources one plugin may use.
 //!
-//! The defaults are ADR-0069's (#348): 100 ms of wall time per entry into a plugin and
+//! The defaults are the engine's: 100 ms of wall time per entry into a plugin and
 //! 1 s for its load, 64 MiB of linear memory and 10,000 table elements, plus a fuel
 //! budget. A plugin's configuration can lower them, never raise them: each setter keeps
 //! the smaller of the current value and the one asked for.
 //!
-//! Growing memory or the table past its cap traps ([`Caps`]): ADR-0069 treats a plugin
+//! Growing memory or the table past its cap traps ([`Caps`]): the engine treats a plugin
 //! that reaches a cap as having trapped, and the trap is [`Error::MemoryLimit`], so the
 //! engine can say `memory_limit`.
 //!
@@ -48,7 +48,7 @@ impl Limits {
     pub const DEFAULT_LOAD_DEADLINE: Duration = Duration::from_secs(1);
 
     /// The default cap on the commands a plugin sends to `Control` in any second
-    /// (ADR-0069's 50 commands a second): every edit of a batch counts, as does a call's
+    /// (50 commands a second by default): every edit of a batch counts, as does a call's
     /// one action, query or history operation. A call whose commands don't fit gets
     /// [`STATUS_LIMITED`](crate::abi::STATUS_LIMITED) and never reaches `Control`; the
     /// plugin isn't stopped.

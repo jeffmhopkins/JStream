@@ -1,4 +1,4 @@
-//! `cargo xtask dist`: builds the portable Windows zip (ADR-0020). It builds the web UI
+//! `cargo xtask dist`: builds the portable Windows zip (D-005). It builds the web UI
 //! (or takes a built one), builds the release binaries with the C runtime linked
 //! statically and browser sources on, builds the sandboxed browser helper with CEF, refuses
 //! any binary that still imports a Visual C++ runtime DLL (or a host that loads CEF), and
@@ -6,8 +6,8 @@
 //! runtime in its `browser` folder. Microsoft's DirectX Shader Compiler ships beside the
 //! exes, each DLL checked against its pinned hash, with its licences in its `dxc` folder.
 //!
-//! Docs: docs/ARCHITECTURE.md#packaging, docs/adr/0048-sandboxed-browser-helper.md,
-//! docs/adr/0175-ship-the-directx-shader-compiler.md
+//! Docs: docs/ARCHITECTURE.md#packaging, docs/DECISIONS.md#D-055,
+//! docs/DECISIONS.md#D-026
 
 use std::fs;
 use std::io::Write;
@@ -22,7 +22,7 @@ const PACKAGES: &[&str] = &[
     "jstream-daemon",
     "jstream-cli",
     "jstream-vcam-windows",
-    // The CLAP plugin host the engine starts beside itself (ADR-0035, #1187).
+    // The CLAP plugin host the engine starts beside itself (D-121).
     "jstream-plugin-host",
 ];
 
@@ -31,7 +31,7 @@ const HOST_FEATURES: &str = "jstream-desktop/cef,jstream-daemon/cef";
 
 /// The browser helper's package. It is built on its own: built with the hosts, Cargo
 /// would unify `jstream-browser`'s `helper` feature into them and link CEF into the
-/// engine's process (ADR-0048).
+/// engine's process (D-055).
 const HELPER_PACKAGE: &str = "jstream-browser-helper";
 
 /// The helper's DLL as Cargo names it, and the two names it ships under.
@@ -49,7 +49,7 @@ const BROWSER_DIR: &str = "browser";
 /// variant of the bootstrap: none of them ship.
 const CEF_BUILD_ONLY: &[&str] = &["archive.json", "CMakeLists.txt", "bootstrapc.exe"];
 
-/// What the hosts must not import: CEF runs only in the helper (ADR-0048).
+/// What the hosts must not import: CEF runs only in the helper (D-055).
 const CEF_DLL: &str = "libcef.dll";
 
 /// The files the build leaves in `target/release` that go in the zip, beside each other.
@@ -83,7 +83,7 @@ const CRT_DLLS: &[&str] = &["vcruntime", "msvcp", "concrt", "vccorlib"];
 const USAGE: &str = "usage: cargo xtask dist [--ui-dir <built UI folder>] [--out <folder>] \
      [--revision <name>] [--no-browser] (--dxc-dir <unzipped DXC release> | --no-dxc)";
 
-/// The DirectX Shader Compiler release the zip ships (ADR-0175), and where it comes from.
+/// The DirectX Shader Compiler release the zip ships (D-026), and where it comes from.
 /// wgpu's DX12 backend loads `dxcompiler.dll` from beside the exe when it is there (its
 /// `Dx12Compiler::Auto`) and compiles shaders with FXC when it isn't. It needs this
 /// release or a later one.
@@ -118,7 +118,7 @@ const DXC_DLLS: &[(&str, &str, &str)] = &[
 ];
 
 /// The licence files at the top of the release, which ship in [`DXC_DIR`] as they are,
-/// with their BLAKE3 hashes: the terms ADR-0175 accepted.
+/// with their BLAKE3 hashes: the terms D-026 accepts.
 const DXC_LICENSES: &[(&str, &str)] = &[
     (
         "LICENSE-LLVM.txt",
@@ -316,7 +316,7 @@ fn build_binaries(root: &Path, browser: bool) -> Result<()> {
 /// its wrapper (CMake and Ninja on the path), and returns the distribution's folder.
 fn build_helper(root: &Path) -> Result<PathBuf> {
     let output = cargo_build(root)
-        // `--lib`: the DLL only. The package's executable is the Linux helper (ADR-0095),
+        // `--lib`: the DLL only. The package's executable is the Linux helper (D-014),
         // which on Windows does nothing and would share the DLL's PDB name.
         .args(["-p", HELPER_PACKAGE, "--lib", "--features", "cef"])
         .arg("--message-format=json-render-diagnostics")
@@ -373,7 +373,7 @@ fn ships_from_cef(name: &str) -> bool {
 
 /// What `CEF-VERSION.txt` says: the CEF distribution the runtime came from, as named in
 /// its `archive.json` (CEF's and Chromium's versions), so the zip names the revisions
-/// its LGPL parts were built from (ADR-0021).
+/// its LGPL parts were built from (D-021).
 pub(crate) fn cef_version_text(archive_json: &str) -> Result<String> {
     let archive: serde_json::Value =
         serde_json::from_str(archive_json).context("reading CEF's archive.json")?;
@@ -522,13 +522,13 @@ fn check_no_crt_imports(path: &Path) -> Result<()> {
 }
 
 /// Fails when the PE image at `path` imports CEF: the hosts only start the browser helper,
-/// and CEF runs in it alone (ADR-0048).
+/// and CEF runs in it alone (D-055).
 fn check_no_cef_imports(path: &Path) -> Result<()> {
     let image = fs::read(path).with_context(|| format!("reading {}", path.display()))?;
     let dlls = imported_dlls(&image).with_context(|| format!("reading {}", path.display()))?;
     if dlls.iter().any(|dll| dll == CEF_DLL) {
         bail!(
-            "{} imports {CEF_DLL}: CEF must run only in the browser helper (ADR-0048)",
+            "{} imports {CEF_DLL}: CEF must run only in the browser helper (D-055)",
             path.display()
         );
     }

@@ -6,8 +6,6 @@
 //! are pure, so they are tested on every platform; the same rules as
 //! `jstream-platform-windows`' dialog, which this mirrors. Showing a panel needs a window
 //! and a person, which CI does not have.
-//!
-//! Docs: crates/jstream-platform-macos/README.md#purpose
 
 /// What a Browse button asked the dialog to pick.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

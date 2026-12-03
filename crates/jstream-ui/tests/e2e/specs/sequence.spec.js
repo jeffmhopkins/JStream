@@ -127,7 +127,7 @@ test.describe('Sequence panel', () => {
     await expect(panel.locator('.seq-chip')).toHaveText([/Dim rises/]);
   });
 
-  // A switch lane's bars (docs/UI-FEATURES.md SQ-02): a double-click in a gap adds one,
+  // A switch lane's bars: a double-click in a gap adds one,
   // its body moves it, its ends change it, a click or a right-click opens its menu, and
   // Delete removes it. Each gesture is one timeline.set, and the lane stays a switch.
   test('a switch lane bar is added, moved, stretched and deleted by hand', async ({ page, daemon }) => {
@@ -214,7 +214,7 @@ test.describe('Sequence panel', () => {
     await expect(lane.locator('.seq-lane-meta')).toContainText('Switch');
   });
 
-  // An on/off event (docs/UI-FEATURES.md SQ-04) answers the same gestures as a point:
+  // An on/off event answers the same gestures as a point:
   // a click or a right-click opens it, a drag moves it, Delete removes it.
   test('an on/off event opens on a click or a right-click and moves on a drag', async ({ page, daemon }) => {
     await connect(page, daemon);

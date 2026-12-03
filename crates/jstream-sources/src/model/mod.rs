@@ -1,9 +1,9 @@
-//! The `model` source (ADR-0107): a glTF 2.0 file or a built-in shape, drawn by the
+//! The `model` source: a glTF 2.0 file or a built-in shape, drawn by the
 //! engine in 3D where an item places it.
 //!
 //! The model is built when the source is created or a setting changes, off the render
 //! thread: the file read through the asset roots, its images decoded by the image
-//! source's decoders, its mesh checked against ADR-0107's caps. The source's frame is a
+//! source's decoders, its mesh checked against the model caps. The source's frame is a
 //! transparent stand-in at the model's size (its bounds' width and height, the larger
 //! [`NATURAL_SIDE`] px), which is what `source.sizes` reports and a new item is sized by;
 //! the picture itself is [`Source::model`].
@@ -34,14 +34,14 @@ use crate::{
 };
 
 /// The longer side of a model's stand-in frame, in pixels: the size `source.sizes`
-/// reports for it (ADR-0107 decision 8).
+/// reports for it.
 pub const NATURAL_SIDE: u32 = 512;
 
 /// The `model` kind.
 pub struct ModelKind(KindDescriptor);
 
 impl ModelKind {
-    /// The kind and its settings (ADR-0107 decision 1).
+    /// The kind and its settings.
     pub fn new() -> Self {
         let options = |list: &[(&str, &str)]| ParamType::Enum {
             options: list
@@ -284,7 +284,7 @@ impl ModelKind {
 
 /// The ids of texture slot `n` (from 1), of what it is on, of its region and of the map
 /// it takes the place of: slot 1 is `texture`, `texture_material`, `texture_region`
-/// (ADR-0250) and `texture_map` (ADR-0309).
+/// and `texture_map`.
 fn slot_ids(n: usize) -> (String, String, String, String) {
     match n {
         1 => (
@@ -302,7 +302,7 @@ fn slot_ids(n: usize) -> (String, String, String, String) {
     }
 }
 
-/// The map parameter of texture slot `n`, labelled `label` (ADR-0309).
+/// The map parameter of texture slot `n`, labelled `label`.
 fn map_param(id: &str, label: &str) -> ParamDescriptor {
     ParamDescriptor {
         description: Some(
@@ -383,7 +383,7 @@ fn parse_region(text: &str) -> Option<Option<[f32; 4]>> {
 }
 
 /// `params` with texture slots 2 to [`MAX_LIVE_TEXTURES`] after the first's, all in the
-/// group `Textures` (ADR-0250).
+/// group `Textures`.
 fn with_texture_slots(mut params: Vec<ParamDescriptor>) -> Vec<ParamDescriptor> {
     let group = || Some("Textures".to_owned());
     let Some(first) = params.iter().position(|p| p.id == "texture") else {
@@ -488,18 +488,18 @@ struct Look {
     alpha_mode: AlphaMode,
     casts_shadows: bool,
     receives_shadows: bool,
-    /// Whether it reflects the rest of its scene (ADR-0170 decision 2).
+    /// Whether it reflects the rest of its scene.
     reflections: bool,
-    /// The sources whose pictures are base-colour textures, with what each is on
-    /// (ADR-0107 decision 5, ADR-0250), in slot order.
+    /// The sources whose pictures are base-colour textures, with what each is on,
+    /// in slot order.
     textures: Vec<ShownTexture>,
     /// The source the model reflects.
     reflection: Option<SourceId>,
-    /// Where its named objects stand within it (ADR-0268), in the model's pixels.
+    /// Where its named objects stand within it, in the model's pixels.
     poses: Vec<(String, ObjectPose)>,
 }
 
-/// The `object_poses` setting (ADR-0268), which the engine has checked against its
+/// The `object_poses` setting, which the engine has checked against its
 /// type: each named object's offset, in the model's pixels, and its angles. Settings
 /// saved before it existed have none.
 fn object_poses(settings: &Settings) -> Vec<(String, ObjectPose)> {
@@ -701,7 +701,7 @@ impl Look {
     }
 }
 
-/// The live settings that play a file's animation (ADR-0151 decision 7).
+/// The live settings that play a file's animation.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Play {
     /// The clip, `None` for none (standing at rest).
@@ -1016,7 +1016,7 @@ struct ModelSource {
     /// once, at the build, as `sync_sizes` asks for it often.
     warning: Option<String>,
     /// What posing the rig works in, and the palette it last worked out, kept so a pose
-    /// allocates only when it changes the one shown (#2054).
+    /// allocates only when it changes the one shown.
     posing: (Posing, Vec<Mat4>),
 }
 

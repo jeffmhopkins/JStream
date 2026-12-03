@@ -1,37 +1,36 @@
-//! The 3D rendering switches (ADR-0170 decision 1): which of the costly 3D effects the
+//! The 3D rendering switches: which of the costly 3D effects the
 //! engine draws, for every scene at once. An application setting, like the warm budget:
 //! `studio.set_rendering` changes it and `studio.get` reports it.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Which of the costly 3D effects the engine draws (ADR-0170 decision 1, since 0.147).
+/// Which of the costly 3D effects the engine draws (since 0.147).
 ///
 /// A switch caps what every scene may use. Off, the effect is drawn nowhere, whatever a
 /// scene, light or filter asks for; on, each scene gets what it asks for. No switch
 /// changes the collection, so turning one back on restores every scene as it was. Every
 /// switch but `screen_space_reflections` is on until `studio.set_rendering` changes it
 /// ([`RenderFeatures::DEFAULT`]). `model_resolution` is not a switch of an effect: it
-/// sets how many pixels 3D models are drawn with (ADR-0197).
+/// sets how many pixels 3D models are drawn with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 pub struct RenderFeatures {
-    /// Shadow maps (ADR-0151 decision 3). Off, no light casts a shadow, whatever its
+    /// Shadow maps. Off, no light casts a shadow, whatever its
     /// `shadows` setting.
     #[serde(default = "on")]
     pub shadows: bool,
-    /// The `ambient_occlusion` filter (ADR-0151 decision 5). Off, it passes its input
+    /// The `ambient_occlusion` filter. Off, it passes its input
     /// through.
     #[serde(default = "on")]
     pub ambient_occlusion: bool,
-    /// The `volumetric_fog` filter (ADR-0151 decision 6). Off, it passes its input
-    /// through.
+    /// The `volumetric_fog` filter. Off, it passes its input through.
     #[serde(default = "on")]
     pub volumetric_fog: bool,
-    /// The `floor_reflection` filter (ADR-0151 decision 4), which draws its scene a
+    /// The `floor_reflection` filter, which draws its scene a
     /// second time. Off, it passes its input through and the scene isn't redrawn.
     #[serde(default = "on")]
     pub floor_reflections: bool,
-    /// Reflection probes (ADR-0170 decision 3, since 0.165), which draw their scene six
+    /// Reflection probes (since 0.165), which draw their scene six
     /// times a capture. Off, no probe captures and every surface reflects its
     /// environment as without one.
     #[serde(default = "on")]
@@ -40,9 +39,9 @@ pub struct RenderFeatures {
     /// [`PROBE_RESOLUTIONS`] (since 0.165). A probe set larger captures at this.
     #[serde(default = "max_probe")]
     pub max_probe_resolution: u32,
-    /// Screen-space reflections (ADR-0170 decision 4, since 0.172), one extra pass over
+    /// Screen-space reflections (since 0.172), one extra pass over
     /// each scene whose `reflections` is on. Off, its surfaces reflect their probes and
-    /// environment only. Off until turned on (ADR-0185), since it can cost a modest GPU
+    /// environment only. Off until turned on, since it can cost a modest GPU
     /// its frame rate.
     #[serde(default)]
     pub screen_space_reflections: bool,
@@ -51,7 +50,7 @@ pub struct RenderFeatures {
     #[serde(default = "screen_space_steps")]
     pub screen_space_steps: u32,
     /// How many pixels 3D models are drawn with, as a percentage of their canvas's width
-    /// and of its height (ADR-0197, since 0.178): 0, the default, lets the engine choose,
+    /// and of its height (since 0.178): 0, the default, lets the engine choose,
     /// lowering it through [`MODEL_RESOLUTIONS`] while the GPU is short of time; 100
     /// always draws them whole; a smaller one always draws them at that size. Until
     /// 0.194 a fixed size was one of [`MODEL_RESOLUTIONS`]; since, it is any whole
@@ -66,12 +65,12 @@ pub struct RenderFeatures {
     /// `model_resolution` is drawn as set, whatever this is.
     #[serde(default = "min_model")]
     pub min_model_resolution: u32,
-    /// The samples each pixel of a 3D model's layer is drawn with (ADR-0242, since
-    /// 0.196): multisampled anti-aliasing, one of [`MODEL_ANTIALIASING`]. 1 draws models
-    /// without it, their slanted edges stepped; more smooths their edges, thin ones
-    /// included, before any filter (a bloom among them) runs over the layer, at more GPU
-    /// time and memory. 4, the default, is what a file or client that leaves it out
-    /// reads as. A count the GPU can't draw draws with the most it can below it.
+    /// The samples each pixel of a 3D model's layer is drawn with (since 0.196): multisampled
+    /// anti-aliasing, one of [`MODEL_ANTIALIASING`]. 1 draws models without it, their slanted edges
+    /// stepped; more smooths their edges, thin ones included, before any filter (a bloom among
+    /// them) runs over the layer, at more GPU time and memory. 4, the default, is what a file or
+    /// client that leaves it out reads as. A count the GPU can't draw draws with the most it can
+    /// below it.
     #[serde(default = "model_antialiasing")]
     pub model_antialiasing: u32,
     /// The most GPU memory a 3D model loaded from a file may take, in MiB: its vertex
@@ -96,45 +95,43 @@ pub struct RenderFeatures {
     /// this long draws it smaller.
     #[serde(default = "model_max_texture_side")]
     pub model_max_texture_side: u32,
-    /// Whether a 3D model's textures are block compressed as its file is loaded (since
-    /// 0.211, ADR-0269): colour and data as BC1, or BC3 with alpha, and normal maps as
-    /// BC5, a quarter to an eighth of the memory, which is what
-    /// [`RenderFeatures::model_max_mib`] then counts. Off keeps them as straight RGBA8,
-    /// every texel as the file has it, at up to eight times the memory. A GPU that
+    /// Whether a 3D model's textures are block compressed as its file is loaded (since 0.211):
+    /// colour and data as BC1, or BC3 with alpha, and normal maps as BC5, a quarter to an eighth of
+    /// the memory, which is what [`RenderFeatures::model_max_mib`] then counts. Off keeps them as
+    /// straight RGBA8, every texel as the file has it, at up to eight times the memory. A GPU that
     /// samples no BC texture is given them decoded either way. Absent means `true`.
     #[serde(default = "model_compress_textures")]
     pub model_compress_textures: bool,
     /// The post-process anti-aliasing 3D models are smoothed with after they are drawn
-    /// (ADR-0265, since 0.209), on top of `model_antialiasing` or in place of it: a
+    /// (since 0.209), on top of `model_antialiasing` or in place of it: a
     /// full-screen pass that finds edges by contrast and blends across them. `off`, the
     /// default, adds no pass.
     #[serde(default)]
     pub model_post_antialiasing: PostAntialiasing,
     /// How much of each frame the `temporal` pass takes from the frames before, a
-    /// percentage, one of [`TEMPORAL_HISTORY`] (ADR-0266, since 0.209): more is smoother
+    /// percentage, one of [`TEMPORAL_HISTORY`] (since 0.209): more is smoother
     /// and steadier, less ghosts less behind fast motion. 90, the default, is what a file
     /// or client that leaves it out reads as.
     #[serde(default = "model_temporal_history")]
     pub model_temporal_history: u32,
-    /// Whether the engine holds the textures it makes from frames compact (since 0.212,
-    /// ADR-0270): uploaded pictures and frames and the mip chains of what is placed in
-    /// 3D, drawn small or shown on a model in 8-bit sRGB rather than half floats, and a
-    /// sky's baked nebulae packed into three small floats, each half the GPU memory.
-    /// Off keeps them as half floats, which hold light past 1 in a chain made from a
-    /// scene. A reflected panorama's chain is always kept whole. A picture already
-    /// uploaded keeps its format until it is uploaded again. Absent means `true`.
+    /// Whether the engine holds the textures it makes from frames compact (since 0.212): uploaded
+    /// pictures and frames and the mip chains of what is placed in 3D, drawn small or shown on a
+    /// model in 8-bit sRGB rather than half floats, and a sky's baked nebulae packed into three
+    /// small floats, each half the GPU memory. Off keeps them as half floats, which hold light past
+    /// 1 in a chain made from a scene. A reflected panorama's chain is always kept whole. A picture
+    /// already uploaded keeps its format until it is uploaded again. Absent means `true`.
     #[serde(default = "compact_textures")]
     pub compact_textures: bool,
 }
 
-/// The history weights the temporal pass may take, percentages (ADR-0266).
+/// The history weights the temporal pass may take, percentages.
 pub const TEMPORAL_HISTORY: [u32; 4] = [70, 80, 90, 95];
 
 fn model_temporal_history() -> u32 {
     TEMPORAL_HISTORY[2]
 }
 
-/// A post-process anti-aliasing pass over 3D models (ADR-0265, since 0.209).
+/// A post-process anti-aliasing pass over 3D models (since 0.209).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum PostAntialiasing {
@@ -144,7 +141,7 @@ pub enum PostAntialiasing {
     /// Fast approximate anti-aliasing (FXAA): one pass, about a millisecond at 1080p on
     /// a modest GPU. It softens stepped edges, and a little of fine texture with them.
     Fxaa,
-    /// Temporal anti-aliasing (ADR-0266, since 0.209): the scene's shared 3D pass drawn
+    /// Temporal anti-aliasing (since 0.209): the scene's shared 3D pass drawn
     /// with one sample whose position moves a little each frame, blended along each
     /// model's motion into the frames before. The smoothest edges for the least GPU time,
     /// at the cost of a little softness, and a trace behind fast motion that
@@ -160,15 +157,15 @@ pub enum PostAntialiasing {
     Unknown,
 }
 
-/// The sizes a reflection probe's faces may be, in pixels a side (ADR-0170 decision 3).
+/// The sizes a reflection probe's faces may be, in pixels a side.
 pub const PROBE_RESOLUTIONS: [u32; 3] = [128, 256, 512];
 
-/// The steps a screen-space reflection's ray may take (ADR-0170 decision 4): low,
+/// The steps a screen-space reflection's ray may take: low,
 /// medium and high quality.
 pub const SCREEN_SPACE_STEPS: [u32; 3] = [16, 32, 64];
 
 /// 0, for the engine to choose, then the sizes it steps 3D models through while it
-/// does (ADR-0197), each a percentage of the canvas's width and of its height.
+/// does, each a percentage of the canvas's width and of its height.
 pub const MODEL_RESOLUTIONS: [u32; 6] = [0, 100, 85, 75, 67, 50];
 
 /// The percentages a fixed [`RenderFeatures::model_resolution`] and
@@ -177,7 +174,7 @@ pub const MODEL_RESOLUTIONS: [u32; 6] = [0, 100, 85, 75, 67, 50];
 pub const MODEL_RESOLUTION_RANGE: std::ops::RangeInclusive<u32> = 50..=100;
 
 /// The samples a pixel of a 3D model's layer may be drawn with
-/// ([`RenderFeatures::model_antialiasing`], ADR-0242): off, then 2x, 4x and 8x
+/// ([`RenderFeatures::model_antialiasing`]): off, then 2x, 4x and 8x
 /// multisampling.
 pub const MODEL_ANTIALIASING: [u32; 4] = [1, 2, 4, 8];
 
@@ -251,8 +248,7 @@ impl Default for RenderFeatures {
 
 impl RenderFeatures {
     /// What the engine draws until `studio.set_rendering` changes it: every switch on but
-    /// `screen_space_reflections`, and the largest probe faces at the fewest steps (low
-    /// quality, ADR-0185).
+    /// `screen_space_reflections`, and the largest probe faces at the fewest steps (low quality).
     pub const DEFAULT: Self = Self {
         screen_space_reflections: false,
         ..Self::ALL

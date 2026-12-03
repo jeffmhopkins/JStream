@@ -1,7 +1,7 @@
-//! The `light` source (ADR-0143 decision 1): a light the item that places it puts in a
+//! The `light` source: a light the item that places it puts in a
 //! 3D scene, for the models there that are lit by their scene. It draws nothing itself.
-//! An `environment` light (ADR-0151 decision 9) is the sky around the whole scene, which
-//! a 3D scene can also draw behind its items as a backdrop (ADR-0167).
+//! An `environment` light is the sky around the whole scene, which
+//! a 3D scene can also draw behind its items as a backdrop.
 
 use crate::color::{parse_color, rgba_frame};
 use crate::describe::{kind, param};
@@ -23,7 +23,7 @@ const SKY: &str = "#9cc2e8";
 const HORIZON: &str = "#ffffff";
 const GROUND: &str = "#3a3a3a";
 
-/// The most an environment backdrop's stars are brightened (ADR-0167).
+/// The most an environment backdrop's stars are brightened.
 const MAX_STAR_BRIGHTNESS: f32 = 8.0;
 
 /// A backdrop's default nebula colours, a violet and a blue.
@@ -34,20 +34,19 @@ const NEBULA_2: &str = "#2471a8";
 const MAX_WARP_RAMP_S: f64 = 10.0;
 
 /// The widest a backdrop's warp aimed ahead lets its direction of travel turn from
-/// straight ahead, in degrees (ADR-0187).
+/// straight ahead, in degrees.
 const MAX_WARP_LOOK_DEG: f64 = 180.0;
 
-/// The widest a backdrop's arrival picture is across the sky, in degrees (ADR-0188).
+/// The widest a backdrop's arrival picture is across the sky, in degrees.
 const MAX_SKY_PICTURE_DEG: f64 = 120.0;
 
 /// The most an arrival picture lights the scene, before the light's intensity.
 const MAX_SKY_PICTURE_LIGHT: f64 = 8.0;
 
-/// Where a backdrop's warp travels toward (ADR-0187).
+/// Where a backdrop's warp travels toward.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum WarpAim {
-    /// The sky's own centre ahead, which its item's turn, tilt and rotation turn
-    /// (ADR-0167, ADR-0182).
+    /// The sky's own centre ahead, which its item's turn, tilt and rotation turn.
     #[default]
     Sky,
     /// The scene's straight ahead (`-z`), taken when the warp starts from still.
@@ -59,7 +58,7 @@ const WARP_AIMS: [(WarpAim, &str, &str); 2] = [
     (WarpAim::Ahead, "ahead", "Straight ahead"),
 ];
 
-/// What an environment's ground is covered with (ADR-0308).
+/// What an environment's ground is covered with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GroundSurface {
     /// Green turf.
@@ -115,7 +114,7 @@ const MAX_SEED: u32 = 9999;
 /// The farthest a light's range reaches, in scene pixels.
 const MAX_RANGE_PX: f64 = 1_000_000.0;
 
-/// What kind of light a `light` source is (ADR-0143 decision 1).
+/// What kind of light a `light` source is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LightType {
     /// From its position in every direction, fading out to its range.
@@ -126,7 +125,7 @@ pub enum LightType {
     Directional,
     /// From everywhere: scales a model's environment light.
     Ambient,
-    /// The sky around the whole scene (ADR-0151 decision 9): a model's environment light.
+    /// The sky around the whole scene: a model's environment light.
     Environment,
 }
 
@@ -154,16 +153,16 @@ pub struct ShownLight {
     pub cone_deg: f32,
     /// The share of a spot cone, from its edge inward, over which it fades, 0 to 1.
     pub softness: f32,
-    /// Whether it casts shadows (ADR-0151 decision 3): only a spot or directional
+    /// Whether it casts shadows: only a spot or directional
     /// light does.
     pub shadows: bool,
     /// How soft its shadows' edges are, 0 (hard) to 1.
     pub shadow_softness: f32,
-    /// An environment light's sky (ADR-0151 decision 9); `None` for any other kind.
+    /// An environment light's sky; `None` for any other kind.
     pub environment: Option<ShownEnvironment>,
 }
 
-/// The sky of an environment light (ADR-0151 decision 9): a gradient, or a source's
+/// The sky of an environment light: a gradient, or a source's
 /// picture as an equirectangular panorama.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ShownEnvironment {
@@ -175,7 +174,7 @@ pub struct ShownEnvironment {
     pub ground: [f32; 3],
     /// The source whose picture is the sky instead, when one is set.
     pub image: Option<SourceId>,
-    /// Whether a 3D scene draws the sky behind its items, infinitely far away (ADR-0167).
+    /// Whether a 3D scene draws the sky behind its items, infinitely far away.
     pub backdrop: bool,
     /// How many stars the backdrop scatters over the sky, 0 (none) to 1.
     pub stars: f32,
@@ -194,24 +193,24 @@ pub struct ShownEnvironment {
     /// How many seconds the backdrop takes to go from still to full warp, or back, when
     /// `warp` changes, 0 to 10; 0 changes at once.
     pub warp_ramp_s: f32,
-    /// Where the warp travels toward (ADR-0187).
+    /// Where the warp travels toward.
     pub warp_aim: WarpAim,
     /// With the warp aimed ahead, how far its direction of travel may turn from straight
     /// ahead while at warp, in degrees, 0 to 180.
     pub warp_look_deg: f32,
     /// The scene whose items are the pictures the backdrop arrives at, one at a time,
-    /// pinned in its sky (ADR-0188).
+    /// pinned in its sky.
     pub sky_pictures: Option<SceneId>,
     /// How wide an arrival picture whose item spans the canvas is across the sky, in
     /// degrees, 1 to 120; a narrower item's is narrower in proportion.
     pub sky_picture_deg: f32,
     /// How much an arrival picture lights the scene, 0 to 8, in its average colour.
     pub sky_picture_light: f32,
-    /// The ground a 3D scene lays under its items (ADR-0308); `None` for none.
+    /// The ground a 3D scene lays under its items; `None` for none.
     pub ground_plane: Option<ShownGround>,
 }
 
-/// An environment's ground (ADR-0308): a level plane under a 3D scene, infinitely wide.
+/// An environment's ground: a level plane under a 3D scene, infinitely wide.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ShownGround {
     /// What it is covered with.
@@ -810,7 +809,7 @@ fn environment(settings: &Settings) -> Result<ShownEnvironment, SourceError> {
     })
 }
 
-/// An environment's ground from `settings` (ADR-0308): settings saved before it had one
+/// An environment's ground from `settings`: settings saved before it had one
 /// read as none.
 fn ground(settings: &Settings, tint: [f32; 3]) -> Result<Option<ShownGround>, SourceError> {
     let surface = match settings.get("ground_surface") {

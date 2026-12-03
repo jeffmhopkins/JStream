@@ -1,6 +1,5 @@
-//! The mock's folders, labels and organisation metadata (ADR-0024 §3 and §4,
-//! docs/adr/0024-scene-structure.md): the `folder.*` and `label.*` edits,
-//! `scene.set_folder`, `scene.set_meta` and `source.set_meta`, with the checks
+//! The mock's folders, labels and organisation metadata: the `folder.*` and `label.*`
+//! edits, `scene.set_folder`, `scene.set_meta` and `source.set_meta`, with the checks
 //! `jstream-graph` makes, in the same order and with the same errors and inverses. The
 //! value checks are the protocol's own ([`check_icon`], [`check_color`],
 //! [`SceneMeta::problem`]), so the mock rejects exactly what the engine rejects.
@@ -116,9 +115,9 @@ impl Collection {
             .ok_or_else(|| not_found(EntityKind::Label, id.as_str()))
     }
 
-    /// Everything that stops deleting folder `id`: the scenes filed in it (display
-    /// order), the timelines filed in it (by scene, then ID; ADR-0222), then the folders
-    /// inside it (folder order).
+    /// Everything that stops deleting folder `id`: the scenes filed in it (display order),
+    /// the timelines filed in it (by scene, then ID), then the folders inside it (folder
+    /// order).
     fn folder_blockers(&self, id: &FolderId) -> Vec<Blocker> {
         let scenes = self
             .scenes
@@ -146,7 +145,7 @@ impl Collection {
     }
 
     /// Checks that folder `folder_id` exists (`not_found`) and belongs to `owner`, as
-    /// the graph does (ADR-0222): a scene, or the scene list for `None`.
+    /// the graph does: a scene, or the scene list for `None`.
     pub(super) fn check_folder_owner(
         &self,
         folder_id: &FolderId,
@@ -220,7 +219,7 @@ impl Collection {
 
     /// Everything that stops deleting label `id`: the sources carrying it, by ID, the
     /// scenes carrying it, in display order, then the hotkey bindings carrying it, by
-    /// chord (ADR-0133). The mock has no timelines.
+    /// chord. The mock has no timelines.
     fn label_blockers(&self, id: &LabelId) -> Vec<Blocker> {
         let sources = self
             .sources
@@ -422,7 +421,7 @@ impl Collection {
     ) -> Result<Vec<Edit>, ProtocolError> {
         let si = self.existing_scene(scene_id)?;
         // A keyframe scene only in its parent's folders, any other scene only in the
-        // scene list's (ADR-0222).
+        // scene list's.
         if let Some(folder_id) = folder_id {
             let owner = self.scenes[si].variant_of.clone();
             self.check_folder_owner(folder_id, owner.as_ref(), at, "folder_id")?;
@@ -465,10 +464,9 @@ impl Collection {
         }])
     }
 
-    /// `scene.set_camera` (ADR-0094), as the engine applies it: checked, a keyframe
-    /// scene's override allowed whether or not its parent has a camera (ADR-0128), and
-    /// removing a parent's camera drops its keyframes' overrides, which the inverse
-    /// restores after it.
+    /// `scene.set_camera`, as the engine applies it: checked, a keyframe scene's override
+    /// allowed whether or not its parent has a camera, and removing a parent's camera drops
+    /// its keyframes' overrides, which the inverse restores after it.
     fn set_scene_camera(
         &mut self,
         scene_id: &SceneId,
@@ -476,7 +474,7 @@ impl Collection {
         at: usize,
     ) -> Result<Vec<Edit>, ProtocolError> {
         let si = self.existing_scene(scene_id)?;
-        // A keyframe of a 2D scene may have a camera of its own (ADR-0128).
+        // A keyframe of a 2D scene may have a camera of its own.
         if let Some(camera) = camera
             && let Err(error) = camera.validate()
         {
@@ -494,8 +492,8 @@ impl Collection {
             scene_id: scene_id.clone(),
             camera: old,
         }];
-        // A parent that had a camera and loses it takes its keyframes' overrides with it
-        // (ADR-0094 §6); a 2D parent's keyframes keep their own (ADR-0128).
+        // A parent that had a camera and loses it takes its keyframes' overrides with it; a
+        // 2D parent's keyframes keep their own.
         if camera.is_none() && old.is_some() && self.scenes[si].variant_of.is_none() {
             for scene in &mut self.scenes {
                 if scene.variant_of.as_ref() == Some(scene_id)
@@ -512,7 +510,7 @@ impl Collection {
     }
 
     /// The index of `scene_id` when it isn't a keyframe scene: camera motion and the
-    /// follow camera belong to the family (ADR-0113).
+    /// follow camera belong to the family.
     fn family_scene(
         &self,
         scene_id: &SceneId,
@@ -538,8 +536,8 @@ impl Collection {
         Ok(si)
     }
 
-    /// `scene.set_ptz_shots` (ADR-0146), as the engine applies it: any scene, a keyframe
-    /// scene included.
+    /// `scene.set_ptz_shots`, as the engine applies it: any scene, a keyframe scene
+    /// included.
     fn set_ptz_shots(
         &mut self,
         scene_id: &SceneId,
@@ -556,7 +554,7 @@ impl Collection {
         }])
     }
 
-    /// `scene.set_camera_motion` (ADR-0113), as the engine applies it.
+    /// `scene.set_camera_motion`, as the engine applies it.
     fn set_camera_motion(
         &mut self,
         scene_id: &SceneId,
@@ -573,15 +571,15 @@ impl Collection {
         }])
     }
 
-    /// `scene.set_camera_anchor` (ADR-0164 §5), as the engine applies it: refused only on
-    /// a keyframe scene, whose family's anchor it is.
+    /// `scene.set_camera_anchor`, as the engine applies it: refused only on a keyframe
+    /// scene, whose family's anchor it is.
     fn set_camera_anchor(
         &mut self,
         scene_id: &SceneId,
         anchor: Option<&jstream_protocol::ItemId>,
         at: usize,
     ) -> Result<Vec<Edit>, ProtocolError> {
-        // Any anchor is kept, and one that names no 3D group is ignored (ADR-0164 §5).
+        // Any anchor is kept, and one that names no 3D group is ignored.
         let si = self.family_scene(scene_id, at, "anchor")?;
         let old = std::mem::replace(&mut self.scenes[si].camera_anchor, anchor.cloned());
         Ok(vec![Edit::SceneSetCameraAnchor {
@@ -590,8 +588,8 @@ impl Collection {
         }])
     }
 
-    /// `scene.set_camera_follow` (ADR-0113), as the engine applies it: the item must be
-    /// in the scene and show a display or window capture.
+    /// `scene.set_camera_follow`, as the engine applies it: the item must be in the scene
+    /// and show a display or window capture.
     fn set_camera_follow(
         &mut self,
         scene_id: &SceneId,

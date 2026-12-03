@@ -1,4 +1,4 @@
-//! Keyframe scenes (K1, ADR-0049) through `InProcessControl`: a keyframe scene draws its
+//! Keyframe scenes (K1) through `InProcessControl`: a keyframe scene draws its
 //! parent's items at their effective values and follows the parent's edits, a `move`
 //! within a family pairs by item, and a batch reports the overrides it drops, which undo
 //! restores.
@@ -462,7 +462,7 @@ fn a_keyframe_scene_draws_a_groups_children_with_its_overrides() {
 
 /// A Move between a parent and its keyframe scene pairs a group's child by item and
 /// moves it from the parent's value to the keyframe's, the group being drawn as its
-/// items (ADR-0049 §3).
+/// items.
 #[test]
 fn a_move_within_a_family_moves_a_groups_children() {
     let engine = family();
@@ -526,8 +526,8 @@ fn moving(engine: &Engine) -> Vec<(String, f32, f32, f32)> {
 
 /// A Move within a family moves a group drawn as one image (placed in a box, so not
 /// flattened) as one item, and its children inside its layer from their values on the
-/// outgoing side to those on the incoming side, with the group item's progress
-/// (ADR-0049 §3): whether both sides override a child, only one does, or one side is
+/// outgoing side to those on the incoming side, with the group item's progress:
+/// whether both sides override a child, only one does, or one side is
 /// the parent, which draws the group as it is. A switch mid-Move starts the children
 /// from where they are.
 #[test]
@@ -647,7 +647,7 @@ fn sharpen(owner: jstream_protocol::FilterOwner, id: &str) -> Edit {
     }
 }
 
-/// A group in a nested group moves inside it too (ADR-0049 §3): a Move between two
+/// A group in a nested group moves inside it too: a Move between two
 /// members of a family moves the outer group's children inside its layer, and the
 /// inner group's children inside the inner group's, with the outer group item's
 /// progress.
@@ -706,7 +706,7 @@ fn a_move_within_a_family_moves_a_nested_groups_children() {
 
 /// A group drawn through its own scene chain and its item's effects, with a child that
 /// has effects of its own, moves its children inside its layer and is drawn through
-/// both again (ADR-0049 §3, ADR-0065). The layers each side planned for the group are
+/// both again. The layers each side planned for the group are
 /// not shown, so their chains and boxes are left out of the shot and don't run each
 /// frame: only the moving layer's chain and boxes are counted.
 #[test]
@@ -822,7 +822,7 @@ fn chained_group() -> Vec<Edit> {
 }
 
 /// A child only one side of a Move within a family draws appears or disappears inside
-/// the group's layer with the group item's timing, not its own (ADR-0049 §3).
+/// the group's layer with the group item's timing, not its own.
 #[test]
 fn a_child_appears_and_disappears_inside_a_group_with_its_timing() {
     use jstream_protocol::ItemTransition;
@@ -898,7 +898,7 @@ fn a_child_appears_and_disappears_inside_a_group_with_its_timing() {
 }
 
 /// A Move between two members of a family pairs an item only where its effects look the
-/// same on both sides (ADR-0088, ADR-0081): `a1`, whose effects keyframe `k` overrides,
+/// same on both sides: `a1`, whose effects keyframe `k` overrides,
 /// disappears and appears; `a2`, which follows the item's own on both sides, pairs.
 #[test]
 fn a_move_within_a_family_pairs_an_item_only_with_the_same_effects() {
@@ -946,7 +946,7 @@ fn a_move_within_a_family_pairs_an_item_only_with_the_same_effects() {
 }
 
 /// A Move between two keyframes whose effects differ only in their settings pairs the
-/// item and blends each number with its progress (ADR-0127): a `blur` radius and a
+/// item and blends each number with its progress: a `blur` radius and a
 /// `color_correction` value glide instead of the item cross-fading.
 #[test]
 fn a_move_blends_effect_settings_that_differ() {
@@ -1032,9 +1032,9 @@ fn a_move_blends_effect_settings_that_differ() {
     assert!((number(&ended[0].1[0], "radius") - 10.0).abs() < 1e-4);
 }
 
-/// While a Move blends an effect's settings (ADR-0127), the item's layer holds what it
+/// While a Move blends an effect's settings, the item's layer holds what it
 /// draws at either look: a glow whose radius shrinks from 80 to 4 is padded for 80 for
-/// the whole Move, though its own settings need 16 (ADR-0136).
+/// the whole Move, though its own settings need 16.
 #[test]
 fn a_move_pads_the_layer_for_the_look_it_leaves() {
     use jstream_protocol::{FilterChain, FilterId, FilterInfo, FilterOwner};
@@ -1083,7 +1083,7 @@ fn a_move_pads_the_layer_for_the_look_it_leaves() {
 }
 
 /// An undo of one client's step on a keyframe's effects is refused once another client
-/// has changed those effects since (ADR-0032, ADR-0088 §4): the copy's undo would clear
+/// has changed those effects since: the copy's undo would clear
 /// the override, and the other client's effect with it.
 #[test]
 fn undoing_a_keyframe_effects_step_conflicts_with_a_later_edit_there() {
@@ -1150,8 +1150,8 @@ fn undoing_a_keyframe_effects_step_conflicts_with_a_later_edit_there() {
 }
 
 /// A `scene` source's own video chain runs over the view a keyframe draws its group
-/// through, and over the group itself where its parent draws it: one chain each
-/// (ADR-0065 §4, #1018). A switch that retargets a running transition keeps the view
+/// through, and over the group itself where its parent draws it: one chain each.
+/// A switch that retargets a running transition keeps the view
 /// on the side it leaves.
 #[test]
 fn a_filtered_group_source_runs_over_each_view_and_keeps_it_on_a_retarget() {
@@ -1214,7 +1214,7 @@ fn a_filtered_group_source_runs_over_each_view_and_keeps_it_on_a_retarget() {
     assert_eq!(input(&g), Some(GpuKey::Layer(g, 1)), "a, arriving");
 }
 
-// Motion modifiers (ADR-0099): drawn each frame on top of an item's values, a keyframe
+// Motion modifiers: drawn each frame on top of an item's values, a keyframe
 // scene's override in place of the item's own, blended across a Move.
 
 fn secs(s: f64) -> jstream_media::MediaTime {
@@ -1409,7 +1409,7 @@ fn the_shown_clock_runs_for_an_item_with_effects() {
     );
 }
 
-// Audio-reactive motion modifiers (ADR-0100): an item's opacity follows the program
+// Audio-reactive motion modifiers: an item's opacity follows the program
 // mix's level through the render thread's follower.
 
 /// `item`'s motion: its opacity follows the program mix's level, dark at silence and
@@ -1511,7 +1511,7 @@ fn an_audio_modifier_follows_the_program_mix_and_reads_silence_until_heard() {
     );
 }
 
-/// ADR-0171 decision 3: a `data` modifier poses an item from a sender's live data: the
+/// A `data` modifier poses an item from a sender's live data: the
 /// transport's `playing` moves it, a preview reading it as it is.
 #[test]
 fn a_data_modifier_poses_an_item_from_live_data() {
@@ -1573,7 +1573,7 @@ fn a_data_modifier_poses_an_item_from_live_data() {
     assert!((x(secs(1.1)) - rest).abs() < 0.01, "stopped, at once");
 }
 
-/// ADR-0168: a `midi` modifier poses an item from a controller: a preview reads the
+/// A `midi` modifier poses an item from a controller: a preview reads the
 /// control as it is, and the program's follower smooths it, landing on its first tick.
 #[test]
 fn a_midi_modifier_poses_an_item_from_a_controller() {
@@ -1627,7 +1627,7 @@ fn a_midi_modifier_poses_an_item_from_a_controller() {
     );
 
     let midi = engine.midi_inputs();
-    // Its MIDI may move things (ADR-0123 §3).
+    // Its MIDI may move things.
     midi.set_bindable(["Faders"].map(String::from));
     let cc = |value| jstream_midi::Message::parse(&[0xB0, 7, value]).expect("a CC");
     midi.push("Faders", 0, &cc(127));
@@ -1654,7 +1654,7 @@ fn a_midi_modifier_poses_an_item_from_a_controller() {
     assert!((x(secs(2.0)) - rest).abs() < 0.5, "settled at the bottom");
 }
 
-/// ADR-0173: with no output running, the pictures the control side draws (a preview, a
+/// With no output running, the pictures the control side draws (a preview, a
 /// `video.snapshot`) follow the program's motion controls themselves, so a held clock's
 /// steps smooth a MIDI modifier as an output's ticks would.
 #[test]
@@ -1710,7 +1710,7 @@ fn a_preview_with_no_output_smooths_a_midi_modifier_on_the_clock() {
     );
 
     let midi = engine.midi_inputs();
-    // Its MIDI may move things (ADR-0123 §3).
+    // Its MIDI may move things.
     midi.set_bindable(["Faders".to_owned()]);
     midi.push(
         "Faders",
@@ -1731,7 +1731,7 @@ fn a_preview_with_no_output_smooths_a_midi_modifier_on_the_clock() {
     assert!(level() > 0.99, "settled at the top");
 }
 
-/// An item whose effects run over the canvas (ADR-0106) moves inside its layer, which
+/// An item whose effects run over the canvas moves inside its layer, which
 /// stays flat over the canvas: in a switch its tracks, which carry that layer, don't
 /// drift with its motion (#1125 review B8, N16).
 #[test]
@@ -1914,7 +1914,7 @@ fn a_fire_names_an_item_and_a_well_formed_modifier() {
 }
 
 /// `item.set_timing` of `item` in keyframe `scene`: its delay, easing and duration in
-/// moves into it (ADR-0129).
+/// moves into it.
 fn timing(
     scene: &str,
     item: &str,
@@ -1947,7 +1947,7 @@ fn timings(engine: &Engine) -> Vec<(f32, f32, Easing)> {
         .collect()
 }
 
-/// Two keyframes of one scene stagger its items in opposite orders (ADR-0129): a Move
+/// Two keyframes of one scene stagger its items in opposite orders: a Move
 /// into `k1` starts `a1` first and `a2` last, a Move into `k2` the other way round, and
 /// each keyframe's easing and duration replace the item's and the preset's only in moves
 /// into it. A Move back into the parent uses the items' own timing.
@@ -2090,7 +2090,7 @@ fn tilted_20() -> jstream_protocol::SceneCamera {
 }
 
 /// A Move from a 2D keyframe family's parent to its keyframe with a camera tilted 20°
-/// glides (ADR-0128): every item pairs, and the tracks are seen through a camera moving
+/// glides: every item pairs, and the tracks are seen through a camera moving
 /// from the framing camera, which draws the 2D side as 2D does, to the tilted one.
 #[test]
 fn a_move_from_2d_to_a_tilted_keyframe_glides() {
@@ -2147,7 +2147,7 @@ fn a_move_from_2d_to_a_tilted_keyframe_glides() {
 }
 
 /// A Move between 2D and 3D fades where the 2D side has an item the framing camera
-/// can't draw as 2D does (ADR-0128): a tilted item with no perspective of its own.
+/// can't draw as 2D does: a tilted item with no perspective of its own.
 #[test]
 fn a_move_from_2d_with_a_tilted_item_into_3d_fades() {
     let engine = family();
@@ -2181,8 +2181,8 @@ fn a_move_from_2d_with_a_tilted_item_into_3d_fades() {
     );
 }
 
-/// A Move between 2D and 3D fades where the 2D side has a billboard (ADR-0151 decision
-/// 2): flat in 2D, it would turn to face the framing camera and snap flat at the end.
+/// A Move between 2D and 3D fades where the 2D side has a billboard:
+/// flat in 2D, it would turn to face the framing camera and snap flat at the end.
 #[test]
 fn a_move_from_2d_with_a_billboard_into_3d_fades() {
     let engine = family();
@@ -2217,7 +2217,7 @@ fn a_move_from_2d_with_a_billboard_into_3d_fades() {
 }
 
 /// An item off the canvas's centre with its own perspective at the framing camera's focal
-/// length still fades (ADR-0128 §2): its perspective projects about its own centre, the
+/// length still fades: its perspective projects about its own centre, the
 /// camera's about the canvas's, so gliding would make it jump on the first frame.
 #[test]
 fn a_move_from_2d_with_an_off_centre_item_at_the_framing_focal_length_fades() {
@@ -2258,7 +2258,7 @@ fn a_move_from_2d_with_an_off_centre_item_at_the_framing_focal_length_fades() {
     );
 }
 
-// Motion that drives an effect's settings (ADR-0138).
+// Motion that drives an effect's settings.
 
 /// `a1`'s motion: a sine of `amplitude` over one second on its `halo` glow's `param`.
 fn pulse_halo(param: &str, amplitude: f32) -> Edit {
@@ -2316,7 +2316,7 @@ fn drawn_effects(engine: &Engine, at: jstream_media::MediaTime) -> Vec<Settings>
 
 /// A modifier on an effect's setting moves it each frame, kept within the range its
 /// kind gives it, leaves the item's box where it is, and pads the layer for the most
-/// it reaches (ADR-0138).
+/// it reaches.
 #[test]
 fn a_modifier_drives_an_effect_setting_within_its_range() {
     let engine = family();
@@ -2360,7 +2360,7 @@ fn a_modifier_drives_an_effect_setting_within_its_range() {
 }
 
 /// A modifier on a colour setting lightens or darkens its red, green and blue, and one
-/// naming a setting the effect's kind doesn't have adds nothing (ADR-0138).
+/// naming a setting the effect's kind doesn't have adds nothing.
 #[test]
 fn a_modifier_moves_a_colour_and_one_on_a_missing_setting_adds_nothing() {
     let engine = family();
@@ -2412,7 +2412,7 @@ fn an_edit_to_an_effect_modifier_alone_is_drawn() {
     assert_eq!(color(&engine), white, "the pulse stops with its modifier");
 }
 
-/// `scene.switch` to `scene` through the keyframes `via` (ADR-0166 decision 2).
+/// `scene.switch` to `scene` through the keyframes `via`.
 fn switch_via(
     control: &dyn Control,
     scene: &str,
@@ -2469,7 +2469,7 @@ fn pair_x(engine: &Engine, from_x: f32, ms: f32) -> f32 {
         .get()
 }
 
-/// ADR-0166 decision 2: a Move through a middle keyframe passes exactly through it at
+/// A Move through a middle keyframe passes exactly through it at
 /// its share of the path, and keeps its speed there instead of stopping or turning a
 /// corner. Without `via` it goes straight.
 #[test]
@@ -2495,7 +2495,7 @@ fn a_move_via_a_keyframe_passes_through_it_without_stopping() {
     assert!((pair_x(&engine, 100.0, 200.0) - 700.0).abs() < 1e-3);
 }
 
-/// ADR-0166 decision 2: an item a stop hides passes that stop by, and a stop that isn't
+/// An item a stop hides passes that stop by, and a stop that isn't
 /// a member of the family, the destination itself, a repeat or too many stops are
 /// refused before anything switches.
 #[test]
@@ -2610,7 +2610,7 @@ fn looked_up(via: &[&str]) -> Vec<String> {
     asked
 }
 
-/// ADR-0166 decision 2: a Move's stops are read only for their values, so a source only
+/// A Move's stops are read only for their values, so a source only
 /// a stop shows isn't looked up: it isn't shown, heard, restarted or woken for the Move.
 #[test]
 fn a_via_stop_reaches_no_source_that_only_it_shows() {
@@ -2645,7 +2645,7 @@ fn distance(camera: &jstream_protocol::SceneCamera) -> f32 {
     (x * x + y * y + z * z).sqrt()
 }
 
-/// ADR-0166 decisions 2 and 3: the camera passes through a middle keyframe's camera,
+/// The camera passes through a middle keyframe's camera,
 /// and an `orbit` Move keeps its distance from the target where a straight one cuts
 /// across toward it.
 #[test]
@@ -2717,7 +2717,7 @@ fn the_camera_passes_through_a_stop_and_an_orbit_keeps_its_distance() {
     );
 }
 
-/// ADR-0171 decision 5: a `data` modifier with a palette sets an effect's colour from
+/// A `data` modifier with a palette sets an effect's colour from
 /// its field's text while the text is listed, preview and program alike, and the
 /// effect's own colour shows otherwise.
 #[test]
@@ -2873,7 +2873,7 @@ fn a_move_between_two_views_of_a_model_scene_keeps_to_the_line() {
 
 /// [`model_family`] with the scene drawn as one picture through its chain, `z`, a 2D
 /// scene, on program, then a Fade onto `s` and, `fade_ms` later, a Move to `k`. The clock
-/// is held (ADR-0172), so no plan lets the Fade go when it ends.
+/// is held, so no plan lets the Fade go when it ends.
 fn move_after_a_fade_onto_the_model_scene(fade_ms: u32) -> Engine {
     use jstream_media::Timebase;
     use jstream_platform::fake::FakeClock;
@@ -2915,7 +2915,7 @@ fn move_after_a_fade_onto_the_model_scene(fade_ms: u32) -> Engine {
 /// ended but before a plan let that go, moves straight from the scene's camera to the
 /// keyframe's, as from the scene at rest: not from the framing camera, as if what the
 /// ended Fade left on screen were 2D. The views differ only in their camera and the
-/// scene has a chain, so the scene's camera glides (ADR-0226).
+/// scene has a chain, so the scene's camera glides.
 #[test]
 fn a_move_after_an_ended_fade_starts_from_the_scenes_camera() {
     let engine = move_after_a_fade_onto_the_model_scene(600);

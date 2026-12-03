@@ -19,7 +19,7 @@
 //! [`REPAINT_AFTER`] later unless one went through by then. Not at once: asked for right
 //! as the load ends, Chromium paints the blank, white, before the renderer's first frame.
 //!
-//! Docs: crates/jstream-browser/README.md#purpose, docs/adr/0021-browser-source.md
+//! Docs: crates/jstream-browser/README.md#purpose, docs/DECISIONS.md#D-021
 
 use std::time::Duration;
 

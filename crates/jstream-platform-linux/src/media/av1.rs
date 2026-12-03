@@ -1,5 +1,5 @@
 //! AV1's headers (the AV1 bitstream specification, v1.0.0 with errata), for decoding
-//! through VA-API (ADR-0072 (b)): a sample's OBUs, the sequence header, each frame's
+//! through VA-API: a sample's OBUs, the sequence header, each frame's
 //! uncompressed header, and where each tile group's tiles lie. It keeps what carries
 //! from frame to frame in the eight reference slots: sizes, order hints, loop filter
 //! deltas, segmentation features, global motion and film grain parameters.

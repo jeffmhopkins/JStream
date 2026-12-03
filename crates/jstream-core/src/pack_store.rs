@@ -1,10 +1,44 @@
-//! Effect packs written over the protocol (ADR-0097): the checks a `pack.write` passes
+//! Effect packs written over the protocol: the checks a `pack.write` passes
 //! before anything is written, the staging folder it loads from, the two renames that
 //! swap it in, `pack.delete`'s folder, and the recovery at startup of a swap that
 //! stopped between its renames. [`crate::effect_packs::Packs`] runs these with the
 //! watcher held, so no poll sees a pack half written.
 //!
-//! Docs: crates/jstream-core/README.md#design
+//! # Packs written over the protocol
+//!
+//! **Packs written over the protocol** (`pack_store.rs`, `Packs::write`, `delete`, `list`
+//! and `read`). The engine runs `pack.write`, `pack.delete`, `pack.list` and `pack.read`
+//! under the packs' lock, as `effect.enable`, so the watcher is held and they run one at a
+//! time; without a packs folder they fail with `unsupported`. A write checks the pack ID (a
+//! folder name on every platform), its files (at most 64, the asset-path rules for each
+//! component, no dot-component or trailing dot or space, `effect.toml`, `.wgsl` and `.glsl`
+//! (a shader source's Shadertoy passes) files as text and `.png`, `.jpg` and `.jpeg` images
+//! as base64 of at most 2 MiB, decoded strictly by `snapshot::decode_base64`; no path is
+//! both a file and a folder) and their size as sent (3 MiB, else `too_large`, before any is
+//! decoded). It puts back a `.trash/<pack>` an earlier failed undo left with no `<pack>`,
+//! refuses a pack ID another folder's manifest names and a folder `<pack>` whose manifest
+//! doesn't name it (folder names compared without case on Windows and macOS), and clears
+//! any leftover `.staging/<pack>` and `.trash/<pack>`. It then writes the files into
+//! `.staging/<pack>` and loads them there (`jstream_effects::load_pack`, so a panic is
+//! caught), with the staging folder taken out of an error's paths, and refuses a manifest
+//! that names another ID. Only a pack that loads is swapped in: the old folder renamed to
+//! `.trash/<pack>`, the staged one into its place, the old one removed, each rename retried
+//! for up to a second; a second rename that still fails is undone, and when the undo fails
+//! too the answer says the pack is off air until the next start. The engine then marks the
+//! folder stale (`PackWatcher::mark_stale`, as new files may keep the old sizes and times)
+//! and polls at once, so its kinds change before the answer, which is the pack as
+//! `pack.list` shows it. `pack.list` also gives each pack folder's latest load error
+//! (`PackWatcher::error`, its paths relative to the packs folder), and lists a folder whose
+//! `effect.toml` can't be read for its ID by its folder name, so a pack that fails to load
+//! is never only a log line. A delete first removes a `.trash/<pack>` a rewrite left (its
+//! old version, when removing it failed), so the next start can't take it for a stopped
+//! swap and bring the deleted pack back, then moves each folder whose manifest names the
+//! pack to `.deleted/<pack>` and removes it. `Packs::new` first recovers a stopped swap
+//! (`pack_store::recover`): a `.trash/<pack>` with no `<pack>` is renamed back, one beside
+//! its `<pack>` removed, and `.staging` and `.deleted` emptied. The last writer's client
+//! name of each pack ID is kept in `.writers.json` in the packs folder (none for a client
+//! that gave no name), and the activity log and audit log record every write and delete
+//! (`Wrote effect pack “tint” (2 files)`).
 
 use std::collections::BTreeMap;
 use std::io;
@@ -82,9 +116,9 @@ fn extension(path: &str) -> Option<String> {
     name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase())
 }
 
-/// Checks a pack file's path (ADR-0097 decision 2): the asset-path rules for every
+/// Checks a pack file's path: the asset-path rules for every
 /// component, no dot-component and no trailing dot or space, and `effect.toml` or a
-/// `.wgsl`, `.glsl` (ADR-0301), `.png`, `.jpg` or `.jpeg` file.
+/// `.wgsl`, `.glsl`, `.png`, `.jpg` or `.jpeg` file.
 fn check_file_path(path: &str) -> Result<(), String> {
     jstream_protocol::check_asset_path(AssetRoot::App, path)?;
     if path
@@ -121,7 +155,7 @@ fn json_len(s: &str) -> usize {
     serde_json::to_string(s).map_or(usize::MAX, |json| json.len())
 }
 
-/// Checks a `pack.write`'s files (ADR-0097 decisions 2 and 3) and decodes them, each
+/// Checks a `pack.write`'s files and decodes them, each
 /// with its path. Their size as sent is checked first, before any is decoded.
 pub(crate) fn decode(files: &[PackFile]) -> Result<Vec<(String, Vec<u8>)>, ProtocolError> {
     let sent = files.iter().fold(0usize, |sum, file| {
@@ -274,8 +308,8 @@ fn internal(what: &str, path: &Path, error: &io::Error) -> ProtocolError {
     }
 }
 
-/// Recovers, before the first load, a write or delete that stopped part-way
-/// (ADR-0097 decision 4): a `.trash/<pack>` with no `<pack>` is renamed back, one beside
+/// Recovers, before the first load, a write or delete that stopped part-way:
+/// a `.trash/<pack>` with no `<pack>` is renamed back, one beside
 /// its `<pack>` is removed, and `.staging` and `.deleted` are emptied. Each failure is
 /// logged; the next write of that pack tries again.
 pub(crate) fn recover(root: &Path) {
@@ -301,7 +335,7 @@ pub(crate) fn recover(root: &Path) {
     }
 }
 
-/// Writes `files` as pack `pack` in `root` (ADR-0097 decisions 2 and 4): checks which
+/// Writes `files` as pack `pack` in `root`: checks which
 /// folder it may land in, stages and loads it with `load`, and swaps it in with two
 /// renames. Returns the pack's folder. The caller holds the watcher, so no poll runs
 /// meanwhile. On an error the old version, if any, stays as it was, except when the
@@ -429,7 +463,7 @@ fn without_staging(staging: &Path, message: &str) -> String {
         .replace(&staging.display().to_string(), "the pack")
 }
 
-/// Deletes pack `pack` from `root` (ADR-0097 decision 4): each folder whose
+/// Deletes pack `pack` from `root`: each folder whose
 /// `effect.toml` names it goes to `.deleted/<pack>`, then is removed. `not_found` when
 /// none does. An old version a rewrite left in `.trash/<pack>` (its removal failed) is
 /// removed first, so the next start's recovery can't take it for a stopped swap and put
@@ -457,7 +491,7 @@ pub(crate) fn delete(root: &Path, pack: &str) -> Result<(), ProtocolError> {
     Ok(())
 }
 
-/// Each file of the pack in `dir`, for `pack.read` (ADR-0097 decision 1): the text of
+/// Each file of the pack in `dir`, for `pack.read`: the text of
 /// its manifest and WGSL files, and of an image its size and digest. With `path`, only
 /// that file, an image as base64; one over [`MAX_PACK_IMAGE_BYTES`] is `too_large`.
 pub(crate) fn read(dir: &Path, path: Option<&str>) -> Result<Vec<PackFileInfo>, ProtocolError> {

@@ -1,4 +1,4 @@
-//! The VA-API parameters of one VP8 frame to decode (ADR-0072 (b)), from its header
+//! The VA-API parameters of one VP8 frame to decode, from its header
 //! ([`Header`]): the picture's parameters, the coefficient probabilities, each
 //! segment's quantizer indices, and one slice that is the frame's partitions. The same
 //! fields FFmpeg's VA-API hwaccel fills, so every driver reads them as it is used to.

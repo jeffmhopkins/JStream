@@ -1,7 +1,7 @@
 //! The store against a fake download: no test touches the network (R-TEST-004). The one
 //! that does, `downloads_the_pinned_release_from_cisco`, needs the `openh264-download`
 //! feature and `--ignored`. `cargo test` runs neither; CI's `e2e-stream` job runs it. It
-//! also round-trips a stream through Cisco's encoder and decoder (ADR-0140).
+//! also round-trips a stream through Cisco's encoder and decoder.
 
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -349,7 +349,7 @@ fn vaapi_codecs_list_download_and_delete_openh264() {
         assert_eq!(download.id, super::OPENH264_DOWNLOAD_ID);
         assert_eq!(download.codec, Codec::H264);
         assert_eq!(download.version, "2.6.0");
-        // ADR-0140 › Notices: Cisco's attribution and licence travel with the offer.
+        // Cisco's terms: its attribution and licence travel with the offer.
         assert_eq!(download.notice, super::OPENH264_NOTICE);
         assert_eq!(download.license_url, super::OPENH264_LICENSE_URL);
         // Condition 3's notice and condition 4 itself are in the text the app shows.
@@ -447,7 +447,7 @@ fn the_decoder_needs_the_downloaded_library() {
 }
 
 /// Encodes `count` frames of a moving pattern on `store`'s library and decodes them
-/// again into `format`, checking each picture's size, time and likeness (ADR-0140).
+/// again into `format`, checking each picture's size, time and likeness.
 #[cfg(feature = "openh264-download")]
 fn round_trip(store: &OpenH264Store, format: PixelFormat) {
     use jstream_platform::VideoSurface;

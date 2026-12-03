@@ -1,6 +1,6 @@
-//! YouTube in the engine (ADR-0058): the sign-in, the broadcast actions and queries,
+//! YouTube in the engine: the sign-in, the broadcast actions and queries,
 //! a `youtube` output publishing to its broadcast's ingest, its audience stats and the
-//! day's quota estimate (ADR-0041 §3 and §5), all on
+//! day's quota estimate, all on
 //! `jstream-youtube`'s `FakeTransport` and its JSON fixtures (R-TEST-004).
 
 use super::{batch, block_on, code, connected, drain, edits, output_call, query};
@@ -41,7 +41,7 @@ const HEALTH: &str = include_str!("../../../jstream-youtube/fixtures/stream_heal
 const QUOTA: &str = include_str!("../../../jstream-youtube/fixtures/error_quota.json");
 const AUDIENCE: &str = include_str!("../../../jstream-youtube/fixtures/video_stats_live.json");
 
-/// The token endpoint's answer to a sign-in with the full scope (ADR-0041 §4, kept by ADR-0058).
+/// The token endpoint's answer to a sign-in with the full scope.
 const EXCHANGE: &str = r#"{
   "access_token": "ya29.a0AfH6SMfixture-access-1",
   "expires_in": 3599,
@@ -189,7 +189,7 @@ fn without_a_setup_youtube_is_unavailable() {
     assert_eq!(code(&err), Some("action_failed"));
 }
 
-/// The built-in client is empty until the maintainer fills it in (ADR-0058 §1), so a
+/// The built-in client is empty until the maintainer fills it in, so a
 /// build has no setup and YouTube stays unavailable. Filled-in constants make one,
 /// with no secret when the secret constant is empty.
 #[test]
@@ -267,7 +267,7 @@ fn a_stored_token_signs_the_engine_in_and_lists_broadcasts() {
     assert_eq!(list.query("maxResults").as_deref(), Some("50"));
 }
 
-/// `youtube.sign_in` returns the consent URL for the full scope alone (ADR-0041 §4, kept by ADR-0058), the
+/// `youtube.sign_in` returns the consent URL for the full scope alone, the
 /// browser's redirect finishes it, and the refresh token reaches only the store under
 /// the opaque account ID (review N8 on #167), never an event or a response.
 #[test]
@@ -623,7 +623,7 @@ fn broadcast_actions_return_the_broadcast() {
     assert_eq!(transition.query("broadcastStatus").as_deref(), Some("live"));
 }
 
-/// A used-up quota is a protocol error that says so (ADR-0041 §5, kept by ADR-0058). A refresh token
+/// A used-up quota is a protocol error that says so. A refresh token
 /// Google no longer accepts signs the engine out and leaves the store.
 #[test]
 fn quota_and_revoked_tokens_are_reported() {
@@ -1022,7 +1022,7 @@ fn noon_pacific() -> SystemTime {
 
 /// A running `youtube` output's audience comes in `youtube.stats` once per reading
 /// that differs from the last, and `youtube.stats` lists it until the output stops.
-/// Each read costs a unit of the day's estimate (ADR-0041 §3 and §5).
+/// Each read costs a unit of the day's estimate.
 #[test]
 fn a_youtube_output_reports_its_audience() {
     let transport = FakeTransport::new();
@@ -1103,7 +1103,7 @@ fn a_youtube_output_reports_its_audience() {
 }
 
 /// Stats slow when less than a fifth of the day's quota is left and stop below a
-/// tenth; a new day starts the estimate again (ADR-0041 §5).
+/// tenth; a new day starts the estimate again.
 #[test]
 fn stats_polling_slows_then_stops_as_the_quota_runs_low() {
     let transport = FakeTransport::new();

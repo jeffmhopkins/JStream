@@ -4,17 +4,15 @@
 //! ([`Tab`]): Transform holds its box (X, Y, W, H, the size as a % of its source's and
 //! rotation, with a W/H link), 3D, crop and blending (mode and opacity); Motion its
 //! motion modifiers; Behaviour its scene switches (with a custom curve's points) and
-//! hotkeys, and in a keyframe scene the keyframe's timing of the item (ADR-0129). Its
+//! hotkeys, and in a keyframe scene the keyframe's timing of the item. Its
 //! source's settings and filters are in the Properties dialog the header's button opens. With no item selected, the
 //! selected scene's header over its object count, the scenes that use it as a source,
 //! and its transition overrides. Every field sends its edit when it changes, so the
 //! canvas and the Inspector show the same committed numbers. A drag on a placement or
-//! crop field shows on output as it goes, through a gesture's `live.set` (ADR-0032),
+//! crop field shows on output as it goes, through a gesture's `live.set`,
 //! and its release commits the gesture in one batch, one undo step (#1734). While the
 //! Show panel's selection names something in the open show, its page
 //! (`show::inspector`) comes first.
-//!
-//! Docs: crates/jstream-ui/README.md#design, docs/UI-FEATURES.md#inspector
 
 use super::curve::CurveEditor;
 use super::gesture::EditDrag;
@@ -202,7 +200,7 @@ pub fn with_side(crop: &Crop, side: Side, value: f32) -> Crop {
     crop
 }
 
-/// One of the 3D section's fields (spec-panels.md I9).
+/// One of the 3D section's fields.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Depth3 {
     /// Tilt about the horizontal axis, in degrees.
@@ -217,7 +215,7 @@ pub enum Depth3 {
 
 /// The perspective the prototype draws 3D with when an item sets none, in pixels; the
 /// first 3D change sets it, since without one the engine draws 3D orthographically, where
-/// Depth has no effect (ADR-0050).
+/// Depth has no effect.
 pub const DEFAULT_PERSPECTIVE: f32 = 1200.0;
 
 impl Depth3 {
@@ -385,7 +383,7 @@ pub fn transition_options(transitions: &TransitionsInfo) -> Vec<(String, String)
 pub const SWITCH_DELAY_MAX: u32 = 3_000;
 
 /// The item easings, as `(value, label)`, in the order the select lists them. The
-/// custom curve starts from [`Bezier::BACK_OUT`] (ADR-0129); an item that has another
+/// custom curve starts from [`Bezier::BACK_OUT`]; an item that has another
 /// curve shows as it, and keeps its points until another easing is picked.
 pub const ITEM_EASINGS: [(ItemEasing, &str, &str); 8] = [
     (ItemEasing::Inherit, "inherit", "Inherit"),
@@ -775,7 +773,7 @@ fn TabStrip(tab: RwSignal<Tab>, scene: SceneId, item: ItemId) -> impl IntoView {
 /// The browser storage key of the remembered folds.
 const FOLDS_KEY: &str = "jstream.folds";
 
-/// Which sections are folded, by title, remembered across panels and reloads (G11): a
+/// Which sections are folded, by title, remembered across panels and reloads: a
 /// section folded in one Inspector stays folded in the next. Provided as context by the
 /// shell; kept in the browser's storage, so it lasts as long as the page when storage is
 /// off.
@@ -908,7 +906,7 @@ struct Head {
     labels: Vec<LabelInfo>,
 }
 
-/// The selected item's header (I1): its type icon, its name (in italics when its source
+/// The selected item's header: its type icon, its name (in italics when its source
 /// is placed in other scenes too), its kind, "+N" for the others selected, its labels'
 /// chips, the tag button whose popover opens under the header, and the favourite star.
 /// Why the selected item's source shows nothing, or what of its file it leaves out, as
@@ -1013,8 +1011,8 @@ fn ItemHeader(item: ItemId) -> impl IntoView {
         }
     };
     let icon = move || head.with(|h| icon_of(h.kind.as_ref()));
-    // The Properties dialog of the item's source: a nested scene's is the scene's
-    // (DL-03). A source with no dialog has no button.
+    // The Properties dialog of the item's source: a nested scene's is the scene's.
+    // A source with no dialog has no button.
     let props = use_context::<PropertiesDialog>();
     let scenes = use_context::<SceneDialog>();
     let opens = move || {
@@ -1078,7 +1076,7 @@ fn ItemHeader(item: ItemId) -> impl IntoView {
     }
 }
 
-/// The object of a model item picked in the Sources panel (ADR-0268), on the Transform
+/// The object of a model item picked in the Sources panel, on the Transform
 /// tab above the item's own fields: its name, its position (an offset in the model's
 /// pixels) and its tilt, turn and roll about its centre, each a field that follows a drag
 /// live and commits one `source.set_settings` of the model's `object_poses`, Reset,
@@ -1194,7 +1192,7 @@ fn ObjectSection(scene: SceneId, item: ItemId, tab: RwSignal<Tab>) -> impl IntoV
 /// scene switches and hotkeys). Both stay mounted while another tab shows, so a field
 /// keeps what is typed in it.
 /// The live values an Inspector edit shows while its field is dragged: an item's
-/// geometry or crop, which the engine takes as live values (ADR-0032). `None` for any
+/// geometry or crop, which the engine takes as live values. `None` for any
 /// other edit, which is sent once, on release.
 pub fn live_values(edit: &Edit) -> Option<Values> {
     match edit {
@@ -1239,7 +1237,7 @@ impl FieldDrag {
     }
 
     /// Shows `edit`'s value on output, opening the gesture with the first: a box's
-    /// geometry or crop, or a source's live setting (a model's object pose, ADR-0268).
+    /// geometry or crop, or a source's live setting (a model's object pose).
     fn show(self, edit: &Edit) {
         let values = live_values(edit);
         if values.is_none() && !matches!(edit, Edit::SourceSetSettings { .. }) {
@@ -1356,7 +1354,7 @@ fn Placement(
         })
     };
     // The keyframe scene's parent, when the scene is one: there only placement,
-    // visibility and opacity can change (ADR-0049).
+    // visibility and opacity can change.
     let keyframe_of = {
         let scene = scene.clone();
         Memo::new(move |_| {
@@ -1530,7 +1528,7 @@ fn Placement(
             .into_any(),
         }
     };
-    // Whether the box turns to face a 3D scene's camera (ADR-0151 decision 2).
+    // Whether the box turns to face a 3D scene's camera.
     let billboard = Memo::new(move |_| geometry.get().map(|g| g.billboard));
     let toggle_billboard = move |event: leptos::ev::Event| {
         let on = event_target_checked(&event);
@@ -1556,8 +1554,8 @@ fn Placement(
             "Face the camera"
         </label>
     };
-    // The card's surface (ADR-0151 decision 10): lit by a 3D scene's lights, its back
-    // hidden, and once lit its shadows, roughness, metalness and glow (A17).
+    // The card's surface: lit by a 3D scene's lights, its back
+    // hidden, and once lit its shadows, roughness, metalness and glow.
     let surface = Memo::new(move |_| geometry.get().map(|g| g.surface.unwrap_or_default()));
     let set_surface = move |change: fn(&mut jstream_protocol::Surface, bool), on: bool| {
         let Some(g) = geometry.get_untracked() else {
@@ -1753,7 +1751,7 @@ fn Placement(
     let opacity = Signal::derive(move || {
         current.with(|i| i.as_ref().map(|i| f64::from(i.opacity.get()) * 100.0))
     });
-    // A drag on the opacity's field or slider follows live (ADR-0213): each frame's
+    // A drag on the opacity's field or slider follows live: each frame's
     // value goes out as a gesture's `live.set`, and the release commits it, one undo step.
     let opacity_drag = EditDrag::new();
     let opacity_edit = move |v: f64, live: bool| {
@@ -1834,7 +1832,7 @@ fn Placement(
             </label>
         }
     };
-    // A custom curve's points, edited in place (ADR-0129).
+    // A custom curve's points, edited in place.
     let item_curve = Signal::derive(move || match transition.get().map(|t| t.easing) {
         Some(ItemEasing::CubicBezier(curve)) => Some(curve),
         _ => None,
@@ -1847,7 +1845,7 @@ fn Placement(
             })
         })
     };
-    // The keyframe scene's timing of the item, while the scene is a keyframe (ADR-0129).
+    // The keyframe scene's timing of the item, while the scene is a keyframe.
     let keyframe_timing = Signal::derive(move || {
         let (item_id, scene) = ids.get_value();
         studio.collection.with(|c| {
@@ -1931,7 +1929,7 @@ fn Placement(
                             .into_iter()
                             .map(|mode| {
                                 let name = blend_name(mode);
-                                // The engine draws every mode (ADR-0082).
+                                // The engine draws every mode.
                                 view! { <option value=name>{name}</option> }
                             })
                             .collect_view()}
@@ -1977,7 +1975,7 @@ fn Placement(
         <div class="tab-panel" role="tabpanel" aria-label="Behaviour"
             hidden=move || tab.get() != Tab::Behaviour>
         // A keyframe changes only placement, visibility, opacity, motion and the timing
-        // of moves into it (ADR-0049, ADR-0099, ADR-0129), so its items' own switch
+        // of moves into it, so its items' own switch
         // settings are the parent's and aren't shown here; its timing is, below.
         <Show when=move || keyframe_of.with(Option::is_none)>
             <Fold title="Scene switches" open=true hint=switch_hint>
@@ -1989,13 +1987,13 @@ fn Placement(
                     {switch_select(SwitchField::Appear, "Appear", option_pairs(&EFFECTS))}
                     {switch_select(SwitchField::Disappear, "Disappear", option_pairs(&EFFECTS))}
                 </div>
-                // A custom curve's points (ADR-0129).
+                // A custom curve's points.
                 <Show when=move || item_curve.with(Option::is_some)>
                     <CurveEditor curve=item_curve send=send_item_curve />
                 </Show>
             </Fold>
         </Show>
-        // A keyframe's own timing of the item in moves into it (ADR-0129): in place of
+        // A keyframe's own timing of the item in moves into it: in place of
         // the item's delay and easing, and the preset's duration.
         <Show when=move || keyframe_of.with(Option::is_some)>
             <Fold title="Timing into this keyframe" open=true hint=timing_hint_text>
@@ -2008,7 +2006,7 @@ fn Placement(
                     item_id=timing_item send=send />
             </Fold>
         </Show>
-        // Keys that show and hide the item with its own effects (ADR-0101). In a keyframe
+        // Keys that show and hide the item with its own effects. In a keyframe
         // scene they change that keyframe's own placement of the item.
         {move || {
             let (item_id, scene) = ids.get_value();
@@ -2021,7 +2019,7 @@ fn Placement(
                 item_id: item_id.clone(),
                 scene_id: scene_id.clone(),
             };
-            // A MIDI control or a channel can drive whether it shows too (ADR-0207).
+            // A MIDI control or a channel can drive whether it shows too.
             let visible = jstream_control::protocol::ValueTarget::ItemVisible {
                 item_id: item_id.clone(),
                 scene_id: scene_id.clone(),
@@ -2231,8 +2229,8 @@ fn SceneSections(scene: SceneId) -> impl IntoView {
 /// `scene.zoom_camera`, an item's `item.toggle`, `item.show` or `item.hide`), each with a
 /// button that unbinds it, and "Set key", which binds the next chord pressed (Escape
 /// cancels). For an action that takes steps (`scene.zoom_camera`), a turn of the wheel
-/// over the button with a modifier held binds that wheel chord, such as `Ctrl+WheelUp`
-/// (ADR-0112 §3). A binding is sent at once.
+/// over the button with a modifier held binds that wheel chord, such as `Ctrl+WheelUp`.
+/// A binding is sent at once.
 #[component]
 pub(crate) fn HotkeyRow(
     label: &'static str,
@@ -2355,7 +2353,7 @@ pub(crate) fn HotkeyRow(
     }
 }
 
-/// One of a lit card's surface numbers in the Inspector's 3D fold (A17).
+/// One of a lit card's surface numbers in the Inspector's 3D fold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SurfaceNumber {
     /// 0 is a mirror-like sheen, 1 fully matte.
@@ -2684,7 +2682,7 @@ mod tests {
         assert_eq!(with_delay(&t, -5.0).delay_ms, 0);
     }
 
-    /// ADR-0129's easings: ease in and hold by name, and a custom curve that starts from
+    /// The easings: ease in and hold by name, and a custom curve that starts from
     /// the back-out curve, reads as custom whatever its points, and keeps them when
     /// picked again.
     #[test]

@@ -1,5 +1,5 @@
-//! A 3D model's textures as layers (ADR-0300): each named material's base-colour
-//! texture, and its emissive and normal maps (ADR-0309), listed under the model's row
+//! A 3D model's textures as layers: each named material's base-colour
+//! texture, and its emissive and normal maps, listed under the model's row
 //! in the Sources panel, opens as a scene that shows it, where filters, layers,
 //! animation and shaders change it, and the model's texture slot shows that scene on
 //! the material in its place.
@@ -11,11 +11,11 @@ use jstream_control::protocol::{
 };
 use serde_json::{Value, json};
 
-/// How many texture slots a model source has (ADR-0250).
+/// How many texture slots a model source has.
 pub const SLOTS: usize = 16;
 
 /// The ids of texture slot `n` (from 1): the source in it, the name it is on and the
-/// map it takes the place of (ADR-0309).
+/// map it takes the place of.
 fn slot_ids(n: usize) -> (String, String, String) {
     match n {
         1 => (
@@ -101,8 +101,8 @@ pub struct LayerIds {
     pub nest: SourceId,
 }
 
-/// The batch that makes `material`'s texture of `map` of model `model` a layer
-/// (ADR-0300, ADR-0309): a new scene named for the model, the material and the map, a
+/// The batch that makes `material`'s texture of `map` of model `model` a layer:
+/// a new scene named for the model, the material and the map, a
 /// `model_texture` source of the model's file, that material and that map placed over
 /// its whole canvas, a source showing the scene, and that source put in the model's
 /// first free texture slot, on the material, in place of that map. `None` when the
@@ -234,7 +234,7 @@ mod tests {
         }
     }
 
-    /// ADR-0300 decision 3: the first click makes the texture's scene and puts it in the
+    /// The first click makes the texture's scene and puts it in the
     /// first free slot, on the material; then the slot leads back to that scene, and the
     /// next texture takes the next slot.
     #[test]
@@ -297,7 +297,7 @@ mod tests {
             Some(&json!("glass"))
         );
 
-        // ADR-0309: the same material's emissive map is a layer of its own, in the next
+        // The same material's emissive map is a layer of its own, in the next
         // slot, which the base colour's scene isn't.
         let edits = layer_edits(&c, &ship, ("hull", TextureMap::Emissive), ids(3)).expect("edits");
         let c = after(&control, edits);

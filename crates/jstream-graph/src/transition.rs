@@ -1,6 +1,5 @@
-//! Transition presets and the transition settings of scenes and items (ADR-0029,
-//! ADR-0037): the `transition.*` edits, `scene.set_transitions` and
-//! `item.set_transition`.
+//! Transition presets and the transition settings of scenes and items: the `transition.*`
+//! edits, `scene.set_transitions` and `item.set_transition`.
 //!
 //! A preset's kind is a transition kind the graph's kinds describe, and its settings are
 //! that kind's complete map, checked as a source's are. Exactly one preset is the default,
@@ -136,7 +135,7 @@ fn check_duration(duration_ms: u32, at: usize) -> Result<(), ProtocolError> {
 }
 
 /// A preset's easing: a `cubic_bezier` whose control points are out of range is
-/// `invalid_argument` on `easing.cubic_bezier.<field>` (ADR-0129).
+/// `invalid_argument` on `easing.cubic_bezier.<field>`.
 fn check_easing(easing: Easing, at: usize) -> Result<(), ProtocolError> {
     match easing.problem() {
         Some((field, reason)) => Err(invalid(at, &format!("easing.{field}"), reason)),

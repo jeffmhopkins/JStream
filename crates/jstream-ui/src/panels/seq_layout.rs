@@ -1,8 +1,6 @@
 //! The Sequence panel's sizes and folds: the grips that drag the lane names' column wider
 //! and every lane's row taller, kept with the dock ([`SequenceSizes`]), and which of a
 //! sequence's lane groups are folded, kept in the browser ([`SeqFolds`]).
-//!
-//! Docs: docs/UI-FEATURES.md#automation
 
 use crate::dock::SequenceSizes;
 use crate::workspace::DockState;

@@ -1,17 +1,50 @@
-//! PTZ cameras (ADR-0146, #1182): the physical heads this machine drives over VISCA.
+//! PTZ cameras: the physical heads this machine drives over VISCA.
 //!
 //! The host gives the engine its camera list with [`Engine::start_ptz`]; with none, no
-//! socket is open (ADR-0123 §1). Each camera gets a `jstream-ptz` thread with its own
+//! socket is open. Each camera gets a `jstream-ptz` thread with its own
 //! socket, which sends what the `ptz.*` actions and the scenes' shots queue, waits for
 //! each command's ACK (or error), and, while idle, asks the head's pan-tilt, zoom and
 //! focus positions about twice a second. It reads only replies from the camera's own
 //! address and port, which update only the pose and status `ptz.list` reports; anything
-//! else is dropped and counted (ADR-0123 §4).
+//! else is dropped and counted.
 //!
 //! The control side ([`Ptz`]) lives under the engine's lock and only sends on channels,
 //! so an action never waits on the network.
 //!
 //! [`Engine::start_ptz`]: crate::Engine::start_ptz
+//!
+//! # Overview
+//!
+//! **PTZ cameras** (`ptz/`): the physical heads this machine drives over VISCA, off until
+//! the host calls `Engine::start_ptz` with its camera list. Each camera, checked against
+//! the LAN ranges (`lan.rs`'s `is_lan`, the one predicate JTunnel's senders pass too) and
+//! with its address, port and VISCA address unique, gets a `jstream-ptz` thread and its own
+//! socket: Sony-style VISCA over IP on UDP (with a sequence reset at start), raw VISCA over
+//! UDP, or raw VISCA over TCP, reconnecting after a second. The thread sends what the
+//! control side queues, waits up to 300 ms for each command's ACK, completion or error
+//! (with no reply it sends it once more, since every command it sends lands the head in the
+//! same place however often it arrives; on "buffer full" it waits up to two seconds for a
+//! completion and sends once more), and while idle asks the head's pan-tilt, zoom and focus
+//! positions every 500 ms. Its queue holds at most 16 unsent commands: a drive replaces an
+//! unsent drive and an aim an unsent aim, and a stop drops the unsent drives and goes
+//! first. On raw VISCA, which has no sequence numbers, it drops any waiting replies before
+//! each message, and a TCP reconnect starts with an empty buffer; on VISCA over IP a
+//! sequence error resets the head's numbering too. When it stops (the host replaced or
+//! emptied the list, or the engine shut down) it sends a pan-tilt, zoom and focus stop. It
+//! reads only replies from the camera's address and port and VISCA address, and drops and
+//! counts the rest. `ptz.list` reports each head's last pose, last error, counters, and
+//! whether it answered in the last three seconds; `profile.get`'s `ptz_cameras` reports the
+//! same link, with the commands resent, left unanswered, refused and met by full buffers.
+//! The control side (`Ptz`) sits under the engine lock and only sends on channels: the
+//! `ptz.*` actions (it keeps the client whose drive set each camera moving, and
+//! `forget_client` stops the camera when that session ends), and the shots of the scenes
+//! the studio shows, fired from `emit_studio` when the program or preview scene changes
+//! (the program's paced to the switch's duration by `matched_speed`; the preview's only for
+//! cameras the program's shots don't name), and the value bindings on the heads' axes after
+//! each value tick (`follow_axes`): per camera an aim at the fastest speed, sent only when
+//! the bound pose changed, a lone pan or tilt taking the other from the pose the bindings
+//! last aimed, else the head's last answer (none until it answers), and a camera not listed
+//! skipped.
 
 use std::collections::VecDeque;
 use std::fmt;
@@ -61,7 +94,7 @@ const STOP: Cmd = Cmd::Drive {
 };
 
 /// One camera on this machine's list: its name, LAN address, transport and VISCA
-/// address (ADR-0146 §1).
+/// address.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PtzCamera {
     name: String,
@@ -89,7 +122,7 @@ impl PtzCamera {
         if !is_lan(addr.ip()) {
             return Err(format!(
                 "{} is not a LAN address: loopback, 10/8, 172.16/12, 192.168/16, \
-                 169.254/16 or ::1 (ADR-0123 §2)",
+                 169.254/16 or ::1",
                 addr.ip()
             ));
         }
@@ -190,7 +223,7 @@ impl fmt::Display for PtzCamera {
     }
 }
 
-/// The cameras this machine controls (ADR-0146 §1), for [`Engine::start_ptz`].
+/// The cameras this machine controls, for [`Engine::start_ptz`].
 ///
 /// [`Engine::start_ptz`]: crate::Engine::start_ptz
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -250,7 +283,7 @@ struct Status {
     replies: u64,
     dropped: u64,
     /// Commands sent again for want of a reply, commands still unanswered after that,
-    /// commands the head refused, and times its buffers were full (ADR-0155).
+    /// commands the head refused, and times its buffers were full.
     resent: u64,
     unanswered: u64,
     refused: u64,
@@ -283,9 +316,9 @@ pub(crate) struct Ptz {
     program: Option<SceneId>,
     preview: Option<SceneId>,
     /// The client whose drive last set each camera moving, by camera name: its session
-    /// ending stops the camera (ADR-0146 §3).
+    /// ending stops the camera.
     drivers: Vec<(String, ClientId)>,
-    /// The pose the value bindings last aimed each camera at, by camera name (ADR-0209).
+    /// The pose the value bindings last aimed each camera at, by camera name.
     bound: Vec<(String, PtzPose)>,
 }
 
@@ -376,7 +409,7 @@ impl Ptz {
 
     /// `client_id`'s session ended: stops every camera its drive left moving, so a client
     /// that disconnects or crashes mid-drive doesn't leave a head running to its end
-    /// stop (ADR-0146 §3).
+    /// stop.
     pub(crate) fn forget_client(&mut self, client_id: &ClientId) {
         let (stop, keep): (Vec<_>, Vec<_>) = std::mem::take(&mut self.drivers)
             .into_iter()
@@ -414,7 +447,7 @@ impl Ptz {
             .collect()
     }
 
-    /// `profile.get`'s `ptz_cameras` (ADR-0155): each camera's link counters, in the
+    /// `profile.get`'s `ptz_cameras`: each camera's link counters, in the
     /// list's order.
     pub(crate) fn profile(&self) -> Vec<jstream_protocol::PtzCameraProfile> {
         let now = Instant::now();
@@ -441,7 +474,7 @@ impl Ptz {
             .collect()
     }
 
-    /// Fires the shots of the scenes the studio now shows (ADR-0146 §7): the program
+    /// Fires the shots of the scenes the studio now shows: the program
     /// scene's when it changed, paced to `duration_ms` (the switch's transition), and the
     /// preview scene's when it changed, for the cameras the program's shots don't name.
     pub(crate) fn follow(
@@ -476,7 +509,7 @@ impl Ptz {
         }
     }
 
-    /// Aims the cameras the value bindings drive (ADR-0209) at the counts `aims` gives,
+    /// Aims the cameras the value bindings drive at the counts `aims` gives,
     /// at the fastest speed. A camera this machine doesn't list is skipped. A camera is
     /// sent an aim only when its bound pose changed, so a control at rest sends nothing,
     /// and the head's queue keeps only the latest unsent aim. Pan and tilt move together
@@ -565,7 +598,7 @@ impl Ptz {
 }
 
 /// The pan speed a pose shot moves at when a switch with a transition of `duration_ms`
-/// fires it (ADR-0146 §7): the fastest up to half a second, then proportionally slower,
+/// fires it: the fastest up to half a second, then proportionally slower,
 /// never below the slowest step.
 pub(crate) fn matched_speed(duration_ms: u32) -> u8 {
     if duration_ms <= 500 {
@@ -670,7 +703,7 @@ impl Worker {
             }
         }
         // Stopped or replaced: whatever a drive or a focus move started stops with it,
-        // best effort, so a head never keeps moving to its end stop (ADR-0146 §3).
+        // best effort, so a head never keeps moving to its end stop.
         self.execute(STOP);
         self.execute(Cmd::Focus(PtzFocus::Stop, None));
     }
@@ -1042,7 +1075,7 @@ impl Worker {
     }
 }
 
-/// Adds `cmd` to the queue, which never builds a backlog (ADR-0146 §3): a drive
+/// Adds `cmd` to the queue, which never builds a backlog: a drive
 /// replaces an unsent drive in its place, and a stop also goes first; an aim replaces an
 /// unsent aim; and past [`MAX_QUEUE`] the oldest unsent command is dropped.
 fn enqueue(queue: &mut VecDeque<Cmd>, cmd: Cmd) {

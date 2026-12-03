@@ -1,4 +1,4 @@
-//! The QPC media clock (docs/adr/0014-media-clock.md).
+//! The QPC media clock.
 //!
 //! Every timestamp this crate produces is in 100 ns ticks on the QueryPerformanceCounter
 //! time line. WASAPI already reports packet times that way (`pu64QPCPosition`), so a raw
@@ -13,8 +13,8 @@ use jstream_platform::media::Timebase;
 const HNS_PER_SEC: u32 = 10_000_000;
 
 /// The time base of every timestamp this crate's backends produce: 100 ns ticks, the
-/// unit WASAPI and Media Foundation use. It is the unit the `jstream-platform` README
-/// proposes the engine fixes for every platform.
+/// unit WASAPI and Media Foundation use. It is the unit every platform uses
+/// (`jstream_platform` crate docs › Conventions).
 pub fn timebase() -> Timebase {
     Timebase::new(1, HNS_PER_SEC).expect("invariant: 1 / 10^7 has no zero part")
 }

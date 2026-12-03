@@ -40,8 +40,8 @@ const TIME_WRAP_SECONDS: f64 = 86_400.0;
 /// One filter kind's drawing: what [`super::VideoFilter`] wraps.
 pub(crate) trait Pass: Send {
     /// Applies new settings, complete as the graph stores them, in place. A built-in
-    /// kind's pixel-unit settings arrive scaled to its input's texels (`filter::units`,
-    /// #1680), so the pass counts everything in texels.
+    /// kind's pixel-unit settings arrive scaled to its input's texels (`filter::units`),
+    /// so the pass counts everything in texels.
     fn update(&mut self, settings: &Settings);
 
     /// The size this filter draws for an input of `width` by `height`.
@@ -63,7 +63,7 @@ pub(crate) trait Pass: Send {
         let _ = (slot, image);
     }
 
-    /// Hands a depth-aware filter its scene's view depth (ADR-0143 decision 5), or takes
+    /// Hands a depth-aware filter its scene's view depth, or takes
     /// it away with `None`. Other kinds ignore it.
     fn set_depth(&mut self, depth: Option<super::ViewDepth>) {
         let _ = depth;
@@ -74,7 +74,7 @@ pub(crate) trait Pass: Send {
         let _ = audio;
     }
 
-    /// Hands a shader source the DAW data it reads this frame (ADR-0304). Other kinds
+    /// Hands a shader source the DAW data it reads this frame. Other kinds
     /// ignore it.
     fn set_daw(&mut self, daw: &super::ProgramDaw) {
         let _ = daw;
@@ -92,10 +92,10 @@ pub(crate) trait Pass: Send {
     fn restart(&mut self) {}
 
     /// The kind to time this filter's GPU work under, for an effect pack's filter or
-    /// shader source (#349): the guard turns a pack effect off when it runs too long.
+    /// shader source: the guard turns a pack effect off when it runs too long.
     /// The built-in 3D extras (`ambient_occlusion`, `volumetric_fog`,
     /// `screen_space_reflections`) are timed under their kind too, which has no `/`:
-    /// the guard draws them cheaper instead (ADR-0247). `None`, the default, for the
+    /// the guard draws them cheaper instead. `None`, the default, for the
     /// other built-in kinds, which are not timed.
     fn timed(&self) -> Option<&str> {
         None
@@ -104,7 +104,7 @@ pub(crate) trait Pass: Send {
     /// How far, in input texels, what this filter draws can reach past its input's
     /// non-transparent texels, for a kind that draws transparent everywhere farther from
     /// them, keeps its input's size, and draws each pass over the whole frame at that
-    /// pass's own scale (#1070). An input whose content is known
+    /// pass's own scale. An input whose content is known
     /// ([`Image::content`]) then has every pass drawn only over that content grown by
     /// this ([`Bound`]). `None`, the default, for a kind that can draw anywhere: one that
     /// holds frames, moves its input, draws a picture of its own or reshapes the frame.
@@ -198,7 +198,7 @@ pub(crate) struct Runtime {
     pipeline_layout: wgpu::PipelineLayout,
     sampler: wgpu::Sampler,
     pipelines: HashMap<String, Vec<Cached>>,
-    /// Shader-source passes' bindings and pipelines (ADR-0093).
+    /// Shader-source passes' bindings and pipelines.
     programs: Programs,
 }
 
@@ -549,7 +549,7 @@ fn ready<T>(future: impl Future<Output = Option<T>>) -> Option<T> {
     }
 }
 
-/// One filter's intermediate layers, kept between its calls (V0, #369): the `n`th
+/// One filter's intermediate layers, kept between its calls (V0): the `n`th
 /// [`Ctx::scratch`] of a call gets the `n`th layer of the call before when it has the
 /// size asked for, so a filter at a steady size makes its layers once. A layer of another
 /// size, or of another compositor, is replaced. Commands on the queue run in order, so a
@@ -692,7 +692,7 @@ pub(crate) struct Ctx<'a> {
     /// Where in the output frame the filter can draw anything, when its input's content
     /// and its [`Pass::reach`] say so: every draw is cut to it, at its target's scale.
     pub(crate) bound: Option<Bound>,
-    /// Writes transparent over part of a target, in place of clearing all of it (#1449).
+    /// Writes transparent over part of a target, in place of clearing all of it.
     pub(crate) wipe: &'a Wipe,
     /// What this submit's draws leave in each image they draw into, as
     /// [`Image::content`] says it (`None` where they can leave anything): set on the
@@ -701,7 +701,7 @@ pub(crate) struct Ctx<'a> {
 }
 
 /// The output pixels a bounded filter can draw into: `[x0, y0, x1, y1]` of a frame of
-/// `frame` pixels (#1070).
+/// `frame` pixels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Bound {
     pub rect: [u32; 4],
@@ -904,7 +904,7 @@ impl Ctx<'_> {
             .map(|bound| bound.in_target(draw.target.width(), draw.target.height()));
         // A target known transparent outside a region is loaded, not cleared: a draw that
         // replaces all of that region needs nothing more, and one that doesn't first
-        // makes it transparent (#1449).
+        // makes it transparent.
         let prior = self.prior(draw.target);
         let clear = wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT);
         let (load, wipe, after) = match (shader.blend, cut) {
@@ -969,7 +969,7 @@ impl Ctx<'_> {
 }
 
 impl Ctx<'_> {
-    /// Records one fullscreen draw of a shader-source pass (ADR-0093) into `target`:
+    /// Records one fullscreen draw of a shader-source pass into `target`:
     /// `system` is its `sys` uniform, `params` its `Params`, and `inputs` its textures in
     /// binding order.
     pub(crate) fn draw_program(

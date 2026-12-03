@@ -1,8 +1,8 @@
-// Settings › Keys & MIDI (ADR-0208): every key and MIDI trigger with the actions it runs,
+// Settings › Keys & MIDI: every key and MIDI trigger with the actions it runs,
 // in order. A key is added by pressing it, then an action picked; "+ Action" adds a
 // second action to the same key, a chip's ✕ unbinds one, and Remove unbinds the key. A
 // MIDI trigger is typed, or learned from the next pad played (the route answers
-// `midi.last_notes`, since the mock engine reads no MIDI). A data trigger (ADR-0202) is
+// `midi.last_notes`, since the mock engine reads no MIDI). A data trigger is
 // made from a Bitwig preset.
 import { test, expect, connect, liveSources } from '../fixtures.js';
 

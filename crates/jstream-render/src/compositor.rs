@@ -1,4 +1,77 @@
-//! The two passes: composite in FP16 linear light, then resolve to straight sRGB.
+//! The compositor: composite in FP16 linear light, then resolve to straight sRGB.
+//!
+//! **A frame, in order.**
+//! 1. *Upload* (`ingest.rs`), when an image or its version is new: the bytes are copied as
+//!    they are and one compute dispatch writes premultiplied linear texels. Imports are
+//!    sampled as they are.
+//! 2. *Mips* (`mips.rs`), for each source a visible 3D item, or a 2D item drawn small,
+//!    samples, rebuilt only when the image changed.
+//! 3. *Composite.* One render pass clears the FP16 target to the background (premultiplied
+//!    linear) and draws each visible item as a convex polygon, a triangle fan of up to
+//!    five vertices whose `w` makes the UVs perspective-correct. The fragment shader
+//!    clamps the UV to the item's bounds, converts the image's alpha mode to premultiplied
+//!    linear, and multiplies by opacity and edge coverage. The pipeline is the item's
+//!    blend mode's; a mode that reads the backdrop ends the pass, copies the texels under
+//!    the item into the backdrop, and draws it in a new pass. Runs of items that share a
+//!    camera with depth sorting are drawn far to near; there is no depth buffer unless an
+//!    item carries a model's depth or the pass resumes over models drawn into the scene
+//!    depth. No cull, so a negative scale still draws.
+//! 4. *Resolve.* One fullscreen triangle into the `Rgba8UnormSrgb` output: un-premultiply
+//!    and store, the format encoding sRGB. A GPU starts the pass cleared; a software
+//!    adapter starts it loaded, sparing a clear that costs about 0.5 ms a 1080p frame.
+//! 5. *Readback*, only when asked: a map and a pack into tight RGBA8, which waits on the
+//!    GPU. The tick that feeds an encoder uses a `ReadbackRing` instead (`readback.rs`).
+//! 6. *NV12* (`convert/`), when the caller records it.
+//!
+//! Composite and resolve are one command buffer and one submit. `FrameSync::stage` runs
+//! for every distinct hold the scene samples after every step that can fail, under the
+//! queue's `SubmitLock` from the first stage through the submit, and the submit ends by
+//! moving each staged texture to `PRESENT`. The holds are let go after the submit, so no
+//! platform texture is kept busy between frames. The output texture is the compositor's
+//! own and the next `render` overwrites it.
+//!
+//! **Shortcuts that never change a pixel.**
+//! - *One whole layer.* A scene whose only item is a canvas-sized premultiplied layer laid
+//!   texel for texel at opacity 1 in `normal` (what a filter chain hands back) skips the
+//!   composite: one pass reads the layer and writes the output, within one 8-bit step.
+//! - *A layer that still holds its draw* (`holds`): `render_into` keeps what it last drew
+//!   (the vertices byte for byte, each image with its count of writes, its modes, chains,
+//!   background and space), and when nothing has changed records nothing and marks
+//!   nothing. So every write into an image's texels must mark it (`Image::mark_changed`).
+//! - *Only what changed* (`changed`): over a transparent background, a redraw of up to 8
+//!   boxes of under half the layer makes each box transparent and draws what reaches it,
+//!   bit for bit the same as a whole redraw.
+//! - *Content bounds.* A layer drawn over a transparent background keeps the box its items
+//!   could reach, so a 2D placement draws only that part of its quad, and filters and
+//!   models over it cost that box, not the canvas.
+//!
+//! **Blending space** (`set_blending`). In `linear`, the target holds premultiplied linear
+//! light. In `srgb`, items draw sRGB-encoded (the `ENCODED` override), so the same blend
+//! states give a browser's composite, and one decode pass after a layer's last item leaves
+//! it linear; a frame's own target is decoded by its resolve. The curves are written so
+//! that 1 encodes and decodes to exactly 1, so white survives nested scenes.
+//!
+//! **Nested scenes** are not walked here: `render_image` and `render_into` stop after the
+//! composite and leave an `Rgba16Float` layer, read as premultiplied, so nothing is
+//! quantised to 8 bits between levels. The layer must be this compositor's, the canvas
+//! size, and not placed by the scene drawn into it.
+//!
+//! **What is kept, and when it goes.** Targets are kept per size (the size last rendered
+//! at, and up to 3 others for 240 renders, about 25 MB a set at 1080p); the vertex buffer
+//! only grows. What the compositor keeps to draw models with (depth, multisampled, surface
+//! and anti-aliasing targets, the frame bind group holding shadow maps, depth of field's
+//! layers) and the scene depth targets go once no draw has used them for `IDLE_TICKS`
+//! (240) calls of `end_tick`, which the engine makes after each tick's last submit; the
+//! backdrop that blend modes read shrinks back on the same clock. So turning a 3D option
+//! off frees what it held within seconds. `end_tick` also logs the allocator's bytes
+//! (`gpu memory`, and by allocation label) when the reserve moved by 64 MiB or more. A
+//! compositor that draws now and then calls `let_go_of_kept` once idle.
+//!
+//! **Errors from other threads.** On a shared context the uncaptured-error slot is per
+//! device, so an error another thread raised is taken by whichever compositor's `render`
+//! comes next. `keeping_own_errors` makes a compositor push wgpu's error scopes around its
+//! own calls instead (the preview and snapshot threads use it), so neither compositor's
+//! errors fail the other's frames.
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -28,7 +101,7 @@ use jstream_protocol::{BlendMode, Blending};
 /// multiples of 4.
 pub(crate) const VERTEX_STRIDE: u64 = 116;
 /// How many texels a 2D item's canvas pixel spans, along its more minified axis, past
-/// which it samples a mip chain (#1217, ADR-0050 decision 5's note on 2D items). One
+/// which it samples a mip chain. One
 /// bilinear tap reads a 2×2 texel footprint, so drawn smaller it skips texels and fine
 /// detail aliases. Against a box-filtered reference on lavapipe a chain is better from
 /// about 1.1 (mean error 3.2 against 4.7 with one level), at 1.2 (3.1 against 5.5) and
@@ -44,7 +117,7 @@ struct Draw {
     index: usize,
     first_vertex: u32,
     vertex_count: u32,
-    /// A 3D item's mip chain, of its crop of its image (ADR-0050 decision 5), which it
+    /// A 3D item's mip chain, of its crop of its image, which it
     /// samples instead of the image.
     mips: Option<Arc<Mips>>,
     blend: BlendMode,
@@ -60,8 +133,7 @@ struct Draw {
 }
 
 /// What a layer's last [`Compositor::render_into`] drew into it, kept on the layer
-/// ([`Image::drawn_as`]) so the same draw of unchanged images is not made again
-/// (ADR-0194).
+/// ([`Image::drawn_as`]) so the same draw of unchanged images is not made again.
 #[derive(Default)]
 pub(crate) struct Drawn {
     /// The layer's generation once it was drawn: any write since moves it on.
@@ -196,20 +268,20 @@ pub(crate) const SPARE_RENDERS: u64 = 240;
 /// memory soon after, while a draw that skips a frame or two keeps its own.
 pub(crate) const IDLE_TICKS: u64 = 240;
 
-/// The copy of what is below an item that the modes reading it sample (ADR-0082). It
+/// The copy of what is below an item that the modes reading it sample. It
 /// grows to the largest target that reads it, so targets of different sizes in one frame
 /// share it, each copying to the same texels it reads from. Every `IDLE_TICKS` ticks it is
-/// let go if no draw since needed all of it ([`Compositor::end_tick`], ADR-0272).
+/// let go if no draw since needed all of it ([`Compositor::end_tick`]).
 struct Backdrop {
     /// The most texels each way a scene asked for since [`Compositor::end_tick`] last
     /// looked: a backdrop larger than that is let go, so one grown for a large draw
-    /// shrinks back once no draw needs it (#1888).
+    /// shrinks back once no draw needs it.
     asked: (u32, u32),
     texture: wgpu::Texture,
     bind: wgpu::BindGroup,
 }
 
-/// What a scene pass with a model's depth draws with (ADR-0107 decision 7), made the
+/// What a scene pass with a model's depth draws with, made the
 /// first time a scene has one: the blend pipelines of each space, tested against the
 /// depth target (`tested`, for items that test) or not (`untested`, for a model's own
 /// layer), and the pipeline that writes a model's depth.
@@ -258,7 +330,7 @@ pub struct Compositor {
     blends: BlendPipelines,
     /// Adds a model's view depth layer to a scene's view depth ([`crate::Item::depth`]).
     depth_copier: wgpu::RenderPipeline,
-    /// The same, drawing into an sRGB-encoded target (ADR-0126 §3).
+    /// The same, drawing into an sRGB-encoded target.
     encoded_blends: BlendPipelines,
     /// The composite shader, which [`DepthPipelines`] are built from when first needed.
     composite_shader: wgpu::ShaderModule,
@@ -281,7 +353,7 @@ pub struct Compositor {
     backdrop: Option<Backdrop>,
     resolve_layout: wgpu::BindGroupLayout,
     /// The resolve's input: the working target and a nearest sampler, since sampling
-    /// it costs a software renderer less than loading its texels (#1449).
+    /// it costs a software renderer less than loading its texels.
     resolve_input: wgpu::BindGroupLayout,
     resolve_sampler: wgpu::Sampler,
     resolve: wgpu::RenderPipeline,
@@ -328,16 +400,16 @@ pub struct Compositor {
     vertices: Vec<u8>,
     vertex_buffer: wgpu::Buffer,
     draws: Vec<Draw>,
-    /// The texels the prepared draws can reach, or `None` when they reach none (#1070).
+    /// The texels the prepared draws can reach, or `None` when they reach none.
     drawn: Option<Rect>,
-    /// The order a 3D scene's items draw in (ADR-0094 decision 4), kept to reuse its
+    /// The order a 3D scene's items draw in, kept to reuse its
     /// allocation: each item's depth along the camera's axis and its index.
     order: Vec<(f64, usize)>,
     /// The holds staged for the submit being built, and their textures, which the
     /// submit hands back to the platform (`PRESENT`) after its last use.
     staged: Vec<(Arc<dyn FrameSync>, wgpu::Texture)>,
     filters: filter::Runtime,
-    /// Writes transparent over part of a layer, in place of clearing all of it (#1449).
+    /// Writes transparent over part of a layer, in place of clearing all of it.
     wipe: Wipe,
     mip_pipelines: MipPipelines,
     /// What the chains of items placed in 3D or drawn small and of models' live
@@ -347,25 +419,25 @@ pub struct Compositor {
     /// What makes a panorama's blurred reflections, made with the first one.
     panorama_blur: std::sync::OnceLock<BlurPipeline>,
     models: ModelRuntime,
-    /// Depth of field on models (ADR-0165): its passes and the layers a model with depth
+    /// Depth of field on models: its passes and the layers a model with depth
     /// of field is drawn into first, made on first use.
     model_focus: ModelFocusRun,
-    /// The depth a model's own layer goes behind (ADR-0291), the view depth of its
+    /// The depth a model's own layer goes behind, the view depth of its
     /// scene's other models, kept with the tick it was last used at while its size holds.
     model_behind: Option<(Image, u64)>,
-    /// The sky backdrop's pipeline (ADR-0167), built the first time one draws.
+    /// The sky backdrop's pipeline, built the first time one draws.
     sky: Option<crate::sky::SkyRuntime>,
-    /// The ground's pipeline (ADR-0308), built the first time one draws.
+    /// The ground's pipeline, built the first time one draws.
     ground: Option<crate::ground::GroundRuntime>,
-    /// The reflection probes' resampling pipeline (ADR-0170 decision 3), built the first
+    /// The reflection probes' resampling pipeline, built the first
     /// time a probe resamples.
     probe: Option<crate::probe::ProbeRuntime>,
-    /// How long the last [`Self::render`] waited for its readback (ADR-0103).
+    /// How long the last [`Self::render`] waited for its readback.
     readback_wait: std::time::Duration,
     /// Times effect-pack passes once [`Self::time_passes`] asked, on a device that can
-    /// (#349, `timer.rs`).
+    /// (`timer.rs`).
     timer: Option<crate::timer::PassTimer>,
-    /// The CPU frame conversion (ADR-0117 §2), built on the first upload. Behind a lock
+    /// The CPU frame conversion, built on the first upload. Behind a lock
     /// because uploads take `&self`; only the thread drawing with the compositor takes it.
     ingest: Mutex<Option<Ingest>>,
     /// Whether each call collects its own uncaptured wgpu errors ([`Self::keeping_own_errors`])
@@ -473,7 +545,7 @@ impl Compositor {
     }
 
     /// This compositor, with each call collecting the uncaptured wgpu errors it raises
-    /// itself (#1268): error scopes on the calling thread around the call, so they come
+    /// itself: error scopes on the calling thread around the call, so they come
     /// back as that call's [`RenderError::Uncaptured`] and never reach the device's
     /// shared slot, and `render` no longer takes the slot. For a compositor that shares
     /// a context with another one that renders on another thread (the preview's, the
@@ -491,7 +563,7 @@ impl Compositor {
     ///
     /// The bytes are premultiplied in linear light on the GPU and stored as
     /// `Rgba16Float`, so the linear filter cannot darken transparent edges. This thread
-    /// only copies them into a buffer and records the conversion (ADR-0117 §2).
+    /// only copies them into a buffer and records the conversion.
     ///
     /// # Errors
     /// [`RenderError::Invalid`] for a zero dimension, [`RenderError::ImageBytes`] when
@@ -504,7 +576,7 @@ impl Compositor {
 
     /// [`Self::upload_rgba8`] into a texture of `to` texels, smaller than the frame each
     /// way or its size, placed at the frame's size: each texel is the mean of the
-    /// frame's texels under it, in premultiplied linear light (#1139).
+    /// frame's texels under it, in premultiplied linear light.
     pub(crate) fn upload_rgba8_into(
         &self,
         width: u32,
@@ -558,7 +630,7 @@ impl Compositor {
     /// Samples `texture`, as [`Self::import`] does, reading every texel's alpha as 1:
     /// for a captured frame, whose alpha means nothing (a display or window capture can
     /// deliver alpha below 1 under some drivers or HDR modes), so it draws as the CPU
-    /// capture path does, which ignores alpha (#451).
+    /// capture path does, which ignores alpha.
     ///
     /// # Errors
     /// As for [`Self::import`].
@@ -618,7 +690,7 @@ impl Compositor {
         } else {
             None
         };
-        // Last, so no error between the staging and the submit it arms (#391), and with
+        // Last, so no error between the staging and the submit it arms, and with
         // the queue's submit lock held until that submit, so no other thread's submit
         // takes what was staged.
         let lock = self.gpu.submit.clone();
@@ -706,7 +778,7 @@ impl Compositor {
     }
 
     /// Sets the space every scene this compositor draws from now on mixes in: the
-    /// project's [`Blending`] (ADR-0126). A new compositor mixes in linear light. In
+    /// project's [`Blending`]. A new compositor mixes in linear light. In
     /// [`Blending::Srgb`] each composite target holds sRGB-encoded colour while its
     /// items draw. A layer's is decoded by one pass after the last, so a layer holds
     /// premultiplied linear light either way; a frame's own is decoded by its resolve.
@@ -719,8 +791,8 @@ impl Compositor {
         self.blending
     }
 
-    /// Sets the samples every 3D model this compositor draws from now on is drawn with
-    /// (ADR-0242): multisampled anti-aliasing of its layer, resolved into the layer
+    /// Sets the samples every 3D model this compositor draws from now on is drawn with:
+    /// multisampled anti-aliasing of its layer, resolved into the layer
     /// before any filter runs over it. 1 draws models without it, as a new compositor
     /// does. A count the device can't draw steps down to the most it can; returns the
     /// count models now draw with. A lit card's quad isn't multisampled, as it has no
@@ -764,7 +836,7 @@ impl Compositor {
     }
 
     /// Sets the post-process anti-aliasing 3D models are smoothed with after they are
-    /// drawn, multisampled or not (ADR-0265): the shared scene pass once its models are
+    /// drawn, multisampled or not: the shared scene pass once its models are
     /// resolved, before the cards are drawn over them, and a model's own layer before its
     /// filters run. [`PostAntialiasing::Off`](crate::PostAntialiasing::Off), what a new
     /// compositor has, adds no pass.
@@ -966,7 +1038,7 @@ impl Compositor {
     /// ([`Self::draw_shared_models`] and the calls like it) draws its models into from
     /// now on, cut to the target; `None`, the default, draws all of it. The rest is left
     /// cleared, so only a pass whose reader looks at nothing outside the part should be
-    /// cut (a floor's mirror, ADR-0310). Returns the one it replaces, to set back after.
+    /// cut (a floor's mirror). Returns the one it replaces, to set back after.
     pub fn set_model_clip(&mut self, clip: Option<[u32; 4]>) -> Option<[u32; 4]> {
         self.models.set_clip(clip)
     }
@@ -976,8 +1048,8 @@ impl Compositor {
         self.models.samples()
     }
 
-    /// The samples [`Self::draw_shared_models_over`] draws with: the models' (ADR-0264),
-    /// or one under the temporal pass (ADR-0284).
+    /// The samples [`Self::draw_shared_models_over`] draws with: the models',
+    /// or one under the temporal pass.
     pub fn shared_pass_samples(&self) -> u32 {
         if self.models.post_antialiasing().is_temporal() {
             1
@@ -988,7 +1060,7 @@ impl Compositor {
 
     /// How long the last [`Self::render`] spent waiting for its readback: the GPU
     /// finishing the frame and the copy to the CPU. Zero for a render with no readback.
-    /// A profile counts it apart from the composite it follows (ADR-0103).
+    /// A profile counts it apart from the composite it follows.
     pub fn readback_wait(&self) -> std::time::Duration {
         self.readback_wait
     }
@@ -1024,7 +1096,7 @@ impl Compositor {
         (self.targets_made, self.spare.len())
     }
 
-    /// How many texels the last composite's draws could reach (#1070).
+    /// How many texels the last composite's draws could reach.
     #[cfg(test)]
     pub(crate) fn drawn_texels(&self) -> u32 {
         self.drawn.map_or(0, |rect| rect.width * rect.height)
@@ -1070,8 +1142,8 @@ impl Compositor {
         errors.close(image::layer(&self.maker(), width, height))
     }
 
-    /// A new layer `n` (0 to 2) of a scene's or a model's surface buffer (ADR-0170
-    /// decision 4) of `width` by `height`, in that layer's own format (#1990): what
+    /// A new layer `n` (0 to 2) of a scene's or a model's surface buffer
+    /// of `width` by `height`, in that layer's own format: what
     /// [`Self::draw_model_surface`], [`Self::clear_surface`] and the shared pass
     /// take as `targets`. A colour [`Self::layer`] in its place is refused.
     ///
@@ -1082,7 +1154,7 @@ impl Compositor {
         errors.close(image::surface_layer(&self.maker(), width, height, n))
     }
 
-    /// A new packed layer of `width` by `height` (ADR-0311): three small floats a texel
+    /// A new packed layer of `width` by `height`: three small floats a texel
     /// and no alpha, half a [`Self::layer`]'s memory, where the device can draw one, else
     /// a [`Self::layer`]. Only a picture opaque everywhere goes in one: [`Self::draw_sky`]
     /// draws a fully opaque sky into it, and refuses any other.
@@ -1103,7 +1175,7 @@ impl Compositor {
         }
     }
 
-    /// The formats of a surface buffer's three layers on this device (ADR-0311).
+    /// The formats of a surface buffer's three layers on this device.
     pub(crate) fn surface_formats(&self) -> [wgpu::TextureFormat; 3] {
         image::surface_formats(&self.gpu)
     }
@@ -1142,7 +1214,7 @@ impl Compositor {
     fn draw_into(&mut self, scene: &Scene<'_>, target: &Image) -> Result<(), RenderError> {
         let view = self.scene_target(scene, target, false)?;
         self.ready(scene)?;
-        // A layer that still holds this very draw is left as it is (ADR-0194): the
+        // A layer that still holds this very draw is left as it is: the
         // same vertices over the same images, none of them changed since.
         #[cfg(test)]
         {
@@ -1167,7 +1239,7 @@ impl Compositor {
         let mut encoder = self.gpu.work_encoder("jstream-render-layer");
         self.record_mips(&mut encoder, scene);
         // Over a transparent background, a layer whose content is known need only be
-        // made transparent where that is, not cleared whole (#1449).
+        // made transparent where that is, not cleared whole.
         let prior = (scene.background.a == 0.0)
             .then(|| target.content())
             .flatten();
@@ -1210,7 +1282,7 @@ impl Compositor {
     }
 
     /// Draws `scene`'s view depth into `target`, a [`Self::depth_layer`] of the canvas size,
-    /// replacing what it held (ADR-0143 decision 4): red holds `1 / w`, which is `f / D`
+    /// replacing what it held: red holds `1 / w`, which is `f / D`
     /// for the nearest thing at `D` along its camera's viewing axis, and every channel is
     /// 0 where nothing is (infinitely far). Each card seen through a camera writes where
     /// its alpha, with its opacity and its sharp edge, is at least one half; the larger
@@ -1243,7 +1315,7 @@ impl Compositor {
         // Its pass has no depth target and reads no backdrop, so it makes neither: a
         // light's shadow map is 2048 texels square, and making them at its size would
         // grow the backdrop for good and replace the canvas-sized scene depth with one
-        // the next scene pass replaces again (#1896).
+        // the next scene pass replaces again.
         self.ready(scene)?;
         self.load_targets(scene, false)?;
         let lock = self.gpu.submit.clone();
@@ -1252,7 +1324,7 @@ impl Compositor {
         let mut encoder = self.gpu.work_encoder("jstream-render-view-depth");
         self.record_mips(&mut encoder, scene);
         // A layer whose content is known need only be emptied where that is, as a
-        // colour layer is (#1449).
+        // colour layer is.
         let prior = target.content();
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -1283,7 +1355,7 @@ impl Compositor {
                     // A model's layer with its depth: the depth it was drawn with, over
                     // the layer's own triangles, as a scene's pass writes it.
                     // Only at half opacity or more, as a card and a model drawn here
-                    // count (ADR-0143 decision 4): a model its group has faded further
+                    // count: a model its group has faded further
                     // adds no depth.
                     (Placement::Layer(_), Some(depth))
                         if depth.owner().is(&self.owner) && item.opacity >= 0.5 =>
@@ -1324,7 +1396,7 @@ impl Compositor {
     }
 
     /// Adds a model's own depth to a view depth that [`Self::render_view_depth`] drew
-    /// into `target` (ADR-0143 decision 4): `1 / w` per fragment of the model where its
+    /// into `target`: `1 / w` per fragment of the model where its
     /// material's alpha is at least one half, the larger value winning. Only a model seen
     /// through a camera has depth there; without one this draws nothing. It doesn't know
     /// its item's visibility or opacity: the caller skips a hidden item, and one whose
@@ -1348,8 +1420,8 @@ impl Compositor {
     /// [`Self::draw_model_depth`] of only the model's blended primitives, for a model
     /// [`Self::draw_shared_models_over`] drew with its item fully drawn: its opaque and
     /// masked primitives wrote the scene depth, which [`Self::blend_scene_depth`] folds
-    /// into `target`, so drawing them here again would add nothing (ADR-0263 decision
-    /// 5). The one difference from drawing them: a back face of a surface drawn
+    /// into `target`, so drawing them here again would add nothing.
+    /// The one difference from drawing them: a back face of a surface drawn
     /// one-sided, which shows nothing in the scene, is not in the scene depth either.
     ///
     /// # Errors
@@ -1368,7 +1440,7 @@ impl Compositor {
 
     /// [`Self::draw_model_depth`] and [`Self::draw_model_blended_depth`] of many models
     /// into one `target`, drawn together: one render pass and one submit for all of
-    /// them, not one a model (#1983). Each [`ModelDepth`] says whether only its blended
+    /// them, not one a model. Each [`ModelDepth`] says whether only its blended
     /// primitives are drawn. A shadow map and a view depth draw their models this way.
     ///
     /// # Errors
@@ -1395,8 +1467,8 @@ impl Compositor {
         )
     }
 
-    /// Clears `targets`, a scene's surface buffer for its screen-space reflections
-    /// (ADR-0170 decision 4), three layers of the canvas size, before
+    /// Clears `targets`, a scene's surface buffer for its screen-space reflections,
+    /// three layers of the canvas size, before
     /// [`Self::draw_model_surface`] draws its models into them. Cleared, they reflect
     /// nothing on screen anywhere.
     ///
@@ -1409,7 +1481,7 @@ impl Compositor {
         errors.close(self.models.clear_surface(&self.gpu, &self.owner, targets))
     }
 
-    /// Opens a batch of surface draws (ADR-0286): the [`Self::draw_model_surface`] calls
+    /// Opens a batch of surface draws: the [`Self::draw_model_surface`] calls
     /// until [`Self::end_model_surfaces`] are recorded into one command buffer and
     /// submitted together, in their order. Clearing, seeding or merging a surface
     /// submits what the batch holds first, so it still runs in its place.
@@ -1423,8 +1495,8 @@ impl Compositor {
         self.models.end_batch(&self.gpu);
     }
 
-    /// Draws what a screen-space reflection reads of `draw`'s model (ADR-0170 decision
-    /// 4) into `targets` where it is nearer than what they hold since
+    /// Draws what a screen-space reflection reads of `draw`'s model
+    /// into `targets` where it is nearer than what they hold since
     /// [`Self::clear_surface`], shaded as [`Self::draw_model`] shades it: its shading
     /// normal in its camera's viewing frame with `1 / w`, the split-sum BRDF its
     /// environment's reflection was weighed by with its roughness, and that reflection
@@ -1530,7 +1602,7 @@ impl Compositor {
         Ok(view)
     }
 
-    /// Uploads a 3D model (ADR-0107): its meshes, its textures with the mips the model
+    /// Uploads a 3D model: its meshes, its textures with the mips the model
     /// already holds, and its materials. Do it once per [`jstream_media::model::Model::version`]
     /// and keep the result; drawing it allocates nothing.
     ///
@@ -1546,7 +1618,7 @@ impl Compositor {
         errors.close(self.models.upload_kit(&self.gpu, &self.owner).upload(model))
     }
 
-    /// This compositor's model uploads, for another thread to make (ADR-0177): a model
+    /// This compositor's model uploads, for another thread to make: a model
     /// it uploads is this compositor's to draw, as one from [`Self::upload_model`] is.
     /// It keeps the device alive, not the compositor.
     pub fn model_uploader(&self) -> ModelUploader {
@@ -1556,7 +1628,7 @@ impl Compositor {
         }
     }
 
-    /// Poses a rigged model for its next draws (ADR-0151 decision 7): `palette` is its
+    /// Poses a rigged model for its next draws: `palette` is its
     /// rig's palette now ([`jstream_media::model::rig::Rig::pose`]), one matrix a slot.
     /// A model without a rig, or a palette of another length, is left as it is. Every
     /// draw of the model that follows, in any layer, view depth or shadow map, takes
@@ -1566,7 +1638,7 @@ impl Compositor {
     }
 
     /// Draws a model placed by an item into `target`, a [`Self::layer`] of the canvas
-    /// size, replacing what it held (ADR-0107 decision 6): transparent where the model
+    /// size, replacing what it held: transparent where the model
     /// isn't, the model with its own depth test where it is. A scene then places the
     /// layer with [`crate::Placement::Layer`], after any filters run over it.
     ///
@@ -1574,17 +1646,16 @@ impl Compositor {
     /// [`RenderError::Invalid`] when the model or the layer came from another compositor
     /// or the target is not a layer, or when the placement or camera can't be drawn.
     ///
-    /// Each live texture (ADR-0107 decision 5, ADR-0250) is sampled, on the parts it is
+    /// Each live texture is sampled, on the parts it is
     /// on, through a mip chain of its whole picture, kept on its image and rebuilt here only when the image changed
     /// since, as a 3D item's is; a `reflection` is read as a scene's sky picture is.
     /// The sky picture and the probe's capture it reflects are read through mip chains
-    /// of their own, made the same way, so a rough surface blurs them smoothly
-    /// (ADR-0170 decision 3).
+    /// of their own, made the same way, so a rough surface blurs them smoothly.
     pub fn draw_model(&mut self, draw: &ModelDraw<'_>, target: &Image) -> Result<(), RenderError> {
         self.draw_model_beside(draw, target, (None, None), &[])
     }
 
-    /// Draws every model in `models` into `target` with one depth (ADR-0263). Opaque
+    /// Draws every model in `models` into `target` with one depth. Opaque
     /// materials of a fully opaque `normal` item are drawn first, depth tested and
     /// written, across all of them. Transparent fragments — blended materials, and every
     /// primitive of an item under full opacity or with the `additive` blend — follow,
@@ -1617,7 +1688,7 @@ impl Compositor {
     }
 
     /// [`Self::draw_shared_models_over`], writing what a screen-space reflection reads
-    /// into `surface` too (ADR-0170 decision 4, ADR-0263), three layers of `target`'s
+    /// into `surface` too, three layers of `target`'s
     /// size, cleared first. The opaque shading writes it, as
     /// [`Self::draw_model_with_surface`] does a layer's: a model that
     /// [`SharedModel::reflects`] writes its surface where it is the nearest of them,
@@ -1652,7 +1723,7 @@ impl Compositor {
     }
 
     /// Folds the scene depth into `target`, a depth layer of the same size, keeping
-    /// whichever is nearer at each texel (ADR-0263). Nothing happens when this
+    /// whichever is nearer at each texel. Nothing happens when this
     /// compositor has no scene depth, or it is a different size.
     ///
     /// # Errors
@@ -1679,10 +1750,10 @@ impl Compositor {
 
     /// Draws `models` as [`Self::draw_shared_models_over`] does (or with `surface`, as
     /// [`Self::draw_shared_models_over_with_surface`]), blurred by the depth of field of
-    /// `camera` (ADR-0287). They are drawn into a transparent layer the compositor
+    /// `camera`. They are drawn into a transparent layer the compositor
     /// keeps, with the scene depth the cards test as before. A view depth of that
     /// layer is made from the scene depth and the models' blended and faded parts, as a
-    /// scene's view depth is (ADR-0279), and ADR-0165's passes blur the layer by it.
+    /// scene's view depth is, and the depth-of-field passes blur the layer by it.
     /// Returns that blurred layer, of `target`'s size, for the caller to place over
     /// `target` before it draws the cards over the models; `target` itself is not
     /// written. `None` when the camera has no depth of field on `target`'s canvas: the
@@ -1760,7 +1831,7 @@ impl Compositor {
         };
         self.draw_view_depth(&empty, &depth)?;
         self.blend_scene_depth(&depth)?;
-        // What it doesn't, all in one pass (#1983).
+        // What it doesn't, all in one pass.
         let more: Vec<_> = models
             .iter()
             .filter_map(|model| {
@@ -1803,7 +1874,7 @@ impl Compositor {
         drawn.map(|()| out)
     }
 
-    /// Composites `scene` over `target` without clearing it or its depth (ADR-0263).
+    /// Composites `scene` over `target` without clearing it or its depth.
     /// Cards test the depth [`Self::draw_shared_models`] left. Items with no camera are
     /// not tested, as in [`Self::render_into`].
     ///
@@ -1838,12 +1909,12 @@ impl Compositor {
     }
 
     /// [`Self::draw_shared_models_over`] onto its scene's sky backdrop, `sky`'s layers,
-    /// bottom first, each `target`'s size, which `target` doesn't hold yet (#1989): the
+    /// bottom first, each `target`'s size, which `target` doesn't hold yet: the
     /// pass draws them itself, after its opaque models' depth and before its transparent
     /// primitives, wherever no opaque model covers a sample. Neither is composited
     /// into `target`, nor copied into a multisampled pass's samples, first. With
     /// `surface`, as [`Self::draw_shared_models_over_with_surface`]. A pass drawn for a
-    /// temporal anti-aliasing pass (ADR-0266), which runs over its sky, places the sky
+    /// temporal anti-aliasing pass, which runs over its sky, places the sky
     /// in `target` first and draws over it, as before.
     ///
     /// # Errors
@@ -1866,8 +1937,8 @@ impl Compositor {
     /// The cards of `cards`' first run seen through a camera that sorts are drawn
     /// between the pass's transparent primitives and faded items, by how far in front
     /// of the camera each is, so a card behind glass is under it and one in front of it
-    /// is over it ([ADR-0303](../../docs/adr/0303-see-through-3d-surfaces-are-drawn-by-their-kind-of-alpha.md)
-    /// decision 5). Those transparent steps are then drawn after the pass is resolved, at
+    /// is over it.
+    /// Those transparent steps are then drawn after the pass is resolved, at
     /// one sample, testing the resolved scene depth as the cards do. A pass drawn for a
     /// temporal pass, or with no card or no transparent step to sort, draws as before and
     /// composites the cards after it.
@@ -2005,10 +2076,10 @@ impl Compositor {
                 detail: "the target is not a layer this compositor made".into(),
             })?
             .clone();
-        // Multisampled at the models' samples (ADR-0264): the steps draw into one
+        // Multisampled at the models' samples: the steps draw into one
         // colour, depth and surface buffer of those samples, resolved once after the
         // last. What the pass draws over is copied into the samples first.
-        // The temporal pass (ADR-0266) runs over a scene pass drawn over its sky, with one
+        // The temporal pass runs over a scene pass drawn over its sky, with one
         // sample, jittered, beside a motion buffer its prepass writes.
         let history_key = {
             use std::hash::{Hash, Hasher};
@@ -2067,7 +2138,7 @@ impl Compositor {
                 .map(|(velocity, jitter, tick)| (*jitter, velocity, *tick)),
             sky: &sky_views,
         };
-        // Each model is made ready once for all its steps (#1865).
+        // Each model is made ready once for all its steps.
         let mut prepared = Vec::with_capacity(seen.len());
         for model in &seen {
             let chains: Vec<Option<Arc<Mips>>> = model
@@ -2126,7 +2197,7 @@ impl Compositor {
             )?);
         }
         // A faded or additive item writes no depth, even where its materials are opaque:
-        // a model behind it must still be shaded there (ADR-0263). Every model's prepass,
+        // a model behind it must still be shaded there. Every model's prepass,
         // then every model's shading.
         let occluders: Vec<usize> = seen
             .iter()
@@ -2143,13 +2214,13 @@ impl Compositor {
                     .map(|&index| crate::model::SharedStep::Shade(index)),
             )
             .collect();
-        // The sky the pass draws itself, where no opaque model covers a sample (#1989).
+        // The sky the pass draws itself, where no opaque model covers a sample.
         if !sky_views.is_empty() {
             steps.push(crate::model::SharedStep::Sky);
         }
         // Then every transparent primitive, across models, far to near, in runs of one
         // model's. A faded item drawn as one picture is one step there, sorted by its
-        // centre, with its own blended primitives (ADR-0303 decision 3). `usize::MAX`
+        // centre, with its own blended primitives. `usize::MAX`
         // marks it in place of a primitive. Each is keyed by how far in front of the
         // camera it is, farthest first.
         let mut order: Vec<(f64, usize, usize)> = prepared
@@ -2172,7 +2243,7 @@ impl Compositor {
             .map(|model| model.transparent.iter().map(|&(_, prim)| prim).collect())
             .collect();
         // The cards after the pass are drawn between its transparent steps, by how far
-        // in front of the camera each is (ADR-0303 decision 5), when the pass isn't
+        // in front of the camera each is, when the pass isn't
         // drawn for a temporal pass (whose jitter its steps carry) and has a card to
         // sort among them.
         let between = match cards {
@@ -2311,7 +2382,7 @@ impl Compositor {
     }
 
     /// [`Self::draw_model_and_depth`] of a model drawn into a layer of its own in a 3D
-    /// scene whose other models are `nearer` (ADR-0291): every fragment of it one of their
+    /// scene whose other models are `nearer`: every fragment of it one of their
     /// opaque or masked surfaces hides is left out of `target` and `depth`, per sample,
     /// at `target`'s size and part of the canvas. Their depth is drawn first, in one pass,
     /// at `target`'s size, part and pixels; only their camera, geometry and model are
@@ -2319,7 +2390,7 @@ impl Compositor {
     /// model, can't hide it and is left out. Its layer then holds only what is in front of them,
     /// whatever its alpha, so it needs no depth test where it is placed. With no `nearer`
     /// left, this is [`Self::draw_model_and_depth`]. A layer drawn behind models is drawn
-    /// again every time, as what hides it moves with them (ADR-0246).
+    /// again every time, as what hides it moves with them.
     ///
     /// # Errors
     /// As for [`Self::draw_model_and_depth`] and [`Self::draw_model_depth`].
@@ -2334,10 +2405,10 @@ impl Compositor {
     }
 
     /// The depth layer of `target`'s size, extent and part of the canvas that `draw`'s
-    /// layer goes behind (ADR-0291): the opaque depth of those of `nearer` that can hide
+    /// layer goes behind: the opaque depth of those of `nearer` that can hide
     /// some of it, in one pass. `None` when none can: each one's box misses `draw`'s on
     /// the layer, or it is wholly farther than `draw` is, and the layer is then drawn as any
-    /// other, and kept while its draw holds (ADR-0246).
+    /// other, and kept while its draw holds.
     fn behind_depth(
         &mut self,
         draw: &ModelDraw<'_>,
@@ -2402,9 +2473,9 @@ impl Compositor {
     }
 
     /// Draws `draw` into `target` as [`Self::draw_model`] does, and what a screen-space
-    /// reflection reads of it (ADR-0170 decision 4) into `surface`, three layers of
+    /// reflection reads of it into `surface`, three layers of
     /// `target`'s size, cleared first, from the same shading, laid out as
-    /// [`crate::DepthSurface`] says (ADR-0311): its shading normal in its camera's viewing
+    /// [`crate::DepthSurface`] says: its shading normal in its camera's viewing
     /// frame folded onto the octahedron, with `1 / w` and 1 where a scene-lit, not
     /// blended surface may have its reflection replaced; the split-sum BRDF its
     /// environment's reflection was weighed by with its roughness; and that reflection as
@@ -2433,7 +2504,7 @@ impl Compositor {
     /// # Errors
     /// [`RenderError::Invalid`] when a layer or target isn't a layer this compositor made,
     /// or the three of either aren't one size. The layers may be smaller than the
-    /// targets, for a model drawn with fewer pixels than its canvas (ADR-0197): each of
+    /// targets, for a model drawn with fewer pixels than its canvas: each of
     /// the buffer's texels takes the layers' texel it falls in.
     pub fn merge_model_surface(
         &mut self,
@@ -2545,7 +2616,7 @@ impl Compositor {
     }
 
     /// [`Self::draw_model`], its errors not yet collected. When the model's camera has
-    /// depth of field (ADR-0165), the model and its view depth are drawn into layers of
+    /// depth of field, the model and its view depth are drawn into layers of
     /// their own first, and the model's focus passes blur them into `target`. `live` is
     /// the live textures' mip chains and the panoramas' chains, as [`Self::draw_model`]
     /// made them.
@@ -2558,7 +2629,7 @@ impl Compositor {
         behind: Option<&Image>,
     ) -> Result<(), RenderError> {
         // The canvas the model is placed on, which the target may hold with fewer
-        // pixels (ADR-0197): the layers the passes read are the target's size, and stand
+        // pixels: the layers the passes read are the target's size, and stand
         // for the same canvas.
         let canvas = crate::model::canvas_of(target);
         let view = draw
@@ -2597,7 +2668,7 @@ impl Compositor {
     }
 
     /// Blurs `colour` by its view depth `depth` through `view`'s depth of field into
-    /// `target` with ADR-0165's passes, as a model with depth of field is drawn.
+    /// `target` with the depth-of-field passes, as a model with depth of field is drawn.
     fn focus_into(
         &mut self,
         colour: &Image,
@@ -2648,7 +2719,7 @@ impl Compositor {
     }
 
     /// Draws a 3D scene's sky backdrop into `target`, a [`Self::layer`] of the canvas
-    /// size, replacing every texel (ADR-0167): the sky of `sky.environment` along each
+    /// size, replacing every texel: the sky of `sky.environment` along each
     /// pixel's ray from `sky.camera`, infinitely far away, with its stars, at
     /// `sky.opacity`. A scene then places the layer under its items.
     ///
@@ -2673,7 +2744,7 @@ impl Compositor {
     }
 
     /// Draws a 3D scene's ground into `target`, a [`Self::layer`] of the canvas size,
-    /// replacing every texel (ADR-0308): the level plane `y = ground.height_px` seen
+    /// replacing every texel: the level plane `y = ground.height_px` seen
     /// through `ground.camera`, covered with `ground.surface`, lit by the scene's lights
     /// and sky, and transparent where the plane isn't (above the horizon, or everywhere
     /// with the camera below it). A scene then places the layer over its sky and under
@@ -2693,8 +2764,8 @@ impl Compositor {
     }
 
     /// [`Self::draw_ground`], its errors not yet collected. Through a camera with depth
-    /// of field (ADR-0313), the ground and its view depth are drawn into the layers a
-    /// model with depth of field is drawn into first, and ADR-0165's passes blur them
+    /// of field, the ground and its view depth are drawn into the layers a
+    /// model with depth of field is drawn into first, and the depth-of-field passes blur them
     /// into `target` by the ground's own distance, as a model's are.
     fn draw_ground_focused(
         &mut self,
@@ -2725,8 +2796,8 @@ impl Compositor {
         self.focus_into(&colour, depth, view, target)
     }
 
-    /// Max-blends `ground`'s view depth into `target`, a [`Self::depth_layer`]
-    /// (ADR-0313): its `1 / w` wherever it is at least half opaque, so the depth-aware
+    /// Max-blends `ground`'s view depth into `target`, a [`Self::depth_layer`]:
+    /// its `1 / w` wherever it is at least half opaque, so the depth-aware
     /// filters (fog, ambient occlusion, depth of field, `floor_reflection`) see the ground
     /// as they see a card or a model. Its lights, shadows, sky and mirror are ignored.
     ///
@@ -2752,7 +2823,7 @@ impl Compositor {
     }
 
     /// Resamples a reflection probe's six `faces` into `target`, the panorama a surface
-    /// inside its box reads (ADR-0170 decision 3), replacing every texel: an
+    /// inside its box reads, replacing every texel: an
     /// equirectangular panorama in the scene's axes, its centre along -z and up at its
     /// top, premultiplied linear light with alpha where a face saw something. `target`
     /// is a [`Self::layer`] four faces wide and two high.
@@ -2779,19 +2850,19 @@ impl Compositor {
         self.sky.as_ref().map_or(0, |sky| sky.draws)
     }
 
-    /// How many deep skies [`Self::draw_sky`] has baked (ADR-0174).
+    /// How many deep skies [`Self::draw_sky`] has baked.
     #[cfg(test)]
     pub(crate) fn sky_bakes(&self) -> u64 {
         self.sky.as_ref().map_or(0, |sky| sky.baked)
     }
 
-    /// How many seeds' deep skies are kept now (ADR-0174 decision 3).
+    /// How many seeds' deep skies are kept now.
     #[cfg(test)]
     pub(crate) fn sky_bakes_kept(&self) -> usize {
         self.sky.as_ref().map_or(0, |sky| sky.kept_bakes())
     }
 
-    /// Lights a card's picture by its 3D scene (ADR-0151 decision 10): `card.image`, the
+    /// Lights a card's picture by its 3D scene: `card.image`, the
     /// picture flat in its box layer, shaded texel by texel where that layer sits in the
     /// scene (its lights, their shadows and its environment, seen from its camera's side)
     /// into `target`, a layer of the same size, replacing what it held.
@@ -2834,8 +2905,8 @@ impl Compositor {
     }
 
     /// Uploads a CPU video frame read as opaque: packed RGBA8 or BGRA8, or NV12 with its
-    /// matrix and range, converted to premultiplied linear on the GPU (ADR-0117 §2). A
-    /// capture's alpha means nothing, so every texel is opaque (#451).
+    /// matrix and range, converted to premultiplied linear on the GPU. A
+    /// capture's alpha means nothing, so every texel is opaque.
     ///
     /// # Errors
     /// [`RenderError::UnsupportedTexture`] for another layout, [`RenderError::Invalid`]
@@ -2848,7 +2919,7 @@ impl Compositor {
 
     /// [`Self::upload_frame`] into a texture of `to` texels, smaller than the frame each
     /// way or its size, placed at the frame's size: each texel is the mean of the
-    /// frame's texels under it, in premultiplied linear light (#1139).
+    /// frame's texels under it, in premultiplied linear light.
     pub(crate) fn upload_frame_into(
         &self,
         frame: &jstream_media::VideoFrame,
@@ -2950,7 +3021,7 @@ impl Compositor {
         }
         let mut encoder = self.gpu.work_encoder("jstream-render-filter");
         // Its pixel-unit settings count in the input's extent: scaled to its texels
-        // before the pass says its reach or draws (#1680).
+        // before the pass says its reach or draws.
         filter.fit(input);
         let padding = filter.pad();
         let (pass, scratch) = filter.parts();
@@ -3019,7 +3090,7 @@ impl Compositor {
         }
         self.record_release(&mut encoder);
         self.gpu.submit_work(encoder);
-        // What each image drawn into can hold now (#1070, #1449): a filter can draw
+        // What each image drawn into can hold now: a filter can draw
         // anywhere in its output, unless what it reads is bounded and its kind says how
         // far past that it draws, and every draw is then cut to that.
         // Each is marked changed first, as every write of an image's texels is: what
@@ -3056,7 +3127,7 @@ impl Compositor {
     }
 
     /// Starts timing each effect-pack filter or shader source this compositor applies
-    /// on the GPU (#349), for [`Self::gpu_times`] to collect, and says whether it does:
+    /// on the GPU, for [`Self::gpu_times`] to collect, and says whether it does:
     /// `false` on a device without timestamp queries. A compositor times nothing until
     /// asked, so one whose times nobody collects (a preview's) spends nothing on them.
     pub fn time_passes(&mut self) -> bool {
@@ -3067,9 +3138,9 @@ impl Compositor {
     }
 
     /// Hands `measured` the GPU time of each effect-pack filter or shader source applied
-    /// since the last call whose time has come back, with its kind ID (#349), and of each
+    /// since the last call whose time has come back, with its kind ID, and of each
     /// built-in 3D extra (ambient occlusion, volumetric fog, screen-space reflections),
-    /// with its kind (ADR-0247). A time
+    /// with its kind. A time
     /// comes back a frame or two after its draw, read without waiting, and allocates
     /// nothing. Nothing before [`Self::time_passes`], or on a device without timestamp
     /// queries.
@@ -3080,7 +3151,7 @@ impl Compositor {
     }
 
     /// Opens a frame whose units' GPU time is measured, tagged `tag` for
-    /// [`Self::gpu_units`] (ADR-0103, `spans.rs`): whether it is timed. It isn't on a
+    /// [`Self::gpu_units`] (`spans.rs`): whether it is timed. It isn't on a
     /// device without `TIMESTAMP_QUERY`, or while every frame set is still on its way.
     pub fn begin_gpu_frame(&mut self, tag: u64) -> bool {
         self.gpu.spans.begin(tag)
@@ -3461,7 +3532,7 @@ impl Compositor {
         let canvas_w = scene.canvas.width() as f32;
         let canvas_h = scene.canvas.height() as f32;
         // Stacking order, or far to near within each run of items seen through one camera
-        // that sorts, in one `depth_run` (ADR-0094 decision 4); equal depths keep
+        // that sorts, in one `depth_run`; equal depths keep
         // stacking order.
         self.order.clear();
         self.order.extend(
@@ -3519,8 +3590,7 @@ impl Compositor {
             }
             let seen = item.camera.and(view.as_ref()).map(|(_, view)| view);
             let mut shape = place::shape_seen(width, height, item.placement, item.crop, seen)?;
-            // A model's layer that holds a part of the canvas is placed over that part
-            // (ADR-0251).
+            // A model's layer that holds a part of the canvas is placed over that part.
             if let (Placement::Layer(_), Some(window), Some(shape)) =
                 (item.placement, item.image.window(), shape.as_mut())
             {
@@ -3548,7 +3618,7 @@ impl Compositor {
                 .ok()
                 .filter(|first| first.checked_add(MAX_VERTICES_PER_ITEM).is_some())
                 .ok_or_else(too_many)?;
-            // A 3D item, and a 2D one drawn small (#1217), samples a chain of its crop,
+            // A 3D item, and a 2D one drawn small, samples a chain of its crop,
             // so its texture coordinates are mapped from the source's into the chain's.
             let texels = (item.image.width(), item.image.height());
             let (least, most) = if shape.is_3d() {
@@ -3557,9 +3627,9 @@ impl Compositor {
                 shape.minification(texels)
             };
             // How much of its frame's resolution the image needed, for an upload drawn
-            // at the size it is shown (`ResourceCache::upload_drawn`, #1139). A layer
+            // at the size it is shown (`ResourceCache::upload_drawn`). A layer
             // seen in 3D needs what its polygon shows of it where it is largest, so a
-            // nested scene on a small card is drawn small too (ADR-0249); an upload
+            // nested scene on a small card is drawn small too; an upload
             // seen in 3D still needs all of its frame.
             item.image
                 .record_draw(match (shape.is_3d(), item.image.target()) {
@@ -3568,7 +3638,7 @@ impl Compositor {
                     (true, None) => 0.0,
                 });
             // A layer that is transparent outside what its scene drew is drawn only over
-            // that (#1070): the rest adds nothing in the modes that leave what is below
+            // that: the rest adds nothing in the modes that leave what is below
             // a transparent texel as it was. Not with a chain, whose levels spread the
             // drawn texels past the margin, nor in a mode that reads the backdrop.
             // Asked before the trim, which only leaves out texels that are transparent
@@ -3655,7 +3725,7 @@ impl Compositor {
             });
         }
         // Opaque models first, so the cards of their run are tested against every
-        // occluder's depth, whichever centre sorts nearer (ADR-0256, ADR-0291).
+        // occluder's depth, whichever centre sorts nearer.
         self.pull_occluders_forward(scene);
         let limit = self.gpu.max_texture_dimension_2d;
         let width = scene.canvas.width();
@@ -3671,7 +3741,7 @@ impl Compositor {
         Ok(())
     }
 
-    /// Draws occluding models before the other items of their depth run (ADR-0256).
+    /// Draws occluding models before the other items of their depth run.
     /// Far-to-near order is kept within each group, so two solids still meet nearest-wins
     /// and a card keeps its place among the items that do not occlude.
     fn pull_occluders_forward(&mut self, scene: &Scene<'_>) {
@@ -3807,7 +3877,7 @@ impl Compositor {
             width,
             height,
             wgpu::TextureFormat::Rgba16Float,
-            // `COPY_SRC` for the backdrop (ADR-0082).
+            // `COPY_SRC` for the backdrop.
             wgpu::TextureUsages::RENDER_ATTACHMENT
                 | wgpu::TextureUsages::TEXTURE_BINDING
                 | wgpu::TextureUsages::COPY_SRC,
@@ -3875,7 +3945,7 @@ impl Compositor {
     }
 
     /// Whether `target` still holds exactly what drawing `scene`, readied
-    /// ([`Self::ready`]), would leave in it (ADR-0194): its last
+    /// ([`Self::ready`]), would leave in it: its last
     /// [`Self::render_into`] drew the same vertices, of the same images in the same
     /// modes over the same background in the same space, nothing has written to it
     /// since, and none of those images has changed. A scene with a model's depth is
@@ -3916,7 +3986,7 @@ impl Compositor {
     }
 
     /// Fills `patches` with the boxes of `target` that drawing `scene`, readied, would
-    /// change (ADR-0201), or leaves it empty when the whole layer is to be
+    /// change, or leaves it empty when the whole layer is to be
     /// drawn. They are the boxes, before and now, of each draw that is not what the
     /// layer's last [`Self::render_into`] drew in its place: other vertices, another
     /// image or mode, or an image whose texels changed. Boxes that meet are joined, so
@@ -4046,7 +4116,7 @@ impl Compositor {
         {
             self.ensure_backdrop(scene.canvas.width(), scene.canvas.height());
         }
-        // A model's depth gives the pass a depth target (ADR-0107 decision 7).
+        // A model's depth gives the pass a depth target.
         self.depth_on = composite
             && (self.resume
                 || self
@@ -4081,7 +4151,7 @@ impl Compositor {
 
     /// Rebuilds each mip chain a 3D item draws whose image changed since its last
     /// build (an upload rewritten, a layer drawn into, an import handed a new frame),
-    /// once however many items and calls draw it (ADR-0050 decision 5).
+    /// once however many items and calls draw it.
     fn record_mips(&self, encoder: &mut wgpu::CommandEncoder, scene: &Scene<'_>) {
         for draw in &self.draws {
             let Some(mips) = &draw.mips else { continue };
@@ -4166,7 +4236,7 @@ impl Compositor {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: blend::SCENE_DEPTH_FORMAT,
-            // A faded model of a shared pass draws over a copy of it (ADR-0303).
+            // A faded model of a shared pass draws over a copy of it.
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                 | wgpu::TextureUsages::TEXTURE_BINDING
                 | wgpu::TextureUsages::COPY_SRC,
@@ -4226,7 +4296,7 @@ impl Compositor {
     /// left holding premultiplied sRGB-encoded colour for a reader that expects that
     /// ([`Self::record_resolve`]). An item whose mode reads the backdrop ends the
     /// pass: the texels it covers are copied into the backdrop, and a new pass draws it
-    /// and the items after it (ADR-0082).
+    /// and the items after it.
     fn record_composite(
         &self,
         encoder: &mut wgpu::CommandEncoder,
@@ -4311,7 +4381,7 @@ impl Compositor {
         reached.filter(|rect| rect.width > 0 && rect.height > 0)
     }
 
-    /// The decode pass of browser-style blending (ADR-0126 §3): `rect` of the target is
+    /// The decode pass of browser-style blending: `rect` of the target is
     /// copied into the backdrop, and drawn back as premultiplied linear light.
     fn record_decode(
         &self,
@@ -4396,12 +4466,12 @@ impl Compositor {
             let item = &scene.items[draw.index];
             let model_depth = item.depth;
             // A model's own layer holds only what is in front of its scene's other
-            // models, drawn behind their depth (ADR-0291), so it is placed untested. It
+            // models, drawn behind their depth, so it is placed untested. It
             // then writes its depth where it hides what comes after it: always without
-            // a camera (ADR-0107 decision 7), and through one where it is solid, `normal`
+            // a camera, and through one where it is solid, `normal`
             // and at least half opaque, so a card drawn after it is hidden behind it. An
             // item on the screen itself is untested; a card is tested against what the
-            // models wrote (ADR-0107 decision 7) and does not write.
+            // models wrote and does not write.
             let writes = model_depth.is_some()
                 && (item.camera.is_none()
                     || (item.occludes && item.blend == BlendMode::Normal && item.opacity >= 0.5));
@@ -4486,7 +4556,7 @@ impl Compositor {
     /// Its triangle writes every texel, so what the output held before is never seen. A
     /// GPU starts it cleared, which costs it little and spares a tiled GPU reading the
     /// old texels in. A software rasterizer would write every texel twice for that
-    /// clear, so it starts loaded instead (#1449).
+    /// clear, so it starts loaded instead.
     fn record_resolve(&self, encoder: &mut wgpu::CommandEncoder, targets: &Targets) {
         let load = if self.gpu.software {
             wgpu::LoadOp::Load
@@ -4682,8 +4752,8 @@ fn transparent_steps<'a>(
 type CardOrder = (Vec<(f64, usize)>, usize);
 
 /// The cards of `scene`'s first run of items seen through a camera that sorts, keyed by
-/// how far in front of it each is (ADR-0303 decision 5), and where the items after that
-/// run start. A model's own layer that hides what is behind it (ADR-0256 decision 1)
+/// how far in front of it each is, and where the items after that
+/// run start. A model's own layer that hides what is behind it
 /// keys farthest, so it is drawn first, as its run draws it. `None` when the first item
 /// isn't seen through a camera that sorts.
 fn card_order(scene: &Scene<'_>) -> Result<Option<CardOrder>, RenderError> {
@@ -4769,7 +4839,7 @@ fn covered(shape: &Shape, width: u32, height: u32) -> Option<Rect> {
 
 /// Where a filter that reaches `reach` input pixels past what it reads can draw, in its
 /// output of `size`: `input`'s content moved in by the `padding` and grown by the reach
-/// and a pixel, clipped (#1070). `None` when the input's content isn't known, the kind
+/// and a pixel, clipped. `None` when the input's content isn't known, the kind
 /// gives no reach, or it doesn't keep its padded input's size. An input with nothing in it
 /// gives an empty bound.
 fn bound_of(
@@ -5068,7 +5138,7 @@ enum Start {
     Clear(wgpu::Color),
     /// Loaded, transparent outside the region, and made transparent over it.
     Wipe(Region),
-    /// Colour and depth loaded: a pass continuing one that already drew (ADR-0263).
+    /// Colour and depth loaded: a pass continuing one that already drew.
     Load,
 }
 
@@ -5087,7 +5157,7 @@ fn color_attachment(
     }
 }
 
-/// The compositor's state for depth of field on models (ADR-0165).
+/// The compositor's state for depth of field on models.
 #[derive(Default)]
 struct ModelFocusRun {
     /// The passes, as a filter so they draw through the filter runtime. A filter is
@@ -5096,7 +5166,7 @@ struct ModelFocusRun {
     filter: std::sync::Mutex<Option<filter::VideoFilter>>,
     /// The model's colour and its view depth, drawn before the passes blur them.
     layers: Option<(Image, Image)>,
-    /// What the passes leave of a scene's shared models (ADR-0287), placed over the
+    /// What the passes leave of a scene's shared models, placed over the
     /// scene layer after them.
     shared: Option<Image>,
     /// [`Compositor::ticks`] when a model last drew with depth of field, `None` before

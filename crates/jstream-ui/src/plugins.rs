@@ -1,4 +1,4 @@
-//! The Plugins section (WA1, ADR-0069, ADR-0076): the WASM automation plugins installed
+//! The Plugins section: the WASM automation plugins installed
 //! in the engine, and the dialogs that install one and grant it what it may do. It is the
 //! Settings dialog's Plugins page (`settings.rs`), and its two dialogs open over that
 //! dialog, drawn at the page's top level ([`Portal`]) so a moved Settings dialog doesn't
@@ -17,7 +17,7 @@
 //!   by itself after an install whose manifest asks for more than `read`, and its OK
 //!   also enables a plugin disabled as `needs_grant`, since granting is what that plugin
 //!   waits for. The engine takes a grant to acknowledge the request its client was last
-//!   listed (ADR-0090), and [`ListGate`] makes that the request the dialog shows: while
+//!   listed, and [`ListGate`] makes that the request the dialog shows: while
 //!   the dialog is open the section sends no `plugin.list` (a re-read it would have made
 //!   waits until the dialog closes), and OK, and so Enter, stays disabled while a list
 //!   is on its way. A list sent before the dialog opened that answers a different
@@ -26,9 +26,7 @@
 //!   traps on load, the dialog opens again on what it asks for now, with the engine's
 //!   reason.
 //! - **The plugin's name** comes from its manifest: the plugin's own text, shown as data
-//!   and never followed (ADR-0059). The ID and the package path are shown beside it.
-//!
-//! Docs: crates/jstream-ui/README.md#design, docs/adr/0076-saved-wasm-plugins-and-manifest-requests.md, docs/adr/0090-a-grant-acknowledges-the-request-its-client-saw.md
+//!   and never followed. The ID and the package path are shown beside it.
 
 use crate::app::SessionContext;
 use crate::dialog::Modal;
@@ -297,7 +295,7 @@ pub async fn uninstall(control: &dyn Control, plugin_id: PluginId) -> Result<(),
 }
 
 /// When the section may send `plugin.list`, and when the grant dialog's OK may act
-/// (#978, ADR-0090). The engine notes each list as what this client was shown, and a
+/// (#978). The engine notes each list as what this client was shown, and a
 /// grant acknowledges the last one. So no list goes out while the grant dialog shows a
 /// request: one wanted then waits, and is sent once when the dialog closes. And OK waits
 /// while a list is on its way, so a list sent before the dialog opened has drawn it again
@@ -1167,7 +1165,7 @@ mod tests {
     use std::sync::{Arc, Mutex};
     use std::task::{Context, Poll, Waker};
 
-    /// An engine with one plugin, as far as a grant goes (ADR-0090): each `plugin.list`
+    /// An engine with one plugin, as far as a grant goes: each `plugin.list`
     /// notes, when it is handled, the request it shows, and a grant acknowledges the last
     /// one noted. An enable fails while the plugin asks for more than was acknowledged.
     /// While `hold` is set, a list is handled but its answer doesn't arrive. While

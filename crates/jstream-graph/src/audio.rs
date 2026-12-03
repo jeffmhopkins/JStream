@@ -1,12 +1,11 @@
-//! Audio in the collection (ADR-0028): each audio source's settings, the buses, and the
-//! sends from sources into buses. The `source.set_audio`, `bus.*` and `send.*` edits,
+//! Audio in the collection: each audio source's settings, the buses, and the sends from
+//! sources into buses. The `source.set_audio`, `bus.*` and `send.*` edits,
 //! `output.set_audio_buses`, and what `source.create`, `source.duplicate` and
-//! `source.delete` do to a source's audio. An output that carries a bus blocks its
-//! delete, as a settings reference does, and a running output can't change its bus.
+//! `source.delete` do to a source's audio. An output that carries a bus blocks its delete,
+//! as a settings reference does, and a running output can't change its bus.
 //!
-//! Buses never feed other buses (ADR-0028), and a send always runs from a source into a
-//! bus, so the audio graph can't have a cycle. Keys, which can close one, come with the
-//! filters.
+//! Buses never feed other buses, and a send always runs from a source into a bus, so the
+//! audio graph can't have a cycle. Keys, which can close one, come with the filters.
 
 use crate::apply::{already_exists, blocked, check_id, check_name, invalid, not_found};
 use crate::deps::{self, Node};
@@ -17,10 +16,10 @@ use jstream_protocol::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
-/// The audio settings a new source of `kind` starts with, or `None` when it has no
-/// audio. A `scene` source follows `when_shown`. A builtin kind with audio follows
-/// `always` when it has no video (an audio input), else `when_shown` (ADR-0028's defaults
-/// by kind: browser, media and webcam audio follow the program).
+/// The audio settings a new source of `kind` starts with, or `None` when it has no audio. A
+/// `scene` source follows `when_shown`. A builtin kind with audio follows `always` when it
+/// has no video (an audio input), else `when_shown` (the defaults by kind: browser, media
+/// and webcam audio follow the program).
 pub(crate) fn default_audio(
     kind: &SourceKind,
     kinds: &BTreeMap<String, KindDescriptor>,
@@ -45,8 +44,8 @@ pub(crate) fn has_channel(kind: &SourceKind, audio: Option<&SourceAudio>) -> boo
     audio.is_some() && !matches!(kind, SourceKind::Scene { .. })
 }
 
-/// Gives the new source `id` its master send at 0 dB if it has a channel (ADR-0028).
-/// Its audio settings are already in place.
+/// Gives the new source `id` its master send at 0 dB if it has a channel. Its audio
+/// settings are already in place.
 pub(crate) fn created(state: &mut State, id: &SourceId) {
     if let Some(source) = state.sources.get(id)
         && has_channel(&source.kind, source.audio.as_ref())
@@ -413,7 +412,7 @@ fn delete_bus(state: &mut State, id: &BusId, at: usize) -> Result<Vec<Edit>, Pro
         return Err(invalid(at, "bus_id", "the master bus can't be deleted"));
     }
     // A settings value that draws the bus (a `waveform` or `spectrum` source's `audio`)
-    // holds it, as a reference holds a scene or source (ADR-0025); its sends go with it.
+    // holds it, as a reference holds a scene or source; its sends go with it.
     let target = Node::Bus(id.clone());
     let blockers = deps::blockers(state, &target);
     if !blockers.is_empty() {

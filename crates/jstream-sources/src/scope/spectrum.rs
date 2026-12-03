@@ -1,4 +1,11 @@
 //! The `spectrum` source: the latest audio's frequency spectrum as bars.
+//!
+//! It is a 2048-point real FFT of the Hann-windowed latest samples, planned and given
+//! its buffers on create, 640 × 240 by default. It draws `bars` (1 to 1024, 64 by
+//! default) of each bar's loudest bin, in dB from -90 dBFS to a full-scale sine's 0, up
+//! to 20 kHz (or half the sample rate). The `scale` spreads frequencies `log` from 20
+//! Hz (each octave as wide) or `linear` from 0 Hz, and a bar narrower than a bin shows
+//! its nearest bin. Bars at least three pixels wide have a one-pixel gap.
 
 use super::waveform::{audio_param, audio_source_param, enum_type, live, smoothing_type};
 use super::{Scope, WINDOW, bad, color, create, ease, smoothing, string};

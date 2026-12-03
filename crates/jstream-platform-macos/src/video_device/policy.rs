@@ -35,7 +35,7 @@ pub(crate) fn frame_period(value: i64, timescale: i32) -> Option<Timebase> {
 /// frame-rate range, at that range's highest rate.
 ///
 /// AVFoundation converts every format to the pixel format the backend asks for, and
-/// decodes MJPEG itself (ADR-0063 §10), so every listed format delivers NV12 as it is:
+/// decodes MJPEG itself, so every listed format delivers NV12 as it is:
 /// [`CaptureEncoding::Raw`]. Two formats differing only in their native encoding (a
 /// camera's YUY2 and MJPEG at the same size and rate) are therefore one entry.
 pub(crate) fn formats(raw: &[RawFormat]) -> Vec<VideoDeviceFormat> {

@@ -1,10 +1,10 @@
-// Screen-space reflections, the march (ADR-0170 decision 4, ADR-0189), drawn at half
+// Screen-space reflections, the march, drawn at half
 // the picture's size with the shader-source prelude for its five textures: the scene's
 // picture; its view depth (red: 1 / w = f / D, 0 where nothing was drawn); and its
 // surface buffer, which the engine draws of the scene's models with the view depth: the
 // shading normal in the viewing frame folded into two values (`oct_decode`), the
 // surface's own 1 / w and 1 where a reflection found on screen may replace its
-// environment's (ADR-0311); the split-sum BRDF its environment's reflection was weighed
+// environment's; the split-sum BRDF its environment's reflection was weighed
 // by and its roughness; and that reflection as it was added.
 //
 // Each texel here stands for a block of two by two pixels of the picture and marches
@@ -84,7 +84,7 @@ fn chosen(texel: vec2<i32>, size: vec2<i32>) -> vec2<i32> {
     return min(texel * 2 + vec2<i32>(corner), size - vec2<i32>(1));
 }
 
-// The unit normal `oct_encode` (`model.wgsl`) folded into `e` (ADR-0311).
+// The unit normal `oct_encode` (`model.wgsl`) folded into `e`.
 fn oct_decode(e: vec2<f32>) -> vec3<f32> {
     var n = vec3<f32>(e, 1.0 - abs(e.x) - abs(e.y));
     let t = max(-n.z, 0.0);

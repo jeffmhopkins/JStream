@@ -1,7 +1,7 @@
-//! Filters (spec-panels.md 5, spec-workspace.md 6.2.6 to 6.4): the selected item's
-//! source's video and audio chains (ADR-0026) in the Filters panel and the Properties
-//! dialog (whose list and pane are [`PropertiesAndFilters`]), a scene's chain and the selected item's own effects (ADR-0065) in the Filters
-//! panel, the program output's and each output's chains (ADR-0080) in the Filters panel
+//! Filters: the selected item's
+//! source's video and audio chains in the Filters panel and the Properties
+//! dialog (whose list and pane are [`PropertiesAndFilters`]), a scene's chain and the selected item's own effects in the Filters
+//! panel, the program output's and each output's chains in the Filters panel
 //! once an FX button picks them, and the Add filter dialog and the Filters window over them. A row turns its
 //! filter on or off, shows a summary of its settings, opens its settings, drags to
 //! another place in its chain and removes it. A filter with three settings or fewer
@@ -9,13 +9,11 @@
 //! a scope switcher (Source, This item, Scene), the chain on the left and the selected
 //! filter's settings on the right, over an undimmed canvas. Its changes apply at once
 //! and Cancel puts back what it did (`window_restore`). Settings forms come from the kind's
-//! descriptor (ADR-0025) through the Inspector's form (`properties.rs`).
+//! descriptor through the Inspector's form (`properties.rs`).
 //!
 //! `kind.list` names the engine's filter kinds; the prototype's catalogue gives the
 //! groups and hints of the ones it knows. The catalogue, the summary and the choice of
 //! in place or dialog are plain functions, tested natively.
-//!
-//! Docs: docs/UI-FEATURES.md#filters, docs/UI-FEATURES.md#dialogs
 
 use crate::app::SessionContext;
 use crate::dialog::Modal;
@@ -57,7 +55,7 @@ struct Known {
     hint: &'static str,
 }
 
-/// The video groups, in the catalogue's order (spec-workspace.md 6.4.7).
+/// The video groups, in the catalogue's order.
 const VIDEO_GROUPS: [&str; 7] = [
     "Color and keying",
     "Detail",
@@ -371,7 +369,7 @@ fn no_clap_plugins(settings: Option<SettingsDialog>) -> AnyView {
     .into_any()
 }
 
-/// The prefix of a CLAP plugin's kind, `clap/<plugin id>` (ADR-0035): one kind per
+/// The prefix of a CLAP plugin's kind, `clap/<plugin id>`: one kind per
 /// audio effect the engine's scan found.
 const CLAP_PREFIX: &str = "clap/";
 
@@ -427,7 +425,7 @@ pub fn filter_name(kinds: &[KindSummary], kind_id: &str) -> String {
 }
 
 /// Whether `kind.list` marks `kind_id` quarantined: an effect-pack kind a GPU device
-/// loss was blamed on, bypassed until a person re-enables it (ADR-0087).
+/// loss was blamed on, bypassed until a person re-enables it.
 pub fn quarantined(kinds: &[KindSummary], kind_id: &str) -> bool {
     kinds.iter().any(|k| k.kind_id == kind_id && k.quarantined)
 }
@@ -465,7 +463,7 @@ pub fn catalogue(kinds: &[KindSummary], video: bool, audio: bool) -> Vec<FilterT
     types
 }
 
-/// Whether `owner` may take a Follow pointer filter (ADR-0120): an item's own effects,
+/// Whether `owner` may take a Follow pointer filter: an item's own effects,
 /// on an item that shows a display or window capture. The Add filter dialog offers the
 /// kind only there.
 pub fn takes_follow(collection: &Collection, owner: &FilterOwner) -> bool {
@@ -677,7 +675,7 @@ pub fn scene_choices(
         .collect()
 }
 
-/// The chains a source has (ADR-0026): video unless its kind is audio-only, audio when
+/// The chains a source has: video unless its kind is audio-only, audio when
 /// it has a mixer channel and isn't a nested scene.
 pub fn chains_of(source: &SourceInfo) -> (bool, bool) {
     match &source.kind {
@@ -703,9 +701,8 @@ pub fn output_has_audio(kind: &OutputKind) -> bool {
 
 /// The chains `owner` shows, as (video, audio). A source's follow its kind
 /// ([`chains_of`]); a scene has a video chain, and so does an item whose source has a
-/// picture: its effects (ADR-0065). The program output and every output have a video
-/// chain, and an audio chain unless the output has no sound (the virtual camera)
-/// (ADR-0080).
+/// picture: its effects. The program output and every output have a video
+/// chain, and an audio chain unless the output has no sound (the virtual camera).
 pub fn owner_chains(collection: &Collection, owner: &FilterOwner) -> (bool, bool) {
     match owner {
         FilterOwner::Source { source_id } => collection
@@ -780,7 +777,7 @@ fn owner_foot(owner: &FilterOwner) -> &'static str {
 
 /// Whether a filter of `kind` would hold a reference the delete checks follow: a
 /// setting that names a scene, a source or a bus. A master or output filter can't hold
-/// one yet (ADR-0080), so the Add filter dialog won't add such a kind to those chains.
+/// one yet, so the Add filter dialog won't add such a kind to those chains.
 /// A file (an asset setting, such as Apply LUT's) is not one: any chain may name it.
 pub fn refers(kind: &KindDescriptor) -> bool {
     kind.params.iter().any(|p| {
@@ -791,8 +788,8 @@ pub fn refers(kind: &KindDescriptor) -> bool {
     })
 }
 
-/// The Add filter dialog's note on what an output's first video filter costs (ADR-0080
-/// §3), from its next start when it is `running`. A stream or a recording that
+/// The Add filter dialog's note on what an output's first video filter costs, from
+/// its next start when it is `running`. A stream or a recording that
 /// `encodes` gets its own GPU pass and encoder session, beside the `sessions` in use
 /// now; a virtual camera, which opens no encoder session, only a GPU pass of its own.
 pub fn first_video_cost(encodes: bool, sessions: u32, running: bool) -> String {
@@ -844,8 +841,8 @@ fn own_source(owner: &FilterOwner) -> SourceId {
         .unwrap_or_else(|| SourceId::new(""))
 }
 
-/// The owner of the chain `scene_id` shows (FL-06): the scene's own, or for a keyframe
-/// scene its parent's, since a keyframe has no filters of its own (ADR-0065 §3).
+/// The owner of the chain `scene_id` shows: the scene's own, or for a keyframe
+/// scene its parent's, since a keyframe has no filters of its own.
 pub fn scene_owner(collection: &Collection, scene_id: &SceneId) -> FilterOwner {
     let scene_id = collection
         .parent_of(scene_id)
@@ -854,9 +851,9 @@ pub fn scene_owner(collection: &Collection, scene_id: &SceneId) -> FilterOwner {
     FilterOwner::Scene { scene_id }
 }
 
-/// The owner of item `item_id`'s effects as scene `scene_id` shows it (FL-09): its own
+/// The owner of item `item_id`'s effects as scene `scene_id` shows it: its own
 /// ([`FilterOwner::Item`]), or in a keyframe scene that shows it the keyframe's
-/// ([`FilterOwner::Keyframe`]), with whether the keyframe overrides them (ADR-0088).
+/// ([`FilterOwner::Keyframe`]), with whether the keyframe overrides them.
 /// `None` when the item has no picture, so no effects.
 pub fn effects_owner(
     collection: &Collection,
@@ -931,8 +928,8 @@ fn holds_scene(collection: &Collection, scene_id: &SceneId, inner: &SceneId) -> 
 /// The scenes a scene-input filter on `owner` may use (F8). For a scene's chain, every
 /// scene whose picture doesn't hold the scene itself; for an item's effects, every scene
 /// whose picture doesn't hold the item's scene, since the reference is an edge from that
-/// scene (ADR-0065 §3), and for its effects in a keyframe every scene whose picture
-/// doesn't hold the keyframe (ADR-0088); for any other owner, [`scene_choices`]'.
+/// scene, and for its effects in a keyframe every scene whose picture
+/// doesn't hold the keyframe; for any other owner, [`scene_choices`]'.
 pub fn owner_scene_choices(
     collection: &Collection,
     owner: &FilterOwner,
@@ -1218,9 +1215,9 @@ fn describe_all(
     }
 }
 
-/// The Filters panel (spec-panels.md 5): the chains an FX button or a scene's Edit
-/// filters… picked (FL-07, FL-06), else the selected item's source's with the item's own
-/// effects under them (FL-09), else the selected scene's (FL-06).
+/// The Filters panel: the chains an FX button or a scene's Edit
+/// filters… picked, else the selected item's source's with the item's own
+/// effects under them, else the selected scene's.
 #[component]
 pub fn Filters() -> impl IntoView {
     let studio = expect_context::<Studio>();
@@ -1267,9 +1264,9 @@ pub fn Filters() -> impl IntoView {
     });
     let chains =
         Memo::new(move |_| shown.with(|s| s.as_ref().map(|(chains, _, o)| (o.clone(), *chains))));
-    // The selected item's own filters (ADR-0065), beside its source's, while the panel
+    // The selected item's own filters, beside its source's, while the panel
     // shows that source's and the item has a picture: in a keyframe scene, as the
-    // keyframe shows them, with whether it overrides them (ADR-0088).
+    // keyframe shows them, with whether it overrides them.
     let effects = Memo::new(move |_| {
         let source = shown.with(|s| matches!(s, Some((_, _, FilterOwner::Source { .. }))));
         let (scene, item) = selected.get();
@@ -1280,7 +1277,7 @@ pub fn Filters() -> impl IntoView {
         });
         effects.filter(|_| source)
     });
-    // Which list a "Source | This item" segmented control shows (C14): it stays on the
+    // Which list a "Source | This item" segmented control shows: it stays on the
     // item's filters from one item to the next, and an item without them shows its
     // source's.
     let item_scope = RwSignal::new(false);
@@ -1590,8 +1587,8 @@ pub fn Chains(
         }
     };
     let space = match &owner_of_space {
-        // Not under a keyframe's effects: the space belongs to the item in every scene
-        // (ADR-0106), where the panel says a keyframe's effects are its own.
+        // Not under a keyframe's effects: the space belongs to the item in every scene,
+        // where the panel says a keyframe's effects are its own.
         FilterOwner::Item { item_id } if video => {
             Some(view! { <EffectsSpaceCheck item_id=item_id.clone() /> })
         }
@@ -1606,7 +1603,7 @@ pub fn Chains(
     }
 }
 
-/// An item's "Over the canvas" toggle row under its own filters (ADR-0106, C14): on,
+/// An item's "Over the canvas" toggle row under its own filters: on,
 /// they run after the item is placed, so a mask lines up with the canvas however the
 /// item is moved or flipped; off, they run over its box and move with it. It applies
 /// at once, so it is a switch (UI-DESIGN › Controls).
@@ -1658,7 +1655,7 @@ fn EffectsSpaceCheck(item_id: ItemId) -> impl IntoView {
     }
 }
 
-/// A chain's heading, icon and empty text: an item's own chain (ADR-0065) is "Video",
+/// A chain's heading, icon and empty text: an item's own chain is "Video",
 /// with "No item filters." when empty, and any other owner's chains "Video" and "Audio".
 fn chain_head(effects: bool, which: FilterChain) -> (&'static str, &'static str, &'static str) {
     match (effects, which) {
@@ -2047,7 +2044,7 @@ fn Editor(
             patch,
         }
     };
-    // A live setting's drag follows on output, one undo step (ADR-0213).
+    // A live setting's drag follows on output, one undo step.
     let drag = EditDrag::new();
     let commit = move |_: SourceId, param: String, value: Value| {
         if session.get().is_none() {
@@ -2075,7 +2072,7 @@ fn Editor(
     }
 }
 
-/// A filter form's `live` (ADR-0213): each value a drag shows goes out through `drag` as
+/// A filter form's `live`: each value a drag shows goes out through `drag` as
 /// the setting's `filter.set_settings`, and the drag's end ends a gesture its release
 /// didn't commit.
 fn live_field(
@@ -2262,8 +2259,8 @@ pub fn adopt(opened: &mut Vec<(FilterOwner, FilterChains)>, target: &Target, now
     chain.insert(index.min(chain.len()), filter);
 }
 
-/// Which of `owners` are an item's effects in a keyframe that follows the item's own
-/// (ADR-0088): no override of `effects` for the item in that keyframe scene. Cancel in
+/// Which of `owners` are an item's effects in a keyframe that follows the item's own:
+/// no override of `effects` for the item in that keyframe scene. Cancel in
 /// the Filters window makes such a keyframe follow the item again if the window's
 /// edits gave it its own ([`window_restore`]).
 pub fn following_keyframes<'a>(
@@ -2298,7 +2295,7 @@ pub fn adopt_following(following: &mut Vec<FilterOwner>, now: &Collection, owner
 
 /// What a dialog that edits filters opened with (the Filters window, the Properties
 /// dialogs): each owner's chains and the keyframes among them that followed their item's
-/// own effects (ADR-0088), and from then on every filter edit it sends (its rows, its
+/// own effects, and from then on every filter edit it sends (its rows, its
 /// pane and the Add filter dialog over it), so its Cancel can put each back
 /// (`window_restore`). The log ends when the dialog's view is dropped.
 #[derive(Clone, Copy)]
@@ -2492,7 +2489,7 @@ pub fn fit_restore(
 /// its settings were already skipped.
 ///
 /// `following` lists the keyframe owners whose keyframe followed the item's own effects
-/// as the window opened (ADR-0088). The window's first edit there gave the keyframe its
+/// as the window opened. The window's first edit there gave the keyframe its
 /// own effects, so for such an owner it sent edits to, Cancel sends one
 /// `item.clear_override` of `effects` instead, which follows the item again (#1028).
 pub fn window_restore(
@@ -2629,7 +2626,7 @@ pub fn window_restore(
     edits
 }
 
-/// The Filters window (spec-workspace.md 6.3, after OBS's): the scope switcher across the
+/// The Filters window (after OBS's): the scope switcher across the
 /// top, the chain on the left over a bar of Add, Remove, Move up and Move down, and on
 /// the right the chain owner's picture over the selected filter's settings, drawn while
 /// it is open. It doesn't dim the canvas, so the picture stays in view. Changes apply at
@@ -2933,7 +2930,7 @@ fn WindowBody(
     }
 }
 
-/// The body of a Properties dialog (DL-02, DL-03, #1219): an optional `preview` on top,
+/// The body of a Properties dialog (#1219): an optional `preview` on top,
 /// then a Settings | Filters segmented control with the chains' filter count. Settings
 /// shows `properties` (the dialog's own settings, kept mounted, so a draft keeps what is
 /// typed); Filters shows the owner's chains, whose rows pick a filter, and Add filter on
@@ -3259,7 +3256,7 @@ fn FilterPane(target: Target) -> impl IntoView {
             patch,
         }
     };
-    // A live setting's drag follows on output, one undo step (ADR-0213).
+    // A live setting's drag follows on output, one undo step.
     let drag = EditDrag::new();
     let live = live_field(drag, edit);
     let commit = move |_: SourceId, param: String, value: Value| {
@@ -3372,7 +3369,7 @@ fn FilterPane(target: Target) -> impl IntoView {
             }
         }
     };
-    // A follow camera's zoom keys (ADR-0112, ADR-0120): bound at once, as everywhere,
+    // A follow camera's zoom keys: bound at once, as everywhere,
     // to its scene's live zoom.
     let zoom_keys = (kind_id == FOLLOW_POINTER_KIND)
         .then(|| {
@@ -3383,7 +3380,7 @@ fn FilterPane(target: Target) -> impl IntoView {
                 c.as_ref()
                     .and_then(|c| c.item(&item_id).map(|(scene, _)| scene.scene_id.clone()))
             })?;
-            // ADR-0112 §4: while neither default chord is bound, offer to bind both.
+            // While neither default chord is bound, offer to bind both.
             let offer = {
                 let scene_id = scene_id.clone();
                 Memo::new(move |_| {
@@ -3497,7 +3494,7 @@ fn FilterPane(target: Target) -> impl IntoView {
     .into_any()
 }
 
-/// The icon a catalogue group shows on its rows and the picker's tile (C15).
+/// The icon a catalogue group shows on its rows and the picker's tile.
 pub fn group_icon(chain: FilterChain, group: &str) -> &'static str {
     match (chain, group) {
         (FilterChain::Video, "Color and keying") => "palette",
@@ -3516,7 +3513,7 @@ pub fn group_icon(chain: FilterChain, group: &str) -> &'static str {
     }
 }
 
-/// The Add filter dialog (spec-workspace.md 6.4), drawn while it is open.
+/// The Add filter dialog, drawn while it is open.
 #[component]
 pub fn AddFilter() -> impl IntoView {
     let dialogs = expect_context::<FilterDialogs>();
@@ -3608,13 +3605,13 @@ fn AddBody(owner: FilterOwner, close: impl Fn() + Copy + Send + Sync + 'static) 
                 .map(|p| p.id.clone())
         })
     });
-    // A master or output filter can't hold a scene, source or bus reference yet
-    // (ADR-0080); it may name a file.
+    // A master or output filter can't hold a scene, source or bus reference yet;
+    // it may name a file.
     let stage = matches!(owner, FilterOwner::Master | FilterOwner::Output { .. });
     let referring =
         Memo::new(move |_| stage && descriptor.with(|d| d.as_ref().is_some_and(refers)));
     // An output's first video filter costs a pass, and for a stream or a recording a
-    // session, of its own (ADR-0080 §3): the sessions in use, and whether the output
+    // session, of its own: the sessions in use, and whether the output
     // runs, from `output.status`.
     let cost = RwSignal::new(None::<String>);
     if let FilterOwner::Output { output_id } = &owner {
@@ -3766,7 +3763,7 @@ fn AddBody(owner: FilterOwner, close: impl Fn() + Copy + Send + Sync + 'static) 
         }
         let mut out = Vec::new();
         let mut last: Option<(FilterChain, &'static str)> = None;
-        // The chain heads only when the list holds both chains (C15): otherwise each
+        // The chain heads only when the list holds both chains: otherwise each
         // group's eyebrow is enough.
         let both = list.iter().any(|t| t.chain == FilterChain::Video)
             && list.iter().any(|t| t.chain == FilterChain::Audio);
@@ -4087,7 +4084,7 @@ mod tests {
         }
     }
 
-    /// Each catalogue group has its own icon, and an unknown one the funnel (C15).
+    /// Each catalogue group has its own icon, and an unknown one the funnel.
     #[test]
     fn each_group_has_an_icon() {
         for group in VIDEO_GROUPS {
@@ -4256,7 +4253,7 @@ mod tests {
     }
 
     /// A CLAP plugin's kind is offered under Plugins, by the plugin's name, after
-    /// the built-in audio kinds, for any owner with an audio chain (FL-08).
+    /// the built-in audio kinds, for any owner with an audio chain.
     #[test]
     fn clap_plugins_are_offered_under_plugins() {
         use KindCategory::AudioFilter;
@@ -4504,7 +4501,7 @@ mod tests {
         assert_eq!(choices, ["SHAPE"]);
     }
 
-    /// A scene's chain (FL-06): a keyframe shows its parent's, and a scene input on it
+    /// A scene's chain: a keyframe shows its parent's, and a scene input on it
     /// leaves out the scene and every scene whose picture holds it.
     #[test]
     fn a_scene_shows_its_own_chain_and_its_inputs_leave_out_what_holds_it() {
@@ -4604,7 +4601,7 @@ mod tests {
         );
     }
 
-    /// An item's effects (FL-09, ADR-0065): its video chain, named by its source, with
+    /// An item's effects: its video chain, named by its source, with
     /// scene inputs that leave out every scene whose picture holds the item's scene.
     #[test]
     fn an_item_shows_its_effects_and_its_inputs_leave_out_what_holds_its_scene() {
@@ -4727,7 +4724,7 @@ mod tests {
         assert!(collection.chains(&owner("gone")).is_none());
         assert_eq!(owner_chains(&collection, &owner("gone")), (false, false));
         assert!(owner_scene_choices(&collection, &owner("gone"), None).is_empty());
-        // Its chain reads as item filters (C14).
+        // Its chain reads as item filters.
         assert_eq!(
             chain_head(true, FilterChain::Video),
             ("Video", "monitor", "No item filters.")
@@ -4806,7 +4803,7 @@ mod tests {
         assert_eq!(shown_by(&collection, &FilterOwner::Master), None);
     }
 
-    /// An item's effects in a keyframe scene (FL-09, ADR-0088): the keyframe's owner, which
+    /// An item's effects in a keyframe scene: the keyframe's owner, which
     /// reads the item's own effects until the keyframe overrides them, and whose scene
     /// inputs leave out every scene whose picture holds the keyframe.
     #[test]
@@ -5093,7 +5090,7 @@ mod tests {
     }
 
     /// A kind whose settings name a scene, a source or a bus refers; the Add filter
-    /// dialog keeps it off the master's and outputs' chains (ADR-0080). One that names
+    /// dialog keeps it off the master's and outputs' chains. One that names
     /// only a file (Apply LUT) doesn't.
     #[test]
     fn a_kind_with_a_reference_setting_refers() {
@@ -5153,7 +5150,7 @@ mod tests {
     }
 
     /// The cost of an output's first video filter names the sessions in use, and says
-    /// when it takes effect for a running output (ADR-0080 §3).
+    /// when it takes effect for a running output.
     #[test]
     fn the_first_video_filter_states_its_cost() {
         assert_eq!(
@@ -5170,7 +5167,7 @@ mod tests {
     }
 
     /// Cancel in the Filters window on an item's effects in a keyframe that followed the
-    /// item's own as it opened (#1028, ADR-0088): the window's first edit gave the
+    /// item's own as it opened (#1028): the window's first edit gave the
     /// keyframe its own effects, so Cancel clears that override rather than putting its
     /// filters back. A keyframe that had its own effects already is put back as any
     /// chain is, and a following one the window didn't edit is left alone.

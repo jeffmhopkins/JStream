@@ -4,7 +4,7 @@
 //! the colour of fully transparent neighbours into an edge, which darkens it (a fringe), so
 //! uploaded bytes are premultiplied once, on upload, in linear light: sRGB decode, then
 //! RGB times alpha, stored as `Rgba16Float`. The conversion runs on the GPU
-//! ([`crate::ingest`], ADR-0117 §2). Imported textures are sampled as they are:
+//! ([`crate::ingest`]). Imported textures are sampled as they are:
 //! straight sRGB (a captured frame), or premultiplied sRGB code values (a browser page),
 //! which the shader converts to premultiplied linear after the filter.
 
@@ -28,7 +28,7 @@ const MAX_CHAINS: usize = 4;
 /// The format uploaded images are stored in: premultiplied linear light.
 pub(crate) const UPLOAD_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
-/// The format a compact upload is stored in (ADR-0270): the same premultiplied linear
+/// The format a compact upload is stored in: the same premultiplied linear
 /// light encoded as sRGB, which the sampler decodes before it filters, in half the
 /// memory. An upload's bytes are 8-bit sRGB, so a texel with alpha 1 holds the byte it
 /// was given; a partly transparent one is within half a code value of its light.
@@ -38,8 +38,8 @@ pub(crate) const COMPACT_UPLOAD_FORMAT: wgpu::TextureFormat = wgpu::TextureForma
 /// premultiplied linear light, the same as an upload.
 pub(crate) const LAYER_FORMAT: wgpu::TextureFormat = UPLOAD_FORMAT;
 
-/// The formats of a surface buffer's three layers on `gpu` (ADR-0170 decision 4,
-/// ADR-0311): the shading normal folded into two half floats (octahedral), `1 / w` and
+/// The formats of a surface buffer's three layers on `gpu`:
+/// the shading normal folded into two half floats (octahedral), `1 / w` and
 /// the flag that its reflection may be replaced, in half floats; the BRDF and the
 /// roughness, which lie in 0 to 1, in 8-bit unorm; the reflected light in three small
 /// floats (`Rg11b10Ufloat`) where the device can draw and multisample into them, else in
@@ -82,7 +82,7 @@ fn packs_reflected(gpu: &Gpu) -> bool {
         .all(|count| packed.sample_count_supported(count))
 }
 
-/// The format of a packed layer (ADR-0311): three small floats in four bytes a texel,
+/// The format of a packed layer: three small floats in four bytes a texel,
 /// half of [`LAYER_FORMAT`]'s eight, and no alpha, which reads as 1. Six bits of mantissa
 /// hold each colour to within about 1.6 % of its value, and none is negative. Only a
 /// picture opaque everywhere goes in one: a fully opaque sky backdrop.
@@ -129,7 +129,7 @@ pub(crate) enum Alpha {
     /// alpha again in linear light.
     PremultipliedSrgb,
     /// Opaque sRGB (imports of a captured frame), decoded by the sampler with alpha read
-    /// as 1 whatever the texture holds, as the CPU capture path ignores it (#451).
+    /// as 1 whatever the texture holds, as the CPU capture path ignores it.
     Opaque,
 }
 
@@ -193,7 +193,7 @@ pub struct Image {
     target: Option<wgpu::TextureView>,
     /// How many times the texels have changed: an upload rewritten, a layer drawn into,
     /// or an import given a new frame ([`Self::mark_changed`]). A mip chain is rebuilt
-    /// when this moved since its last build (ADR-0050 decision 5), so once per change,
+    /// when this moved since its last build, so once per change,
     /// however many calls draw it.
     generation: Arc<AtomicU64>,
     /// The last frame an import was given, by its hold and its info, so the same frame
@@ -208,8 +208,8 @@ pub struct Image {
     /// An upload's bind group for the conversion that writes it ([`crate::ingest`]);
     /// `None` for every other image.
     ingest: Option<Written>,
-    /// The size of the frame an upload holds, which its texture can be smaller than
-    /// (#1139), or of the picture a layer drawn smaller stands for (ADR-0249); the
+    /// The size of the frame an upload holds, which its texture can be smaller than,
+    /// or of the picture a layer drawn smaller stands for; the
     /// texture's own size for every other image.
     full: (u32, u32),
     /// The most of the frame's resolution a draw needed since [`Self::take_need`] last
@@ -218,7 +218,7 @@ pub struct Image {
     need: Arc<AtomicU32>,
     /// The texels a layer's last [`crate::Compositor::render_into`] can have drawn
     /// anything into, everything else transparent, with the [`Self::generation`] it was
-    /// drawn at (#1070). Only that generation's: any other write moves the generation on
+    /// drawn at. Only that generation's: any other write moves the generation on
     /// ([`Self::mark_changed`]), and the bounds go with it. `None` when unknown.
     content: Arc<Mutex<Option<(u64, Region)>>>,
     /// What a layer's last [`crate::Compositor::render_into`] drew into it
@@ -232,7 +232,7 @@ pub struct Image {
     opaque: Arc<AtomicBool>,
 }
 
-/// Where a layer that holds only part of its canvas sits on it (ADR-0251): a model's
+/// Where a layer that holds only part of its canvas sits on it: a model's
 /// layer drawn only over the box its model can cover. The layer stands for
 /// [`Image::extent`] canvas pixels from `x`, `y`; [`crate::Placement::Layer`] places it
 /// there, and [`crate::Compositor::draw_model`] draws the model as the whole canvas's
@@ -321,8 +321,7 @@ impl Image {
     }
 
     /// Places the image as if it were `extent`, for an image drawn with more pixels than
-    /// the size it stands for: a source drawn sharp for an item that shows it enlarged
-    /// (ADR-0073, docs/adr/0073-sources-drawn-at-their-shown-size.md).
+    /// the size it stands for: a source drawn sharp for an item that shows it enlarged.
     pub fn set_extent(&mut self, extent: FrameSize) {
         self.extent = (extent.width(), extent.height());
     }
@@ -352,7 +351,7 @@ impl Image {
 
     /// Says that the texels changed where this crate can't see it: the platform wrote a
     /// new frame into an imported texture. A 3D placement's mip chains are rebuilt from
-    /// the image only after a change (ADR-0050 decision 5), so the caller marks each new
+    /// the image only after a change, so the caller marks each new
     /// frame. [`crate::ResourceCache::import`] does this for each new frame it hands an
     /// import (not for the same frame shown again); [`crate::Compositor::rewrite_rgba8`]
     /// and [`crate::Compositor::render_into`] mark an upload and a layer themselves. An
@@ -410,7 +409,7 @@ impl Image {
     }
 
     /// What the last [`crate::Compositor::render_into`] into this layer drew, for it
-    /// to read and replace (ADR-0194).
+    /// to read and replace.
     pub(crate) fn drawn_as(&self) -> std::sync::MutexGuard<'_, Option<crate::compositor::Drawn>> {
         self.drawn.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -650,7 +649,7 @@ pub(crate) fn upload(
 }
 
 /// [`upload`] into a texture of `to` texels, the frame's size or smaller each way: each
-/// texel averages the frame's under it (#1139). The image is placed at the frame's size.
+/// texel averages the frame's under it. The image is placed at the frame's size.
 pub(crate) fn upload_into(
     maker: &Maker<'_>,
     width: u32,
@@ -1024,7 +1023,7 @@ fn layer_of(
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format,
-        // `COPY_SRC` for a blend mode that reads what is below the item (ADR-0082),
+        // `COPY_SRC` for a blend mode that reads what is below the item,
         // which no draw into a depth layer does.
         usage: if format == DEPTH_LAYER_FORMAT {
             wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING
@@ -1197,7 +1196,7 @@ pub(crate) fn rewrite_unit_f16(gpu: &Gpu, image: &Image, bytes: &[u8]) {
         },
         extent(width, height),
     );
-    // As every write of an image's texels is (ADR-0194 decision 5).
+    // As every write of an image's texels is.
     image.mark_changed();
 }
 

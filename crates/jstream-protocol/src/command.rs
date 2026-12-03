@@ -1,4 +1,4 @@
-//! Commands: edits and actions (ADR-0013, docs/adr/0013-command-model.md).
+//! Commands: edits and actions.
 //!
 //! - An [`Edit`] changes the collection state. Edits are only ever sent inside a
 //!   [`Batch`], which the engine applies atomically, increments `rev` by one, and records
@@ -41,7 +41,7 @@ use crate::youtube::{BroadcastPrivacy, BroadcastTransition};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// The most scenes besides the program `studio.set_warm` keeps warm (ADR-0117 §7).
+/// The most scenes besides the program `studio.set_warm` keeps warm.
 pub const MAX_WARM_SCENES: u32 = 8;
 
 /// How many scenes besides the program the studio keeps warm until `studio.set_warm`
@@ -49,7 +49,7 @@ pub const MAX_WARM_SCENES: u32 = 8;
 pub const DEFAULT_WARM_SCENES: u32 = 3;
 
 /// The largest GPU-byte limit `studio.set_warm` takes for the warm scenes, in MiB
-/// (64 GiB; ADR-0150).
+/// (64 GiB).
 pub const MAX_WARM_GPU_MIB: u32 = 65_536;
 
 /// A change to the collection state: undoable, batchable and atomic.
@@ -72,11 +72,11 @@ pub enum Edit {
         scene_id: SceneId,
         /// Display name.
         name: String,
-        /// What the scene is for (ADR-0024 §1). Omitted means `scene`.
+        /// What the scene is for. Omitted means `scene`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         role: Option<SceneRole>,
     },
-    /// Creates a keyframe scene (a variant) of `variant_of` (ADR-0024 §2, ADR-0049): a
+    /// Creates a keyframe scene (a variant) of `variant_of`: a
     /// scene with no items of its own that shows its parent's items, each at its parent's
     /// values until the variant overrides a field. Placement edits with `scene_id` set to
     /// the variant write its overrides; `item.clear_override` removes them. `variant_of`
@@ -94,12 +94,12 @@ pub enum Edit {
         /// Display name.
         name: String,
     },
-    /// Removes one field of a keyframe scene's override of an item (ADR-0049 §2), so
+    /// Removes one field of a keyframe scene's override of an item, so
     /// that field follows the parent again. "Reset keyframe" is a batch of these.
     /// `scene_id` must name a keyframe scene and `item_id` an item in its parent's tree
     /// (one of the parent's own, or, since 0.55, a child of a group it places, at any
-    /// depth), else `invalid_argument` (`not_found` for a missing one). Clearing a field the variant
-    /// doesn't override is allowed and changes nothing. Inverse: the placement edit that
+    /// depth), else `invalid_argument` (`not_found` for a missing one). Clearing a field the
+    /// variant doesn't override is allowed and changes nothing. Inverse: the placement edit that
     /// writes the old value with `scene_id` set, or nothing when the field was absent.
     #[serde(rename = "item.clear_override")]
     ItemClearOverride {
@@ -111,7 +111,7 @@ pub enum Edit {
         field: OverrideField,
     },
     /// Writes a keyframe scene's override of an item's effects, the whole list, which the
-    /// keyframe draws in place of the item's own (ADR-0088, since 0.63). `scene_id` must
+    /// keyframe draws in place of the item's own (since 0.63). `scene_id` must
     /// name a keyframe scene whose tree holds `item_id`, else `invalid_argument` on
     /// `scene_id` (`not_found` for a missing one): an item's own effects are edited with
     /// `filter.*`. Each entry is checked, and its settings completed, as `filter.add`
@@ -130,7 +130,7 @@ pub enum Edit {
         /// `effects`.
         effects: Vec<FilterInfo>,
     },
-    /// Writes an item's motion modifiers, the whole list (ADR-0099, since 0.81), which
+    /// Writes an item's motion modifiers, the whole list (since 0.81), which
     /// move it on the engine's animation clock as each frame is drawn. Without
     /// `scene_id`, or with its own scene's, it writes the item's own list; with a
     /// keyframe scene whose tree holds the item, it writes that keyframe's override.
@@ -151,7 +151,7 @@ pub enum Edit {
         motion: Vec<MotionModifier>,
     },
     /// Writes a keyframe scene's timing for an item in transitions into that keyframe
-    /// (ADR-0129, since 0.99): its delay, easing and duration there, each in place of the
+    /// (since 0.99): its delay, easing and duration there, each in place of the
     /// item's own or the preset's. `scene_id` must name a keyframe scene whose tree holds
     /// the item, with the errors of the placement edits addressed to a keyframe; any other
     /// scene is `invalid_argument` on `scene_id`. A `delay_ms` or `duration_ms` over 60000
@@ -177,13 +177,13 @@ pub enum Edit {
         /// The new display name.
         name: String,
     },
-    /// Changes what a scene is for (ADR-0024 §1): a `scene`, or a `group` placed in
+    /// Changes what a scene is for: a `scene`, or a `group` placed in
     /// other scenes through a `scene` source. A group renders, nests and can be placed
     /// more than once like any scene, and clients hide groups from the scene list. A
     /// keyframe scene may override a group's children, and draws a group it overrides
     /// with those values (since 0.55): so setting a group to `scene` takes its children
     /// out of every keyframe scene's tree and drops their overrides there, reported in
-    /// the batch result's `dropped_overrides` (ADR-0040 §1). Inverse: `scene.set_role`
+    /// the batch result's `dropped_overrides`. Inverse: `scene.set_role`
     /// with the previous role, then the writes that restore any dropped overrides.
     #[serde(rename = "scene.set_role")]
     SceneSetRole {
@@ -197,7 +197,7 @@ pub enum Edit {
     /// or transition preset's settings refer to it (a stinger's `scene`): delete those
     /// sources, point those mixes elsewhere, or clear those references, first (in the
     /// same batch if needed). Hotkey bindings whose
-    /// action names the scene are not blockers: they are removed with it (ADR-0040 §3).
+    /// action names the scene are not blockers: they are removed with it.
     /// A scene with keyframe scenes is refused the same way, the variants listed as its
     /// blockers; delete them first. Inverse: `scene.create` with its role (omitted for
     /// `scene`), or `scene.create_variant` for a keyframe scene, then `scene.reorder`
@@ -217,7 +217,7 @@ pub enum Edit {
     /// makes a separate copy). Inverse: `item.remove`.
     ///
     /// The item's placement is `geometry` when that is sent, else a legacy placement:
-    /// `transform`, or [`ItemTransform::IDENTITY`] when both are omitted (ADR-0022).
+    /// `transform`, or [`ItemTransform::IDENTITY`] when both are omitted.
     /// Sending both is `invalid_argument`. That identity draws the source at its own
     /// pixel size from the canvas's top-left, so a `display`, `window` or `webcam` larger
     /// than the canvas shows only its corner: for those, send a `geometry` covering the
@@ -231,7 +231,7 @@ pub enum Edit {
         item_id: ItemId,
         /// The source the item shows.
         source_id: SourceId,
-        /// **Deprecated** since 0.11 (ADR-0022), removed in 1.0: send `geometry`. The
+        /// **Deprecated** since 0.11, removed in 1.0: send `geometry`. The
         /// initial legacy placement, with its 0.3 meaning.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         transform: Option<ItemTransform>,
@@ -247,32 +247,30 @@ pub enum Edit {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         blend: Option<BlendMode>,
     },
-    /// Removes an item from its scene. The source itself stays. Every keyframe scene
-    /// whose tree held the item loses its override of it, and of the items of a group
-    /// it was the last path to, reported in the batch result's `dropped_overrides`
-    /// (ADR-0040 §1). Inverse: `item.add` with
-    /// the removed item's scene, ID and source, its placement in the field matching its
-    /// form (`transform` or `geometry`), and its opacity and blend where they differ from
-    /// the defaults, then `item.reorder` to its old stacking position (unless it was on
-    /// top), `item.set_crop` if it was cropped, `item.set_visible` if it was hidden,
-    /// `item.set_transition` if its transition settings were not the default,
-    /// `item.set_locked` if it was locked (since 0.71), `item.set_effects_space` if its
-    /// effects run in canvas space (since 0.76), and the placement edits that write each
-    /// dropped override back.
+    /// Removes an item from its scene. The source itself stays. Every keyframe scene whose tree
+    /// held the item loses its override of it, and of the items of a group it was the last path
+    /// to, reported in the batch result's `dropped_overrides`. Inverse: `item.add` with the
+    /// removed item's scene, ID and source, its placement in the field matching its form
+    /// (`transform` or `geometry`), and its opacity and blend where they differ from the
+    /// defaults, then `item.reorder` to its old stacking position (unless it was on top),
+    /// `item.set_crop` if it was cropped, `item.set_visible` if it was hidden,
+    /// `item.set_transition` if its transition settings were not the default, `item.set_locked`
+    /// if it was locked (since 0.71), `item.set_effects_space` if its effects run in canvas
+    /// space (since 0.76), and the placement edits that write each dropped override back.
     #[serde(rename = "item.remove")]
     ItemRemove {
         /// The item to remove.
         item_id: ItemId,
     },
     /// Moves an item to a stacking position in another scene, keeping its ID, source,
-    /// placement, crop and visibility (ADR-0024 §1). Grouping is a batch that creates a
+    /// placement, crop and visibility. Grouping is a batch that creates a
     /// group scene, places it, and moves the selected items into it. Rejected with
     /// `invalid_argument` if the move would make a scene contain itself (field
     /// `scene_id`, naming the cycle), if the index is out of range, or if the scene is
     /// a keyframe scene, which has no items of its own. A move out of a keyframe scene's
     /// tree drops the item's overrides there, as `item.remove` does; a move between a
-    /// parent and a group it places keeps them. Inverse: `item.move` back to its previous scene and index,
-    /// then the placement edits that write each dropped override back.
+    /// parent and a group it places keeps them. Inverse: `item.move` back to its previous scene and
+    /// index, then the placement edits that write each dropped override back.
     #[serde(rename = "item.move")]
     ItemMove {
         /// The item to move.
@@ -285,7 +283,7 @@ pub enum Edit {
         /// item's own scene), else `invalid_argument`.
         index: u32,
     },
-    /// **Deprecated** since 0.11 (ADR-0022), removed in 1.0: send `item.set_geometry`.
+    /// **Deprecated** since 0.11, removed in 1.0: send `item.set_geometry`.
     /// Replaces an item's placement with a legacy one, which keeps its 0.3 meaning.
     /// Inverse: the previous placement, as `item.set_transform` if it was legacy and
     /// `item.set_geometry` if it was a geometry.
@@ -299,10 +297,10 @@ pub enum Edit {
         /// The new transform.
         transform: ItemTransform,
     },
-    /// Replaces an item's placement with a box on the canvas (ADR-0022). A size that is
+    /// Replaces an item's placement with a box on the canvas. A size that is
     /// not greater than zero and a `perspective_px` that is not greater than zero are
     /// `invalid_argument`. Any `tilt_deg`, `turn_deg`, `depth_px` and `perspective_px` is
-    /// accepted from 0.34 (ADR-0050) if the compositor can draw it: a non-neutral one
+    /// accepted from 0.34 if the compositor can draw it: a non-neutral one
     /// whose centre, size, depth or perspective is past 10^15 canvas pixels, or whose
     /// drawn polygon would not be finite or would reach past that, is `invalid_argument`
     /// on `geometry`. Earlier minors
@@ -325,7 +323,7 @@ pub enum Edit {
         /// The item to show or hide.
         item_id: ItemId,
         /// The scene whose placement of the item to change, as every placement edit
-        /// takes it (ADR-0024 §2). Omitted, or the item's own scene, changes the item. A
+        /// takes it. Omitted, or the item's own scene, changes the item. A
         /// keyframe scene whose tree holds the item (of the item's scene, or of a scene
         /// that reaches the item's group through groups it places, at any depth) writes
         /// that scene's override of this
@@ -337,8 +335,8 @@ pub enum Edit {
         /// Whether the item is drawn. Items are visible when added.
         visible: bool,
     },
-    /// Changes how transparent an item is drawn (ADR-0023 §1): its colour and alpha are
-    /// multiplied by `opacity` after crop and fit. Above 1 (since 0.83, #1101) it is a
+    /// Changes how transparent an item is drawn: its colour and alpha are
+    /// multiplied by `opacity` after crop and fit. Above 1 (since 0.83) it is a
     /// gain on the item's light: its premultiplied colour is multiplied by the opacity
     /// while its alpha is multiplied by 1, so an `additive` item adds more light than its
     /// source draws, and an item in another mode is drawn brighter. A value outside 0 to
@@ -355,7 +353,7 @@ pub enum Edit {
         /// (its light that many times over).
         opacity: Finite32,
     },
-    /// Changes how an item composites onto what is below it (ADR-0023 §1). A mode the
+    /// Changes how an item composites onto what is below it. A mode the
     /// compositor doesn't draw yet is `invalid_argument`, so stored state never claims
     /// something that isn't drawn; today that is every mode but `normal`. Inverse:
     /// `item.set_blend` with the previous mode.
@@ -378,7 +376,7 @@ pub enum Edit {
         index: u32,
     },
     /// Changes which source an item places, keeping the item's ID, transform, crop,
-    /// visibility and stacking position (ADR-0023). It switches an item between a
+    /// visibility and stacking position. It switches an item between a
     /// reference and a clone: `source.duplicate` then `item.set_source` to the copy makes
     /// a clone, and `item.set_source` back to the copy's `duplicated_from` (then
     /// `source.delete` of the copy if nothing else places it) makes it a reference again.
@@ -386,7 +384,7 @@ pub enum Edit {
     /// `invalid_argument` naming the cycle if the scene would then contain itself,
     /// directly or through other scenes. Retargeting the last item that places a group
     /// takes the group's children out of a keyframe scene's tree and drops their
-    /// overrides there, reported in `dropped_overrides` (ADR-0040 §1, since 0.55).
+    /// overrides there, reported in `dropped_overrides` (since 0.55).
     /// Inverse: `item.set_source` with the previous source, then the writes that restore
     /// any dropped overrides.
     #[serde(rename = "item.set_source")]
@@ -410,7 +408,7 @@ pub enum Edit {
     /// Adds a source to the collection. It appears in no scene until an `item.add`
     /// places it. An audio source (its kind produces audio, or it is a `scene` source)
     /// starts with its kind's default audio settings, and one that is not a `scene`
-    /// source sends to the master bus at 0 dB (ADR-0028). Inverse: `source.delete`.
+    /// source sends to the master bus at 0 dB. Inverse: `source.delete`.
     #[serde(rename = "source.create")]
     SourceCreate {
         /// The new source's ID, chosen by the client. Rejected if it exists.
@@ -472,8 +470,8 @@ pub enum Edit {
     /// or any source's or filter's settings refer to it: remove those items, or clear
     /// those references, first (in the same batch if needed). Deleting a source that
     /// others were copied from is allowed: their `duplicated_from` then reads as absent.
-    /// Its sends go with it, and so do the hotkey bindings whose action names it
-    /// (ADR-0040 §3). Inverse: `source.create` with its name, kind, settings and
+    /// Its sends go with it, and so do the hotkey bindings whose action names it.
+    /// Inverse: `source.create` with its name, kind, settings and
     /// `duplicated_from`, then `send.remove` of its master send if it had none,
     /// `send.set` for each send that `source.create` doesn't restore as it was,
     /// `source.set_audio` if its audio settings were not the defaults, `filter.add`
@@ -484,7 +482,7 @@ pub enum Edit {
         /// The source to delete.
         source_id: SourceId,
     },
-    /// Adds a filter to one of a source's chains (ADR-0026). Rejected with `not_found` if
+    /// Adds a filter to one of a source's chains. Rejected with `not_found` if
     /// the owner doesn't exist, `already_exists` if it has a filter with this ID, and
     /// `invalid_argument` if the source has no such chain, the chain is full
     /// ([`MAX_CHAIN_FILTERS`](crate::MAX_CHAIN_FILTERS)), `kind` is not a filter kind of
@@ -593,7 +591,7 @@ pub enum Edit {
         /// The new target, validated as in `output.create`.
         target: RtmpTarget,
     },
-    /// Changes where a recording output writes its file (since 0.74, #1072), or the
+    /// Changes where a recording output writes its file (since 0.74), or the
     /// folder a folder output records into (since 0.200), keeping its container,
     /// encoder profile, mix, bus and filters, and whether it is a folder output. A
     /// running output keeps writing where it started; the new path applies from its
@@ -610,7 +608,7 @@ pub enum Edit {
         /// engine's own recordings folder).
         path: String,
     },
-    /// Changes the canvas: every scene's coordinate space, in whole pixels (ADR-0022).
+    /// Changes the canvas: every scene's coordinate space, in whole pixels.
     /// Items keep their canvas-pixel placements; nothing moves or resizes. Zero, or a
     /// side over the engine's maximum (at least 7680, both ways), is `invalid_argument`.
     /// Inverse: `canvas.set_size` with the previous size.
@@ -621,7 +619,7 @@ pub enum Edit {
         /// Canvas height in pixels.
         height: u32,
     },
-    /// Sets the collection's base frame rate to 30 or 60 (since 0.89, ADR-0119). A new
+    /// Sets the collection's base frame rate to 30 or 60 (since 0.89). A new
     /// collection is 30. The program stage keeps the rate it opened with; a change
     /// applies the next time the stage opens. A preview stream holds the stage open, so
     /// the program keeps the old rate until every consumer stops. `profile.get`'s
@@ -633,7 +631,7 @@ pub enum Edit {
         /// Frames per second: 30 or 60.
         fps: u32,
     },
-    /// Sets the space every blend mode of the project mixes in (since 0.101, ADR-0126):
+    /// Sets the space every blend mode of the project mixes in (since 0.101):
     /// `srgb`, browser-style and the default, or `linear`. It applies to every scene from
     /// the next frame. Inverse: `canvas.set_blending` with the previous space.
     #[serde(rename = "canvas.set_blending")]
@@ -644,7 +642,7 @@ pub enum Edit {
     /// Deletes an output. Rejected with `invalid_argument` while it runs: stop it first.
     /// Its stream key is removed from the credential store, so an output created later
     /// with the same ID doesn't inherit it. Hotkey bindings whose action names the output
-    /// are removed with it (ADR-0040 §3). Inverse: `output.create` with its kind,
+    /// are removed with it. Inverse: `output.create` with its kind,
     /// `output.set_encoder` if it had a profile, then `hotkey.set` for each removed
     /// binding; it can't restore the key: set it again with `output.set_key`.
     #[serde(rename = "output.delete")]
@@ -747,7 +745,7 @@ pub enum Edit {
     /// holds exactly one bus; any other length is `invalid_argument` on `audio_buses`,
     /// as is an output with no audio (a virtual camera). Each bus must exist, else
     /// `not_found`. The master stage's audio chain runs on the bus, then the output's
-    /// own chain (ADR-0080 §1). A running output reads its bus, so moving it to another
+    /// own chain. A running output reads its bus, so moving it to another
     /// is `invalid_argument` on `output_id` until it stops. Inverse:
     /// `output.set_audio_buses` with the previous buses.
     #[serde(rename = "output.set_audio_buses")]
@@ -757,9 +755,9 @@ pub enum Edit {
         /// The buses, in track order.
         audio_buses: Vec<BusId>,
     },
-    /// Adds a folder to the scene list, last in folder order (ADR-0024 §3), or, with
+    /// Adds a folder to the scene list, last in folder order, or, with
     /// `scene_id`, a folder under one scene for its keyframe scenes and sequences
-    /// (ADR-0222, since 0.190). Folders organise only: they change no rendering,
+    /// (since 0.190). Folders organise only: they change no rendering,
     /// switching or nesting. Inverse: `folder.delete`.
     #[serde(rename = "folder.create")]
     FolderCreate {
@@ -787,9 +785,9 @@ pub enum Edit {
         /// The new display name.
         name: String,
     },
-    /// Moves a folder into another folder, or to the top level (ADR-0064: folders nest).
+    /// Moves a folder into another folder, or to the top level (folders nest).
     /// A parent that would put the folder inside itself, or that belongs to another
-    /// scene than the folder (ADR-0222), is `invalid_argument` (field `parent`), and a
+    /// scene than the folder, is `invalid_argument` (field `parent`), and a
     /// parent that doesn't exist `not_found`. Inverse:
     /// `folder.set_parent` with the previous parent.
     #[serde(rename = "folder.set_parent")]
@@ -823,7 +821,7 @@ pub enum Edit {
     },
     /// Puts a scene in a folder, or takes it out of one. The scene keeps its position in
     /// the flat display order. A keyframe scene goes only in a folder of its parent
-    /// (ADR-0222, since 0.190), and any other scene only in a folder of the scene list,
+    /// (since 0.190), and any other scene only in a folder of the scene list,
     /// else `invalid_argument` on `folder_id`. Inverse: `scene.set_folder` with the
     /// previous folder.
     #[serde(rename = "scene.set_folder")]
@@ -848,16 +846,17 @@ pub enum Edit {
         #[serde(flatten)]
         meta: SceneMeta,
     },
-    /// Replaces a scene's options (ADR-0089, since 0.65): whether its audio reaches the
+    /// Replaces a scene's options (since 0.65): whether its audio reaches the
     /// Mixer when it is nested, its background colour, and since 0.116 whether the
-    /// studio keeps it warm (ADR-0117 §7), and since 0.165 whether its surfaces reflect
-    /// each other (ADR-0170 decision 2), since 0.219 the pixels it is drawn with
-    /// where it is nested (ADR-0298), and since 0.223 its own size (ADR-0306). Every field left out takes its default. A
+    /// studio keeps it warm, and since 0.165 whether its surfaces reflect
+    /// each other, since 0.219 the pixels it is drawn with
+    /// where it is nested, and since 0.223 its own size. Every field left out takes its default. A
     /// keyframe scene has options of its own, except a background, which it shows from
     /// its parent, and `keep_warm`, `reflections`, `resolution` and `size`, which its
     /// parent decides. `invalid` for a background that isn't a colour, a `resolution` or
     /// `size` side outside 16 to 4096, or a background, `keep_warm`, `reflections`,
-    /// `resolution` or `size` on a keyframe scene. Inverse: `scene.set_options` with the previous options.
+    /// `resolution` or `size` on a keyframe scene. Inverse: `scene.set_options` with the previous
+    /// options.
     #[serde(rename = "scene.set_options")]
     SceneSetOptions {
         /// The scene to change.
@@ -866,13 +865,13 @@ pub enum Edit {
         #[serde(flatten)]
         options: SceneOptions,
     },
-    /// Sets or removes a scene's camera (ADR-0094, since 0.70). A scene with a camera is a
+    /// Sets or removes a scene's camera (since 0.70). A scene with a camera is a
     /// 3D scene: its items are placed in one 3D space by their geometry and seen through
     /// the camera. On a keyframe scene it writes or, with `camera` omitted, removes the
     /// keyframe's override of its parent's camera. `invalid_argument` for a field of view
     /// outside 1 to 170, a position within 0.001 px of the target, or a coordinate past
-    /// the drawable bound. A keyframe of a 2D scene may have a camera of its own
-    /// (ADR-0128). Removing a parent's camera also removes its keyframe scenes'
+    /// the drawable bound. A keyframe of a 2D scene may have a camera of its own.
+    /// Removing a parent's camera also removes its keyframe scenes'
     /// overrides; a removal on a parent that has none removes nothing. Inverse:
     /// `scene.set_camera` with the previous camera, then each removed override.
     #[serde(rename = "scene.set_camera")]
@@ -883,7 +882,7 @@ pub enum Edit {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         camera: Option<SceneCamera>,
     },
-    /// Sets a scene's PTZ shots (ADR-0146 §6): the whole list of physical camera
+    /// Sets a scene's PTZ shots: the whole list of physical camera
     /// framings the scene sends when it goes on program or preview. At most 16, one per
     /// camera; each names a camera of the machine's PTZ list and either a preset or a
     /// pose. A keyframe scene's shot for a camera replaces its parent's for that camera,
@@ -899,14 +898,12 @@ pub enum Edit {
         #[serde(default)]
         shots: Vec<crate::ptz::PtzShot>,
     },
-    /// Sets or removes the 3D group a scene's camera rides with (ADR-0164 §5, since
-    /// 0.127). With an anchor, the camera's position and target are points of that
-    /// group's own space, and the camera moves with the group item's pose as it is drawn.
-    /// It belongs to the scene family: `invalid_argument` on a keyframe scene, which
-    /// rides with its parent's anchor. Any other anchor is stored (ADR-0169), and one that names no
-    /// item of the scene placing a group sharing the space, or is on a scene without a
-    /// camera, is kept and ignored. Inverse: `scene.set_camera_anchor` with the previous
-    /// anchor.
+    /// Sets or removes the 3D group a scene's camera rides with (since 0.127). With an anchor, the
+    /// camera's position and target are points of that group's own space, and the camera moves with
+    /// the group item's pose as it is drawn. It belongs to the scene family: `invalid_argument` on
+    /// a keyframe scene, which rides with its parent's anchor. Any other anchor is stored, and one
+    /// that names no item of the scene placing a group sharing the space, or is on a scene without
+    /// a camera, is kept and ignored. Inverse: `scene.set_camera_anchor` with the previous anchor.
     #[serde(rename = "scene.set_camera_anchor")]
     SceneSetCameraAnchor {
         /// The scene to change.
@@ -915,7 +912,7 @@ pub enum Edit {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         anchor: Option<ItemId>,
     },
-    /// Sets a scene's camera motion (ADR-0113, since 0.85): the whole list of modifiers that change
+    /// Sets a scene's camera motion (since 0.85): the whole list of modifiers that change
     /// its camera as it is drawn. It belongs to the scene family: `invalid_argument` on a
     /// keyframe scene, which draws its parent's, and for a list `check_camera_motion`
     /// refuses. A scene without a camera keeps the list, which draws nothing until it has
@@ -928,9 +925,9 @@ pub enum Edit {
         #[serde(default)]
         motion: Vec<CameraMotionModifier>,
     },
-    /// Sets or removes a scene's follow camera (ADR-0113, since 0.85): a camera that glides after the
+    /// Sets or removes a scene's follow camera (since 0.85): a camera that glides after the
     /// pointer over a display or window capture in the scene. Since 0.91 a follow camera
-    /// is a `follow_pointer` filter on the followed item's effects (ADR-0120), and this
+    /// is a `follow_pointer` filter on the followed item's effects, and this
     /// edit is kept as a shortcut for those filter edits: with `follow`, it sets that
     /// item's `follow_pointer` filter to its numbers and turns it on, adding one last in
     /// the item's effects when it has none, and removes every other `follow_pointer`
@@ -950,7 +947,7 @@ pub enum Edit {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         follow: Option<CameraFollow>,
     },
-    /// Adds a label, last in label order (ADR-0024 §4). Rejected with `invalid_argument`
+    /// Adds a label, last in label order. Rejected with `invalid_argument`
     /// for an empty name, a colour that isn't `#rrggbb`, or an icon checked as
     /// `scene.set_meta`'s. Inverse: `label.delete`.
     #[serde(rename = "label.create")]
@@ -1012,18 +1009,18 @@ pub enum Edit {
         #[serde(flatten)]
         meta: SourceMeta,
     },
-    /// Binds a key chord to an action (ADR-0024 §5). A client that listens for keys
+    /// Binds a key chord to an action. A client that listens for keys
     /// sends the action when the chord is pressed; the engine only stores the binding.
     /// Only actions can be bound, so pressing a hotkey never adds to an undo history.
-    /// Since 0.181 (ADR-0208) a chord can run several actions: binding a chord that is
+    /// Since 0.181 a chord can run several actions: binding a chord that is
     /// already bound adds this action after its others, and a press runs them all, in
     /// the order they were bound. Rejected with `invalid_argument` for a chord that isn't
     /// valid (see [`Chord`]) or an action that can't be bound (`output.set_key`, whose
     /// stream key is never stored in the collection), with `already_exists` (entity
     /// `hotkey`) for a chord already bound to an equal action (before 0.181, for any chord
     /// already bound), and with `not_found` for a scene or output the action names that
-    /// doesn't exist. Deleting that object later removes that action's binding with it
-    /// (ADR-0040 §3), leaving the chord's others. Inverse: `hotkey.clear` naming the
+    /// doesn't exist. Deleting that object later removes that action's binding with it,
+    /// leaving the chord's others. Inverse: `hotkey.clear` naming the
     /// action.
     #[serde(rename = "hotkey.set")]
     HotkeySet {
@@ -1033,7 +1030,7 @@ pub enum Edit {
         action: Action,
     },
     /// Removes a hotkey binding: with `action`, that one action of the chord's, and
-    /// without it, every action the chord runs (ADR-0208). The chord's labels go with its
+    /// without it, every action the chord runs. The chord's labels go with its
     /// last action. Rejected with `not_found` (entity `hotkey`) for a chord that isn't
     /// bound, or isn't bound to `action`. Inverse: `hotkey.set` with each action it
     /// removed, in their order, then `hotkey.set_labels` when the chord lost its labels.
@@ -1041,11 +1038,11 @@ pub enum Edit {
     HotkeyClear {
         /// The chord to unbind.
         chord: Chord,
-        /// The one action to unbind (since 0.181, ADR-0208). Omitted unbinds them all.
+        /// The one action to unbind (since 0.181). Omitted unbinds them all.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         action: Option<Action>,
     },
-    /// Sets the labels a hotkey binding carries (ADR-0133, since 0.100), the whole set,
+    /// Sets the labels a hotkey binding carries (since 0.100), the whole set,
     /// so it shows in each label's action group beside the keyframes and timelines that
     /// carry it. Rejected with `not_found` (entity `hotkey`) for a chord that isn't
     /// bound, `not_found` for a label that doesn't exist, and `invalid_argument` on
@@ -1059,18 +1056,17 @@ pub enum Edit {
         /// Its labels; empty for none.
         labels: Vec<LabelId>,
     },
-    /// Binds a controller trigger, such as a MIDI note, to an action (since 0.96,
-    /// ADR-0122 decision 1). The engine runs the action itself when an input it reads
-    /// sends the trigger, on the first frame at or after the message's time; running it
-    /// never adds to an undo history. Rejected with `invalid_argument` at
-    /// `trigger.<field>` for a trigger that isn't valid (see [`Trigger::problem`]) or at
-    /// `action.<field>` for an action that can't be bound (as `hotkey.set` refuses), with
-    /// `already_exists` (entity `binding`) for a trigger that is already bound to an equal
-    /// action (rebinding is a batch of `binding.clear` then `binding.set`), and with `not_found`
-    /// for an object the action names that doesn't exist. Deleting that object later
-    /// removes the binding with it, as for hotkeys. Since 0.181 (ADR-0208) a trigger can
-    /// run several actions, as a chord can: binding a trigger that is already bound adds
-    /// this action after its others, the engine runs them all in that order, and
+    /// Binds a controller trigger, such as a MIDI note, to an action (since 0.96). The engine runs
+    /// the action itself when an input it reads sends the trigger, on the first frame at or after
+    /// the message's time; running it never adds to an undo history. Rejected with
+    /// `invalid_argument` at `trigger.<field>` for a trigger that isn't valid (see
+    /// [`Trigger::problem`]) or at `action.<field>` for an action that can't be bound (as
+    /// `hotkey.set` refuses), with `already_exists` (entity `binding`) for a trigger that is
+    /// already bound to an equal action (rebinding is a batch of `binding.clear` then
+    /// `binding.set`), and with `not_found` for an object the action names that doesn't exist.
+    /// Deleting that object later removes the binding with it, as for hotkeys. Since 0.181 a
+    /// trigger can run several actions, as a chord can: binding a trigger that is already bound
+    /// adds this action after its others, the engine runs them all in that order, and
     /// `already_exists` is only for a trigger already bound to an equal action. Inverse:
     /// `binding.clear` naming the action.
     #[serde(rename = "binding.set")]
@@ -1081,18 +1077,18 @@ pub enum Edit {
         action: Action,
     },
     /// Removes a binding: with `action`, that one action of the trigger's, and without
-    /// it, every action the trigger runs (ADR-0208). Rejected with `not_found` (entity
+    /// it, every action the trigger runs. Rejected with `not_found` (entity
     /// `binding`) for a trigger that isn't bound, or isn't bound to `action`. Inverse:
     /// `binding.set` with each action it removed, in their order.
     #[serde(rename = "binding.clear")]
     BindingClear {
         /// The trigger to unbind.
         trigger: Trigger,
-        /// The one action to unbind (since 0.181, ADR-0208). Omitted unbinds them all.
+        /// The one action to unbind (since 0.181). Omitted unbinds them all.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         action: Option<Action>,
     },
-    /// Sets a value binding (since 0.168, ADR-0178): a MIDI control or a live-data field
+    /// Sets a value binding (since 0.168): a MIDI control or a live-data field
     /// driving one number, a new one or the whole of one with the same `binding_id` in
     /// its place. Setting it is an undoable edit, but what it drives is never stored, so
     /// moving its control never adds to an undo history. Rejected with
@@ -1118,7 +1114,7 @@ pub enum Edit {
         /// The binding's ID.
         binding_id: String,
     },
-    /// Sets a channel (since 0.169, ADR-0183): a named value, 0 to 1, that controls and
+    /// Sets a channel (since 0.169): a named value, 0 to 1, that controls and
     /// actions set and anything a modifier or value binding drives can follow, a new one
     /// or the whole of one with the same `channel_id` in its place. Its value is never
     /// stored: a new channel starts at its `default`, and one set again keeps its value.
@@ -1141,7 +1137,7 @@ pub enum Edit {
         /// The channel's ID.
         channel_id: String,
     },
-    /// Sets a show (ADR-0210, since 0.180): a new one, or the whole of one with the same
+    /// Sets a show (since 0.180): a new one, or the whole of one with the same
     /// `show_id` in its place. A show running when it is set again runs on with the new
     /// one from where its play head is. Rejected with `invalid_argument` at
     /// `show.<field>` for what [`ShowInfo::problem`] refuses, and at `show` for a 65th
@@ -1162,9 +1158,9 @@ pub enum Edit {
         /// The show's ID.
         show_id: ShowId,
     },
-    /// Stores a timeline in a scene (ADR-0115, since 0.87): a new one, or the whole of
+    /// Stores a timeline in a scene (since 0.87): a new one, or the whole of
     /// one the scene already holds, in its place. A timeline is timed cues, each running
-    /// an action (ADR-0099 decision 4). Rejected with `not_found` for a scene that doesn't
+    /// an action. Rejected with `not_found` for a scene that doesn't
     /// exist; with `already_exists` (entity `timeline`) for an ID another scene's timeline
     /// has; and with `invalid_argument` at `timeline.<field>` for what
     /// [`TimelineInfo::problem`] refuses (an ID, a length, a loop, cues out of time order
@@ -1181,9 +1177,9 @@ pub enum Edit {
         /// The timeline, whole.
         timeline: TimelineInfo,
     },
-    /// Deletes a timeline (ADR-0115, since 0.87). A playing one stops, with a
+    /// Deletes a timeline (since 0.87). A playing one stops, with a
     /// `timeline.changed` `removed`. Hotkey bindings whose action names it are removed
-    /// with it (ADR-0040 §3), and listed in the result's `removed_hotkeys`; cues of other
+    /// with it, and listed in the result's `removed_hotkeys`; cues of other
     /// timelines that name it stay, inert. Rejected with `not_found` (entity
     /// `timeline`) for a timeline the collection doesn't hold. Inverse: `timeline.set`
     /// with it, then `hotkey.set` for each removed binding.
@@ -1192,7 +1188,7 @@ pub enum Edit {
         /// The timeline to delete.
         timeline_id: TimelineId,
     },
-    /// Adds a transition preset (ADR-0029, ADR-0037). Inverse: `transition.delete`.
+    /// Adds a transition preset. Inverse: `transition.delete`.
     #[serde(rename = "transition.create")]
     TransitionCreate {
         /// The new preset's ID, chosen by the client. Rejected if it exists.
@@ -1238,7 +1234,7 @@ pub enum Edit {
     },
     /// Deletes a transition preset, and clears every scene's `transition_in` and
     /// `transition_out` that names it. Hotkey bindings whose `scene.switch` names it
-    /// are removed with it (ADR-0040 §3). The default preset can't be deleted
+    /// are removed with it. The default preset can't be deleted
     /// (`invalid_argument`): make another one the default first. Inverse:
     /// `transition.create` with its name, kind, timing and settings, then
     /// `scene.set_transitions` for each scene it cleared, then `hotkey.set` for each
@@ -1271,7 +1267,7 @@ pub enum Edit {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         transition_out: Option<TransitionPresetId>,
     },
-    /// Replaces an item's transition settings (ADR-0029 §6): its delay, easing, whether
+    /// Replaces an item's transition settings: its delay, easing, whether
     /// it may glide to other scenes, and how it appears and disappears without a
     /// partner. A `delay_ms` over 60000 is `invalid_argument`. Inverse:
     /// `item.set_transition` with the previous settings.
@@ -1282,7 +1278,7 @@ pub enum Edit {
         /// Its new settings.
         transition: ItemTransition,
     },
-    /// Locks or unlocks an item (ADR-0096, since 0.71). A lock is an editing aid kept
+    /// Locks or unlocks an item (since 0.71). A lock is an editing aid kept
     /// with the collection, as OBS's is: a client doesn't let a locked item be dragged,
     /// resized or turned on its canvas, but the engine still applies every edit to it,
     /// so the Inspector, the menus and a script can change it. It belongs to the item,
@@ -1295,7 +1291,7 @@ pub enum Edit {
         /// Whether its canvas box is locked.
         locked: bool,
     },
-    /// Sets where an item's effects run (ADR-0106, since 0.76): over its box before it is
+    /// Sets where an item's effects run (since 0.76): over its box before it is
     /// placed (`box`, the default), or over the canvas after it is placed (`canvas`), so
     /// a mask or a gradient lines up with the canvas however the item is moved, scaled,
     /// turned or flipped. Like a lock, it belongs to the item, so it takes no `scene_id`
@@ -1309,7 +1305,7 @@ pub enum Edit {
         /// Where its effects run.
         space: EffectsSpace,
     },
-    /// Changes some of an audio source's settings (ADR-0028): the fields sent change,
+    /// Changes some of an audio source's settings: the fields sent change,
     /// the others keep their values, and sending none is `invalid_argument`. A source
     /// without audio is `invalid_argument` on `source_id`. A `scene` source has no fader
     /// or mute of its own, so `gain_db` or `muted` on one is `invalid_argument`, and so
@@ -1393,7 +1389,7 @@ pub enum Edit {
     /// Sends a source into a bus at a gain, post-fader, or changes that send's gain.
     /// The source must be an audio source that is not a `scene` source, which has no
     /// sends of its own (`invalid_argument` on `source_id`), and the gain must be from
-    /// −100 to +24 dB. Buses never feed other buses (ADR-0028), so sends can't form a
+    /// −100 to +24 dB. Buses never feed other buses, so sends can't form a
     /// cycle. Inverse: `send.remove` for a new send, else `send.set` with the previous
     /// gain.
     #[serde(rename = "send.set")]
@@ -1542,7 +1538,7 @@ pub enum Action {
         output_id: OutputId,
     },
     /// Starts an output that is stopped or failed, and stops one that is starting,
-    /// running or reconnecting (since 0.181, ADR-0208), so one key or pad can go live and
+    /// running or reconnecting (since 0.181), so one key or pad can go live and
     /// end the stream. The engine runs it as the `output.start` or `output.stop` it
     /// resolves to, with that action's events, audit entry and errors.
     #[serde(rename = "output.toggle")]
@@ -1558,7 +1554,7 @@ pub enum Action {
     /// output not in the collection, `invalid_argument` (field `key`) for an empty key,
     /// one over 1024 bytes or one with whitespace, control or non-ASCII characters, and
     /// `action_failed` when the engine has no credential store, the store refuses, or
-    /// the output's `output.start` is still opening its target (#343): send it again
+    /// the output's `output.start` is still opening its target: send it again
     /// once the start has settled.
     #[serde(rename = "output.set_key")]
     OutputSetKey {
@@ -1576,7 +1572,7 @@ pub enum Action {
         /// The output whose key to remove.
         output_id: OutputId,
     },
-    /// Opens the gesture `gesture_id` if it is new, and sets its live values (ADR-0032):
+    /// Opens the gesture `gesture_id` if it is new, and sets its live values:
     /// each overrides one parameter of the collection on output, from the next render
     /// tick, without changing `rev`. A value replaces the gesture's previous value for
     /// the same parameter, and takes the parameter over from any other gesture that held
@@ -1584,7 +1580,7 @@ pub enum Action {
     /// with the field `values.<n>.<field>`); a value that is not a live-adjustable
     /// setter (`item.set_transform`, `item.set_geometry`, `item.set_crop`, and since
     /// 0.67 `source.set_settings` naming only parameters its kind marks `live`, each a
-    /// parameter of its own, ADR-0091), an empty or over-256 list, and a 17th open
+    /// parameter of its own), an empty or over-256 list, and a 17th open
     /// gesture are `invalid_argument`. Nothing in a
     /// rejected message is applied. A value whose `scene_id` names a keyframe scene is,
     /// since 0.53 (refused before), that keyframe's parameter, apart from the item's
@@ -1608,7 +1604,7 @@ pub enum Action {
         /// The gesture to cancel.
         gesture_id: GestureId,
     },
-    /// Starts signing in to YouTube with the full `youtube` scope (ADR-0041 §4, kept by ADR-0058) and
+    /// Starts signing in to YouTube with the full `youtube` scope and
     /// returns Google's consent URL (`ActionResult` `youtube.sign_in`). The client opens
     /// it in a browser; Google then redirects to a listener the engine opened on
     /// `127.0.0.1`, and the engine finishes the sign-in, keeps the refresh token in the
@@ -1673,21 +1669,21 @@ pub enum Action {
         /// Where to move it.
         to: BroadcastTransition,
     },
-    /// Restarts the master bus's integrated loudness measurement (ADR-0028). Meters are
+    /// Restarts the master bus's integrated loudness measurement. Meters are
     /// runtime state, so this is an action, never an edit. Succeeds, doing nothing, while
     /// the mixer isn't running.
     #[serde(rename = "audio.reset_loudness")]
     AudioResetLoudness {},
     /// Opens a preview stream of the program mix, or of the scene `scene_id`, for this
     /// session: low-resolution pictures sent as binary frames on `channel`, only to this
-    /// session (ADR-0045). The picture is the canvas scaled down to fit `max_width` ×
+    /// session. The picture is the canvas scaled down to fit `max_width` ×
     /// `max_height`, with even sides; it follows the canvas when that changes. A picture
     /// is sent when what the stream shows changes, at most `fps` times a second, and at
     /// least once every 2 s (a keyframe), so a client that lost frames recovers. The
     /// engine picks the first of `codecs` it can encode, and every frame names its codec.
     /// The stream shows the mix before any master stage. A scene's stream shows the
     /// scene alone, as program would show it with no transition running, and never makes
-    /// a source shown or heard (ADR-0028). It lasts until `preview.unsubscribe`, the
+    /// a source shown or heard. It lasts until `preview.unsubscribe`, the
     /// session's end, or an end frame (the engine could not go on, or the scene was
     /// deleted; the frame says why).
     ///
@@ -1712,8 +1708,8 @@ pub enum Action {
     /// later field), or a `source`
     /// whose kind is not a capture kind or whose settings its kind refuses
     /// (`source.kind`, `source.settings.<param>`); with `not_found` for a `scene_id` or a
-    /// `source_id` the collection doesn't have; and with `action_failed` when the session cannot receive binary frames (an
-    /// MCP session) or none of `codecs` can be encoded here.
+    /// `source_id` the collection doesn't have; and with `action_failed` when the session cannot
+    /// receive binary frames (an MCP session) or none of `codecs` can be encoded here.
     #[serde(rename = "preview.subscribe")]
     PreviewSubscribe {
         /// The number this stream's binary frames carry, chosen by the client. Not an
@@ -1771,7 +1767,7 @@ pub enum Action {
         scene_id: Option<SceneId>,
     },
     /// Shows the scene one of this session's open preview streams of a 3D scene shows
-    /// through `view`, an editor's view of it (since 0.208, ADR-0267), in place of the
+    /// through `view`, an editor's view of it (since 0.208), in place of the
     /// scene's camera, and with nothing moving it: no camera motion, follow camera, live
     /// aim, 3D group, Move or autofocus. Only that stream's pictures change: the program,
     /// every output, every other stream of the scene and `scene.drawn_camera` still show
@@ -1800,7 +1796,7 @@ pub enum Action {
         /// The channel the stream was opened on.
         channel: u32,
     },
-    /// Feeds a `remote_camera` source from this session (ADR-0283): the engine answers
+    /// Feeds a `remote_camera` source from this session: the engine answers
     /// with a channel (a `result` of type `camera.attach`), and the session then sends
     /// the device's pictures and sound as binary frames on it, of the `camera_video` and
     /// `camera_audio` stream kinds. One session feeds a source at a time: a later
@@ -1818,7 +1814,7 @@ pub enum Action {
         #[serde(default)]
         audio_channels: u8,
     },
-    /// Ends this session's feed of a `remote_camera` source (ADR-0283). Succeeds when
+    /// Ends this session's feed of a `remote_camera` source. Succeeds when
     /// the session doesn't feed it.
     #[serde(rename = "camera.detach")]
     CameraDetach {
@@ -1826,7 +1822,7 @@ pub enum Action {
         source_id: SourceId,
     },
     /// Tells the engine which camera controls the device feeding a `remote_camera`
-    /// source offers, and where each one is now (0.215, ADR-0289): zoom, exposure, focus,
+    /// source offers, and where each one is now (0.215): zoom, exposure, focus,
     /// white balance, torch and the like, in the units [`crate::CameraControlInfo`]
     /// names for a device camera. The device sends it after `camera.attach` and again
     /// whenever its camera changes (another lens, or a value set on the device). The
@@ -1846,7 +1842,7 @@ pub enum Action {
         controls: Vec<crate::CameraControlInfo>,
     },
     /// Reports what one of this session's views of preview streams has done since it
-    /// opened (0.103, ADR-0132): a client that shows preview pictures (a canvas, a
+    /// opened (0.103): a client that shows preview pictures (a canvas, a
     /// projector) sends it about once a second while its counts change, so
     /// `profile.get`'s `views` shows what a person saw. `view` is the client's own label
     /// for it, 1 to 64 characters; `counts` are running totals over every stream the view
@@ -1861,17 +1857,17 @@ pub enum Action {
         /// Its running totals.
         counts: crate::preview::ViewCounts,
     },
-    /// Puts a scene on program, with a transition (ADR-0029): the preset `preset_id`
+    /// Puts a scene on program, with a transition: the preset `preset_id`
     /// names, else the scene's `transition_in`, else the current program scene's
     /// `transition_out`, else the default preset. A `cut`, a zero duration, or a preset
     /// whose kind the engine doesn't have shows the scene from the next frame. A switch
     /// during a transition starts from what is on screen. The program scene is runtime
-    /// state, not collection state (ADR-0030): the switch changes no `rev`, is never
+    /// state, not collection state: the switch changes no `rev`, is never
     /// undone, and emits `studio.changed` naming the preset it used, which `studio.get`
     /// reads back. Switching to the scene already on program succeeds and emits nothing.
     /// Fails with `not_found` for a scene or a preset not in the collection.
     ///
-    /// `via` (since 0.138, ADR-0166 decision 2) names keyframes a Move between members
+    /// `via` (since 0.138) names keyframes a Move between members
     /// of one family passes through on its way, in order: each value follows one smooth
     /// curve through every stop, so it neither stops nor kinks at a middle keyframe, and
     /// the preset's timing covers the whole path. Each entry is a member of `scene_id`'s
@@ -1890,7 +1886,7 @@ pub enum Action {
         via: Vec<SceneId>,
     },
     /// `scene.switch`, then a frame sheet of the program mix from the switch on (since
-    /// 0.82, #1061), as `video.frames` takes one: so an agent sees a transition, a
+    /// 0.82), as `video.frames` takes one: so an agent sees a transition, a
     /// stinger's cover or a keyframe move as it plays, from one call. The switch is made
     /// as `scene.switch` makes it, and emits what it emits; the answer comes once the
     /// last picture is drawn, as a `scene.switch_and_watch` result. Switching to the
@@ -1921,7 +1917,7 @@ pub enum Action {
         /// The scene to put on preview.
         scene_id: SceneId,
     },
-    /// Warms a scene now (ADR-0288, since 0.214), so a later `scene.switch` to it starts
+    /// Warms a scene now (since 0.214), so a later `scene.switch` to it starts
     /// nothing and waits for no shader: its sources start and stay running, its models
     /// and stills stay uploaded, and it is drawn once ahead on the snapshot thread with
     /// what it draws now. It ranks right after the Preview scene and the show's upcoming
@@ -1939,38 +1935,36 @@ pub enum Action {
         /// The scene to warm.
         scene_id: SceneId,
     },
-    /// Lets go of a scene `scene.warm` warmed (ADR-0288, since 0.214). It stays warm only
+    /// Lets go of a scene `scene.warm` warmed (since 0.214). It stays warm only
     /// if something else keeps it so: Preview, `keep_warm`, a binding or the warm
-    /// count's recent scenes (ADR-0149). A scene `scene.warm` didn't warm succeeds and
+    /// count's recent scenes. A scene `scene.warm` didn't warm succeeds and
     /// changes nothing. `not_found` for a scene not in the collection.
     #[serde(rename = "scene.cool")]
     SceneCool {
         /// The scene to let go of.
         scene_id: SceneId,
     },
-    /// Sets how many scenes besides the program the studio keeps warm (0.115, ADR-0117
-    /// §7): their sources keep running, so showing one starts nothing. The Preview scene
-    /// is always warm, even past `scenes`; the rest are the scenes most recently on
-    /// program, the most recent first. An application setting, not collection state: it
-    /// changes no `rev`, is never undone, emits no event, holds whatever collection is
-    /// open, and is kept across restarts when the engine's host names a file for it.
-    /// `studio.get` reports it. Since 0.117 it also sets a limit on the GPU bytes the
-    /// warm scenes are estimated to hold (ADR-0150): the scenes are walked in order,
-    /// and the first that would pass the limit is left cold with every scene after it.
-    /// The Preview scene is never left cold. Fails with `invalid_argument` on `scenes`
-    /// above [`MAX_WARM_SCENES`], or on `gpu_mib` above [`MAX_WARM_GPU_MIB`].
+    /// Sets how many scenes besides the program the studio keeps warm (0.115): their sources keep
+    /// running, so showing one starts nothing. The Preview scene is always warm, even past
+    /// `scenes`; the rest are the scenes most recently on program, the most recent first. An
+    /// application setting, not collection state: it changes no `rev`, is never undone, emits no
+    /// event, holds whatever collection is open, and is kept across restarts when the engine's host
+    /// names a file for it. `studio.get` reports it. Since 0.117 it also sets a limit on the GPU
+    /// bytes the warm scenes are estimated to hold: the scenes are walked in order, and the first
+    /// that would pass the limit is left cold with every scene after it. The Preview scene is never
+    /// left cold. Fails with `invalid_argument` on `scenes` above [`MAX_WARM_SCENES`], or on
+    /// `gpu_mib` above [`MAX_WARM_GPU_MIB`].
     #[serde(rename = "studio.set_warm")]
     StudioSetWarm {
         /// The number of warm scenes, 0 to [`MAX_WARM_SCENES`]. The default is
         /// [`DEFAULT_WARM_SCENES`].
         scenes: u32,
-        /// The limit on the warm scenes' estimated GPU memory, in MiB (since 0.117,
-        /// ADR-0150): 0 for no limit, the default, up to [`MAX_WARM_GPU_MIB`]. Left out,
-        /// the limit doesn't change.
+        /// The limit on the warm scenes' estimated GPU memory, in MiB (since 0.117): 0 for no
+        /// limit, the default, up to [`MAX_WARM_GPU_MIB`]. Left out, the limit doesn't change.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         gpu_mib: Option<u32>,
     },
-    /// Sets the 3D rendering switches (0.147, ADR-0170 decision 1): which of the costly
+    /// Sets the 3D rendering switches (0.147): which of the costly
     /// 3D effects the engine draws, for every scene at once. Each switch `change` names
     /// takes its value and the rest keep theirs. A switch that is off draws its effect
     /// nowhere, whatever a scene, light or filter asks for; turning it back on restores
@@ -1984,13 +1978,13 @@ pub enum Action {
         #[serde(flatten)]
         change: crate::RenderFeaturesChange,
     },
-    /// Shows an item (0.80, ADR-0101) with its own appear effect, the way a hotkey shows
+    /// Shows an item (0.80) with its own appear effect, the way a hotkey shows
     /// one: the placement's `visible` becomes `true` as `item.set_visible` would make it,
     /// with the same `scene_id` rules and the same errors (`not_found` for an item or
     /// scene not in the collection, `invalid_argument` on `scene_id` for a scene whose
     /// placement it can't change). It is collection state: `rev` moves on by one,
     /// `state.changed` follows and the collection saves it. It is an action, so it is
-    /// never a step of the sender's undo history (ADR-0024 §5); another client's undo that
+    /// never a step of the sender's undo history; another client's undo that
     /// would overwrite it fails with `undo_conflict`, as after a batch. Showing an item
     /// already shown succeeds and changes nothing.
     ///
@@ -2008,7 +2002,7 @@ pub enum Action {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         scene_id: Option<SceneId>,
     },
-    /// Hides an item with its own `disappear` effect (0.80, ADR-0101): `item.show`'s
+    /// Hides an item with its own `disappear` effect (0.80): `item.show`'s
     /// opposite, with the same rules. Hiding an item already hidden succeeds and changes
     /// nothing.
     #[serde(rename = "item.hide")]
@@ -2019,7 +2013,7 @@ pub enum Action {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         scene_id: Option<SceneId>,
     },
-    /// Shows the item if that placement hides it, else hides it (0.80, ADR-0101), as
+    /// Shows the item if that placement hides it, else hides it (0.80), as
     /// `item.show` and `item.hide` do. In a keyframe scene, the placement's visibility is
     /// the keyframe's override if it has one, else the item's own. An action takes no
     /// `expected_rev` or idempotency key, so a retried toggle flips twice: a caller that
@@ -2032,7 +2026,7 @@ pub enum Action {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         scene_id: Option<SceneId>,
     },
-    /// Mutes or unmutes a source's audio (ADR-0207, since 0.187), as `source.set_audio`'s
+    /// Mutes or unmutes a source's audio (since 0.187), as `source.set_audio`'s
     /// `muted` would: `to` says how, and [`MuteTo`] says what a held key or note does
     /// with `push_to_talk` and `push_to_mute`. It is collection state, as `item.show` is:
     /// `rev` moves on by one, `state.changed` follows and the collection saves it, but it
@@ -2051,7 +2045,7 @@ pub enum Action {
         /// What to do to its mute.
         to: MuteTo,
     },
-    /// Mutes or unmutes a bus, the master included (ADR-0207, since 0.187), as
+    /// Mutes or unmutes a bus, the master included (since 0.187), as
     /// `bus.set_fader`'s `muted` would, with `source.mute`'s rules. Fails with
     /// `not_found` for a bus not in the collection.
     #[serde(rename = "bus.mute")]
@@ -2061,7 +2055,7 @@ pub enum Action {
         /// What to do to its mute.
         to: MuteTo,
     },
-    /// Drives a PTZ camera (ADR-0146 §3): pans, tilts and zooms it at signed speeds in
+    /// Drives a PTZ camera: pans, tilts and zooms it at signed speeds in
     /// VISCA steps until the next drive, where 0 stops that axis. `pan` is -24 to 24
     /// (negative left), `tilt` -23 to 23 (negative down), `zoom` -8 to 8 (negative
     /// wide). Not an edit: nothing is stored or undone. A drive queued behind another
@@ -2083,7 +2077,7 @@ pub enum Action {
         #[serde(default)]
         zoom: i8,
     },
-    /// Moves a PTZ camera to an absolute pose in its own counts (ADR-0146 §3, §5): pan
+    /// Moves a PTZ camera to an absolute pose in its own counts: pan
     /// and tilt together, zoom and focus each optional, at least one. `speed` (1 to 24,
     /// the fastest by default) paces pan and tilt; the tilt step is held to 23. Fails
     /// as `ptz.drive` does, and with `invalid_argument` for a pose `PtzPose::problem`
@@ -2099,13 +2093,13 @@ pub enum Action {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         speed: Option<u8>,
     },
-    /// Sends a PTZ camera to its home position (ADR-0146 §3). Fails as `ptz.drive` does.
+    /// Sends a PTZ camera to its home position. Fails as `ptz.drive` does.
     #[serde(rename = "ptz.home")]
     PtzHome {
         /// The camera's name.
         camera: String,
     },
-    /// Recalls a preset stored in a PTZ camera (ADR-0146 §3), 0 to 127. Fails as
+    /// Recalls a preset stored in a PTZ camera, 0 to 127. Fails as
     /// `ptz.drive` does, and with `invalid_argument` on `preset` past 127.
     #[serde(rename = "ptz.recall")]
     PtzRecall {
@@ -2114,7 +2108,7 @@ pub enum Action {
         /// The preset number.
         preset: u8,
     },
-    /// Stores a PTZ camera's current pose as one of its presets (ADR-0146 §3), 0 to
+    /// Stores a PTZ camera's current pose as one of its presets, 0 to
     /// 127, in the head's own memory: nothing is stored in the collection or undone, and
     /// it replaces what the head held there. Fails as `ptz.recall` does.
     #[serde(rename = "ptz.store")]
@@ -2124,7 +2118,7 @@ pub enum Action {
         /// The preset number.
         preset: u8,
     },
-    /// Sets a PTZ camera's focus mode, focuses once, or drives the focus (ADR-0146 §3).
+    /// Sets a PTZ camera's focus mode, focuses once, or drives the focus.
     /// `speed` (1 to 8, the head's standard speed when omitted) paces `near` and `far`.
     /// Fails as `ptz.drive` does.
     #[serde(rename = "ptz.focus")]
@@ -2137,11 +2131,11 @@ pub enum Action {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         speed: Option<u8>,
     },
-    /// Zooms a scene's follow camera (ADR-0113 §4, since 0.85): multiplies its live zoom by 1.25 per
+    /// Zooms a scene's follow camera (since 0.85): multiplies its live zoom by 1.25 per
     /// step, a negative step zooming out, held to 1 to 4, and smoothed over 350 ms. Not an
     /// edit: nothing is stored or undone, and the zoom starts again at the follow camera's
     /// own `zoom` when it changes or the engine restarts. One step by default, so a hotkey
-    /// can run it (ADR-0112). `not_found` for a scene that doesn't exist,
+    /// can run it. `not_found` for a scene that doesn't exist,
     /// `action_failed` for one without a camera that follows, and
     /// `invalid_argument` for `steps` outside -16..=16.
     #[serde(rename = "scene.zoom_camera")]
@@ -2152,17 +2146,17 @@ pub enum Action {
         #[serde(default = "one_step")]
         steps: i32,
     },
-    /// Drives a scene's camera (ADR-0152, since 0.118), as `ptz.drive` drives a head:
+    /// Drives a scene's camera (since 0.118), as `ptz.drive` drives a head:
     /// pans, tilts and zooms its live aim at signed speeds in VISCA steps until the next
     /// drive, where 0 stops that axis and an axis left out keeps moving as it was (so a
-    /// controller's joystick and zoom rocker drive apart). `pan` is -24 to 24 (negative left), `tilt` -23
-    /// to 23 (negative down), `zoom` -8 to 8 (negative wide). The aim stops at its
-    /// limits (`MAX_AIM_PAN_DEG`, `MAX_AIM_TILT_DEG`, `MAX_AIM_ZOOM`). Not an edit:
-    /// nothing is stored or undone, and the aim is the stored camera again when the
-    /// engine restarts. A drive belongs to the session that sent it: when that session
-    /// ends, the camera stops where it is. `not_found` for a scene that doesn't exist,
-    /// `action_failed` for one that draws through no camera, and `invalid_argument` for
-    /// a speed out of range. A keyframe scene drives its family's camera.
+    /// controller's joystick and zoom rocker drive apart). `pan` is -24 to 24 (negative left),
+    /// `tilt` -23 to 23 (negative down), `zoom` -8 to 8 (negative wide). The aim stops at its
+    /// limits (`MAX_AIM_PAN_DEG`, `MAX_AIM_TILT_DEG`, `MAX_AIM_ZOOM`). Not an edit: nothing is
+    /// stored or undone, and the aim is the stored camera again when the engine restarts. A drive
+    /// belongs to the session that sent it: when that session ends, the camera stops where it is.
+    /// `not_found` for a scene that doesn't exist, `action_failed` for one that draws through no
+    /// camera, and `invalid_argument` for a speed out of range. A keyframe scene drives its
+    /// family's camera.
     #[serde(rename = "scene.drive_camera")]
     SceneDriveCamera {
         /// The scene whose camera to drive: a keyframe scene drives its family's.
@@ -2177,12 +2171,11 @@ pub enum Action {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         zoom: Option<i8>,
     },
-    /// Moves a scene camera's live aim to an absolute pan, tilt and zoom (ADR-0152, since
-    /// 0.118), each optional, at least one, gliding at `speed` (1 to 24, the fastest by
-    /// default). The aim `{pan_deg: 0, tilt_deg: 0, zoom: 1}` is the stored camera
-    /// itself: its home. It stops a drive on the axes it sets. Fails as
-    /// `scene.drive_camera` does, and with `invalid_argument` for an aim
-    /// `CameraAim::problem` refuses or an empty one.
+    /// Moves a scene camera's live aim to an absolute pan, tilt and zoom (since 0.118), each
+    /// optional, at least one, gliding at `speed` (1 to 24, the fastest by default). The aim
+    /// `{pan_deg: 0, tilt_deg: 0, zoom: 1}` is the stored camera itself: its home. It stops a drive
+    /// on the axes it sets. Fails as `scene.drive_camera` does, and with `invalid_argument` for an
+    /// aim `CameraAim::problem` refuses or an empty one.
     #[serde(rename = "scene.aim_camera")]
     SceneAimCamera {
         /// The scene whose camera to aim: a keyframe scene aims its family's.
@@ -2194,7 +2187,7 @@ pub enum Action {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         speed: Option<u8>,
     },
-    /// Fires an item's motion modifiers on the `triggered` clock (ADR-0099, #1107),
+    /// Fires an item's motion modifiers on the `triggered` clock,
     /// since 0.84: the one `modifier_id` names, or every one on the item when it is
     /// omitted. Each starts again from its beginning, so firing one while it runs
     /// restarts it. The fire is runtime state like the program scene: it changes no
@@ -2212,7 +2205,7 @@ pub enum Action {
         modifier_id: Option<String>,
     },
     /// Sets the keyframe a scene is drawn through wherever another scene places it
-    /// (ADR-0116, since 0.88): keyframe tracks. A scene with keyframe scenes then switches
+    /// (since 0.88): keyframe tracks. A scene with keyframe scenes then switches
     /// between them on its own, independently of the scene placing it and of every other
     /// placed scene, so independent states (a background, a panel layout, an effect)
     /// don't multiply into one keyframe each combination. Where the placing scene is
@@ -2221,10 +2214,10 @@ pub enum Action {
     /// state like the program scene: it changes no `rev`, is never undone or saved, and
     /// `studio.get` reports it. When program draws the scene and the preset is a `move`
     /// or `fade`, the change plays as its Move from what is on screen, pairing each item
-    /// with itself, as `item.show` does; any other kind switches at once. Emits `scene.keyframe_changed`. Fails with `not_found` for a
-    /// scene, keyframe or preset the collection doesn't have, and with
-    /// `invalid_argument` when `scene_id` is itself a keyframe scene or `keyframe_id`
-    /// isn't one of its keyframe scenes.
+    /// with itself, as `item.show` does; any other kind switches at once. Emits
+    /// `scene.keyframe_changed`. Fails with `not_found` for a scene, keyframe or preset the
+    /// collection doesn't have, and with `invalid_argument` when `scene_id` is itself a keyframe
+    /// scene or `keyframe_id` isn't one of its keyframe scenes.
     #[serde(rename = "scene.set_keyframe")]
     SceneSetKeyframe {
         /// The scene whose placements switch: not a keyframe scene.
@@ -2237,9 +2230,9 @@ pub enum Action {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         preset_id: Option<TransitionPresetId>,
     },
-    /// Plays a timeline from its start (ADR-0115, since 0.87), or from its start again if
-    /// it is playing. Its cues fire at their times on the animation clock (ADR-0099
-    /// decision 2), on every pass of a loop, until it ends or is stopped. Playing is
+    /// Plays a timeline from its start (since 0.87), or from its start again if
+    /// it is playing. Its cues fire at their times on the animation clock,
+    /// on every pass of a loop, until it ends or is stopped. Playing is
     /// studio state like the program scene: it changes no `rev`, is never undone, and
     /// emits `timeline.changed` (`started`); each cue emits `timeline.cue_fired`. A cue
     /// runs its action as the call would run, with the effects that call has (a
@@ -2252,13 +2245,13 @@ pub enum Action {
     TimelinePlay {
         /// The timeline to play.
         timeline_id: TimelineId,
-        /// How long to wait first, in milliseconds, at most 60000 (ADR-0184, since
-        /// 0.170). While it waits, `studio.get` lists it in `waiting`; another play
-        /// starts the wait again, and `timeline.stop` cancels it. Omitted plays at once.
+        /// How long to wait first, in milliseconds, at most 60000 (since 0.170). While it waits,
+        /// `studio.get` lists it in `waiting`; another play starts the wait again, and
+        /// `timeline.stop` cancels it. Omitted plays at once.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         delay_ms: Option<u32>,
     },
-    /// Stops a playing timeline (ADR-0115, since 0.87), where it is: what its cues did
+    /// Stops a playing timeline (since 0.87), where it is: what its cues did
     /// stays. Emits `timeline.changed` (`stopped`). Stopping a timeline that isn't playing
     /// succeeds and emits nothing. Fails with `not_found` for a timeline the collection
     /// doesn't hold.
@@ -2267,7 +2260,7 @@ pub enum Action {
         /// The timeline to stop.
         timeline_id: TimelineId,
     },
-    /// Plays a timeline from `at_ms` on its first pass (ADR-0115, since 0.87), whether or
+    /// Plays a timeline from `at_ms` on its first pass (since 0.87), whether or
     /// not it was playing, so the scene shows what it would if the timeline had played
     /// there: first the cues before `at_ms` that set a state run at once, only the last
     /// one for each thing they set (the program scene, an item's visibility, a shared
@@ -2283,7 +2276,7 @@ pub enum Action {
         /// Where to play it from, in milliseconds from its start.
         at_ms: u32,
     },
-    /// Sets a channel's value from an action (ADR-0183, since 0.169), 0 to 1, ramping
+    /// Sets a channel's value from an action (since 0.169), 0 to 1, ramping
     /// there over `fade_ms` when given, on top of the channel's own rise and fall. Under
     /// `combine` `latest` it is the input that changed last. Runtime state: no `rev`, never
     /// undone, never saved. A hotkey, a MIDI trigger and a timeline cue can run it. Fails
@@ -2300,7 +2293,7 @@ pub enum Action {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         fade_ms: Option<u32>,
     },
-    /// Switches a channel on or off, or toggles it (ADR-0183, since 0.169): switched off,
+    /// Switches a channel on or off, or toggles it (since 0.169): switched off,
     /// it reads its `off_value` through its own fade. Runtime state, as
     /// `channel.set_value` is. Fails with `not_found` (entity `channel`) for a channel the
     /// collection doesn't hold.
@@ -2311,7 +2304,7 @@ pub enum Action {
         /// `on`, `off` or `toggle`.
         to: ChannelSwitch,
     },
-    /// Adds `by` to a channel's action value, kept within 0 to 1 (ADR-0183, since 0.169),
+    /// Adds `by` to a channel's action value, kept within 0 to 1 (since 0.169),
     /// for an encoder or a pair of keys: starting from the channel's value now if no
     /// action has set it yet. Fails as `channel.set_value` does, and with
     /// `invalid_argument` at `by` outside -1 to 1.
@@ -2325,7 +2318,7 @@ pub enum Action {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         fade_ms: Option<u32>,
     },
-    /// Holds the engine's media clock where it is now (ADR-0172, since 0.134): every
+    /// Holds the engine's media clock where it is now (since 0.134): every
     /// animation it draws (transitions and Moves, motion modifiers, timelines, a sky's
     /// warp, animated sources) and what `video.snapshot` and `video.frames` draw stand
     /// still at that moment until `clock.step` moves them on. It is for rendering a
@@ -2336,7 +2329,7 @@ pub enum Action {
     /// running, since an output's pictures and sound follow real time.
     #[serde(rename = "clock.hold")]
     ClockHold,
-    /// Moves the held media clock on by `ms` milliseconds (ADR-0172, since 0.134), one
+    /// Moves the held media clock on by `ms` milliseconds (since 0.134), one
     /// frame's worth at a time for a render: 33 for 30 fps. Fails with
     /// `invalid_argument` on `ms` for 0 or more than 10000, or a step the held time
     /// can't take, and with `action_failed` when the clock isn't held. A timeline cue
@@ -2346,20 +2339,20 @@ pub enum Action {
         /// How far to move it, in milliseconds, 1 to 10000.
         ms: u32,
     },
-    /// Lets the media clock run again (ADR-0172, since 0.134). It never runs backward:
+    /// Lets the media clock run again (since 0.134). It never runs backward:
     /// it waits at the held time until real time passes it, then runs with real time.
     /// Succeeds and does nothing when it isn't held. Until real time catches up,
     /// `output.start` still fails, as while held.
     #[serde(rename = "clock.release")]
     ClockRelease,
-    /// Runs a show (ADR-0210, since 0.180) from its start, or from one of its bookmarks,
+    /// Runs a show (since 0.180) from its start, or from one of its bookmarks,
     /// as a jump there would land. Of the show that runs, paused by `show.pause`, with no
-    /// `bookmark_id`, it plays on from the play head instead. One show runs at a time: playing another stops the one
-    /// running, which emits `show.changed` (`stopped`). Running is studio state like the
-    /// program scene: it changes no `rev`, is never undone or saved, `studio.get` reports
-    /// it in `show`, and it emits `show.changed` (`started`). Fails with `not_found`
-    /// (entity `show`) for a show the collection doesn't hold, and with
-    /// `invalid_argument` at `bookmark_id` for one the show doesn't hold.
+    /// `bookmark_id`, it plays on from the play head instead. One show runs at a time: playing
+    /// another stops the one running, which emits `show.changed` (`stopped`). Running is studio
+    /// state like the program scene: it changes no `rev`, is never undone or saved, `studio.get`
+    /// reports it in `show`, and it emits `show.changed` (`started`). Fails with `not_found`
+    /// (entity `show`) for a show the collection doesn't hold, and with `invalid_argument` at
+    /// `bookmark_id` for one the show doesn't hold.
     #[serde(rename = "show.play")]
     ShowPlay {
         /// The show.
@@ -2372,13 +2365,13 @@ pub enum Action {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         rehearse: bool,
     },
-    /// Stops the running show where it is (ADR-0210, since 0.180): program keeps what is
+    /// Stops the running show where it is (since 0.180): program keeps what is
     /// on it, and the sequences the show started stop, while ones started by hand or a
     /// trigger play on. Emits `show.changed` (`stopped`). With no show running it
     /// succeeds and emits nothing.
     #[serde(rename = "show.stop")]
     ShowStop,
-    /// Pauses the running show where it is (ADR-0210 decision 5, since 0.180): its play
+    /// Pauses the running show where it is (since 0.180): its play
     /// head holds, and program keeps what is on it, as at a pausing bookmark.
     /// `show.continue`, or `show.play` of the same show with no `bookmark_id`, plays on
     /// from there. `studio.get` reports it `paused` with no `bookmark_id`. Emits
@@ -2386,27 +2379,26 @@ pub enum Action {
     /// script, it succeeds and does nothing.
     #[serde(rename = "show.pause")]
     ShowPause,
-    /// Continues the running show (ADR-0210 decision 5, since 0.180). Waiting at a
-    /// pausing bookmark, or where `show.pause` held it, it plays on; with a spot armed (`show.arm`), it jumps there;
-    /// off script, it goes on to the next clip; in a loop, it leaves as the loop's
-    /// `leave` says; playing, it jumps to the next pausing bookmark, applying state as any
-    /// jump does. Ignored while a transition plays, so a double press can't skip a
-    /// bookmark. Emits `show.changed`. With no show running it succeeds and does
-    /// nothing.
+    /// Continues the running show (since 0.180). Waiting at a
+    /// pausing bookmark, or where `show.pause` held it, it plays on; with a spot armed
+    /// (`show.arm`), it jumps there; off script, it goes on to the next clip; in a loop, it leaves
+    /// as the loop's `leave` says; playing, it jumps to the next pausing bookmark, applying state
+    /// as any jump does. Ignored while a transition plays, so a double press can't skip a bookmark.
+    /// Emits `show.changed`. With no show running it succeeds and does nothing.
     #[serde(rename = "show.continue")]
     ShowContinue,
     /// Jumps the running show back to the pausing bookmark before its play head
-    /// (ADR-0210, since 0.180), or to its start if there is none, and waits there. Emits
+    /// (since 0.180), or to its start if there is none, and waits there. Emits
     /// `show.changed` (`jumped`). With no show running it succeeds and does nothing.
     #[serde(rename = "show.back")]
     ShowBack,
     /// Jumps the running show to the next pausing bookmark without playing what is
-    /// between (ADR-0210, since 0.180), and waits there. Emits `show.changed`
+    /// between (since 0.180), and waits there. Emits `show.changed`
     /// (`jumped`). With no show running it succeeds and does nothing.
     #[serde(rename = "show.skip")]
     ShowSkip,
-    /// Jumps a show to one of its bookmarks at once (ADR-0210 decision 5, since 0.180):
-    /// the state there is what playing there would have left (decision 6), and the
+    /// Jumps a show to one of its bookmarks at once (since 0.180):
+    /// the state there is what playing there would have left, and the
     /// transition is the bookmark's own. It acts only while that show runs, so a key
     /// bound to a bookmark does nothing during another show; with that show not running
     /// it succeeds and does nothing. Emits `show.changed` (`jumped`). Fails with
@@ -2419,7 +2411,7 @@ pub enum Action {
         bookmark_id: String,
     },
     /// Jumps the running show to its bookmark number `number`, 1 to 8, counted in show
-    /// order (ADR-0210 decision 5, since 0.180), so a row of pads needs no rebinding when
+    /// order (since 0.180), so a row of pads needs no rebinding when
     /// bookmarks move. Acts as `show.go_to`. With no show running, or fewer bookmarks, it
     /// succeeds and does nothing. Fails with `invalid_argument` at `number` outside 1 to
     /// 8.
@@ -2428,7 +2420,7 @@ pub enum Action {
         /// The bookmark's place in the show, 1 to 8.
         number: u8,
     },
-    /// Jumps the running show's play head to `at_ms` at once (ADR-0210, since 0.180),
+    /// Jumps the running show's play head to `at_ms` at once (since 0.180),
     /// as a jump to a bookmark there would: for scrubbing, and for an agent. A spot
     /// inside a video seeks it. Emits `show.changed` (`jumped`). With no show running it
     /// succeeds and does nothing. Fails with `invalid_argument` at `at_ms` past 24 hours.
@@ -2437,18 +2429,18 @@ pub enum Action {
         /// Where to, in milliseconds of show time.
         at_ms: u32,
     },
-    /// Arms a spot in the running show for the next `show.continue` (ADR-0210 decision
-    /// 14, since 0.180), which a click on the ruler does while a show runs, so a click
-    /// never jumps program on air. `studio.get` reports it in `show.armed_ms`; arming
-    /// again moves it, and omitting `at_ms` disarms it. With no show running it succeeds
-    /// and does nothing. Fails with `invalid_argument` at `at_ms` past 24 hours.
+    /// Arms a spot in the running show for the next `show.continue` (since 0.180), which a click on
+    /// the ruler does while a show runs, so a click never jumps program on air. `studio.get`
+    /// reports it in `show.armed_ms`; arming again moves it, and omitting `at_ms` disarms it. With
+    /// no show running it succeeds and does nothing. Fails with `invalid_argument` at `at_ms` past
+    /// 24 hours.
     #[serde(rename = "show.arm")]
     ShowArm {
         /// Where, in milliseconds of show time. Omitted to disarm.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         at_ms: Option<u32>,
     },
-    /// Puts a scene over program as an overlay (ADR-0210 decision 11, since 0.180), with
+    /// Puts a scene over program as an overlay (since 0.180), with
     /// or without a show running: on the internal show scene's top layer, through its
     /// fade, and steady while program transitions under it. Runtime state like the
     /// program scene: no `rev`, never undone or saved; `studio.get` lists it in
@@ -2459,7 +2451,7 @@ pub enum Action {
         /// The scene to put over program.
         scene_id: SceneId,
     },
-    /// Takes a scene down from over program, through its fade (ADR-0210, since 0.180).
+    /// Takes a scene down from over program, through its fade (since 0.180).
     /// Hiding one that isn't up does nothing. Fails as `overlay.show` does.
     #[serde(rename = "overlay.hide")]
     OverlayHide {
@@ -2467,16 +2459,16 @@ pub enum Action {
         scene_id: SceneId,
     },
     /// `overlay.show` if the scene isn't up as an overlay, else `overlay.hide`
-    /// (ADR-0210, since 0.180). A retried toggle flips twice, so a caller that may retry
+    /// (since 0.180). A retried toggle flips twice, so a caller that may retry
     /// sends `overlay.show` or `overlay.hide`.
     #[serde(rename = "overlay.toggle")]
     OverlayToggle {
         /// The scene.
         scene_id: SceneId,
     },
-    /// Restarts a source from its beginning (ADR-0115, since 0.87): a `browser` page
+    /// Restarts a source from its beginning (since 0.87): a `browser` page
     /// loads again, a `media` file plays from its start, and a `timer` countdown or
-    /// stopwatch starts its count again (ADR-0214, since 0.183), as it does when the
+    /// stopwatch starts its count again (since 0.183), as it does when the
     /// program shows it again. Other kinds, a `timer` clock among them, have nothing to
     /// restart, so for them it succeeds and does nothing, as it does for a source no mix
     /// shows yet. Runtime state like a scene switch's restart: it changes no `rev` and is
@@ -2504,7 +2496,7 @@ pub enum Action {
         /// Where to play on from, in milliseconds from the start of its timeline.
         at_ms: u64,
     },
-    /// Opens pairing for one more device (ADR-0044): the server draws a one-time
+    /// Opens pairing for one more device: the server draws a one-time
     /// pairing code and answers with it, to this client only (a `result` of type
     /// `pairing.start`). A device that posts the code with a name to `POST
     /// /api/v1/pair` within 2 minutes gets its own device token. One code is open at a
@@ -2525,7 +2517,7 @@ pub enum Action {
         /// The device to revoke, as `device.list` reports it.
         device_id: DeviceId,
     },
-    /// Answers a device's ask to pair (0.193, ADR-0235): `allow` pairs it, as a code
+    /// Answers a device's ask to pair (0.193): `allow` pairs it, as a code
     /// would, and its held `POST /api/v1/pair/ask` gets its device token; otherwise it
     /// is turned away. Every client gets `pairing.ask_ended`. Any admitted client may
     /// answer, as any may start pairing. Fails with `not_found` for an ask that isn't
@@ -2539,7 +2531,7 @@ pub enum Action {
         /// Whether to pair it.
         allow: bool,
     },
-    /// Answers a held client's request to connect (0.108, ADR-0131): `allow_once` lets it
+    /// Answers a held client's request to connect (0.108): `allow_once` lets it
     /// in, `always_allow` also adds it to the approved list, and `deny` turns it away
     /// with `not_allowed`. Every client gets `agent.approval_resolved`. Any admitted
     /// client may answer. Fails with `not_found` for a request that isn't open (answered,
@@ -2551,7 +2543,7 @@ pub enum Action {
         /// The answer.
         decision: crate::ApprovalDecision,
     },
-    /// Removes a row from the approved list (0.108, ADR-0131): that client's next
+    /// Removes a row from the approved list (0.108): that client's next
     /// connection asks again. An open connection stays open. Fails with `not_found` for
     /// a row the list doesn't hold. Answered by the server, like `device.revoke`.
     #[serde(rename = "agent.forget")]
@@ -2561,12 +2553,12 @@ pub enum Action {
         /// How it connects, as `agent.approved` lists it.
         transport: crate::AgentTransport,
     },
-    /// Keeps a UI setting on the engine's machine (0.52, ADR-0084): an opaque JSON value
+    /// Keeps a UI setting on the engine's machine (0.52): an opaque JSON value
     /// the UI owns, under `key` (the web UI keeps its dock under `workspace.dock`), so
     /// every client of the engine, the desktop app and each browser, reads the same one
     /// back with `ui_settings.get`. A `value` of `null`, or none, removes the key. Not
     /// collection state: it changes no `rev`, is never undone, emits no event, and is
-    /// kept across restarts in the data folder (ADR-0020), whatever collection is open.
+    /// kept across restarts in the data folder, whatever collection is open.
     /// Answered by the server that admits clients, not the engine: a `Control` with no
     /// server in front fails with `unsupported`. Fails with `invalid_argument` on `key`
     /// for a key that isn't 1 to 64 of `a`-`z`, `0`-`9`, `.`, `_` and `-`, on `value`
@@ -2582,15 +2574,14 @@ pub enum Action {
         value: Option<serde_json::Value>,
     },
     /// Installs a WASM automation plugin from the package at `path` on the engine's
-    /// machine, with what the person granted it after seeing its manifest (0.35,
-    /// ADR-0069). It starts enabled, and `plugin.state_changed` reports it. For a person
-    /// only: no MCP tool carries it, and no plugin is ever granted it. Fails with
-    /// `already_exists` for a plugin ID in use, `invalid_argument` for a grant whose
-    /// `problem` names a field (`grant.hosts.0`), a grant that gives more than the
-    /// manifest asks for (`grant.classes.0`, `grant.hosts.0`, `grant.folders.0`), or a
-    /// package that isn't a plugin, `action_failed` for a module whose `start` function
-    /// traps or runs past its limits, and `unsupported` from an engine that hosts no
-    /// plugins.
+    /// machine, with what the person granted it after seeing its manifest (0.35). It starts
+    /// enabled, and `plugin.state_changed` reports it. For a person only: no MCP tool carries it,
+    /// and no plugin is ever granted it. Fails with `already_exists` for a plugin ID in use,
+    /// `invalid_argument` for a grant whose `problem` names a field (`grant.hosts.0`), a grant that
+    /// gives more than the manifest asks for (`grant.classes.0`, `grant.hosts.0`,
+    /// `grant.folders.0`), or a package that isn't a plugin, `action_failed` for a module whose
+    /// `start` function traps or runs past its limits, and `unsupported` from an engine that hosts
+    /// no plugins.
     #[serde(rename = "plugin.install")]
     PluginInstall {
         /// The ID to install it under.
@@ -2639,19 +2630,19 @@ pub enum Action {
         plugin_id: PluginId,
     },
     /// Re-enables an effect-pack kind the engine quarantined after a GPU device loss was
-    /// blamed on it (0.61, #349; `gpu.device_lost`) or after it ran too long on the GPU
+    /// blamed on it (0.61, `gpu.device_lost`) or after it ran too long on the GPU
     /// (0.102, `gpu.effect_slow`), and the whole pack when the pack
     /// was quarantined. Its filters draw again from the next frame. The engine never
     /// lifts a quarantine by itself, nor when the pack's files change. Succeeds for a
     /// kind that isn't quarantined. Fails with `invalid_argument` on `kind_id`, as
-    /// `kind.describe` does, for a kind that no loaded pack has and no quarantine names. For a person only, like
-    /// `plugin.enable`.
+    /// `kind.describe` does, for a kind that no loaded pack has and no quarantine names. For a
+    /// person only, like `plugin.enable`.
     #[serde(rename = "effect.enable")]
     EffectEnable {
         /// The kind, `<pack>/<effect>`.
         kind_id: String,
     },
-    /// Scans the CLAP search folders again (0.106, ADR-0035), so a plugin installed since
+    /// Scans the CLAP search folders again (0.106), so a plugin installed since
     /// the engine started is offered without a restart. It answers once the scan ends,
     /// which takes a moment per plugin file; `plugin.clap_scan` then reports it. Each
     /// effect found becomes its `clap/<plugin id>` filter kind; a kind an earlier scan
@@ -2662,7 +2653,7 @@ pub enum Action {
     #[serde(rename = "plugin.clap_rescan")]
     PluginClapRescan,
     /// Downloads a codec library `codec.downloads` lists, from its maker's server, and
-    /// checks it against what the engine pins (0.69, ADR-0061): on Linux, Cisco's
+    /// checks it against what the engine pins (0.69): on Linux, Cisco's
     /// OpenH264. Send it only when a person asks, after showing the download's `notice`
     /// and a link to its `license_url`. It answers once the library is in place, which
     /// takes as long as the download; outputs started afterwards can encode with it.
@@ -2676,7 +2667,7 @@ pub enum Action {
         /// The download, as `codec.downloads` lists it.
         download_id: String,
     },
-    /// Deletes a downloaded codec library (0.69, ADR-0061). `codec.downloads` then
+    /// Deletes a downloaded codec library (0.69). `codec.downloads` then
     /// lists it as not installed, and outputs started afterwards can't encode with it;
     /// one running keeps its encoder. Succeeds for one that isn't installed. For a
     /// person only, like `codec.download`. Fails with `invalid_argument` on
@@ -2687,7 +2678,7 @@ pub enum Action {
         /// The download, as `codec.downloads` lists it.
         download_id: String,
     },
-    /// Writes one effect pack (0.72, ADR-0097): replaces the pack `pack` whole with
+    /// Writes one effect pack (0.72): replaces the pack `pack` whole with
     /// `files`, or adds it, and loads it at once. The pack is always the folder named
     /// `pack` in the packs folder, whose `effect.toml` must say `id = "<pack>"`. Answers
     /// with the pack as loaded. Fails, writing nothing and keeping the old version, with
@@ -2706,7 +2697,7 @@ pub enum Action {
         /// Every file of the pack.
         files: Vec<crate::PackFile>,
     },
-    /// Removes one effect pack (0.72, ADR-0097): the folder whose `effect.toml` names
+    /// Removes one effect pack (0.72): the folder whose `effect.toml` names
     /// pack ID `pack`, whatever its name and whether or not it loads. Its kinds leave
     /// `kind.list`, and filters and sources of them draw nothing, as before a pack loads.
     /// Fails with `not_found` (entity `pack`) when no folder holds that pack, `internal`
@@ -2717,15 +2708,14 @@ pub enum Action {
         /// The pack ID.
         pack: String,
     },
-    /// Sets one shared value (0.78, ADR-0102 decision 7), or removes it when `value` is
-    /// `null` or left out. Shared values are named JSON values the engine holds for pages and agents
-    /// to read: never saved, never `rev`, and not an edit, so a value that changes often
-    /// fills no undo history. Every client gets `values.changed` when it changes; setting
-    /// the value a name already has, or removing a name that has none, changes nothing
-    /// and sends nothing. Fails with `invalid_argument` at `name` for a name outside the
-    /// rules (dotted segments of `a`-`z`, `0`-`9` and `_`, at most 64 bytes), at `value`
-    /// for a value over 16 KiB as compact JSON, and at `name` when the store already
-    /// holds 256 names and this is a new one.
+    /// Sets one shared value (0.78), or removes it when `value` is
+    /// `null` or left out. Shared values are named JSON values the engine holds for pages and
+    /// agents to read: never saved, never `rev`, and not an edit, so a value that changes often
+    /// fills no undo history. Every client gets `values.changed` when it changes; setting the value
+    /// a name already has, or removing a name that has none, changes nothing and sends nothing.
+    /// Fails with `invalid_argument` at `name` for a name outside the rules (dotted segments of
+    /// `a`-`z`, `0`-`9` and `_`, at most 64 bytes), at `value` for a value over 16 KiB as compact
+    /// JSON, and at `name` when the store already holds 256 names and this is a new one.
     #[serde(rename = "values.set")]
     ValuesSet {
         /// The value's name, such as `status.text`.
@@ -2735,64 +2725,61 @@ pub enum Action {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         value: Option<serde_json::Value>,
     },
-    /// Opens the project (collection file) at `path` on the engine's machine (0.94,
-    /// ADR-0121); `collection.save` writes there from then on (0.220, ADR-0299). The file
-    /// is loaded and checked first; a file the engine can't read or load (a newer
-    /// `schema_version`, a broken file) fails with `action_failed` and its reason, and
-    /// the open project stays open with nothing stopped. So does an open while the open
-    /// project has unsaved changes, unless `discard_unsaved` says to drop them. Opening
-    /// reads the file and never writes it. When the engine kept unsaved changes of that
-    /// project from a run that ended without saving them, they are restored over the
-    /// file's collection, unsaved, and `collection.info` says `recovered`. Then every
-    /// output that isn't stopped stops, and the collection is
-    /// replaced: `rev` becomes the file's or one past the current one, whichever is
-    /// greater, every client's undo history and idempotency keys are cleared, open
-    /// gestures are cancelled, timelines stop, and the first scene goes on program and
-    /// preview. Every client gets `state.changed`, `studio.changed` and
-    /// `collection.file_changed`. Fails with `invalid_argument` on `path` for a path
-    /// that breaks the `absolute` asset path rules, and `unsupported` when the host
-    /// named no collection file. Not an edit: undo can't take it back.
+    /// Opens the project (collection file) at `path` on the engine's machine (0.94);
+    /// `collection.save` writes there from then on (0.220). The file is loaded and checked first; a
+    /// file the engine can't read or load (a newer `schema_version`, a broken file) fails with
+    /// `action_failed` and its reason, and the open project stays open with nothing stopped. So
+    /// does an open while the open project has unsaved changes, unless `discard_unsaved` says to
+    /// drop them. Opening reads the file and never writes it. When the engine kept unsaved changes
+    /// of that project from a run that ended without saving them, they are restored over the file's
+    /// collection, unsaved, and `collection.info` says `recovered`. Then every output that isn't
+    /// stopped stops, and the collection is replaced: `rev` becomes the file's or one past the
+    /// current one, whichever is greater, every client's undo history and idempotency keys are
+    /// cleared, open gestures are cancelled, timelines stop, and the first scene goes on program
+    /// and preview. Every client gets `state.changed`, `studio.changed` and
+    /// `collection.file_changed`. Fails with `invalid_argument` on `path` for a path that breaks
+    /// the `absolute` asset path rules, and `unsupported` when the host named no collection file.
+    /// Not an edit: undo can't take it back.
     #[serde(rename = "collection.open")]
     CollectionOpen {
         /// The absolute path of the collection file.
         path: String,
-        /// Drop the open project's unsaved changes (0.220, ADR-0299). Without it, an
+        /// Drop the open project's unsaved changes (0.220). Without it, an
         /// open while there are any fails with `action_failed`.
         #[serde(default, skip_serializing_if = "is_false")]
         discard_unsaved: bool,
     },
     /// Creates a new, empty project at `path` (the four sample labels, the default
-    /// canvas and frame rate) and opens it as `collection.open` would (0.94, ADR-0121).
+    /// canvas and frame rate) and opens it as `collection.open` would (0.94).
     /// It never replaces a file: fails with `already_exists` when anything is at `path`,
     /// `action_failed` when it can't be written, and otherwise as `collection.open`.
     #[serde(rename = "collection.new")]
     CollectionNew {
         /// The absolute path of the new collection file.
         path: String,
-        /// Drop the open project's unsaved changes (0.220, ADR-0299). Without it, a new
+        /// Drop the open project's unsaved changes (0.220). Without it, a new
         /// project while there are any fails with `action_failed`.
         #[serde(default, skip_serializing_if = "is_false")]
         discard_unsaved: bool,
     },
     /// Writes the current project, its unsaved changes included, to a new file at `path`
-    /// and makes that the open project, saved (0.94, ADR-0121). The file the project was
-    /// open from keeps what it last saved. Every client gets `collection.file_changed`. When the new folder
-    /// differs, each `collection` asset reference is rewritten to keep naming the same
-    /// file: relative to the new folder when the file is under it, otherwise
-    /// `absolute`; an `absolute` reference to a file under the new folder becomes
-    /// relative to it. A rewrite is a new `rev` (`state.changed`) and clears every client's
-    /// undo history. Nothing stops. Each output's stream key is copied to the new file.
-    /// It never replaces a file: fails with `already_exists` when anything is at `path`,
-    /// the open file included, `invalid_argument` on `path` for a path that breaks the
-    /// `absolute` asset path rules, `action_failed` when the file can't be written (the
-    /// open file stays the open project), and `unsupported` when the host named no
-    /// collection file.
+    /// and makes that the open project, saved (0.94). The file the project was
+    /// open from keeps what it last saved. Every client gets `collection.file_changed`. When the
+    /// new folder differs, each `collection` asset reference is rewritten to keep naming the same
+    /// file: relative to the new folder when the file is under it, otherwise `absolute`; an
+    /// `absolute` reference to a file under the new folder becomes relative to it. A rewrite is a
+    /// new `rev` (`state.changed`) and clears every client's undo history. Nothing stops. Each
+    /// output's stream key is copied to the new file. It never replaces a file: fails with
+    /// `already_exists` when anything is at `path`, the open file included, `invalid_argument` on
+    /// `path` for a path that breaks the `absolute` asset path rules, `action_failed` when the file
+    /// can't be written (the open file stays the open project), and `unsupported` when the host
+    /// named no collection file.
     #[serde(rename = "collection.save_as")]
     CollectionSaveAs {
         /// The absolute path of the new collection file.
         path: String,
     },
-    /// Writes the collection over the open project's file (0.220, ADR-0299): the only
+    /// Writes the collection over the open project's file (0.220): the only
     /// call, with `collection.save_as`, that writes the project a person opened. Edits
     /// change the collection the engine holds and mark it unsaved; the file keeps what
     /// was last saved until this. Every client gets `collection.unsaved_changed` when
@@ -2801,16 +2788,16 @@ pub enum Action {
     /// unsaved) and `unsupported` when the host named no collection file.
     #[serde(rename = "collection.save")]
     CollectionSave,
-    /// Drops the open project's unsaved changes and loads its file again (0.220,
-    /// ADR-0299), as a `collection.open` of the same file with `discard_unsaved` would,
-    /// except that it never restores kept changes: outputs that aren't stopped stop,
-    /// every client's undo history is cleared, and every client gets `state.changed`,
-    /// `studio.changed` and `collection.file_changed` with `cause` `revert`. Fails with
-    /// `action_failed` when the file can't be read or loaded (nothing changes then) and
-    /// `unsupported` when the host named no collection file.
+    /// Drops the open project's unsaved changes and loads its file again (0.220), as a
+    /// `collection.open` of the same file with `discard_unsaved` would, except that it never
+    /// restores kept changes: outputs that aren't stopped stop, every client's undo history is
+    /// cleared, and every client gets `state.changed`, `studio.changed` and
+    /// `collection.file_changed` with `cause` `revert`. Fails with `action_failed` when the file
+    /// can't be read or loaded (nothing changes then) and `unsupported` when the host named no
+    /// collection file.
     #[serde(rename = "collection.revert")]
     CollectionRevert,
-    /// **Deprecated** (ADR-0080), removed in 1.0. JStream has no privacy
+    /// **Deprecated**, removed in 1.0. JStream has no privacy
     /// screen: the engine refuses this with `unsupported` and covers nothing.
     #[serde(rename = "privacy.set")]
     PrivacySet {
@@ -2919,7 +2906,7 @@ impl Action {
     }
 
     /// The collection objects this action names, by kind and ID: what a hotkey binding
-    /// bound to it refers to (ADR-0040 §3). Deleting one of them removes the binding.
+    /// bound to it refers to. Deleting one of them removes the binding.
     pub fn named_objects(&self) -> Vec<(EntityKind, &str)> {
         match self {
             Action::OutputStart { output_id }
@@ -2944,7 +2931,7 @@ impl Action {
                 if let Some(preset_id) = preset_id {
                     named.push((EntityKind::Transition, preset_id.as_str()));
                 }
-                // A path's stops are named too (ADR-0166 decision 2).
+                // A path's stops are named too.
                 named.extend(via.iter().map(|id| (EntityKind::Scene, id.as_str())));
                 named
             }
@@ -3003,7 +2990,7 @@ impl Action {
             Action::BusMute { bus_id, .. } => vec![(EntityKind::Bus, bus_id.as_str())],
             // Broadcasts, preview channels and devices are not collection objects, and a
             // live action can't be bound (`bind_problem`).
-            // A PTZ camera belongs to the machine, not the collection (ADR-0146 §1).
+            // A PTZ camera belongs to the machine, not the collection.
             Action::PtzDrive { .. }
             | Action::PtzAim { .. }
             | Action::PtzHome { .. }
@@ -3095,8 +3082,7 @@ impl Action {
             | Action::CameraDetach { .. }
             | Action::CameraReportControls { .. } => Some((
                 "type",
-                "a camera feed can't be bound: it serves only the session that sends it \
-                 (ADR-0283)",
+                "a camera feed can't be bound: it serves only the session that sends it",
             )),
             Action::SceneSwitchAndWatch { .. } => Some((
                 "type",
@@ -3106,7 +3092,7 @@ impl Action {
             Action::LiveSet { .. } | Action::LiveCancel { .. } => Some((
                 "type",
                 "a live action can't be bound: its gesture belongs to the session that sends \
-                 it (ADR-0032)",
+                 it",
             )),
             Action::PairingStart | Action::PairingAnswer { .. } | Action::DeviceRevoke { .. } => {
                 Some((
@@ -3118,7 +3104,7 @@ impl Action {
             Action::AgentApprove { .. } | Action::AgentForget { .. } => Some((
                 "type",
                 "an agent approval can't be bound: a person answers who may connect \
-                 through the UI (ADR-0131)",
+                 through the UI",
             )),
             Action::StudioSetWarm { .. } => Some((
                 "type",
@@ -3141,37 +3127,37 @@ impl Action {
             | Action::PluginUninstall { .. } => Some((
                 "type",
                 "a plugin action can't be bound: a person installs, grants, re-enables and \
-                 removes plugins through the UI (ADR-0069)",
+                 removes plugins through the UI",
             )),
             Action::PtzDrive { .. } => Some((
                 "type",
                 "`ptz.drive` can't be bound: a binding fires only on press, so nothing would \
-                 stop the move; bind `ptz.aim`, `ptz.recall` or `ptz.home` (ADR-0146 §3)",
+                 stop the move; bind `ptz.aim`, `ptz.recall` or `ptz.home`",
             )),
             Action::SceneDriveCamera { .. } => Some((
                 "type",
                 "`scene.drive_camera` can't be bound: a binding fires only on press, so \
-                 nothing would stop the move; bind `scene.aim_camera` (ADR-0152)",
+                 nothing would stop the move; bind `scene.aim_camera`",
             )),
             Action::PluginClapRescan => Some((
                 "type",
                 "`plugin.clap_rescan` can't be bound: a person rescans the CLAP plugins \
-                 through the UI (ADR-0035)",
+                 through the UI",
             )),
             Action::ClockHold | Action::ClockStep { .. } | Action::ClockRelease => Some((
                 "type",
                 "a `clock` action can't be bound: a client holds and steps the media clock \
-                 to render frame by frame (ADR-0172)",
+                 to render frame by frame",
             )),
             Action::EffectEnable { .. } => Some((
                 "type",
                 "`effect.enable` can't be bound: a person re-enables a quarantined effect \
-                 through the UI (#349)",
+                 through the UI",
             )),
             Action::CodecDownload { .. } | Action::CodecDelete { .. } => Some((
                 "type",
                 "a codec action can't be bound: a person downloads or deletes a codec \
-                 through the UI, after reading its licence (ADR-0061)",
+                 through the UI, after reading its licence",
             )),
             Action::CollectionOpen { .. }
             | Action::CollectionNew { .. }
@@ -3180,12 +3166,12 @@ impl Action {
             | Action::CollectionRevert => Some((
                 "type",
                 "a collection action can't be bound: it replaces or moves the project a key \
-                 press would run in (ADR-0121)",
+                 press would run in",
             )),
             Action::PackWrite { .. } | Action::PackDelete { .. } => Some((
                 "type",
                 "a pack action can't be bound: it writes GPU code to disk, which a key \
-                 press shouldn't (ADR-0097)",
+                 press shouldn't",
             )),
             Action::YoutubeSignIn
             | Action::YoutubeSignOut
@@ -3193,7 +3179,7 @@ impl Action {
             | Action::YoutubeBindBroadcast { .. }
             | Action::YoutubeTransitionBroadcast { .. } => Some((
                 "type",
-                "a YouTube action can't be bound: YouTube is driven through the UI (ADR-0058)",
+                "a YouTube action can't be bound: YouTube is driven through the UI",
             )),
             Action::OutputStart { .. }
             | Action::OutputStop { .. }
@@ -3265,7 +3251,7 @@ impl Action {
     }
 
     /// Whether the action takes a step, so a wheel chord can run it once per notch
-    /// (ADR-0112 §3, 0.104): `scene.zoom_camera`, whose `steps` is what one notch zooms.
+    /// (0.104): `scene.zoom_camera`, whose `steps` is what one notch zooms.
     /// Every action is listed, so a new one has to be classified here.
     pub fn takes_steps(&self) -> bool {
         match self {
@@ -3367,19 +3353,19 @@ impl Action {
 
 impl Action {
     /// Why this action can't be a timeline cue, as the field within the action and the
-    /// reason, or `None` if it can (ADR-0099 decision 4, ADR-0115). A cue runs one of a
-    /// closed set: `scene.switch`, `scene.set_keyframe` (ADR-0116), `item.show`,
+    /// reason, or `None` if it can. A cue runs one of a
+    /// closed set: `scene.switch`, `scene.set_keyframe`, `item.show`,
     /// `item.hide`, `item.toggle`, `item.trigger_motion`, `values.set`,
     /// `source.restart`, `timeline.play`, `timeline.stop` and `timeline.seek`, since
-    /// 0.169 `channel.set_value`, `channel.switch` and `channel.nudge` (ADR-0183), and
-    /// since 0.214 `scene.warm` and `scene.cool` (ADR-0288). Each is an action a hotkey can run too, and none is an edit, so
-    /// playing a timeline adds nothing to an undo history. The `values.set` checks are
-    /// `bind_problem`'s and the channel ones `channel_problem`'s.
+    /// 0.169 `channel.set_value`, `channel.switch` and `channel.nudge`, and
+    /// since 0.214 `scene.warm` and `scene.cool`. Each is an action a hotkey can run too, and none
+    /// is an edit, so playing a timeline adds nothing to an undo history. The `values.set` checks
+    /// are `bind_problem`'s and the channel ones `channel_problem`'s.
     pub fn cue_problem(&self) -> Option<(&'static str, &'static str)> {
         self.cue_problem_of()
     }
 
-    /// `timeline.play`'s own check (ADR-0184): a `delay_ms` of at most 60000. `None`
+    /// `timeline.play`'s own check: a `delay_ms` of at most 60000. `None`
     /// for any other action.
     pub fn play_problem(&self) -> Option<(&'static str, &'static str)> {
         match self {
@@ -3422,8 +3408,8 @@ impl Action {
     }
 
     /// What a cue running this action sets, for `timeline.seek`, or `None` for an
-    /// event: seeking runs only the last cue before the seek for each key (ADR-0099
-    /// decision 4). The program scene, the keyframe one scene's placements draw through,
+    /// event: seeking runs only the last cue before the seek for each key.
+    /// The program scene, the keyframe one scene's placements draw through,
     /// one placement's visibility (an item in the scene a show or hide names), one
     /// shared value and whether `scene.warm` warms a scene are states; a toggle, a fired motion,
     /// a restart and a timeline's play, stop or seek are events.
@@ -3450,7 +3436,7 @@ impl Action {
         }
     }
 
-    /// What a held key or note runs when it is released (ADR-0207, since 0.187), or
+    /// What a held key or note runs when it is released (since 0.187), or
     /// `None` for an action that does nothing on release, which is every action but
     /// these: `source.mute` and `bus.mute` with `push_to_talk` mute again and with
     /// `push_to_mute` unmute again, and `channel.switch` with `hold_on` switches off and with
@@ -3481,8 +3467,8 @@ impl Action {
         }
     }
 
-    /// Why a `show.*` action is out of range, as the field and the reason, or `None`
-    /// (ADR-0210): a show ID and bookmark ID of the right form, a `number` within 1 to 8,
+    /// Why a `show.*` action is out of range, as the field and the reason, or `None`:
+    /// a show ID and bookmark ID of the right form, a `number` within 1 to 8,
     /// and an `at_ms` within 24 hours. `None` for any other action.
     pub fn show_problem(&self) -> Option<(&'static str, &'static str)> {
         let id = |id: &str, field| crate::check_channel_id(id).err().map(|r| (field, r));
@@ -3509,8 +3495,8 @@ impl Action {
         }
     }
 
-    /// Why a channel action is out of range, as the field and the reason, or `None`
-    /// (ADR-0183 decision 6): its channel ID, a value within 0 to 1, a nudge within -1 to
+    /// Why a channel action is out of range, as the field and the reason, or `None`:
+    /// its channel ID, a value within 0 to 1, a nudge within -1 to
     /// 1, and a fade of at most 60000 ms. `None` for any other action.
     pub fn channel_problem(&self) -> Option<(&'static str, &'static str)> {
         let (channel_id, fade_ms) = match self {
@@ -3566,7 +3552,7 @@ pub struct Batch {
     /// client is not applied again, and gets the original result.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub idempotency_key: Option<IdempotencyKey>,
-    /// Commits one of the client's open gestures (ADR-0032): when the batch applies, the
+    /// Commits one of the client's open gestures: when the batch applies, the
     /// gesture ends in the same step, and its live values give way to the committed
     /// state. A gesture the client has not open is `invalid_argument` (field
     /// `ends_gesture`), and nothing is applied. A batch that fails leaves the gesture
@@ -3608,7 +3594,7 @@ impl Batch {
     }
 }
 
-/// The two kinds of command ADR-0013 distinguishes (R-ARCH-006).
+/// The two kinds of command (R-ARCH-006).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum CommandClass {
     /// Changes the collection state: undoable, batchable, atomic.
@@ -3694,13 +3680,13 @@ impl Vec2 {
 /// A protocol 0.3 placement: where a scene item sits until it is stored as
 /// [`ItemGeometry`](crate::ItemGeometry).
 ///
-/// **Deprecated** since 0.11 (ADR-0022) and removed in 1.0, with `item.set_transform`,
+/// **Deprecated** since 0.11 and removed in 1.0, with `item.set_transform`,
 /// `item.add`'s `transform` and `ItemInfo.transform`. Until then it keeps the meaning
 /// below.
 ///
 /// `position` is the top-left corner in canvas pixels, `scale` is relative to the
 /// source's current size, and `rotation_deg` turns clockwise about that corner.
-/// ADR-0022 (`docs/adr/0022-item-transform-and-canvas.md`) does not extend this struct
+/// This struct gets no 3D fields.
 /// with 3D fields. The replacement is [`ItemGeometry`](crate::ItemGeometry): a box,
 /// rotation about its centre, and a fit mode. Until 1.0 a legacy placement keeps this
 /// meaning, and [`legacy_quad`](crate::legacy_quad) evaluates it. Crop is [`Crop`],
@@ -3732,12 +3718,12 @@ impl ItemTransform {
         rotation_deg: Finite32::ZERO,
     };
 
-    /// Checks that it is within bounds where any source draws it (#1130): each position
+    /// Checks that it is within bounds where any source draws it: each position
     /// coordinate within [`MAX_DRAWN_PX`](crate::MAX_DRAWN_PX), and each scale within
     /// ±[`MAX_LEGACY_SCALE`]. A source is at most `u32::MAX` pixels a side, so every
     /// corner then stays far inside f32's range. The bound is enough, not needed: a
     /// transform past it may still draw, and `item.set_transform` and `item.add` don't
-    /// check it (ADR-0022 keeps their 0.3 meaning). Motion keeps a moved transform within
+    /// check it (they keep their 0.3 meaning). Motion keeps a moved transform within
     /// it. Returns what is wrong if it isn't.
     pub fn check_drawable(&self) -> Result<(), &'static str> {
         let near = |v: Finite32| v.get().abs() <= crate::MAX_DRAWN_PX;
@@ -3753,7 +3739,7 @@ impl ItemTransform {
 }
 
 /// The largest scale, either way, within [`ItemTransform::check_drawable`]'s bounds. No
-/// edit checks it: `item.set_transform` stores any finite scale (ADR-0022).
+/// edit checks it: `item.set_transform` stores any finite scale.
 pub const MAX_LEGACY_SCALE: f32 = 100_000.0;
 
 impl Default for ItemTransform {
@@ -3789,16 +3775,16 @@ impl Crop {
 }
 
 /// The highest item opacity `item.set_opacity`, `item.add` and a keyframe override
-/// accept (since 0.83, #1101). Above 1 an opacity is a gain on the item's light.
+/// accept (since 0.83). Above 1 an opacity is a gain on the item's light.
 pub const MAX_OPACITY: f32 = 4.0;
 
-/// Where an item's effects run (ADR-0106, since 0.76).
+/// Where an item's effects run (since 0.76).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum EffectsSpace {
-    /// Over the item's cropped, fitted box, in its own frame, before it is placed
-    /// (ADR-0065 §5): an effect turns, scales and flips with its item.
+    /// Over the item's cropped, fitted box, in its own frame, before it is placed:
+    /// an effect turns, scales and flips with its item.
     #[default]
     Box,
     /// Over the canvas, after the item is placed: the item is drawn where it is on a
@@ -3823,13 +3809,12 @@ impl EffectsSpace {
     }
 }
 
-/// How an item composites onto what is below it (ADR-0023 §1, register D13).
+/// How an item composites onto what is below it.
 ///
-/// The list is the modes the UI offers, and the compositor draws every one (ADR-0082, since
-/// 0.47; before it the engine refused all but `normal`). The project's [`Blending`]
-/// picks the space every mode mixes in (ADR-0126). `normal_srgb` and `additive_srgb`
-/// (0.75 to 0.100, ADR-0105) still parse, as `normal` and `additive`; the engine never
-/// sends them.
+/// The list is the modes the UI offers, and the compositor draws every one (since 0.47; before it
+/// the engine refused all but `normal`). The project's [`Blending`] picks the space every mode
+/// mixes in. `normal_srgb` and `additive_srgb` (0.75 to 0.100) still parse, as `normal` and
+/// `additive`; the engine never sends them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
@@ -3871,7 +3856,7 @@ impl BlendMode {
         BlendMode::Exclusion,
     ];
 
-    /// The mode with this wire name, or the mode an ADR-0105 name now reads as.
+    /// The mode with this wire name, or the mode an older `_srgb` name now reads as.
     pub fn from_name(name: &str) -> Option<BlendMode> {
         match name {
             "normal_srgb" => Some(BlendMode::Normal),
@@ -3903,7 +3888,7 @@ impl BlendMode {
     }
 }
 
-/// The colour space every blend mode of a project mixes in (ADR-0126, since 0.101).
+/// The colour space every blend mode of a project mixes in (since 0.101).
 ///
 /// A new collection is [`Blending::Srgb`]. A collection saved before it gets one when it
 /// loads: `srgb` if its items used only the old `_srgb` modes, or none, and `linear`
@@ -3916,7 +3901,7 @@ pub enum Blending {
     /// design tools mix them, so a design made there keeps its look.
     #[default]
     Srgb,
-    /// Linear light: colours mix as light adds (ADR-0082 §2), so a glow or a fade of
+    /// Linear light: colours mix as light adds, so a glow or a fade of
     /// camera footage stays physically even. Overlay, difference and exclusion still mix
     /// encoded values.
     Linear,
@@ -3965,7 +3950,7 @@ pub enum SourceKind {
     },
 }
 
-/// What a scene is for (ADR-0024 §1). It changes no engine behaviour; it tells clients,
+/// What a scene is for. It changes no engine behaviour; it tells clients,
 /// agents and switchers how to show the scene.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -4112,7 +4097,7 @@ mod tests {
         }
     }
 
-    /// ADR-0105's two modes still parse, as the modes they are now (ADR-0126 §1).
+    /// The two older `_srgb` modes still parse, as the modes they are now.
     #[test]
     fn the_old_srgb_mode_names_read_as_their_plain_modes() {
         for (old, now) in [

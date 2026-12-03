@@ -1,4 +1,4 @@
-//! Making a layer transparent over only the texels that may hold anything (#1449).
+//! Making a layer transparent over only the texels that may hold anything.
 //!
 //! A layer's [`content`](crate::Image::content) says where it can be other than
 //! transparent. A pass that would clear the whole layer before drawing into it instead

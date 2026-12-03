@@ -1,13 +1,13 @@
 //! Custom shaders (#1232): a video filter written as WGSL right in the Filters window.
-//! Under the hood each one is an effect pack (ADR-0093, ADR-0097) with one effect,
+//! Under the hood each one is an effect pack with one effect,
 //! `shader`, in `shader.wgsl`, written with `pack.write`, so it has a pack's validation,
-//! limits and GPU-hang quarantine (ADR-0087), and shows in Add filter as a kind of its
+//! limits and GPU-hang quarantine, and shows in Add filter as a kind of its
 //! own for any other item.
 //!
-//! A shader source (ADR-0135) is the same editor from Add source: a pack with one
+//! A shader source is the same editor from Add source: a pack with one
 //! `[[source]]`, `shader`, of one pass in `shader.wgsl` ([`Mode::Source`]). Its
 //! `// @size`, `// @feedback`, `// @audio` and `// @daw` lines and `scene` settings
-//! make the source's size, its last frame, its audio, the DAW data it reads (ADR-0304)
+//! make the source's size, its last frame, its audio, the DAW data it reads
 //! and the scenes it reads ([`source_toml`]).
 //!
 //! The shader file is the whole of it. Its `// @name` line names the pack and its
@@ -21,8 +21,6 @@
 //! with `pack.write` a moment after each change. The engine keeps drawing the last good
 //! version while the text has a problem, and the problem shows under the text with its
 //! line marked. Everything else here is plain functions, tested natively.
-//!
-//! Docs: docs/UI-FEATURES.md#filters
 
 use crate::app::SessionContext;
 use crate::dialog::Modal;
@@ -47,13 +45,13 @@ pub const EFFECT: &str = "shader";
 /// The shader's file in the pack.
 pub const SHADER_FILE: &str = "shader.wgsl";
 
-/// The file a Shadertoy shader is in (ADR-0301): text that defines `mainImage`.
+/// The file a Shadertoy shader is in: text that defines `mainImage`.
 pub const GLSL_FILE: &str = "shader.glsl";
 
-/// The channel a Shadertoy shader reads its declared keys through (ADR-0297).
+/// The channel a Shadertoy shader reads its declared keys through.
 const KEYBOARD: &str = "keyboard";
 
-/// The settings `// @mouse` adds (ADR-0297), as the engine names them.
+/// The settings `// @mouse` adds, as the engine names them.
 const MOUSE_SETTINGS: [&str; 5] = ["mouse_x", "mouse_y", "mouse_down", "click_x", "click_y"];
 
 /// The most `// @key` lines a shader has, as the engine allows.
@@ -62,7 +60,7 @@ const MAX_KEYS: usize = 32;
 /// The most channels a Shadertoy shader reads, `iChannel0` to `iChannel3`.
 const CHANNELS: usize = 4;
 
-/// Whether `text` is a Shadertoy shader (ADR-0301): GLSL that defines
+/// Whether `text` is a Shadertoy shader: GLSL that defines
 /// `void mainImage(…)`, which the editor writes as [`GLSL_FILE`] for a shader source.
 pub fn is_shadertoy(text: &str) -> bool {
     text.lines().any(|line| {
@@ -97,10 +95,10 @@ pub const DEFAULT_NAME: &str = "Custom shader";
 pub const DEFAULT_SOURCE_NAME: &str = "Shader source";
 
 /// The name a shader source's `// @feedback` line reads its last frame by: its one
-/// pass's ID, which the pass reads back (ADR-0093 decision 2).
+/// pass's ID, which the pass reads back.
 pub const PREVIOUS: &str = "previous";
 
-/// A shader source's sides, in pixels, as the engine takes them (ADR-0093 decision 2).
+/// A shader source's sides, in pixels, as the engine takes them.
 const SIDE: std::ops::RangeInclusive<u32> = 16..=4096;
 
 /// The settings every shader source has already, which a `// @param` can't declare.
@@ -111,7 +109,7 @@ const SOURCE_SETTINGS: [&str; 4] = ["width", "height", "audio", "audio_source"];
 pub enum Mode {
     /// A video filter, from Add filter: one `[[effect]]`.
     Filter,
-    /// A shader source, from Add source: one `[[source]]` of one pass (ADR-0135).
+    /// A shader source, from Add source: one `[[source]]` of one pass.
     Source,
 }
 
@@ -149,7 +147,7 @@ fn fs(in: VsOut) -> @location(0) vec4<f32> {
 }
 "#;
 
-/// A new shader source's text (ADR-0135): moving bands between two colours, with the
+/// A new shader source's text: moving bands between two colours, with the
 /// lines a source adds to a filter's.
 pub const SOURCE_TEMPLATE: &str = r#"// @name Shader source
 // @size 1920x1080
@@ -232,8 +230,8 @@ pub enum ParamKind {
         /// The default option.
         default: String,
     },
-    /// `scene`, with no default: a shader source reads the scene it names as `<id>(uv)`
-    /// (ADR-0093 decision 2). A filter can't have one.
+    /// `scene`, with no default: a shader source reads the scene it names as `<id>(uv)`.
+    /// A filter can't have one.
     Scene,
 }
 
@@ -256,7 +254,7 @@ pub struct Declared {
     /// The settings, in order.
     pub params: Vec<Param>,
     /// Each `// @renamed <old> <new>` line, in order: a setting saved under `old` is
-    /// read as `new` (ADR-0025 › Versioning a kind).
+    /// read as `new`.
     pub renames: Vec<(String, String)>,
     /// A shader source's `// @size <w>x<h>`: its Width and Height defaults.
     pub size: Option<(u32, u32)>,
@@ -264,16 +262,16 @@ pub struct Declared {
     pub feedback: bool,
     /// A shader source's `// @audio`: it hears a bus or a source.
     pub audio: bool,
-    /// A Shadertoy shader's `// @iChannel<n> <name>` lines (ADR-0301): what each of
+    /// A Shadertoy shader's `// @iChannel<n> <name>` lines: what each of
     /// `iChannel0` to `iChannel3` reads ([`PREVIOUS`], `audio`, `daw` or a `scene` setting), or
     /// `None` for a channel no line names. Empty without such lines.
     pub channels: Vec<Option<String>>,
-    /// A shader source's `// @daw`: it reads the DAW data image (ADR-0304).
+    /// A shader source's `// @daw`: it reads the DAW data image.
     pub daw: bool,
-    /// A shader source's `// @mouse` (ADR-0297): it has the pointer's settings, which
+    /// A shader source's `// @mouse`: it has the pointer's settings, which
     /// a Shadertoy shader reads as `iMouse`.
     pub mouse: bool,
-    /// A shader source's `// @key <code> "Label"` lines (ADR-0297): each key a switch
+    /// A shader source's `// @key <code> "Label"` lines: each key a switch
     /// setting `key_<code>`, which a Shadertoy shader reads through the `keyboard`
     /// channel. In order.
     pub keys: Vec<(u32, String)>,
@@ -913,7 +911,7 @@ pub fn effect_toml(pack: &str, declared: &Declared) -> String {
     out
 }
 
-/// The `effect.toml` for shader source pack `pack` (ADR-0135): one source, `shader`, at
+/// The `effect.toml` for shader source pack `pack`: one source, `shader`, at
 /// the `// @size` given (1920 × 1080 without one), hearing audio for `// @audio` and
 /// reading the DAW data for `// @daw`, of one pass, [`PREVIOUS`], drawn by
 /// `shader.wgsl`. The pass reads itself for `// @feedback`, `audio` for `// @audio`,
@@ -1006,7 +1004,7 @@ pub fn pack_files(pack: &str, wgsl: &str) -> Result<Vec<PackFile>, LineError> {
 }
 
 /// [`pack_files`] for a pack that makes `mode`. A Shadertoy shader goes in
-/// [`GLSL_FILE`] (ADR-0301).
+/// [`GLSL_FILE`].
 pub fn pack_files_as(mode: Mode, pack: &str, wgsl: &str) -> Result<Vec<PackFile>, LineError> {
     let declared = declared_as(wgsl, mode)?;
     let file = shader_file(wgsl);
@@ -1039,7 +1037,7 @@ pub fn pack_of(kind: &str) -> Option<&str> {
 /// Why `id` can't be the pack a custom shader is saved as, or `None` when it can: a
 /// pack ID (`a-z`, `0-9` and `-`, starting with a letter or digit, at most 32
 /// characters) that no pack in `pack.list` has, loaded or not, and not `clap`, whose
-/// kinds are the CLAP plugins' (ADR-0035).
+/// kinds are the CLAP plugins'.
 pub fn save_as_problem(id: &str, packs: &[PackInfo]) -> Option<String> {
     let good = !id.is_empty()
         && id.len() <= 32
@@ -1104,7 +1102,7 @@ pub fn fresh_pack(packs: &[PackInfo]) -> String {
 /// What `pack.read` found in a custom shader's pack.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Opened {
-    /// The shader's text: WGSL, or a source's Shadertoy GLSL (ADR-0301).
+    /// The shader's text: WGSL, or a source's Shadertoy GLSL.
     pub wgsl: String,
     /// Whether its manifest is the one the shader's annotations make. When it isn't (a
     /// pack written by hand), saving replaces it, which the editor says first.
@@ -1640,7 +1638,7 @@ pub fn ShaderEditor(
             .collect_view()
     };
     let problem = move || matches!(status.get(), Status::Problem { .. });
-    // A GPU hang quarantines the kind (ADR-0087), and a new version doesn't lift it.
+    // A GPU hang quarantines the kind, and a new version doesn't lift it.
     let held = Memo::new(move |_| {
         let kind = kind_of(&pack.get_value());
         studio.kinds.with(|k| {
@@ -1707,7 +1705,7 @@ pub fn ShaderEditor(
             }
         });
     };
-    // The library (ADR-0302): browsing holds the text from before, which Cancel puts
+    // The library: browsing holds the text from before, which Cancel puts
     // back; each card picked is compiled at once, so the canvas shows it.
     // A shader still the template, as a new one from Add filter or Add source is, opens
     // on the library: start from one there, or Start from the template to write.
@@ -2211,7 +2209,7 @@ mod tests {
     }
 
     /// Each `@renamed` line raises the version by one and lands in `renames`, so saved
-    /// filters keep their values (ADR-0025 › Versioning a kind).
+    /// filters keep their values.
     #[test]
     fn a_rename_bumps_the_version_and_carries_the_value() {
         let plain = declared("// @param amount float = 0.5").unwrap();
@@ -2448,7 +2446,7 @@ mod tests {
         );
     }
 
-    /// The source template (ADR-0135) declares a name, a size and three settings, and
+    /// The source template declares a name, a size and three settings, and
     /// makes one source of one pass that reads nothing.
     #[test]
     fn the_source_template_makes_one_source_of_one_pass() {
@@ -2494,7 +2492,7 @@ mod tests {
         assert!(source_toml("custom-3", &d).contains("width = 1920\nheight = 1080\n"));
     }
 
-    /// `// @daw` reads the DAW data image after the audio (ADR-0304), and a filter
+    /// `// @daw` reads the DAW data image after the audio, and a filter
     /// refuses it, as it refuses every source line.
     #[test]
     fn a_source_reads_the_daw_data() {

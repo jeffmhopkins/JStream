@@ -1,9 +1,8 @@
 //! A 3D group's pose: how a group that shares its scene's space places its children and a
-//! camera that rides with it (ADR-0164 decisions 2 and 5,
-//! docs/adr/0164-3d-groups-share-their-scenes-space.md).
+//! camera that rides with it.
 //!
 //! The group item maps the group's own canvas into the scene by a uniform scale, a
-//! rotation in ADR-0022's order and a move, so a child placed through it is again one
+//! rotation in the placement's order and a move, so a child placed through it is again one
 //! [`ItemGeometry`] and a camera placed through it one [`SceneCamera`]: everything that
 //! reads a 3D item or a scene's camera takes them unchanged.
 
@@ -12,12 +11,12 @@ use super::{Canvas, FitMode, GeometryError, ItemGeometry, Size, rotate_x, rotate
 use crate::command::Vec2;
 use crate::finite::Finite32;
 
-/// Where a 3D group puts its own space in its scene's (ADR-0164 decision 2): a point of
+/// Where a 3D group puts its own space in its scene's: a point of
 /// the group's canvas, `p`, lands at `origin + scale · R · (p − centre)`, with the group
 /// canvas's centre at `z = 0`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GroupPose {
-    /// `R`, row-major: ADR-0022's rotations, `rotation_deg` first, then `turn_deg`,
+    /// `R`, row-major: the placement's rotations, `rotation_deg` first, then `turn_deg`,
     /// then `tilt_deg`.
     rotation: [[f64; 3]; 3],
     /// The uniform scale its fit mode gives the group's canvas in the item's box.
@@ -28,7 +27,7 @@ pub struct GroupPose {
     centre: [f64; 2],
 }
 
-/// `R` for ADR-0022's three angles, built from the same rotations the drawn polygon
+/// `R` for the placement's three angles, built from the same rotations the drawn polygon
 /// uses, so the two can't disagree.
 fn rotation_of(rotation_deg: f32, turn_deg: f32, tilt_deg: f32) -> [[f64; 3]; 3] {
     let column = |x: f32, y: f32, z: f32| {
@@ -53,7 +52,7 @@ fn multiply(a: &[[f64; 3]; 3], b: &[[f64; 3]; 3]) -> [[f64; 3]; 3] {
     [0, 1, 2].map(|row| [0, 1, 2].map(|col| (0..3).map(|k| a[row][k] * b[k][col]).sum()))
 }
 
-/// The three angles, in degrees, of ADR-0022's order that make `m`: `R = Rx(tilt) ·
+/// The three angles, in degrees, of the placement's order that make `m`: `R = Rx(tilt) ·
 /// Ry(turn) · Rz(rotation)`. The tilt comes from column 2, and the rotation and turn
 /// from `Rx(tilt)ᵀ · R = Ry(turn) · Rz(rotation)`, so each angle is read against the
 /// others already taken out. That stays exact near a quarter turn, where the tilt and
@@ -76,8 +75,7 @@ impl GroupPose {
     /// The pose of a group drawn through `item`, whose own canvas is `canvas`: the scale
     /// its fit mode gives that canvas in the box (`fit` and `stretch` the smaller of the
     /// box's two scales, `fill` the larger), its orientation, and its centre and depth.
-    /// Its crop, flips, `billboard`, `surface` and `perspective_px` don't apply
-    /// (ADR-0164 decision 3).
+    /// Its crop, flips, `billboard`, `surface` and `perspective_px` don't apply.
     ///
     /// # Errors
     /// [`GeometryError::NotFinite`] when the scale isn't finite and positive.
@@ -129,12 +127,11 @@ impl GroupPose {
         apply(&self.rotation, direction)
     }
 
-    /// A child's geometry, in the group's own pixels, placed in the scene's space
-    /// (ADR-0164 decision 2): its centre and `depth_px` placed as a point, its
-    /// orientation the group's followed by its own, its size scaled. Everything else it
-    /// has (fit mode, flips, billboard, surface, `perspective_px`) is kept. A 3D group
-    /// among the children is placed the same way, and its own pose taken from the
-    /// result, so nested groups compose.
+    /// A child's geometry, in the group's own pixels, placed in the scene's space: its centre
+    /// and `depth_px` placed as a point, its orientation the group's followed by its own, its
+    /// size scaled. Everything else it has (fit mode, flips, billboard, surface,
+    /// `perspective_px`) is kept. A 3D group among the children is placed the same way, and its
+    /// own pose taken from the result, so nested groups compose.
     ///
     /// # Errors
     /// [`GeometryError::NotFinite`] when a placed value overflows `f32`.
@@ -167,8 +164,8 @@ impl GroupPose {
         })
     }
 
-    /// A camera whose numbers are in the group's space, placed in the scene's
-    /// (ADR-0164 decision 5): its position and target placed as points, the picture's up
+    /// A camera whose numbers are in the group's space, placed in the scene's:
+    /// its position and target placed as points, the picture's up
     /// the group's, its roll worked out so the placed camera's picture is turned as the
     /// group turns it, and `focus_px` scaled. Its field of view, depth sort and blur are
     /// kept.

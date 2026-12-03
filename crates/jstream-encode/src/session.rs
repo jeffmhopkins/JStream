@@ -54,7 +54,7 @@ pub struct SessionOptions {
     /// dropped and counted as `dropped_encoder_busy`.
     pub finish_timeout: Duration,
     /// Audio only: the longest gap, left by dropped sample blocks, that is filled with
-    /// silence. See the crate README's audio drop policy.
+    /// silence. See the crate docs on queues and drops.
     pub max_audio_gap: Duration,
 }
 

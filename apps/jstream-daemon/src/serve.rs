@@ -1,7 +1,27 @@
 //! The engine behind the server: one `Engine`, one `InProcessControl` session per
 //! WebSocket connection and per MCP session, and the signals that stop it. On Windows,
 //! macOS and 64-bit Linux the engine is live: it runs the media pipeline on the OS
-//! backends and publishes over RTMP(S).
+//! backends and publishes over RTMP(S). Elsewhere there are no backends, and outputs
+//! stay the engine's placeholder state machine.
+//!
+//! - **Sessions.** The server's `Connector` calls `Engine::connect()`, so every client
+//!   gets its own `client_id` and undo history on the shared engine and sees every other
+//!   client's events. The daemon never touches the protocol itself.
+//! - **Backends.** Creating them opens no device: each opens what it needs when a
+//!   pipeline starts or a preview shows a source. A backend that can't be created at all
+//!   fails startup ([`engine`]).
+//! - **Stream keys** live in the platform's store behind `jstream_crash::Redacting`
+//!   ([`live_redacting`]), so every key stored or read is redacted from crash reports.
+//! - **Files in the data folder**, shared with the desktop app: the UI settings, the
+//!   warm scenes, the 3D rendering switches, the last recording's encoding and the
+//!   recovery folder. With no data folder they live in memory.
+//! - **Order matters.** The WASM plugin folder is opened last, after the backends, the
+//!   credential stores and the browser, because a saved plugin keeps a handle to the
+//!   engine as it is then. Effect packs are watched on every platform: the compositor
+//!   draws them with no platform backend.
+//! - **MCP is always on**, behind the same token as the WebSocket API, which already
+//!   gives full control. The host's own listener is always `127.0.0.1`; other devices
+//!   reach the daemon only through `--lan`'s TLS listener.
 
 use crate::args::Options;
 use crate::youtube;
@@ -50,7 +70,7 @@ use {
 /// opener that connects RTMP(S) on each `output.start`. On macOS it is live the same
 /// way on the backends built so far (`macos_backends`), with stream keys in the
 /// Keychain, and on 64-bit Linux on `linux_backends`, with stream keys in the Secret
-/// Service (else its `0600` file, ADR-0071). Elsewhere there are no backends yet, so
+/// Service (else its `0600` file). Elsewhere there are no backends yet, so
 /// output actions only step the placeholder state machine. On every platform it starts
 /// the engine's stats heartbeat, and where it is live each `stats.tick` carries the
 /// process's CPU time.
@@ -93,11 +113,11 @@ pub fn engine(
             .with_warm_file(dir.join(jstream_platform::paths::WARM_SCENES_FILE))
             .with_rendering_file(dir.join(jstream_platform::paths::RENDERING_FILE))
             .with_last_recording_file(dir.join(jstream_platform::paths::LAST_RECORDING_FILE))
-            // Unsaved changes wait for `collection.save` here (ADR-0299).
+            // Unsaved changes wait for `collection.save` here.
             .with_recovery_folder(dir.join(jstream_platform::paths::RECOVERY_DIR));
     }
     // A folder recording with no folder of its own records into `JStream` in the
-    // person's Videos folder (ADR-0262), as in the desktop app.
+    // person's Videos folder, as in the desktop app.
     if let Some(videos) = videos_folder() {
         engine =
             engine.with_recordings_folder(videos.join(jstream_platform::paths::RECORDINGS_DIR));
@@ -149,7 +169,7 @@ pub fn engine(
         let clock = Arc::clone(&backends.clock);
         let engine = live_redacting(engine, backends, linux_keys()?, rtmp(), secrets);
         // Pages paint in software on Linux and hand the engine CPU frames, so they need
-        // no device (ADR-0095).
+        // no device.
         #[cfg(feature = "cef")]
         let _ = cef_browser(Engine::clone(&engine), clock, options);
         engine
@@ -187,7 +207,7 @@ pub fn engine(
         engine
             .start_ptz(&setup)
             .map_err(|err| anyhow::anyhow!("starting PTZ control: {err}"))?;
-        tracing::info!(cameras = setup.cameras().len(), "PTZ control on (ADR-0146)");
+        tracing::info!(cameras = setup.cameras().len(), "PTZ control on");
     }
     #[cfg(windows)]
     scan_clap_plugins(&engine);
@@ -206,14 +226,14 @@ pub fn engine(
     engine.set_process_cpu(Arc::new(jstream_platform_macos::MacosProcessCpu));
     #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
     engine.set_process_cpu(Arc::new(jstream_platform_linux::LinuxProcessCpu));
-    // `profile.get`'s threads (ADR-0103).
+    // `profile.get`'s threads.
     #[cfg(windows)]
     engine.set_thread_cpu(Arc::new(jstream_platform_windows::WindowsThreadCpu));
     #[cfg(target_os = "macos")]
     engine.set_thread_cpu(Arc::new(jstream_platform_macos::MacosThreadCpu));
     #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
     engine.set_thread_cpu(Arc::new(jstream_platform_linux::LinuxThreadCpu));
-    // The render and mixer threads' MMCSS tasks (ADR-0117 §8).
+    // The render and mixer threads' MMCSS tasks.
     #[cfg(windows)]
     engine.set_thread_priority(Arc::new(jstream_platform_windows::WindowsThreadPriority));
     engine.start_stats_heartbeat();
@@ -221,10 +241,10 @@ pub fn engine(
 }
 
 /// Scans the CLAP plugins on a worker thread, so they appear in `kind.list` as audio
-/// filter kinds once found (ADR-0035). Each plugin file gets its own short-lived
+/// filter kinds once found. Each plugin file gets its own short-lived
 /// `jstream-plugin-host.exe`; the daemon serves meanwhile. The engine keeps the hosts
 /// for `plugin.clap_rescan`.
-/// Opens the PTZ controller endpoints `options` lists (ADR-0152), or none. They run
+/// Opens the PTZ controller endpoints `options` lists, or none. They run
 /// until the handle is dropped.
 ///
 /// # Errors
@@ -247,7 +267,7 @@ pub fn ptz_controllers(
     tracing::info!(
         endpoints = setup.controllers().len(),
         allowed = setup.allow().len(),
-        "PTZ controller input on (ADR-0152)"
+        "PTZ controller input on"
     );
     Ok(Some(running))
 }
@@ -275,7 +295,7 @@ fn scan_clap_plugins(engine: &Arc<Engine>) {
     }
 }
 
-/// YouTube with JStream's built-in OAuth client (ADR-0058), or the developer's
+/// YouTube with JStream's built-in OAuth client, or the developer's
 /// `client` when one is given, keeping the account's refresh token in Windows
 /// Credential Manager. While the built-in client is empty, as it is until the maintainer
 /// registers one, and on other platforms, `youtube.status` answers `unavailable`. Never
@@ -352,7 +372,7 @@ fn windows_backends() -> anyhow::Result<Backends> {
     })
 }
 
-/// The macOS backends, as far as they are built (ADR-0063): ScreenCaptureKit capture,
+/// The macOS backends, as far as they are built: ScreenCaptureKit capture,
 /// AVFoundation webcams, Core Audio, VideoToolbox and AudioToolbox codecs, the Mach
 /// media clock and AVFoundation media files, and the Metal GPU interop (`MetalGpu`), whose
 /// device the engine composites on, capture delivers GPU frames to and VideoToolbox
@@ -381,14 +401,14 @@ fn macos_backends() -> anyhow::Result<Backends> {
     })
 }
 
-/// The Linux backends (ADR-0060), as `LinuxBackends` builds them for this session:
+/// The Linux backends, as `LinuxBackends` builds them for this session:
 /// ScreenCast portal capture, whose restore tokens are kept in the data folder's
 /// [`CAPTURE_TOKEN_DIR`] so a grant survives restarts, V4L2 webcams and capture cards,
 /// PipeWire audio (else ALSA, with the reason logged), VA-API H.264 and HEVC with Cisco's
 /// OpenH264 as the software H.264 encoder once the user has downloaded it, JStream's
-/// AAC-LC encoder, the Vulkan GPU interop, and media files as far as ADR-0072's
+/// AAC-LC encoder, the Vulkan GPU interop, and media files as far as the platform's
 /// decoders are built (`LinuxMediaDecoders`). The virtual camera writes to a v4l2loopback
-/// device the user has loaded (`LoopbackVcam`, ADR-0156), looked for only on
+/// device the user has loaded (`LoopbackVcam`), looked for only on
 /// `output.start`. Creating
 /// them lists the audio backend's devices and probes the VA-API render nodes, and opens
 /// nothing else: capture asks the portal only when a pipeline first uses it. A machine
@@ -431,8 +451,8 @@ fn linux_backends() -> anyhow::Result<Backends> {
 #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
 const CAPTURE_TOKEN_DIR: &str = "capture-tokens";
 
-/// The stream key store on Linux (ADR-0071): the Secret Service, else `secrets` in the
-/// config folder, `0600`. While that file holds a secret the daemon logs ADR-0071 §4's
+/// The stream key store on Linux: the Secret Service, else `secrets` in the
+/// config folder, `0600`. While that file holds a secret the daemon logs a
 /// warning once, here, naming the file and never a secret.
 ///
 /// # Errors
@@ -453,11 +473,11 @@ fn linux_keys() -> anyhow::Result<Arc<dyn StreamKeyStore>> {
     Ok(Arc::new(keys))
 }
 
-/// The CEF browser backend for `browser` sources (feature `cef`, ADR-0046), painting on
-/// the engine's GPU context, on its media adapter (ADR-0117 §5; on Linux pages hand the
-/// engine CPU frames, ADR-0095), with pages' audio stamped on their `clock`.
+/// The CEF browser backend for `browser` sources (feature `cef`), painting on
+/// the engine's GPU context, on its media adapter (on Linux pages hand the
+/// engine CPU frames), with pages' audio stamped on their `clock`.
 ///
-/// CEF runs only in the sandboxed browser helper (ADR-0048), which starts when the first
+/// CEF runs only in the sandboxed browser helper, which starts when the first
 /// page opens: the helper (`jstream-browser-helper.exe` and its DLL on Windows,
 /// `jstream-browser-helper` on Linux) and CEF's runtime files go in the `browser` folder
 /// beside the daemon's executable (or next to it), CEF's cache
@@ -499,7 +519,7 @@ fn cef_browser(
 }
 
 /// Gives `engine` `browser` for its `browser` sources. The engine hands it its GPU
-/// context first (`BrowserBackend::use_device`, ADR-0117 §5), so the first page's first
+/// context first (`BrowserBackend::use_device`), so the first page's first
 /// paint already has it.
 #[cfg(any(
     all(
@@ -539,10 +559,10 @@ fn live_redacting(
 }
 
 /// Binds the server on `127.0.0.1:<port>`, serving `engine` behind `token` and the
-/// devices paired in `device_file` (ADR-0044; in memory without one), keeping the UI
-/// settings in `ui_settings_file` (ADR-0084; in memory without one), with MCP's
+/// devices paired in `device_file` (in memory without one), keeping the UI
+/// settings in `ui_settings_file` (in memory without one), with MCP's
 /// streamable-HTTP transport on, the web UI's files from `ui_dir` when given, and the
-/// network listener when `network` is given (`--lan`, ADR-0104). Each
+/// network listener when `network` is given (`--lan`). Each
 /// connection and each MCP session gets its own session (its own `client_id`); all of
 /// them share the engine.
 pub async fn bind(
@@ -952,8 +972,8 @@ mod tests {
         }
     }
 
-    /// `--collection` loads the file and `collection.save` writes the changes to it
-    /// (ADR-0299), so a second engine on the same file starts where the first saved; the
+    /// `--collection` loads the file and `collection.save` writes the changes to it,
+    /// so a second engine on the same file starts where the first saved; the
     /// audit sink sees the batch.
     #[tokio::test]
     async fn the_collection_file_persists_and_every_call_is_audited() {

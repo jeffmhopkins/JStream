@@ -1,4 +1,4 @@
-//! A 3D scene's ground (ADR-0308): an environment light that lays one draws it under
+//! A 3D scene's ground: an environment light that lays one draws it under
 //! the scene's items, through the scene's camera, and one that doesn't draws nothing
 //! new. Each test draws the program with `video.snapshot`; a missing software adapter
 //! skips it, and fails it when `CI` is set.
@@ -132,7 +132,7 @@ fn no_ground_draws_nothing_new() {
     assert_eq!(low, [0, 0, 0, 0xff], "the bottom is empty");
 }
 
-/// A glossy ground mirrors the scene's items (ADR-0312): with the red card
+/// A glossy ground mirrors the scene's items: with the red card
 /// stood back on a studio floor, the floor under the card turns red where it reflects
 /// it; at a `ground_reflection` of 0 it doesn't.
 #[test]
@@ -184,7 +184,7 @@ fn a_glossy_ground_mirrors_the_items_above_it() {
     );
 }
 
-/// The ground is in its scene's view depth (ADR-0313): `depth_fog` on the scene, white
+/// The ground is in its scene's view depth: `depth_fog` on the scene, white
 /// from 3000 to 8000 pixels away with none where nothing is drawn, fogs
 /// the far grass near the horizon nearly white and leaves the near grass green, where
 /// before it saw nothing there and fogged none of it.
@@ -343,7 +343,7 @@ fn ground_shots() {
         std::fs::write(out.join(format!("{surface}.png")), bytes).expect("written");
     }
     // The last surface again, through the scene's depth-aware filters, which see the
-    // ground in its view depth (ADR-0313): `<surface>-fog.png` with a pale depth fog.
+    // ground in its view depth: `<surface>-fog.png` with a pale depth fog.
     batch(
         &control,
         edits(vec![Edit::FilterAdd {

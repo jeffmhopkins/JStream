@@ -1,5 +1,5 @@
 //! The H.264 decoder: Media Foundation's H.264 decoder MFT as a `VideoDecoder`, for the
-//! streams the engine encodes itself, such as the quality probe's packets (ADR-0140).
+//! streams the engine encodes itself, such as the quality probe's packets.
 //!
 //! It opens the first synchronous, in-process H.264 decoder MFT Media Foundation ranks
 //! (Microsoft's in-box software decoder), with NV12 out, in system memory. Packets go in
@@ -31,10 +31,7 @@ const FALLBACK_NAME: &str = "Media Foundation H.264 decoder";
 pub(crate) fn check(config: &VideoDecoderConfig) -> Result<(), PlatformError> {
     if config.codec != jstream_platform::media::Codec::H264 {
         return Err(PlatformError::Unsupported {
-            what: format!(
-                "{:?} decoding on Windows (H.264 only, ADR-0140)",
-                config.codec
-            ),
+            what: format!("{:?} decoding on Windows (H.264 only)", config.codec),
         });
     }
     if !matches!(config.output_format, PixelFormat::I420 | PixelFormat::Nv12) {
@@ -266,7 +263,7 @@ mod session {
         }
 
         /// Opens the decoder for a live stream received from another device (a phone's
-        /// camera, ADR-0283), in Media Foundation's low-latency mode: each picture comes
+        /// camera), in Media Foundation's low-latency mode: each picture comes
         /// out as soon as it is decoded. Without it Microsoft's decoder holds about 38
         /// frames (over a second at 30 fps) before the first comes out. The sender
         /// encodes no B-frames (WebCodecs `realtime`), so nothing waits on reordering.

@@ -1,9 +1,7 @@
 //! What the page's views of preview streams did with their pictures, reported to the
-//! engine (`preview.report`, protocol 0.103, ADR-0132) so `profile.get` and the bench
+//! engine (`preview.report`, protocol 0.103) so `profile.get` and the bench
 //! see what a person saw: the canvas and each projector picture keep a [`ViewTally`],
 //! and [`report_every_second`] sends its running totals while they change.
-//!
-//! Docs: crates/jstream-ui/README.md#views, docs/adr/0132-bench-gates-views-and-quality-probe.md
 
 use jstream_control::Control;
 use jstream_control::protocol::{Action, Call, MAX_VIEW_LABEL_CHARS, ViewCounts};

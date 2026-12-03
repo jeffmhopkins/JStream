@@ -1,4 +1,4 @@
-//! Shader sources (ADR-0093): manifests, generated headers, validation, images and
+//! Shader sources: manifests, generated headers, validation, images and
 //! drawing on the test adapter.
 
 use std::path::Path;
@@ -411,8 +411,8 @@ fn a_source_draws_its_program_on_the_test_adapter() {
     near(&read(compositor, &out), &[255, 0, 0, 255].repeat(256), 2);
 }
 
-/// What the custom shader editor writes for a shader source (ADR-0135,
-/// `jstream-ui`'s `custom_shader::source_toml` from its `SOURCE_TEMPLATE`, with
+/// What the custom shader editor writes for a shader source
+/// (`jstream-ui`'s `custom_shader::source_toml` from its `SOURCE_TEMPLATE`, with
 /// `// @feedback`, `// @audio` and a `scene` setting added), as it writes it.
 const EDITOR_MANIFEST: &str = r##"# Made by the Custom shader editor from the `// @` lines of shader.wgsl.
 [pack]
@@ -547,7 +547,7 @@ fn a_shader_source_from_the_editor_loads_and_draws() {
     assert!(pixels.chunks(4).all(|px| px[3] >= 250), "{pixels:?}");
 }
 
-/// A source that reads the DAW data image and the song (ADR-0304): each channel is 1
+/// A source that reads the DAW data image and the song: each channel is 1
 /// only when what it checks reads as handed over.
 const DAW_MANIFEST: &str = r##"
 [pack]

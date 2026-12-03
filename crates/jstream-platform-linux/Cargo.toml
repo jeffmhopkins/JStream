@@ -1,7 +1,7 @@
 [package]
 name = "jstream-platform-linux"
 version = "0.0.0"
-description = "Linux platform backends: the CLOCK_MONOTONIC media clock, ScreenCast portal and PipeWire capture with DMA-BUF import into Vulkan, V4L2 webcams and capture cards, PipeWire and ALSA audio, VA-API codecs, the v4l2loopback virtual camera, and the backend set that chooses between them (ADR-0060, ADR-0156)."
+description = "Linux platform backends: the CLOCK_MONOTONIC media clock, ScreenCast portal and PipeWire capture with DMA-BUF import into Vulkan, V4L2 webcams and capture cards, PipeWire and ALSA audio, VA-API and OpenH264 codecs, media files, the Secret Service, the v4l2loopback virtual camera, and the backend set that chooses between them."
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -9,7 +9,7 @@ publish.workspace = true
 
 [package.metadata.jstream]
 layer = 2
-summary = "ADR-0060 so far: CLOCK_MONOTONIC media clock, session and support-tier detection, ScreenCast portal and PipeWire screen capture, its DMA-BUF frames imported into the engine's Vulkan device (`LinuxGpu`), V4L2 webcams and capture cards (single- and multi-planar) paired with their microphones, PipeWire audio with ALSA as the fallback, libpipewire, libasound and libva loaded at run time with `dlopen`, the `LinuxBackends` set, VA-API H.264 encoding from CPU frames or from the Vulkan device's NV12 encode targets exported as DMA-BUFs, Cisco's OpenH264 downloaded on request as the software H.264 encoder and the decoder of the engine's own H.264 streams (ADR-0140), AAC encoding through `jstream-aac` (ADR-0140, ADR-0062), stream keys and OAuth tokens in the Secret Service with a `0600` file where none is reachable (ADR-0071), the process's and its threads' CPU time, media files as far as ADR-0072's decoders are built (WAV, FLAC, Ogg Vorbis, MP3 and AAC-LC (ADR-0160) through symphonia, Opus through `rusty-opus` (ADR-0159), H.264 video in MP4, MOV and Matroska, VP8 and VP9 in WebM and AV1 in MP4, Matroska and WebM through VA-API, so far), global hotkeys grabbed on X11 through libxcb (ADR-0112), and the virtual camera on a v4l2loopback device (ADR-0156)"
+summary = "Linux backends: CLOCK_MONOTONIC clock, session and support-tier detection, ScreenCast portal and PipeWire capture with DMA-BUF import into Vulkan (`LinuxGpu`), V4L2 webcams and capture cards, PipeWire audio with ALSA as the fallback, VA-API encode and decode, Cisco's OpenH264 downloaded on request, AAC through `jstream-aac`, media files through symphonia, `rusty-opus` and VA-API, the Secret Service with a `0600` file fallback, X11 global hotkeys and portal dialogs, and the v4l2loopback virtual camera. System libraries are loaded at run time with `dlopen`."
 unsafe_allowed = true
 
 # Its own table, not `workspace = true`: the workspace forbids `unsafe_code`, and this is
@@ -27,8 +27,8 @@ undocumented_unsafe_blocks = "deny"       # R-UNSAFE-002
 
 [features]
 default = ["aac-encoder"]
-# JStream's own AAC-LC encoder (`jstream-aac`) as Linux's AAC encoder (ADR-0140, within
-# ADR-0062's limits). On by default. ADR-0062's re-check clause switches the encoder off
+# JStream's own AAC-LC encoder (`jstream-aac`) as Linux's AAC encoder, within the
+# limits its patent check set. On by default. That check's re-check clause switches the encoder off
 # in a release by taking it out of `default`: the dependency then leaves the build and
 # AAC encoding reports `Unsupported`.
 aac-encoder = ["dep:jstream-aac"]
@@ -38,7 +38,7 @@ aac-encoder = ["dep:jstream-aac"]
 # `cargo test -p jstream-platform-linux --features hw-tests -- --ignored`.
 hw-tests = []
 # The one test that downloads Cisco's OpenH264 binary from Cisco's server, to record or
-# re-check the pin (ADR-0140). It touches the network, so it is off by default, the test
+# re-check the pin. It touches the network, so it is off by default, the test
 # is also `#[ignore]`d. CI's `e2e-stream` job turns it on, the one run against the real
 # library; anywhere else, run it by hand with
 # `cargo test -p jstream-platform-linux --features openh264-download -- --ignored downloads_the_pinned`.
@@ -47,10 +47,10 @@ openh264-download = []
 [dependencies]
 jstream-aac = { workspace = true, optional = true }
 jstream-platform.workspace = true
-# Media-file audio (ADR-0072 (c), (d)): the readers and decoders of the royalty-free
-# formats, and AAC-LC with its ADTS reader (`aac`) within ADR-0160's limits.
+# Media-file audio: the readers and decoders of the royalty-free
+# formats, and AAC-LC with its ADTS reader (`aac`) within its patent limits.
 symphonia = { workspace = true, features = ["aac", "flac", "mp3", "ogg", "pcm", "vorbis", "wav"] }
-# Opus, which symphonia doesn't decode (ADR-0159).
+# Opus, which symphonia doesn't decode.
 rusty-opus.workspace = true
 tracing.workspace = true
 
@@ -60,13 +60,13 @@ ash.workspace = true
 libc.workspace = true
 libloading.workspace = true
 # SHA-256 for checking Cisco's OpenH264 download against its pin, and TLS for fetching it
-# from Cisco's server (ADR-0140, R-DEP-006). All three are already in the tree through
+# from Cisco's server (R-DEP-006). All three are already in the tree through
 # jstream-youtube and jstream-outputs, so they add no crate.
 ring.workspace = true
 rustls.workspace = true
 rustls-native-certs.workspace = true
-# The Vulkan backend, for the GPU interop's device and wgpu-hal's DMA-BUF import
-# (ADR-0004), and WGSL for the capture copy's shader. The version is the workspace's
+# The Vulkan backend, for the GPU interop's device and wgpu-hal's DMA-BUF import,
+# and WGSL for the capture copy's shader. The version is the workspace's
 # exact pin, the one jstream-platform re-exports.
 wgpu = { workspace = true, features = ["vulkan", "wgsl"] }
 

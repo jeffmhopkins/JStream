@@ -3,11 +3,11 @@
 at the keyboard, and writes one report that marks each item of the Linux hardware
 checklist (#1357) as passed, failed, or waiting for a person.
 
-What each check does and what passes is in docs/runbooks/agent-pre-pass.md (The Linux
-release pass). It is the Linux counterpart of scripts/release-pass.ps1's automatic checks:
-it builds nothing for the package checks, and runs the package's own jstream-daemon and
-jstream-cli. With --checkout it also runs the hardware tests and the stream harness from
-a JStream checkout, which needs Rust.
+What each check does and what passes is in docs/process/hardware-pass.md#linux. It is the
+Linux counterpart of scripts/release-pass.ps1's automatic checks: it builds nothing for the
+package checks, and runs the package's own jstream-daemon and jstream-cli. With --checkout
+it also runs the hardware tests and the stream harness from a JStream checkout, which needs
+Rust.
 
 Nothing of yours is read or changed: each daemon it starts listens on a free port with
 its own token, log folder and data and config folders (XDG_DATA_HOME, XDG_CONFIG_HOME) in
@@ -1004,7 +1004,7 @@ def probe(path):
 
 # Each line of the Linux hardware checklist (#1357): the checks that cover it (names, or a
 # name's prefix ending in ':'), and what is left for a person once they pass ("" for
-# nothing). Keep it in step with the issue and docs/runbooks/agent-pre-pass.md.
+# nothing). Keep it in step with the issue and docs/process/hardware-pass.md#linux.
 CHECKLIST = [
     ("GNOME", ".deb installs, starts from the app menu, AAC notice",
      ["deb control", "deb files", "deb chrome-sandbox setuid root", "deb menu entry", "deb AAC notice",

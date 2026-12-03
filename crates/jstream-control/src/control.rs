@@ -68,13 +68,13 @@ pub trait MaybeSendSync {}
 impl<T: ?Sized> MaybeSendSync for T {}
 
 /// One client session with the engine: the API every client is written against
-/// (ADR-0001, R-ARCH-003).
+/// (R-ARCH-003).
 ///
-/// A `Control` value is one connection identity: after [`hello`](Control::hello) it acts
-/// as the `client_id` in the [`Welcome`], which keys its undo history and audit-log
-/// entries (ADR-0013). Implementations: in-process by `jstream-core` (`InProcessControl`),
-/// over the WebSocket API by this crate (`WsControl`, feature `ws`), and in memory by
-/// `MockControl` behind the `mock` feature.
+/// A `Control` value is one connection identity: after [`hello`](Control::hello) it acts as
+/// the `client_id` in the [`Welcome`], which keys its undo history and audit-log entries.
+/// Implementations: in-process by `jstream-core` (`InProcessControl`), over the WebSocket
+/// API by this crate (`WsControl`, feature `ws`), and in memory by `MockControl` behind the
+/// `mock` feature.
 ///
 /// Every method takes `&self`, so one session can be shared (`Arc<dyn Control>`) and
 /// several calls can be in flight at once. Answers to concurrent calls may complete in any
@@ -118,9 +118,8 @@ pub trait Control: MaybeSendSync {
     }
 
     /// Sends one binary frame to the engine: a device camera's picture or sound, on the
-    /// channel `camera.attach` gave this session (ADR-0283). It doesn't wait for the
-    /// engine to use it, and the engine never answers it; a frame for a feed that ended
-    /// is dropped.
+    /// channel `camera.attach` gave this session. It doesn't wait for the engine to use it,
+    /// and the engine never answers it; a frame for a feed that ended is dropped.
     ///
     /// Fails with `invalid_argument` for a frame the engine never takes (another stream
     /// kind, or too large). The default fails with `unsupported`: the session takes no

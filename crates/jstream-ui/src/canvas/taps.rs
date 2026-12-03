@@ -4,8 +4,6 @@
 //! and registers a handler, and the canvas hands it every frame of that channel.
 //! Tap channels start at [`FIRST`], far above the canvas's own, which count up from
 //! [`CHANNEL`](super::preview::CHANNEL) one per scene shown.
-//!
-//! Docs: crates/jstream-ui/README.md#canvas
 
 use jstream_control::protocol::BinaryFrame;
 use leptos::prelude::{GetValue, LocalStorage, StoredValue};

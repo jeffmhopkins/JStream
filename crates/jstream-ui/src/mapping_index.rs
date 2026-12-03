@@ -6,8 +6,6 @@
 //!
 //! It is pure: it reads a [`Collection`] and gives back rows and the [`Edit`] that writes
 //! a changed reader back where it is held, so it is tested natively.
-//!
-//! Docs: crates/jstream-ui/README.md#design, docs/UI-FEATURES.md#mappings
 
 use crate::store::Collection;
 use jstream_control::protocol::{
@@ -411,8 +409,7 @@ pub enum SourceKind {
     Key,
 }
 
-/// The JTunnel Mod a data source reads, 1 to 32: key `params`, field `values.N-1`
-/// (ADR-0181).
+/// The JTunnel Mod a data source reads, 1 to 32: key `params`, field `values.N-1`.
 pub fn mod_slot(key: &SourceKey) -> Option<u8> {
     let SourceKey::Data { key, field, .. } = key else {
         return None;
@@ -600,7 +597,7 @@ pub fn rows(collection: &Collection) -> Vec<Row> {
                     .map(|t| Setter::Sequence(t.timeline_id.clone())),
             );
             // A key or trigger that runs two of the channel's actions (a toggle and a
-            // nudge) sets it once: one chip, not one per action (ADR-0208).
+            // nudge) sets it once: one chip, not one per action.
             let mut seen: Vec<Setter> = Vec::with_capacity(setters.len());
             setters.retain(|s| {
                 let fresh = !seen.contains(s);
@@ -889,7 +886,7 @@ pub fn mode_of(holder: &Holder) -> Mode {
 }
 
 /// Whether the reader at `holder` applies, where it can be bypassed: a motion row's or a
-/// value binding's `enabled` (ADR-0203). `None` where it can't be: a channel's input.
+/// value binding's `enabled`. `None` where it can't be: a channel's input.
 pub fn enabled_of(collection: &Collection, holder: &Holder) -> Option<bool> {
     match holder {
         Holder::ItemMotion {
@@ -1081,7 +1078,7 @@ pub fn min_smoothing(holder: &Holder, kind: &MotionKind) -> u32 {
     }
 }
 
-/// The longest Mod name, in bytes: what a DAW shows (ADR-0181).
+/// The longest Mod name, in bytes: what a DAW shows.
 pub const MAX_MOD_NAME: usize = 40;
 
 /// `name` cut to [`MAX_MOD_NAME`] bytes at a character boundary, trimmed.
@@ -1310,7 +1307,7 @@ pub fn midi_text(trigger: &Trigger) -> String {
         Trigger::MidiNote { note, .. } => ("Note", note),
         Trigger::MidiCc { controller, .. } => ("CC", controller),
         Trigger::MidiProgram { program, .. } => ("Program", program),
-        // A live-data trigger (ADR-0202) says what it reads as the protocol writes it.
+        // A live-data trigger says what it reads as the protocol writes it.
         Trigger::Data { .. } => return trigger.to_string(),
     };
     let on = trigger

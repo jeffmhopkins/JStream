@@ -38,17 +38,16 @@ pub struct Applied {
     /// to send it with.
     pub inverse: Batch,
     /// What the batch touched, from its edits and the inverse's: what the engine's undo
-    /// history checks other clients' later batches against (ADR-0032).
+    /// history checks other clients' later batches against.
     pub touched: Touched,
     /// The hotkey bindings the batch removed because their action named an object it
-    /// deleted (ADR-0040 §3), in the order it removed them. The inverse restores them.
+    /// deleted, in the order it removed them. The inverse restores them.
     pub removed_hotkeys: Vec<HotkeyBinding>,
-    /// The controller bindings it removed the same way (ADR-0122), in the order it
-    /// removed them. The inverse restores them.
+    /// The controller bindings it removed the same way, in the order it removed them. The
+    /// inverse restores them.
     pub removed_bindings: Vec<Binding>,
-    /// The keyframe-scene overrides the batch dropped because their item left the
-    /// variant's tree (ADR-0040 §1), in the order it dropped them. The inverse
-    /// restores them.
+    /// The keyframe-scene overrides the batch dropped because their item left the variant's
+    /// tree, in the order it dropped them. The inverse restores them.
     pub dropped_overrides: Vec<DroppedOverride>,
 }
 
@@ -74,15 +73,15 @@ impl Graph {
         self.apply_with_running(edits, expected_rev, &BTreeSet::new())
     }
 
-    /// The keyframe scene each placed scene is drawn through (ADR-0116, ADR-0118).
-    /// Runtime state: empty until [`place_keyframe`](Self::place_keyframe) sets one.
+    /// The keyframe scene each placed scene is drawn through. Runtime state: empty until
+    /// [`place_keyframe`](Self::place_keyframe) sets one.
     pub fn placed_keyframes(&self) -> &BTreeMap<SceneId, SceneId> {
         &self.state.placed_keyframes
     }
 
-    /// Draws placed scene `scene_id` through `keyframe_id`, or through its own values
-    /// when `keyframe_id` is `None` (ADR-0116, ADR-0118). Not a revision: [`apply`](Self::apply)
-    /// keeps the field, and the collection file never stores it.
+    /// Draws placed scene `scene_id` through `keyframe_id`, or through its own values when
+    /// `keyframe_id` is `None`. Not a revision: [`apply`](Self::apply) keeps the field, and
+    /// the collection file never stores it.
     pub fn place_keyframe(&mut self, scene_id: SceneId, keyframe_id: Option<SceneId>) {
         match keyframe_id {
             Some(keyframe_id) => {
@@ -115,13 +114,12 @@ impl Graph {
         true
     }
 
-    /// A copy of the graph whose placed scenes draw through `keyframes` (keyframe
-    /// tracks, ADR-0116): each scene ID to the keyframe scene of it that its placements
-    /// draw. Studio state, not a revision: no undo step, no inverse, and a pair that no
-    /// longer names a scene and one of its keyframe scenes is ignored. The engine writes
-    /// the field on its own graph ([`place_keyframe`](Self::place_keyframe)) instead of
-    /// cloning on each batch (ADR-0118); a live-settings copy carries the field because
-    /// it clones the graph.
+    /// A copy of the graph whose placed scenes draw through `keyframes` (keyframe tracks):
+    /// each scene ID to the keyframe scene of it that its placements draw. Studio state,
+    /// not a revision: no undo step, no inverse, and a pair that no longer names a scene
+    /// and one of its keyframe scenes is ignored. The engine writes the field on its own
+    /// graph ([`place_keyframe`](Self::place_keyframe)) instead of cloning on each batch; a
+    /// live-settings copy carries the field because it clones the graph.
     #[must_use]
     pub fn with_placed_keyframes(&self, keyframes: &BTreeMap<SceneId, SceneId>) -> Graph {
         let mut copy = self.clone();
@@ -130,15 +128,15 @@ impl Graph {
     }
 
     /// A copy of the graph with `values` applied to its state and its revision kept: the
-    /// collection as the engine draws it while live values of sources' settings are open
-    /// (ADR-0091). Nothing about it is a revision: no undo step, no inverse. A value
-    /// that doesn't apply (its source was deleted meanwhile) is skipped.
+    /// collection as the engine draws it while live values of sources' settings are open.
+    /// Nothing about it is a revision: no undo step, no inverse. A value that doesn't apply
+    /// (its source was deleted meanwhile) is skipped.
     #[must_use]
     pub fn with_values(&self, values: &[Edit]) -> Graph {
         // The values are applied in place on one copy. An edit that fails may have
         // changed part of the state first, so on a failure the copy is made again
         // without it: a clone per failure, not per value, since this runs under the
-        // engine's lock as often as the values change (ADR-0178).
+        // engine's lock as often as the values change.
         let mut skipped = BTreeSet::new();
         'again: loop {
             let mut copy = self.clone();
@@ -181,7 +179,7 @@ impl Graph {
             reason: "the revision counter overflowed".into(),
         })?;
         // `placed_keyframes` rides along: it is runtime state, not an edit, so a batch
-        // does not drop the keyframes the engine switched (ADR-0118).
+        // does not drop the keyframes the engine switched.
         let mut work = self.state.clone();
         let mut undo: Vec<Vec<Edit>> = Vec::with_capacity(edits.len());
         let mut removed = crate::hotkey::Removed::default();
@@ -189,10 +187,10 @@ impl Graph {
         for (at, edit) in edits.iter().enumerate() {
             let mut inverse = apply_edit(&mut work, &self.kinds, edit, at, running)?;
             // Overrides whose item left its keyframe scene's tree go with the edit, and
-            // come back after its inverse (ADR-0040 §1).
+            // come back after its inverse.
             inverse.extend(keyframe::drop_orphans(&mut work, &mut dropped_overrides));
-            // A delete takes the bindings that name its target with it (ADR-0040 §3);
-            // they come back after the target does.
+            // A delete takes the bindings that name its target with it; they come back
+            // after the target does.
             if let Some((entity, id)) = deleted_object(edit) {
                 inverse.extend(crate::hotkey::remove_naming(
                     &mut work,
@@ -201,7 +199,7 @@ impl Graph {
                     &mut removed,
                 ));
             }
-            // So does any edit that takes an item away (ADR-0101).
+            // So does any edit that takes an item away.
             inverse.extend(crate::hotkey::remove_missing_items(&mut work, &mut removed));
             undo.push(inverse);
         }
@@ -376,10 +374,10 @@ fn item_mut(state: &mut State, (si, ii): (usize, usize)) -> Result<&mut Item, Pr
         })
 }
 
-/// What a placement edit changes. `scene_id` is the edit's optional addressing
-/// (ADR-0024 §2): absent or the item's own scene is the item itself, and a keyframe
-/// scene of the item's scene is that variant's override (ADR-0049 §2). Any other scene is
-/// `invalid_argument` and a missing one `not_found`.
+/// What a placement edit changes. `scene_id` is the edit's optional addressing: absent or
+/// the item's own scene is the item itself, and a keyframe scene of the item's scene is
+/// that variant's override. Any other scene is `invalid_argument` and a missing one
+/// `not_found`.
 enum PlacementTarget<'a> {
     Item(&'a mut Item),
     Variant(usize),
@@ -446,8 +444,7 @@ fn move_item(
             ),
         ));
     }
-    // Its effects go with it (ADR-0065 §3), and their references become edges of the
-    // new scene.
+    // Its effects go with it, and their references become edges of the new scene.
     if to_scene != from_scene
         && let Some((field, cycle)) = crate::filter::effects_cycle(
             state,
@@ -567,9 +564,9 @@ pub(crate) fn apply_edit(
         }
         Edit::SceneSetRole { scene_id, role } => {
             let si = find_scene(state, scene_id)?;
-            // A group that becomes a scene leaves every tree it was in, so the batch
-            // drops the overrides of its children (ADR-0040 §1, `drop_orphans`). A
-            // keyframe scene's role is set like any scene's.
+            // A group that becomes a scene leaves every tree it was in, so the batch drops
+            // the overrides of its children (`drop_orphans`). A keyframe scene's role is
+            // set like any scene's.
             let old = std::mem::replace(&mut state.scenes[si].role, *role);
             Ok(vec![Edit::SceneSetRole {
                 scene_id: scene_id.clone(),
@@ -594,7 +591,7 @@ pub(crate) fn apply_edit(
                 return Err(blocked(at, "scene_id", &target, blockers));
             }
             let scene = state.scenes.remove(si);
-            // Its folders go with it (ADR-0222), and come back before its timelines.
+            // Its folders go with it, and come back before its timelines.
             let folders = crate::organise::remove_scene_folders(state, scene_id)?;
             let mut inverse = vec![match &scene.variant_of {
                 Some(parent) => Edit::SceneCreateVariant {
@@ -761,7 +758,7 @@ pub(crate) fn apply_edit(
             transform,
         } => {
             match placement_mut(state, item_id, scene_id.as_ref(), at)? {
-                // The 0.3 form overrides the same field as a geometry (ADR-0024 §2).
+                // The 0.3 form overrides the same field as a geometry.
                 PlacementTarget::Variant(vi) => keyframe::write(
                     state,
                     vi,
@@ -999,7 +996,7 @@ pub(crate) fn apply_edit(
                 .source(source_id)
                 .ok_or_else(|| not_found(EntityKind::Source, source_id.as_str()))?;
             let (kind, settings) = (original.kind.clone(), original.settings.clone());
-            // The copy carries the original's labels and favourite flag (ADR-0024 §4).
+            // The copy carries the original's labels and favourite flag.
             let (labels, favourite) = (original.labels.clone(), original.favourite);
             let filters = original.filters.clone();
             check_id(new_source_id.as_str(), at, "new_source_id")?;
@@ -1220,11 +1217,11 @@ pub(crate) fn apply_edit(
     }
 }
 
-/// Checks a geometry an edit stores (ADR-0022): a positive size, a positive perspective
-/// if any, and that the compositor can draw it ([`ItemGeometry::check_drawable`]: finite
-/// corners, and for 3D every input and the drawn polygon within `MAX_DRAWN_PX`). Any such 3D
-/// is accepted (protocol 0.34, ADR-0050 decision 8), and an item wholly behind the
-/// viewer or seen edge-on draws nothing. Errors name `geometry` or `geometry.<field>`.
+/// Checks a geometry an edit stores: a positive size, a positive perspective if any, and
+/// that the compositor can draw it ([`ItemGeometry::check_drawable`]: finite corners, and
+/// for 3D every input and the drawn polygon within `MAX_DRAWN_PX`). Any such 3D is accepted
+/// (protocol 0.34), and an item wholly behind the viewer or seen edge-on draws nothing.
+/// Errors name `geometry` or `geometry.<field>`.
 fn check_geometry(geometry: &ItemGeometry, at: usize) -> Result<(), ProtocolError> {
     if let Err(err) = geometry.validate() {
         let name = match err {
@@ -1245,7 +1242,7 @@ fn check_geometry(geometry: &ItemGeometry, at: usize) -> Result<(), ProtocolErro
     })
 }
 
-/// Rejects an opacity outside [0, `MAX_OPACITY`] (ADR-0023 §1, #1101).
+/// Rejects an opacity outside [0, `MAX_OPACITY`] (#1101).
 fn check_opacity(opacity: Finite32, at: usize) -> Result<(), ProtocolError> {
     if !(0.0..=jstream_protocol::MAX_OPACITY).contains(&opacity.get()) {
         return Err(invalid(at, "opacity", "must be from 0 to 4"));
@@ -1405,13 +1402,12 @@ fn create_source(
     }])
 }
 
-/// Creates a `builtin` source whose kind this graph doesn't describe, as a collection
-/// file saved it: a shader source whose effect pack isn't loaded yet (#1412, ADR-0093).
-/// Its settings are kept verbatim and unchecked, and `kind_version` is kept for the next
-/// save, as [`crate::filter::add_unknown_kind`] keeps a filter's (ADR-0025 › Versioning a
-/// kind). A reference in them must still name something that exists, so deletes and the
-/// cycle check see a whole graph. Only a load does this: `source.create` refuses a kind
-/// it can't check.
+/// Creates a `builtin` source whose kind this graph doesn't describe, as a collection file
+/// saved it: a shader source whose effect pack isn't loaded yet (#1412). Its settings are
+/// kept verbatim and unchecked, and `kind_version` is kept for the next save, as
+/// [`crate::filter::add_unknown_kind`] keeps a filter's. A reference in them must still
+/// name something that exists, so deletes and the cycle check see a whole graph. Only a
+/// load does this: `source.create` refuses a kind it can't check.
 pub(crate) fn add_unknown_source(
     state: &mut State,
     edit: &Edit,
@@ -1556,7 +1552,7 @@ fn restore_item(
             space: item.effects_space,
         });
     }
-    // Its effects belong to the placement (ADR-0065 §3), in order after `item.add`.
+    // Its effects belong to the placement, in order after `item.add`.
     edits.extend(crate::filter::restore_effects(item));
     Ok(edits)
 }
@@ -1763,8 +1759,8 @@ fn check_reference_cycles(
 mod placed_keyframe_tests {
     use super::*;
 
-    /// A batch keeps the runtime field, and the collection file does not store it
-    /// (ADR-0118). A live-settings copy carries it because it clones the graph.
+    /// A batch keeps the runtime field, and the collection file does not store it. A
+    /// live-settings copy carries it because it clones the graph.
     #[test]
     fn a_batch_keeps_placed_keyframes_and_the_file_omits_them() {
         let mut graph = Graph::new();

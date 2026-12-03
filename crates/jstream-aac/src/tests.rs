@@ -2,7 +2,7 @@
 //! timing, errors, and inputs that must not panic or overrun the frame size.
 //!
 //! The decoder is Symphonia's pure-Rust AAC-LC decoder, a dev-dependency only
-//! (ADR-0062: no decoder ships).
+//! (no decoder ships).
 
 mod quality;
 

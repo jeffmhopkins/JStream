@@ -2,8 +2,6 @@
 //! page sends as one `show.set`, so one undo step ([`super::ShowPanel::set_show`]). The
 //! timeline tools' own edits are in [`super::edits`]; these are the ones only a field
 //! makes. Every one returns whether it changed the show, and is tested natively.
-//!
-//! Docs: crates/jstream-ui/README.md#design
 
 use super::edits::{self, MIN_CLIP_MS, SNAP_MS};
 use jstream_control::protocol::{

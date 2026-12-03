@@ -1,7 +1,7 @@
-// The File menu's project dialogs (ADR-0121, #1650): Open lists the recent projects other
+// The File menu's project dialogs (#1650): Open lists the recent projects other
 // than the open one, a click, Space, Up and Down fill Location, a double-click or Enter
 // opens the row, and the list is one tab stop; New and Save as show no list. With
-// unsaved changes (ADR-0299) the menu says so, Save project and Ctrl+S save, and a switch
+// unsaved changes the menu says so, Save project and Ctrl+S save, and a switch
 // asks Save, Don't save or Cancel first. The mock engine keeps no collection file, so the
 // page's WebSocket is routed: `collection.info` is answered here with an open project and
 // its recent list, `collection.open` and `collection.save` are recorded and answered, and

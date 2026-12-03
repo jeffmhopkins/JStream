@@ -144,7 +144,7 @@ fn a_toggle_on_a_note_ignores_the_note_off() {
     );
 }
 
-/// ADR-0123 §3: an input the person didn't let run bindings (a JTunnel sender with "Use
+/// An input the person didn't let run bindings (a JTunnel sender with "Use
 /// this sender's MIDI" off) is drawn but fires nothing; let in, it fires from then on.
 #[test]
 fn only_an_input_let_run_bindings_fires_them() {
@@ -311,7 +311,7 @@ fn a_port_that_keeps_no_link_alive_holds_until_released() {
 
 #[test]
 fn each_of_a_triggers_actions_is_held_and_let_go_on_its_own() {
-    // A trigger running several actions (ADR-0208): a push to talk and a push to mute.
+    // A trigger running several actions: a push to talk and a push to mute.
     let mut graph = bound(pad(), talk("master", MuteTo::PushToTalk));
     graph
         .apply(

@@ -1,4 +1,4 @@
-//! Sky backdrop goldens (ADR-0167): the sky drawn into a layer through a camera, placed
+//! Sky backdrop goldens: the sky drawn into a layer through a camera, placed
 //! under a scene and read back.
 
 use jstream_media::FrameSize;
@@ -225,7 +225,7 @@ fn golden_sky_turning_the_camera_turns_the_sky() {
     assert_eq!(rgb(&spun, 80, 50), [255, 0, 0]);
 }
 
-/// The light's tilt and rotation orient the sky as they do any item (ADR-0182): tilted a
+/// The light's tilt and rotation orient the sky as they do any item: tilted a
 /// quarter, the camera looking ahead sees the sky's zenith, the other way its ground,
 /// and rolled a half turn, a camera looking a little up sees the ground.
 #[test]
@@ -668,7 +668,7 @@ fn a_sky_is_drawn_again_when_its_picture_changes() {
     assert_eq!(compositor.sky_draws(), 3);
 }
 
-/// The nebulae and the band are baked once per seed (ADR-0174): turning the camera,
+/// The nebulae and the band are baked once per seed: turning the camera,
 /// warping, and changing their colours or amounts read the same bake, another seed
 /// makes its own, and a sky without them makes none.
 #[test]
@@ -860,7 +860,7 @@ fn golden_sky_bakes_are_kept_for_the_seeds_in_use() {
     assert_eq!(opened.compositor.sky_bakes(), 6);
     // A sky with no nebulae and no band reads no bake: after 900 draws of it the kept
     // ones are gone, though it never asked for one. Each travels on, so each is drawn:
-    // a layer that already holds its sky draws nothing and counts for nothing (#1622).
+    // a layer that already holds its sky draws nothing and counts for nothing.
     for step in 0..900 {
         let plain = SkyDraw {
             travel: f64::from(step),
@@ -872,7 +872,7 @@ fn golden_sky_bakes_are_kept_for_the_seeds_in_use() {
     assert_eq!(opened.compositor.sky_bakes(), 6);
 }
 
-/// ADR-0188: a picture pinned in the sky covers the sky where it is, keeps to its place
+/// A picture pinned in the sky covers the sky where it is, keeps to its place
 /// in the sky as the camera turns, fades with its opacity and as the warp builds, and
 /// is gone behind the camera.
 #[test]
@@ -1139,7 +1139,7 @@ fn a_packed_bake_takes_half_the_memory() {
     assert!(packed * 100 <= full * 55, "{packed} of {full}");
 }
 
-/// ADR-0311: a fully opaque sky drawn into a packed layer, where the device can draw
+/// A fully opaque sky drawn into a packed layer, where the device can draw
 /// one, looks as it does in a plain layer, within the packed format's precision, at half
 /// the memory; one under full opacity is refused there, since the layer holds no alpha.
 #[test]
