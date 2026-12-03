@@ -70,7 +70,11 @@ fn place(item: &str, source: &str, geometry: Option<ItemGeometry>) -> Edit {
 /// Scene `main`, 3D through the framing camera, with an environment light of
 /// `environment`'s settings, and a red card 200 px square in the bottom left corner.
 fn scene(environment: Value) -> (Engine, crate::InProcessControl) {
-    let engine = Engine::new();
+    scene_on(Engine::new(), environment)
+}
+
+/// [`scene`] on `engine`.
+fn scene_on(engine: Engine, environment: Value) -> (Engine, crate::InProcessControl) {
     let control = connected(&engine);
     let mut card = ItemGeometry::covering_canvas(1920, 1080).expect("a canvas");
     let finite = |v: f32| Finite32::new(v).expect("finite");
@@ -143,36 +147,10 @@ fn a_glossy_ground_mirrors_the_items_above_it() {
             "ground_surface": "studio",
             "ground_reflection": reflection,
         }));
-        // Stand the card back, so the ground in front of it shows its reflection.
-        let finite = |v: f32| Finite32::new(v).expect("finite");
-        let mut card = ItemGeometry::covering_canvas(1920, 1080).expect("a canvas");
-        card.center = Vec2 {
-            x: finite(960.0),
-            y: finite(880.0),
-        };
-        card.size.width = finite(600.0);
-        card.size.height = finite(400.0);
-        card.depth_px = finite(-1500.0);
-        card.fit_mode = FitMode::Stretch;
-        batch(
-            &control,
-            edits(vec![Edit::ItemSetGeometry {
-                scene_id: Some(SceneId::new("main")),
-                item_id: ItemId::new("card"),
-                geometry: card,
-            }]),
-        )
-        .expect("moved");
-        // The ground's reddest pixel down the middle, the card's own left out.
-        let mut most = 0i32;
-        for y in (560..1080).step_by(16) {
-            let p = pixel(&control, 960, y)?;
-            if p[0] < 250 || p[1] > 4 || p[2] > 4 {
-                most = most.max(i32::from(p[0]) - i32::from(p[2]));
-            }
-        }
+        stand_back(&control);
+        let most = reddest_floor(&control);
         drop(engine);
-        Some(most)
+        most
     };
     let Some(mirrored) = reddest(1.0) else {
         return;
@@ -181,6 +159,115 @@ fn a_glossy_ground_mirrors_the_items_above_it() {
     assert!(
         mirrored > plain + 40,
         "the floor reflects the red card: {mirrored} against {plain}"
+    );
+}
+
+/// Stands the card of [`scene`] back and in the middle, so the ground in front of it
+/// shows its reflection.
+fn stand_back(control: &dyn Control) {
+    let finite = |v: f32| Finite32::new(v).expect("finite");
+    let mut card = ItemGeometry::covering_canvas(1920, 1080).expect("a canvas");
+    card.center = Vec2 {
+        x: finite(960.0),
+        y: finite(880.0),
+    };
+    card.size.width = finite(600.0);
+    card.size.height = finite(400.0);
+    card.depth_px = finite(-1500.0);
+    card.fit_mode = FitMode::Stretch;
+    batch(
+        control,
+        edits(vec![Edit::ItemSetGeometry {
+            scene_id: Some(SceneId::new("main")),
+            item_id: ItemId::new("card"),
+            geometry: card,
+        }]),
+    )
+    .expect("moved");
+}
+
+/// How red the ground is at its reddest down the middle of the program, the card's own
+/// pixels left out; `None` without an adapter.
+fn reddest_floor(control: &dyn Control) -> Option<i32> {
+    let mut most = 0i32;
+    for y in (560..1080).step_by(16) {
+        let p = pixel(control, 960, y)?;
+        if p[0] < 250 || p[1] > 4 || p[2] > 4 {
+            most = most.max(i32::from(p[0]) - i32::from(p[2]));
+        }
+    }
+    Some(most)
+}
+
+/// A glossy ground keeps mirroring the scene while a Move runs between two keyframes
+/// of it, as it does at either end: half-way through, the floor in front of the card
+/// is still red with its reflection.
+#[test]
+fn a_glossy_ground_mirrors_through_a_move() {
+    use jstream_media::Timebase;
+    use jstream_platform::fake::FakeClock;
+    use jstream_protocol::{Action, Call, Easing, Settings, TransitionPresetId};
+    let _gpu = super::one_gpu_test_at_a_time();
+    let clock = FakeClock::new(Timebase::MICROS);
+    let engine = Engine::new();
+    engine.set_source_clock(std::sync::Arc::new(clock.clone()));
+    let (engine, control) = scene_on(
+        engine,
+        json!({
+            "type": "environment",
+            "ground_surface": "studio",
+            "ground_reflection": 1.0,
+        }),
+    );
+    stand_back(&control);
+    let Some(before) = reddest_floor(&control) else {
+        return;
+    };
+    let finite = |v: f32| Finite32::new(v).expect("finite");
+    batch(
+        &control,
+        edits(vec![
+            Edit::SceneCreateVariant {
+                scene_id: SceneId::new("k"),
+                variant_of: SceneId::new("main"),
+                name: "K".into(),
+            },
+            // The view moves: the camera steps back.
+            Edit::SceneSetCamera {
+                scene_id: SceneId::new("k"),
+                camera: Some({
+                    let mut camera = SceneCamera::framing(Canvas::DEFAULT);
+                    camera.position.z = finite(camera.position.z.get() + 300.0);
+                    camera
+                }),
+            },
+            Edit::TransitionCreate {
+                preset_id: TransitionPresetId::new("move"),
+                name: "Move".into(),
+                kind: "move".into(),
+                duration_ms: 2400,
+                easing: Easing::Linear,
+                settings: Settings::default(),
+            },
+        ]),
+    )
+    .expect("a keyframe and a move");
+    let action = Action::SceneSwitch {
+        scene_id: SceneId::new("k"),
+        preset_id: Some(TransitionPresetId::new("move")),
+        via: Vec::new(),
+    };
+    super::block_on(control.call(Call::Action { action })).expect("switch");
+    clock.advance(1_200_000);
+    engine.replan();
+    assert!(
+        engine.render_hub().load().shot().transitioning(),
+        "the Move runs"
+    );
+    let during = reddest_floor(&control).expect("drawn");
+    assert!(
+        during > before / 2,
+        "the floor still reflects the red card half-way: {during} against {before}"
     );
 }
 
