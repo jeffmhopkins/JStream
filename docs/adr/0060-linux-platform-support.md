@@ -72,7 +72,7 @@ the crate builds empty apart from platform-independent helpers, as the Windows c
 
 | Tier | What |
 |---|---|
-| Supported and tested | x86_64; GNOME or KDE Plasma in a Wayland session; Ubuntu LTS releases in standard support whose sound server is PipeWire 1.0 or later (24.04, 26.04<!--fact:ubuntu-lts-supported-->) and maintained Fedora releases (43, 44<!--fact:fedora-maintained-->); PipeWire 1.0 or later; xdg-desktop-portal with the desktop's own backend, ScreenCast interface version 4 or later. |
+| Supported and tested | x86_64; GNOME or KDE Plasma in a Wayland session; Ubuntu LTS releases in standard support whose sound server is PipeWire 1.0 or later (24.04, 26.04<!--fact:ubuntu-lts-supported-->) and maintained Fedora releases (44, 45<!--fact:fedora-maintained-->); PipeWire 1.0 or later; xdg-desktop-portal with the desktop's own backend, ScreenCast interface version 4 or later. |
 | Best effort | X11 sessions of those desktops where the distribution still ships one; other desktops with a ScreenCast portal backend (wlroots compositors through xdg-desktop-portal-wlr, Hyprland, COSMIC); other distributions (Debian stable, Arch, openSUSE); systems without PipeWire (ALSA fallback, below); aarch64. Bugs are fixed when reported, but nothing is tested there. |
 | Not supported | Capture without a ScreenCast portal (no XShm or XComposite path); PulseAudio without PipeWire beyond what ALSA reaches; anything older than the floors above. |
 

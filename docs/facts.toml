@@ -32,7 +32,7 @@ note = "Ubuntu LTS releases in standard support that ship PipeWire 1.0 or later 
 
 [[fact]]
 id = "fedora-maintained"
-value = "43, 44"
+value = "44, 45"
 check = "manual"
 source = { ext = "fedora-eol" }
 note = "Fedora releases not yet end of life; changes every six months"
