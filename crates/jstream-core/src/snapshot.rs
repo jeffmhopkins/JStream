@@ -251,7 +251,11 @@
 //! into the scene's `GpuKey::Reflection` at the canvas size and with the frame's
 //! anti-aliasing, and reads it; `Chains::ground_mirrors` records the frame and plane, so a
 //! `floor_reflection` mirroring in the same plane that frame reuses it rather than drawing
-//! it again (`a_glossy_ground_mirrors_the_items_above_it`). A scene whose chain reads its
+//! it again (`a_glossy_ground_mirrors_the_items_above_it`). While a transition runs, its
+//! tracks composite the scene, which has no pass then: `draw_track_reflection` mirrors the
+//! tracks instead, each through its own camera mirrored, so the ground keeps its
+//! reflection through a Move (`a_glossy_ground_mirrors_through_a_move`); only a pass's
+//! mirror goes into `Chains::ground_mirrors`. A scene whose chain reads its
 //! view depth gets the ground there too: `draw_view_depth`, through the scene's own camera
 //! and in a frame that drew the ground, ends with `draw_ground_depth`, so fog, ambient
 //! occlusion and `floor_reflection` see it (`depth_fog_sees_the_ground`); a camera's depth
@@ -9400,6 +9404,33 @@ fn light_card(
     }
 }
 
+/// Where the 3D model item `boxed` shows is posed at `at`: its geometry with its live
+/// values and motion applied, and where its 3D groups place it. `None` for a box that
+/// isn't placed by a geometry.
+fn model_geometry(
+    shot: &Shot,
+    boxed: &ItemBox,
+    at: MediaTime,
+    live: &LiveParams,
+) -> Option<ItemGeometry> {
+    let (placement, crop) = live.apply_to(
+        &boxed.item,
+        boxed.through.as_ref(),
+        boxed.placement,
+        boxed.crop,
+    );
+    let by = shot.motion_at(&boxed.item, &boxed.motion, at);
+    let (placement, _) = boxed.boxed.moved_inside(&by, placement, crop);
+    match (boxed.groups.as_deref(), placement) {
+        (Some(groups), Placement::Geometry(geometry)) => {
+            groups::place_at(groups, (geometry, OPAQUE), shot, at, live)
+                .map(|(geometry, _)| geometry)
+        }
+        (_, Placement::Geometry(geometry)) => Some(geometry),
+        _ => None,
+    }
+}
+
 /// The camera the running transition's track of `owner`'s box is seen through at `at`,
 /// if a track draws it: what a model's layer is drawn through while it is one.
 fn track_camera(
@@ -10101,23 +10132,8 @@ fn draw_model(
             .map(|shown| (id, shown)),
         _ => None,
     };
-    let (placement, crop) = live.apply_to(
-        &boxed.item,
-        boxed.through.as_ref(),
-        boxed.placement,
-        boxed.crop,
-    );
-    let by = shot.motion_at(&boxed.item, &boxed.motion, at);
-    let (placement, _) = boxed.boxed.moved_inside(&by, placement, crop);
-    // A model in a 3D group is posed where the group places it.
-    let placed = match (boxed.groups.as_deref(), placement) {
-        (Some(groups), Placement::Geometry(geometry)) => {
-            groups::place_at(groups, (geometry, OPAQUE), shot, at, live)
-                .map(|(geometry, _)| Placement::Geometry(geometry))
-        }
-        (_, placement) => Some(placement),
-    };
-    let (Some((source, shown)), Some(Placement::Geometry(geometry))) = (shown, placed) else {
+    let (Some((source, shown)), Some(geometry)) = (shown, model_geometry(shot, boxed, at, live))
+    else {
         chains.fail(owner);
         return Ok(());
     };
@@ -11241,6 +11257,160 @@ fn draw_mirrored_shared(
     Ok(())
 }
 
+/// Draws what the running `transition`'s tracks show mirrored in the floor `floor` into
+/// scene `scene`'s [`GpuKey::Reflection`], for its glossy ground, as [`draw_reflection`]
+/// draws a scene pass's: while a transition runs its tracks composite the scene, which
+/// then has no pass of its own. Each track seen through a camera is drawn through that
+/// camera mirrored: a model's drawn again into its [`GpuKey::ReflectedModel`], lit as it
+/// is but unshadowed, in place of its layer, and a card lying in the floor or below it
+/// left out. Returns the picture's key, or `None` for a camera that can't be mirrored or
+/// sees no floor.
+///
+/// # Errors
+/// What the compositor reports for making or drawing into the layers.
+fn draw_track_reflection(
+    compositor: &mut Compositor,
+    (cache, chains): (&mut ResourceCache<GpuKey>, &Chains),
+    (shot, transition, scene_id): (&Shot, &Transitioning, &SceneId),
+    (floor, camera): (f32, SceneCamera),
+    lights: &[jstream_render::SceneLight],
+    (at, canvas): (MediaTime, FrameSize),
+    (live, captures): (&LiveParams, &dyn Captures),
+) -> Result<Option<GpuKey>, RenderError> {
+    let (width, height) = (canvas.width(), canvas.height());
+    let seen = Canvas { width, height };
+    let Ok(view) = camera.view(seen) else {
+        return Ok(None);
+    };
+    if mirrored_camera(camera, floor, seen).is_none()
+        || floor_region(&view, floor, (width, height), FLOOR_MARGIN).is_none()
+    {
+        return Ok(None);
+    }
+    let image_key = GpuKey::Reflection(scene_id.clone());
+    cache.layer(compositor, &image_key, width, height)?;
+    let elapsed = transition::elapsed_ms(transition.start, at);
+    let cameras = moving_cameras((shot, transition), chains, at, (live, captures));
+    // Each model a track shows, drawn through its track's camera mirrored, by the
+    // layer the track places.
+    let mut models: Vec<(&GpuKey, GpuKey)> = Vec::new();
+    for (key, track, seen_by, ..) in &transition.tracks {
+        if chains.failed(key) || !shot.is_model_box(key) {
+            continue;
+        }
+        let Some((scene, item)) = key.boxed_item() else {
+            continue;
+        };
+        let Some(mirrored) = transition
+            .camera(&cameras, (key, track, *seen_by), elapsed)
+            .and_then(|camera| mirrored_camera(camera, floor, seen))
+        else {
+            continue;
+        };
+        let Some(boxed) = shot.box_of(scene, item) else {
+            continue;
+        };
+        let SourceRef::Frame(source) = &boxed.source else {
+            continue;
+        };
+        let (Some(model), Some(shown), Some(geometry)) = (
+            chains.model(source),
+            shot.frames
+                .get(source)
+                .and_then(|frame| frame.model.as_ref()),
+            model_geometry(shot, boxed, at, live),
+        ) else {
+            continue;
+        };
+        pose((compositor, chains), model, shown);
+        let (drives, driving) = model_drives((shot, chains), item, at);
+        let reflected = GpuKey::ReflectedModel(scene.clone(), item.clone());
+        cache.layer(compositor, &reflected, width, height)?;
+        let (textures, reflection) = model_maps(shot, &*cache, source, shown);
+        let Some(target) = cache.get(&reflected) else {
+            continue;
+        };
+        compositor.draw_model(
+            &jstream_render::ModelDraw {
+                model,
+                geometry,
+                camera: Some(mirrored),
+                lighting: shown.lighting,
+                lights: (shown.lighting == Lighting::Scene).then_some(lights),
+                shadows: &[],
+                environment: scene_environment((shot, &*cache, chains), scene, at, live).0,
+                // Only what stands above the floor is reflected in it.
+                floor: Some(floor),
+                materials: &drives[..driving],
+                textures: &textures,
+                reflection,
+                probe: None,
+            },
+            target,
+        )?;
+        models.push((key, reflected));
+    }
+    let cache = &*cache;
+    let mut items = Vec::new();
+    fill_tracks(
+        &mut items,
+        (cache, chains),
+        (shot, transition),
+        canvas,
+        at,
+        (live, captures),
+    );
+    let mut mirror = Vec::with_capacity(items.len());
+    for item in &items {
+        let Some(mirrored) = item
+            .camera
+            .and_then(|camera| mirrored_camera(camera, floor, seen))
+        else {
+            continue;
+        };
+        let image = match item.placement {
+            // A model's layer stands in for the model drawn again mirrored, or for
+            // nothing when it wasn't.
+            Placement::Layer(_) => {
+                let Some(image) = models
+                    .iter()
+                    .find(|(shown, _)| {
+                        cache
+                            .get(shown)
+                            .is_some_and(|image| image.texture() == item.image.texture())
+                    })
+                    .and_then(|(_, reflected)| cache.get(reflected))
+                else {
+                    continue;
+                };
+                image
+            }
+            // A card lying in the floor, or below it, would hide what stands on it from
+            // the mirrored camera, which looks up at the floor from under it.
+            Placement::Geometry(geometry)
+                if geometry
+                    .corners_in_scene()
+                    .iter()
+                    .all(|corner| corner[1] >= f64::from(floor) - 0.5) =>
+            {
+                continue;
+            }
+            _ => item.image,
+        };
+        mirror.push(Item {
+            image,
+            camera: Some(mirrored),
+            depth: None,
+            ..*item
+        });
+    }
+    let Some(target) = cache.get(&image_key) else {
+        return Ok(None);
+    };
+    compositor.render_into(&scene(canvas, Color::TRANSPARENT, &mirror), target)?;
+    Ok(Some(image_key))
+}
+
 /// `camera` mirrored in the floor `y = floor`, as a right-handed
 /// camera: its position and target mirrored, rolled so its down axis is the mirrored
 /// down. Its right axis is then the mirrored right reversed, so what it sees is the
@@ -11998,7 +12168,8 @@ fn draw_ground(
 /// lights and their shadow maps, which it draws if no model has this frame, and records
 /// that it drew it this frame; nothing for a scene without a ground or a camera. A
 /// glossy ground that mirrors the scene first draws the scene's pass mirrored in its
-/// plane, as [`draw_reflection`] does for `floor_reflection`.
+/// plane, as [`draw_reflection`] does for `floor_reflection`, or while a transition runs
+/// and the scene has no pass, what its tracks show ([`draw_track_reflection`]).
 ///
 /// # Errors
 /// What the compositor reports for the layer or the draw.
@@ -12034,7 +12205,8 @@ fn draw_ground_of(
     );
     let surface = ground_surface(plane.surface);
     let mirrors = surface.mirrors() && plane.reflection > 0.0;
-    let mirrored = match scene_pass(shot, scene).filter(|_| mirrors) {
+    let pass = scene_pass(shot, scene).filter(|_| mirrors);
+    let mirrored = match pass {
         Some(pass) => draw_reflection(
             compositor,
             (&mut *cache, &*chains),
@@ -12057,6 +12229,25 @@ fn draw_ground_of(
         }),
         None => None,
     };
+    // While a transition runs its tracks show the scene, and the mirror is drawn from
+    // them: the ground of either end mirrors what is on screen.
+    let tracked = match (&shot.transition, mirrors && pass.is_none()) {
+        (Some(transition), true) => draw_track_reflection(
+            compositor,
+            (&mut *cache, &*chains),
+            (shot, transition, scene),
+            (plane.height_px, camera),
+            &lights,
+            (at, canvas),
+            (live, captures),
+        )
+        .unwrap_or_else(|error| {
+            tracing::debug!(%scene, %error, "the ground's mirror of the tracks not drawn this frame");
+            None
+        }),
+        _ => None,
+    };
+    // Only a scene pass's mirror is one its chain's floor filter can take this frame.
     if mirrored.is_some() {
         chains
             .ground_mirrors
@@ -12067,7 +12258,9 @@ fn draw_ground_of(
         let shadows = shadow_maps(cache, chains, scene);
         let mirror = mirrored
             .as_ref()
-            .and_then(|(image, _, _)| cache.get(image))
+            .map(|(image, _, _)| image)
+            .or(tracked.as_ref())
+            .and_then(|image| cache.get(image))
             .map(|image| (image, plane.reflection));
         let (environment, _, opacity) =
             environment_at((shot, cache, chains), (placed, light, sky), at, live);
