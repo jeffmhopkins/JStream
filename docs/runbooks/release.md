@@ -33,7 +33,7 @@ own PR (`chore: release 0.1.0-alpha.2`), with `Cargo.lock` updated by `cargo upd
 <a id="cut"></a>
 ## Cutting a release
 <!-- @section
-covers = [".github/workflows/release.yml"]
+covers = [".github/workflows/release.yml", "integrations/streamdeck/scripts/set-version.ts"]
 depends_on = ["docs/ARCHITECTURE.md#packaging", "docs/adr/0066-portable-windows-distribution-v2.md"]
 -->
 
@@ -86,9 +86,9 @@ depends_on = ["docs/ARCHITECTURE.md#packaging", "docs/adr/0066-portable-windows-
      on `ubuntu-latest` with the Node.js release it runs on, downloaded and checked
      against its pinned hash: `npm ci`, typecheck, build and unit tests, then
      `scripts/set-version.ts` stamps the release's version on the manifest (Stream Deck
-     wants four numbers: `alpha.N` ends in `N`, `beta.N` in `100 + N`, `rc.N`
-     in `200 + N` and a final release in `1000`, so a later release always installs over an
-     earlier one), and Elgato's CLI validates and packs it as
+     wants four numbers, and the pre-release, hotfix `beta.N.M` included, becomes the
+     fourth so a later release always installs over an earlier one; the mapping is in the
+     [plugin's README](../../integrations/streamdeck/README.md#build)), and Elgato's CLI validates and packs it as
      `jstream-v<version>-streamdeck.streamDeckPlugin`, with its SHA-256 and the plugin's
      part of the notes;
    - `publish`, the only job allowed to write to the repository, waits for all four and

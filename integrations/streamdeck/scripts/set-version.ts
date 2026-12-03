@@ -5,6 +5,7 @@
  * alpha.N is 100 × N, beta.N is 10000 + 100 × N, rc.N is 20000 + 100 × N, and a final
  * release is 30000. A hotfix such as beta.N.M adds M, so it sorts after beta.N and before
  * beta.N+1. N and M stay below 100, which keeps every number under 65536.
+ * A hotfix to a final release bumps the patch instead (0.1.0 to 0.1.1), so it has no fourth part.
  * Run: node --experimental-strip-types scripts/set-version.ts 0.1.0-alpha.14
  */
 import { readFileSync, writeFileSync } from "node:fs";

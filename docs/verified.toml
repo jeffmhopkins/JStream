@@ -9183,7 +9183,7 @@ stamp = { hash = "b3:71c171caa84ac726", by = "agent:streamdeck-thread", note = "
 stamp = { hash = "b3:91d8b1042b9fc2de", by = "agent:streamdeck-thread", note = "new section: re-read against the plugin's manifest, inspector, actions, client and tests; the daemon and plugin tests pass against jstream-daemon --lan" }
 
 ["INTEGRATION-streamdeck#build"."file:integrations/streamdeck/scripts/set-version.ts"]
-stamp = { hash = "b3:1f24c1dd5f42bf7f", by = "agent:claude", note = "Re-read the release stamp paragraph against the new set-version mapping (alpha 100N, beta 10000+100N, rc 20000+100N, final 30000, hotfix beta.N.M adds M) and the new hotfix ordering test" }
+stamp = { hash = "b3:abf5ff52e9fdc101", by = "agent:claude", note = "Re-read after the script's comment gained the final-release hotfix line (patch bump, no fourth part); the README's mapping paragraph still matches." }
 
 ["INTEGRATION-streamdeck#build"."file:integrations/streamdeck/test/daemon.test.ts"]
 stamp = { hash = "b3:a8b6e42e72f1dd6b", by = "agent:claude", note = "daemon test adds the abandoned ask ending closed; commands unchanged | kept from the merged side: daemon test finds the daemon by mDNS and checks a changed certificate isn't retried; plugin.test's keyframe scene key; tslib 0BSD noted; 12 of 12 against the daemon (re-stamped after merging the train, whose changes don't touch this section's inputs)" }
@@ -9573,7 +9573,7 @@ stamp = { hash = "b3:dd692a456ed83dfe", by = "agent:mac-browser", note = "The te
 stamp = { hash = "b3:201fec83217818e7", by = "agent:claude-ci-load", note = "mac-testing#script only gained when mac-install CI runs; the tester's install command and steps are unaffected" }
 
 ["RUNBOOK-RELEASE#cut"."body"]
-stamp = { hash = "b3:47957d1c8c65f00a", by = "agent:release-thread", note = "linux job now runs on a pinned ubuntu-24.04 (as after-review's dist-linux) so the .deb and AppImage need only 24.04's glibc (#1958); re-read the rest of the cut steps against release.yml: unchanged and holds" }
+stamp = { hash = "b3:3bb01c6138b4fc5b", by = "agent:claude", note = "Re-read the streamdeck job step: the old 100+N/200+N/1000 numbers were wrong after the set-version change; it now says the pre-release and hotfix beta.N.M become the fourth number and links the plugin README for the mapping. Section now covers set-version.ts so it goes stale with it." }
 
 ["RUNBOOK-RELEASE#cut"."dep:docs/ARCHITECTURE.md#packaging"]
 stamp = { hash = "b3:592f50d7cdca5d87", by = "agent:dxc-packaging", note = 'The zip step now downloads DXC and checks its SHA-256, and the Windows notes name the DXC release from dxc\DXC-VERSION.txt, matching release.yml' }
@@ -9583,6 +9583,9 @@ stamp = { hash = "b3:21bfee63ca110182", by = "agent:claude@session_01S5wwtX3BX1X
 
 ["RUNBOOK-RELEASE#cut"."file:.github/workflows/release.yml"]
 stamp = { hash = "b3:4b3499b1b98e5b8f", by = "agent:claude-tooling", note = "release.yml's release-asset downloads gained curl retries (#1956); the steps, tools and checks the runbook describes are unchanged" }
+
+["RUNBOOK-RELEASE#cut"."file:integrations/streamdeck/scripts/set-version.ts"]
+stamp = { hash = "b3:abf5ff52e9fdc101", by = "agent:claude", note = "Re-read the streamdeck job step: the old 100+N/200+N/1000 numbers were wrong after the set-version change; it now says the pre-release and hotfix beta.N.M become the fourth number and links the plugin README for the mapping. Section now covers set-version.ts so it goes stale with it." }
 
 ["RUNBOOK-RELEASE#version"."body"]
 stamp = { hash = "b3:f5d182fb0a2e00cd", by = "agent:mac-desktop", note = "Re-read after merging #1419's head 652f92d (the link opener reaped on a thread, deny's M2 backstop, docs fixes) and adding macOS's opener (/usr/bin/open in shell.rs, review r2). The bundle-version note still matches bundle-app.sh; root Cargo.toml only has dependency features." }
