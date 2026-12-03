@@ -635,6 +635,14 @@ jobs:
           since=()
           previous=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --limit 100 \
             --json tagName --jq '[.[] | select(.tagName | startswith("v"))] | .[0].tagName // empty')
+          # With no earlier release left (deleted by hand), start from the newest version
+          # tag below this one instead: from nothing, the generated list covers the whole
+          # history and the release text passes GitHub's 125,000-character limit.
+          if [ -z "$previous" ]; then
+            previous=$( { gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v" \
+                --jq '.[].ref | ltrimstr("refs/tags/")'; echo "$TAG"; } \
+              | grep -E '^v[0-9]' | sort -uV | grep -B1 -xF "$TAG" | grep -vxF "$TAG" || true)
+          fi
           if [ -n "$previous" ]; then since=(--notes-start-tag "$previous"); fi
           gh release create "$TAG" release/*.zip release/*.dmg release/*.deb release/*.AppImage \
             release/*.streamDeckPlugin release/*.sha256 \
