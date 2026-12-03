@@ -568,7 +568,7 @@ impl Planned {
     }
 }
 
-/// Whether two items' effects let a Move pair them (as ADR-0127 amends it):
+/// Whether two items' effects let a Move pair them:
 /// the same kinds in the same order, with settings that are the same or that a Move can
 /// blend ([`jstream_render::transition::settings_blend`]).
 pub(crate) fn effects_pair(from: &[(String, Settings)], to: &[(String, Settings)]) -> bool {

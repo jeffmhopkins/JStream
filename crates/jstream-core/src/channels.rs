@@ -636,7 +636,7 @@ impl ChannelDriver {
 
 /// Whether `a` and `b` read the same source the same way but for their `smoothing_ms`,
 /// so a follower of one keeps following the other: its rest, whether it moved and its
-/// smoothed level stay, and only the smoothing time changes (ADR-0190's smoothing
+/// smoothed level stay, and only the smoothing time changes (the smoothing
 /// fields edit it while a control drives).
 pub(crate) fn same_but_smoothing(a: &MotionKind, b: &MotionKind) -> bool {
     fn plain(kind: &MotionKind) -> MotionKind {

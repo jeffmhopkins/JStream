@@ -666,7 +666,7 @@ fn a_late_tick_still_fires_a_cue_before_the_timeline_ends() {
     assert!(!playing_ids(&control).iter().any(|id| id == "b"), "b ended");
 }
 
-/// ADR-0133's done-when: label two keyframe scenes, the hotkeys that switch to them and
+/// End to end: label two keyframe scenes, the hotkeys that switch to them and
 /// a timeline, and `label.members` shows them together; changing the preset of both
 /// keyframes is one batch, which one undo takes back.
 #[test]

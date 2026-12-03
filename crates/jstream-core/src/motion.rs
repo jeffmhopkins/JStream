@@ -20,8 +20,7 @@
 //!
 //! # Behaviour
 //!
-//! **Motion** (`motion.rs`,
-//! ADR-0099): an item's
+//! **Motion** (`motion.rs`): an item's
 //! motion modifiers, turned into `jstream-anim`'s once when the shot is planned, are
 //! evaluated each time a pass draws the item, at the frame's animation time, and added
 //! to its placement, crop and opacity after any live value (`apply`: position, size,

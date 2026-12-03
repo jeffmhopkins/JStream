@@ -1333,8 +1333,8 @@ pub(crate) struct Shot {
     /// The reflection probe items each copied scene places, in
     /// stacking order, as [`Self::lights`] holds its lights.
     probes: BTreeMap<SceneId, Vec<Lit>>,
-    /// The copied scenes whose surfaces reflect each other (`reflections`, ADR-0170
-    /// decision 2): a keyframe scene's is its parent's.
+    /// The copied scenes whose surfaces reflect each other (`reflections`): a keyframe
+    /// scene's is its parent's.
     reflective: BTreeSet<SceneId>,
     /// The background each copied scene has, by scene, straight sRGB: a
     /// keyframe scene's is its parent's, and a group, or a group's view, has none. A
@@ -18071,7 +18071,7 @@ pub(crate) mod tests {
 
     /// Under the temporal pass a model in its own layer, which it
     /// doesn't smooth, is drawn with 4 samples at least; one in economy, and the
-    /// switch's own count otherwise. (A floor's mirror draws with one, ADR-0310.)
+    /// switch's own count otherwise. (A floor's mirror draws with one.)
     #[test]
     fn the_temporal_pass_draws_what_it_leaves_with_4_samples_at_least() {
         use jstream_protocol::{PostAntialiasing, RenderFeatures};

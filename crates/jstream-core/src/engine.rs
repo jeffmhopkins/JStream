@@ -1545,9 +1545,9 @@ impl Engine {
     /// prototype's four sample labels if it has none
     /// ([`Graph::with_sample_labels`](jstream_graph::Graph::with_sample_labels)), the
     /// default recording output and the default microphone and desktop audio sources
-    /// ([`Graph::with_default_audio`](jstream_graph::Graph::with_default_audio),
-    /// ADR-0276) when it has none of their kinds, still at its `rev`, so a path that can't be written fails here rather than at the first
-    /// change.
+    /// ([`Graph::with_default_audio`](jstream_graph::Graph::with_default_audio)) when it
+    /// has none of their kinds, still at its `rev`, so a path that can't be written fails
+    /// here rather than at the first change.
     ///
     /// Every applied batch, undo and redo then marks the project unsaved, or saved again
     /// when it brings back the file's collection, and writes the recovery file before
@@ -5092,7 +5092,7 @@ impl Engine {
         lock(&self.shared.state).set_upcoming(scene_id.as_ref())
     }
 
-    /// How many plans of the program mix ran (ADR-0103's meters), for tests.
+    /// How many plans of the program mix ran (the cache meters), for tests.
     #[cfg(test)]
     pub(crate) fn plans(&self) -> u64 {
         lock(&self.shared.state).live.meters().plans()
@@ -5115,7 +5115,7 @@ impl Engine {
             .resting(&SourceId::new(source_id))
     }
 
-    /// How many times the live sources painted `source_id` (ADR-0103's meters), for
+    /// How many times the live sources painted `source_id` (the cache meters), for
     /// tests.
     #[cfg(test)]
     pub(crate) fn paints(&self, source_id: &str) -> u64 {
@@ -6077,8 +6077,8 @@ pub(crate) fn model_objects(objects: &Option<crate::snapshot::Objects>) -> Vec<M
         .collect()
 }
 
-/// A model's materials' textures as `source.sizes` lists them (protocol 0.222,
-/// ADR-0300). Empty for a model with none.
+/// A model's materials' textures as `source.sizes` lists them (protocol 0.222). Empty for a
+/// model with none.
 pub(crate) fn model_textures(
     objects: &Option<crate::snapshot::Objects>,
 ) -> Vec<jstream_protocol::MaterialTexture> {
@@ -6642,8 +6642,8 @@ struct State {
     forget: Option<ForgetSources>,
     /// Each source's size as `source.sizes` reports it and `source.size_changed` last
     /// announced it: runtime state, not part of `rev`. A source with no
-    /// size has no entry. Beside it, the depth of a source with depth (a 3D model,
-    /// ADR-0107 decision 8), and a model's named objects (protocol 0.198).
+    /// size has no entry. Beside it, the depth of a source with depth (a 3D model), and a
+    /// model's named objects (protocol 0.198).
     sizes: BTreeMap<SourceId, Known>,
     /// Each source's length in milliseconds as `source.size_changed` last announced it,
     /// for a source with a known length (a `media` file): runtime state like `sizes`.
@@ -9851,8 +9851,8 @@ impl State {
         if !busy {
             return None;
         }
-        // ADR-0184 rule 7: about a frame at 60 fps while a lane plays, so a fade has no
-        // visible steps; and ADR-0190: the same while a channel's value or a binding's
+        // About a frame at 60 fps while a lane plays, so a fade has no
+        // visible steps; and the same while a channel's value or a binding's
         // setting is still moving (a control turned, its smoothing settling), so smoothed
         // motion has none either.
         let timelines = &self.timelines;
@@ -10097,8 +10097,8 @@ impl Shared {
             state.graph = std::mem::take(&mut state.graph)
                 .without_kinds(update.removed.iter().map(String::as_str))
                 .with_kinds(update.described);
-            // Sources and filters of a changed kind follow its renames (#1353, #1412,
-            // ADR-0025): one loaded before its pack, or one a reload raised the version of. A new
+            // Sources and filters of a changed kind follow its renames (#1353, #1412): one
+            // loaded before its pack, or one a reload raised the version of. A new
             // version is logged even when nothing moved, so an undo step still holding a
             // deleted filter's or source's old settings conflicts with it (#1418).
             let migrations = &update.migrations;

@@ -67,7 +67,7 @@ antialiased edges; through a scene camera it is placed by its pose. Details in `
 - **Premultiplied linear light everywhere a filter reads.** Uploads are premultiplied
   before any filtering, so scaled and rotated edges don't darken
   (`a_two_pass_copy_round_trips_through_the_harness` and the blend tests in
-  `tests/blend.rs`).
+  `src/tests/blend.rs`).
 - **Nothing is freed while the GPU may still read it.** `ResourceCache` retires an image
   until the frame fence of the last frame that used it.
 - **A shortcut never changes a pixel** ([D-095](../../docs/DECISIONS.md#D-095)): a kept
@@ -84,7 +84,7 @@ antialiased edges; through a scene camera it is placed by its pose. Details in `
 - **A lost device never panics.** The uncaptured-error handler keeps the first error and
   `render` returns `RenderError::Uncaptured`; the caller opens a new compositor.
 - **Bounded filters keep their promise.** A kind that reports a reach draws nothing
-  outside it (`tests/content.rs` draws each bounded and whole).
+  outside it (`src/tests/content.rs` draws each bounded and whole).
 - **Filter settings are reviewed like an API.** `tests/kinds.rs` snapshots every built-in
   kind's descriptor in `schema/kinds.snap`.
 
@@ -110,8 +110,8 @@ lavapipe, WARP and real GPUs. There are no golden image files. The kinds of chec
   tolerance cover partial-alpha blends, which rasterizers round differently.
 - **Grids.** Placements (`tests.rs`) are sampled every few pixels and classified by
   colour into a text grid written in the test, so a reviewer reads the expected layout.
-- **CPU references.** Blend modes (`tests/blend.rs`) against the W3C composite; 3D and
-  minified items (`tests/three_d.rs`, `tests/minified.rs`) against a supersampled CPU
+- **CPU references.** Blend modes (`src/tests/blend.rs`) against the W3C composite; 3D and
+  minified items (`src/tests/three_d.rs`, `src/tests/minified.rs`) against a supersampled CPU
   reference, asserting a mean and a p99 error per channel.
 - **Goldens by feature.** Models (`model/tests.rs`), sky (`sky/tests.rs`), ground
   (`ground/tests.rs`), probes and each filter kind (`filter::testing` runs one filter

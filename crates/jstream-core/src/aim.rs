@@ -187,7 +187,7 @@ pub(crate) struct Aim {
     tilt: Axis,
     zoom: Axis,
     /// The session whose drive moves it, if one does: when that session ends, the aim
-    /// stops where it is (as ADR-0146 §3 for a head).
+    /// stops where it is (as a head does).
     driver: Option<ClientId>,
 }
 

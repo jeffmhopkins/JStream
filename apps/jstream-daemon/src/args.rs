@@ -1,5 +1,5 @@
-//! The command line: a small hand-rolled parser, like `jstream-cli`'s
-//! (apps/jstream-daemon/README.md#map says why there is no parser crate).
+//! The command line: a small hand-rolled parser, like `jstream-cli`'s (the module docs of
+//! `apps/jstream-cli/src/args.rs` say why there is no parser crate).
 //!
 //! The parser is pure: the `JSTREAM_TOKEN_FILE` fallback is read by `main`, not here.
 

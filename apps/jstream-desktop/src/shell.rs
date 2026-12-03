@@ -7,10 +7,9 @@
 //!   link with a target) opens only for one of the UI's own projector pages
 //!   ([`projector`]): a window of the app's own, under the same rules and with the same
 //!   script, full screen when the page asks for it. A link to one of the project's own
-//!   pages on GitHub, or Cisco's OpenH264 licence ([`links`]), opens in the
-//!   system browser instead (through Explorer on Windows, `open` on macOS, `xdg-open` on
-//!   Linux). Any
-//!   other is refused.
+//!   pages on GitHub, or Cisco's OpenH264 licence ([`links`]), opens in the system
+//!   browser instead (through Explorer on Windows, `open` on macOS, `xdg-open` on Linux).
+//!   Any other is refused.
 //! - It runs on WebView2 on Windows, WKWebView on macOS and WebKitGTK on Linux (the
 //!   `webkitgtk` feature).
 //! - The page gets the Tauri commands `pick_path` ([`crate::pick`]), `set_network` and
@@ -29,9 +28,9 @@
 //!   position in CSS pixels ([`bootstrap::drop_script`]). The app reads no dropped file.
 //! - Closing the main window quits the app, closing any projector with it. While the open
 //!   project has unsaved changes the close is held and the page asks Save, Don't save or
-//!   Cancel first ([`crate::closing`]). When the app
-//!   exits, the host stops: the server closes its connections and the engine stops, each
-//!   step against a deadline and logged with how long it took (`Host::stop`).
+//!   Cancel first ([`crate::closing`]). When the app exits, the host stops: the server
+//!   closes its connections and the engine stops, each step against a deadline and logged
+//!   with how long it took (`Host::stop`).
 //!
 //! Docs: apps/jstream-desktop/README.md#map
 

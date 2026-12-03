@@ -249,7 +249,7 @@ struct Quarantine {
     #[serde(default)]
     packs: BTreeSet<String>,
     /// The digests ([`digests`]) of the WGSL modules each quarantined kind drew, by kind.
-    /// A file from before ADR-0097 has none; a kind gains them when its pack loads.
+    /// A file from before digests were kept has none; a kind gains them when its pack loads.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     digests: BTreeMap<String, BTreeSet<String>>,
 }
@@ -418,7 +418,7 @@ impl Packs {
                 (id.clone(), digests(effect, source))
             })
             .collect();
-        // A kind quarantined before ADR-0097 has no digests: it gains them the first
+        // A kind quarantined before digests were kept has none: it gains them the first
         // time its pack loads, so renaming it can't put it back on air.
         let unrecorded: Vec<String> = self
             .quarantine
@@ -1115,7 +1115,7 @@ mod tests {
         assert!(lifted.quarantined.is_empty() && packs.quarantine.digests.is_empty());
     }
 
-    /// A quarantine file from before ADR-0097, which names kinds only, gains the digests
+    /// A quarantine file from before digests were kept, which names kinds only, gains the digests
     /// of what they draw when their pack loads, and keeps them in the file.
     #[test]
     fn an_old_quarantine_gains_digests_when_its_pack_loads() {

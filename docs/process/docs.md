@@ -41,6 +41,7 @@ are re-read against their `source.url` in the same pass.
 ## What `cargo xtask docs check` checks
 
 It reads every Markdown file git tracks, except those under `.github/` and the licences.
+The last row of the table reads the other tracked text files too.
 
 | Check | Fails the check |
 |---|---|
@@ -48,16 +49,17 @@ It reads every Markdown file git tracks, except those under `.github/` and the l
 | Facts ([below](#facts)) | yes |
 | A `@generated` block that differs from its source ([below](#generated)) | yes |
 | A git conflict marker, a duplicate `<a id>`, a leftover `@doc` or `@section` block | yes |
-| A link to a file or anchor in the repository that does not resolve | warns |
-| A doc over its line budget, or a line over 120 characters outside tables, code and links | warns |
-| A history marker: `ADR-` and digits, or an issue or pull request number in parentheses | warns |
+| A link to a file or anchor in the repository that does not resolve | yes |
+| A doc over its line budget, or a line over 120 characters outside tables, code and links | yes |
+| A history marker: `ADR-` and digits, or an issue or pull request number in parentheses | yes |
+| An old decision-record number (`ADR-` and digits) in a source file, schema snapshot, script or workflow | yes |
 
-The last three only warn while the docs are rewritten to fit them. The summary line counts
-them, and `cargo xtask docs check --all` lists them. The decision records under
-`docs/adr/` are left out of those three, and `docs/DECISIONS.md` may name records.
+`docs/DECISIONS.md` alone may name the old decision records, so that a number found in
+an old issue can still be looked up. An `applies_to` glob that names a crate that does
+not exist is the one warning.
 
 The budgets are the `BUDGETS` table in `xtask/src/docs/check.rs`. The generated pages in
-`docs/reference/` have a cap there too, and no history check.
+`docs/reference/` have a cap there too.
 
 `cargo xtask docs strip` removes `@doc` and `@section` blocks, for a merge that brings
 them back from a branch that still has them.
@@ -109,8 +111,6 @@ differs from what the generator would write.
 
 | Block | In | From |
 |---|---|---|
-| `adr-status` | each decision record | its `status` |
-| `adr-index` | `docs/adr/README.md` | every record's metadata |
 | `reference` | each page in `docs/reference/` | the protocol and MCP schema snapshots, the apps' `USAGE` help, the crates' `Cargo.toml` |
 | `crate-map` | `docs/ARCHITECTURE.md` | the same rows as the crates page, with each crate's `unsafe_allowed` |
 

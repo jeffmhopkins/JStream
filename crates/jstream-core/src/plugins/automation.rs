@@ -1103,7 +1103,7 @@ struct PluginControl {
     client_id: ClientId,
     grant: Arc<Mutex<PluginGrant>>,
     next_request: AtomicU64,
-    /// Never used: previews are under "never" in ADR-0069's table.
+    /// Never used: previews are never asked about (docs/DECISIONS.md#D-122).
     previews: SessionPreviews,
 }
 

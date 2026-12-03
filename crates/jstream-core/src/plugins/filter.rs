@@ -5,7 +5,7 @@
 //! runs, keyed by filter ID, and ticks it on every pass of the `jstream-audio-sources`
 //! thread. Once the host is ready the chain adds the mixer's CLAP filter on its block.
 //! When the host crashes the filter stays on the dead block, whose missing output it
-//! passes as delayed dry with the same latency (ADR-0035 › 3), until the restarted host
+//! passes as delayed dry with the same latency, until the restarted host
 //! is ready on a new block; a disabled filter is removed. A chain rebuilt around it (a
 //! filter added, removed or moved) adds a new mixer filter on the same block, so the
 //! host keeps running.

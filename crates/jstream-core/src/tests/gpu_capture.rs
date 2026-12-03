@@ -507,8 +507,8 @@ struct Seen {
 }
 
 /// The top-left pixel of the frame `frame` read back, as RGBA8: decoded from BT.709
-/// limited range when the mix was read back as NV12 (only encoders take it, ADR-0117
-/// §4), whose Y is the first byte and whose CbCr pair starts the second plane.
+/// limited range when the mix was read back as NV12 (only encoders take it), whose Y is the
+/// first byte and whose CbCr pair starts the second plane.
 fn first_pixel(frame: &MixFrame) -> Option<[u8; 4]> {
     if !frame.out_planar {
         return frame.out.first_chunk::<4>().copied();

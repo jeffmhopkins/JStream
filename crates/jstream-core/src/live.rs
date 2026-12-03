@@ -429,8 +429,8 @@ struct Running {
     /// instance before it that its build kept ([`Entry::anchor`]).
     start: MediaTime,
     /// `start`, shared with the thread's [`Painted`] entry and held while either paints
-    /// the source, so a paint for a time zero moved since (a `timer` started again,
-    /// ADR-0214) never lands after the paint for the new one.
+    /// the source, so a paint for a time zero moved since (a `timer` started again) never
+    /// lands after the paint for the new one.
     zero: Arc<Mutex<MediaTime>>,
     shown: Option<(Arc<VideoFrame>, Frame)>,
     /// The still image it shows and the frame plans show it by, for a source whose one
@@ -446,8 +446,8 @@ struct Running {
     looked: u64,
     /// Whether it was told no mix draws it ([`Source::set_drawn`], #1071).
     resting: bool,
-    /// Whether it was cued to be shown, on a warm scene no mix drew ([`Source::cue`],
-    /// ADR-0117 §7), and not looked at since.
+    /// Whether it was cued to be shown, on a warm scene no mix drew ([`Source::cue`]), and
+    /// not looked at since.
     cued: bool,
     /// Whether it was sought (`source.seek`) since the program last reached it: the
     /// plan that shows it next leaves it playing from the seek, rather than starting it
@@ -896,8 +896,8 @@ impl LiveSources {
         loads
     }
 
-    /// Sets the 3D rendering switches plans draw with (`studio.set_rendering`, ADR-0170
-    /// decision 1). Returns whether they changed, so the caller re-plans.
+    /// Sets the 3D rendering switches plans draw with (`studio.set_rendering`). Returns
+    /// whether they changed, so the caller re-plans.
     pub(crate) fn set_features(&mut self, features: jstream_protocol::RenderFeatures) -> bool {
         if self.loaded.features() == features {
             return false;

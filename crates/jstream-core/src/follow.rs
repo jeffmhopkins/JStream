@@ -26,8 +26,7 @@
 //!
 //! # Behaviour
 //!
-//! **Camera moves** (`follow.rs`,
-//! ADR-0113): a 3D scene's
+//! **Camera moves** (`follow.rs`): a 3D scene's
 //! camera motion and follow camera, planned with the shot as its pass camera's
 //! `CameraMoves` from its family (`CameraMotion`, and a `FollowPlan`: the followed item's
 //! box at its committed geometry, its crop, fit and flips, and the capture it shows). The

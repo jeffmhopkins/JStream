@@ -76,8 +76,8 @@ const MAX_INTENSITY: f32 = 64.0;
 const MAX_RANGE_PX: f32 = 1_000_000.0;
 
 /// `light` as `drives` change it, what each modifier makes of a setting's own value given
-/// by `value` (its own plus the modifier's, or for a `replace` modifier what it sets,
-/// ADR-0203), and whether it paints by `tint`. A number's last `replace` modifier sets
+/// by `value` (its own plus the modifier's, or for a `replace` modifier what it sets), and
+/// whether it paints by `tint`. A number's last `replace` modifier sets
 /// it before the others add to it; on a colour, a `replace` modifier does nothing.
 pub(crate) fn light(
     light: &ShownLight,

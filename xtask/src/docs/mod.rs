@@ -18,16 +18,10 @@ use anyhow::{Context, Result, bail};
 pub(crate) use parse::Diag;
 
 /// Whether `path` is a doc the checks read: Markdown outside `.github/`, except the
-/// licences and the decision-record template.
+/// licences.
 pub(crate) fn is_tracked(path: &str) -> bool {
-    path.ends_with(".md")
-        && !path.starts_with(".github/")
-        && !path.starts_with("LICENSE")
-        && path != "docs/adr/TEMPLATE.md"
+    path.ends_with(".md") && !path.starts_with(".github/") && !path.starts_with("LICENSE")
 }
-
-/// The roadmap's items, as data.
-const PROGRESS: &str = "docs/progress.toml";
 
 /// All files tracked by git under `root`, sorted.
 fn git_files(root: &Path) -> Result<Vec<String>> {
@@ -74,14 +68,12 @@ fn load(root: &Path) -> Result<Loaded> {
 }
 
 /// Rewrites every `@generated` block from its source, as `docs generate` does: the
-/// decision records' status banners and index, the reference pages and the crate map.
+/// reference pages and the crate map.
 /// Returns what was written and the problems that stopped a block.
 pub(crate) fn write_generated(root: &Path) -> Result<generate::Generated> {
     let l = load(root)?;
-    let mut g = generate::generate(&l.docs);
-    let (pages, problems) = reference::generate(root, &l.files, &l.docs);
-    g.files.extend(pages);
-    g.problems.extend(problems);
+    let (files, problems) = reference::generate(root, &l.files, &l.docs);
+    let mut g = generate::Generated { files, problems };
     let (map, problems) = crate_map::generate(root, &l.files, &l.docs);
     g.files
         .extend(map.map(|(path, line, text)| (path, Some(line), text)));
@@ -110,19 +102,7 @@ pub(crate) fn check_repo(root: &Path) -> Result<Vec<Diag>> {
         files: &l.files,
     };
     let mut diags = l.parse_diags;
-    // The roadmap's data file has no generator or schema check left; it must still parse.
-    if l.files.iter().any(|f| f == PROGRESS)
-        && let Err(e) = read(PROGRESS)?.parse::<toml::Table>()
-    {
-        diags.push(Diag {
-            path: PROGRESS.to_owned(),
-            line: 1,
-            msg: format!("not valid TOML: {}", e.message()),
-            warning: false,
-        });
-    }
     diags.extend(check::check(&repo));
-    diags.extend(generate::check(&l.docs));
     diags.extend(reference::check(root, &l.files, &l.docs));
     diags.extend(crate_map::check(root, &l.files, &l.docs));
     diags.sort();
@@ -200,37 +180,18 @@ fn strip_blocks(text: &str) -> String {
     generate::join(&out, text)
 }
 
-/// Prints what `docs check` found. Errors are listed. So are warnings, except the three
-/// classes that only warn while the docs are rewritten (broken links, budgets, history
-/// markers): those are counted, and listed with `--all`.
-fn report(diags: &[Diag], all: bool) -> bool {
-    let classes = [check::LINK, check::BUDGET, check::HISTORY];
-    let class = |d: &Diag| {
-        classes
-            .into_iter()
-            .find(|c| d.warning && d.msg.starts_with(&format!("{c}: ")))
-    };
-    for d in diags.iter().filter(|d| all || class(d).is_none()) {
+/// Prints what `docs check` found; `false` when anything fails the check.
+fn report(diags: &[Diag]) -> bool {
+    for d in diags {
         let kind = if d.warning { "warning: " } else { "" };
         eprintln!("{}:{}: {kind}{}", d.path, d.line, d.msg);
     }
     let errors = diags.iter().filter(|d| !d.warning).count();
     let warnings = diags.len() - errors;
-    let counts: Vec<String> = classes
-        .into_iter()
-        .map(|c| (c, diags.iter().filter(|d| class(d) == Some(c)).count()))
-        .filter(|(_, n)| *n > 0)
-        .map(|(c, n)| format!("{n} {c}"))
-        .collect();
-    let detail = if counts.is_empty() || all {
-        String::new()
-    } else {
-        format!(": {}; list them with `--all`", counts.join(", "))
-    };
     if errors == 0 {
-        eprintln!("docs check: ok ({warnings} warning(s){detail})");
+        eprintln!("docs check: ok ({warnings} warning(s))");
     } else {
-        eprintln!("docs check: {errors} problem(s), {warnings} warning(s){detail}");
+        eprintln!("docs check: {errors} problem(s), {warnings} warning(s)");
     }
     errors == 0
 }
@@ -238,12 +199,10 @@ fn report(diags: &[Diag], all: bool) -> bool {
 pub(crate) fn run(args: &[String], root: &Path) -> Result<bool> {
     match args.first().map(String::as_str) {
         Some("check") => {
-            let all = match args {
-                [_] => false,
-                [_, flag] if flag == "--all" => true,
-                _ => bail!("usage: cargo xtask docs check [--all]"),
+            let [_] = args else {
+                bail!("usage: cargo xtask docs check");
             };
-            Ok(report(&check_repo(root)?, all))
+            Ok(report(&check_repo(root)?))
         }
         Some("generate") => {
             let [_] = args else {
@@ -293,11 +252,7 @@ pub(crate) fn run(args: &[String], root: &Path) -> Result<bool> {
             };
             let l = load(root)?;
             let mut n = 0;
-            for d in l
-                .docs
-                .iter()
-                .filter(|d| !d.path.starts_with(check::ADR_DIR))
-            {
+            for d in &l.docs {
                 let text = strip_blocks(&d.text);
                 if text != d.text {
                     std::fs::write(root.join(&d.path), text)
@@ -309,7 +264,7 @@ pub(crate) fn run(args: &[String], root: &Path) -> Result<bool> {
             eprintln!("docs strip: {n} file(s) rewritten");
             Ok(true)
         }
-        _ => bail!("usage: cargo xtask docs check [--all] | generate | for <path> | strip"),
+        _ => bail!("usage: cargo xtask docs check | generate | for <path> | strip"),
     }
 }
 
@@ -320,9 +275,7 @@ mod tests {
     #[test]
     fn tracked_file_filter() {
         assert!(is_tracked("README.md"));
-        assert!(is_tracked("docs/adr/0001-x.md"));
         assert!(is_tracked("crates/jstream-types/README.md"));
-        assert!(!is_tracked("docs/adr/TEMPLATE.md"));
         assert!(!is_tracked(".github/pull_request_template.md"));
         assert!(!is_tracked("Cargo.toml"));
     }
@@ -482,42 +435,34 @@ mod tests {
         );
     }
 
-    /// Outside the decision records, links, budgets and history markers are checked, and
-    /// metadata blocks are refused.
+    /// Links, budgets and history markers fail the check, and so does a metadata block.
     #[test]
-    fn docs_are_checked_and_decision_records_are_left_alone() {
-        let adr = "<!-- @doc\nid = \"ADR-0001\"\ntitle = \"T\"\nkind = \"adr\"\nstatus = \"accepted\"\n-->\n\n# ADR-0001: T\n\n<!-- @generated begin adr-status -->\n> **Status:** accepted\n<!-- @generated end adr-status -->\n\nSee [gone](../GONE.md) and (#12).\n";
+    fn links_history_and_metadata_blocks_fail() {
         let guide = "<!-- @doc\nid = \"G\"\n-->\n# Guide\n\n## Set up\n\nSee [a](#set-up), [b](#nope), [c](missing.md), [d](../README.md#top) and\n[e](https://example.com/x). Decided in ADR-0001 (#34).\n";
         let mut files = REGISTRIES.to_vec();
         files.extend([
-            ("docs/adr/0001-t.md", adr),
             ("docs/guide.md", guide),
+            ("docs/guide.rs", "// As ADR-0007 says (#5).\n"),
+            (".github/pull_request_template.md", "See ADR-0008.\n"),
             ("README.md", "<a id=\"top\"></a>\n# Readme\n"),
         ]);
-        let f = Fixture::new("soft-checks", &files);
-        let _ = write_generated(&f.0).expect("invariant: the fixture is writable");
-        f.git(&["add", "-A"]);
+        let f = Fixture::new("strict-checks", &files);
         let all: Vec<String> = check_repo(&f.0)
             .expect("invariant: the fixture is readable")
             .into_iter()
-            .filter(|d| d.path.starts_with("docs/guide") || d.path.starts_with("docs/adr"))
-            .map(|d| {
-                format!(
-                    "{}:{}: {}{}",
-                    d.path,
-                    d.line,
-                    if d.warning { "warning: " } else { "" },
-                    d.msg
-                )
-            })
+            .filter(|d| !d.warning)
+            .filter(|d| d.path.starts_with("docs/guide") || d.path.starts_with(".github/"))
+            .map(|d| format!("{}:{}: {}", d.path, d.line, d.msg))
             .collect();
         assert_eq!(
             all,
             [
+                ".github/pull_request_template.md:1: history: `ADR-0008`: the old decision records are gone; say what holds",
                 "docs/guide.md:1: `@doc` blocks are retired: run `cargo xtask docs strip`",
-                "docs/guide.md:8: warning: link: `#nope`: no anchor `nope` in docs/guide.md",
-                "docs/guide.md:8: warning: link: `missing.md`: `docs/missing.md` does not exist",
-                "docs/guide.md:9: warning: history: `ADR-0001`: docs describe the current state, not how it came to be",
+                "docs/guide.md:8: link: `#nope`: no anchor `nope` in docs/guide.md",
+                "docs/guide.md:8: link: `missing.md`: `docs/missing.md` does not exist",
+                "docs/guide.md:9: history: `ADR-0001`: docs describe the current state, not how it came to be",
+                "docs/guide.rs:1: history: `ADR-0007`: the old decision records are gone; say what holds",
             ]
         );
     }
