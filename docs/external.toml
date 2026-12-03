@@ -359,10 +359,10 @@ checked_note = "Re-read the standard-maintenance rows for 22.04, 24.04 and 26.04
 [[external]]
 id = "fedora-eol"
 url = "https://endoflife.date/fedora"
-relied_on = "Fedora releases still supported: 43 (until Dec 2026) and 44 (until Jun 2027) (ADR-0060 fact fedora-maintained)"
+relied_on = "Fedora releases still supported: 44 (until Jun 2027) and 45 (until Dec 2027) (ADR-0060 fact fedora-maintained)"
 review_every = "90d"
 status = "ok"
-checked_note = "Re-read the supported rows; Fedora 42 is end of life"
+checked_note = "Re-read the supported rows; Fedora 43 is end of life (Dec 1, 2026)"
 
 [[external]]
 id = "apple-screencapturekit"
