@@ -478,3 +478,172 @@ fn ground_shots() {
         std::fs::write(out.join(format!("{surface}-fog.png")), bytes).expect("written");
     }
 }
+
+/// The left and right edges of the pure green the program shows above
+/// `below_y`, and how much greener than red the floor is at its greenest under them, at or
+/// below `below_y`;
+/// `None` without an adapter, or with no green shown.
+fn green_and_mirror(control: &dyn Control, below_y: u32) -> Option<((u32, u32), i32)> {
+    let result = match query(control, Query::VideoSnapshot) {
+        Ok(result) => result,
+        Err(error) if error.protocol().is_some_and(crate::snapshot::is_no_adapter) => {
+            if std::env::var_os("CI").is_some() {
+                panic!("CI has no wgpu adapter: {error}");
+            }
+            return None;
+        }
+        Err(error) => panic!("video.snapshot failed: {error}"),
+    };
+    let QueryResult::VideoSnapshot { png, .. } = result else {
+        panic!("not a snapshot: {result:?}");
+    };
+    let bytes = crate::snapshot::decode_base64(&png).expect("png is base64");
+    let (width, height, rgba) = crate::snapshot::decode_png(&bytes).expect("png decodes");
+    let at = |x: u32, y: u32| {
+        let i = (y as usize * width as usize + x as usize) * 4;
+        [rgba[i], rgba[i + 1], rgba[i + 2]]
+    };
+    let floor = below_y * height / 1080;
+    let (mut left, mut right) = (u32::MAX, 0);
+    for y in 0..floor {
+        for x in 0..width {
+            let [r, g, b] = at(x, y);
+            if g > 200 && r < 40 && b < 40 {
+                left = left.min(x);
+                right = right.max(x);
+            }
+        }
+    }
+    if left > right {
+        return None;
+    }
+    let mut greenest = 0i32;
+    for y in floor..height {
+        for x in left..=right {
+            let [r, g, _] = at(x, y);
+            greenest = greenest.max(i32::from(g) - i32::from(r));
+        }
+    }
+    Some(((left * 1920 / width, right * 1920 / width), greenest))
+}
+
+/// A model glides through a Move between two keyframes of its scene, as a card
+/// does, and its reflection in a glossy ground glides with it: half-way through a Move
+/// that takes a green cube from the left of the canvas to the right, the cube is drawn
+/// half-way across, and the floor under it there is green with its reflection. Before,
+/// a model swapped to its end pose as the Move started.
+#[test]
+fn a_model_and_its_reflection_glide_through_a_move() {
+    use jstream_media::Timebase;
+    use jstream_platform::fake::FakeClock;
+    use jstream_protocol::{Action, Call, Easing, TransitionPresetId};
+    let _gpu = super::one_gpu_test_at_a_time();
+    let clock = FakeClock::new(Timebase::MICROS);
+    let engine = Engine::new();
+    engine.set_source_clock(std::sync::Arc::new(clock.clone()));
+    let (engine, control) = scene_on(
+        engine,
+        json!({
+            "type": "environment",
+            "ground_surface": "studio",
+            "ground_reflection": 1.0,
+        }),
+    );
+    let finite = |v: f32| Finite32::new(v).expect("finite");
+    // Looking down at the floor, so the cube's reflection is in view.
+    let mut camera = SceneCamera::framing(Canvas::DEFAULT);
+    camera.position = jstream_protocol::Vec3::new(960.0, 300.0, 900.0).expect("finite");
+    camera.target = jstream_protocol::Vec3::new(960.0, 800.0, -700.0).expect("finite");
+    let cube_at = |x: f32| {
+        let mut at = ItemGeometry::covering_canvas(1920, 1080).expect("a canvas");
+        at.center = Vec2 {
+            x: finite(x),
+            y: finite(700.0),
+        };
+        at.size.width = finite(200.0);
+        at.size.height = finite(200.0);
+        at.depth_px = finite(-500.0);
+        at
+    };
+    batch(
+        &control,
+        edits(vec![
+            Edit::SourceCreate {
+                source_id: SourceId::new("cube"),
+                name: "Cube".into(),
+                kind: SourceKind::Builtin {
+                    kind: "model".into(),
+                },
+                settings: Settings(
+                    [
+                        ("shape".to_owned(), json!("cube")),
+                        ("color".to_owned(), json!("#00ff00")),
+                        ("lighting".to_owned(), json!("unlit")),
+                    ]
+                    .into_iter()
+                    .collect(),
+                ),
+                duplicated_from: None,
+            },
+            place("cube", "cube", Some(cube_at(500.0))),
+            Edit::SceneSetCamera {
+                scene_id: SceneId::new("main"),
+                camera: Some(camera),
+            },
+        ]),
+    )
+    .expect("a cube");
+    assert!(engine.settle_sources(), "the cube was built in time");
+    let Some(((start, _), _)) = green_and_mirror(&control, 900) else {
+        return;
+    };
+    batch(
+        &control,
+        edits(vec![
+            Edit::SceneCreateVariant {
+                scene_id: SceneId::new("k"),
+                variant_of: SceneId::new("main"),
+                name: "K".into(),
+            },
+            Edit::ItemSetGeometry {
+                scene_id: Some(SceneId::new("k")),
+                item_id: ItemId::new("cube"),
+                geometry: cube_at(1420.0),
+            },
+            Edit::TransitionCreate {
+                preset_id: TransitionPresetId::new("move"),
+                name: "Move".into(),
+                kind: "move".into(),
+                duration_ms: 4000,
+                easing: Easing::Linear,
+                settings: Settings::default(),
+            },
+        ]),
+    )
+    .expect("a keyframe and a move");
+    let action = Action::SceneSwitch {
+        scene_id: SceneId::new("k"),
+        preset_id: Some(TransitionPresetId::new("move")),
+        via: Vec::new(),
+    };
+    super::block_on(control.call(Call::Action { action })).expect("switch");
+    clock.advance(2_000_000);
+    engine.replan();
+    assert!(
+        engine.render_hub().load().shot().transitioning(),
+        "the Move runs"
+    );
+    let ((left, _), mirrored) = green_and_mirror(&control, 900).expect("the cube is drawn");
+    clock.advance(3_000_000);
+    engine.replan();
+    let ((end, _), _) = green_and_mirror(&control, 900).expect("the cube is drawn");
+    let half = (start + end) / 2;
+    assert!(
+        left.abs_diff(half) < (end - start) / 8,
+        "half-way through the Move the cube is half-way across: {left} between {start} and {end}"
+    );
+    assert!(
+        mirrored > 30,
+        "the floor under the cube half-way reflects it: {mirrored}"
+    );
+}

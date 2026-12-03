@@ -1516,6 +1516,11 @@ impl ModelMaps {
     }
 }
 
+/// One of a running transition's tracks: the image it draws, the track, the camera its
+/// visual is seen through, its motion modifiers and the 3D groups its ends are placed
+/// through.
+type TrackEntry = (GpuKey, Track, Seen, TrackMotion, TrackGroups);
+
 /// A transition as a shot draws it: each item's track in drawing order and
 /// the image it shows, sampled at the frame's time since `start`.
 #[derive(Debug, PartialEq)]
@@ -1523,7 +1528,7 @@ struct Transitioning {
     start: MediaTime,
     /// Each track with the camera its visual is seen through, its motion modifiers,
     /// and the 3D groups its ends are placed through.
-    tracks: Vec<(GpuKey, Track, Seen, TrackMotion, TrackGroups)>,
+    tracks: Vec<TrackEntry>,
     /// The backgrounds it fades between, from the scene it leaves to the one it shows,
     /// over `end_ms`.
     backgrounds: (Color, Color),
@@ -2120,7 +2125,9 @@ impl Shot {
         self.chains.contains_key(&shown).then_some(shown)
     }
 
-    /// Whether `image` is the layer of an item whose effects run over the canvas.
+    /// Whether `image` is the layer of an item whose effects run over the canvas. A
+    /// model's layer covers the canvas too, but is not one: its track carries the
+    /// model's pose, which its motion moves.
     fn is_canvas_box(&self, image: &GpuKey) -> bool {
         // A track or layer draws a box through its chain's output, `Filtered`; its
         // `ItemBox` is the layer the item is drawn into first (#1125 review N16).
@@ -2131,7 +2138,7 @@ impl Shot {
         };
         self.boxes
             .get(&owner)
-            .is_some_and(|boxed| boxed.boxed.canvas)
+            .is_some_and(|boxed| boxed.boxed.canvas && !boxed.boxed.model)
     }
 
     /// Whether an item this shot draws has a motion modifier: in a pass, a chain
@@ -3962,9 +3969,8 @@ impl<'a> Planner<'a, '_> {
         planned: &Planned,
         out: &Shot,
     ) -> Option<ShowFades> {
-        // An item that can't glide (one whose effects cover the canvas, such as a
-        // model's layer) goes and comes back: still when it comes back as it
-        // went, with the same effects.
+        // An item that can't glide (one whose effects cover the canvas) goes and comes
+        // back: still when it comes back as it went, with the same effects.
         fn comes_back(tracks: &[(Visual, Track)], visual: &Visual, at: &Endpoint) -> bool {
             tracks.iter().any(|(other, track)| {
                 matches!(track, Track::Appear { to, .. } if to == at)
@@ -4886,9 +4892,12 @@ impl<'a> Planner<'a, '_> {
                 planned.groups.clone_from(&groups);
             }
             // An item whose effects run over the canvas covers the canvas on both sides
-            // of a switch, so it can't glide: it disappears and appears.
+            // of a switch, so it can't glide: it disappears and appears. A model's layer
+            // covers the canvas too, but what it shows is the model drawn at its pose,
+            // so it glides: its track carries the model's pose, which the model is drawn
+            // at as it moves (`model_pose`).
             let mut settings = *item.transition();
-            let covers_canvas = boxed.is_some_and(|boxed| boxed.canvas);
+            let covers_canvas = boxed.is_some_and(|boxed| boxed.canvas && !boxed.model);
             if covers_canvas {
                 settings.glide = jstream_protocol::Glide::Never;
             }
@@ -4896,7 +4905,12 @@ impl<'a> Planner<'a, '_> {
                 Some(boxed) => {
                     let owner = ChainOwner::Item(scene.clone(), item.id().clone());
                     let look = out.chains.get(&owner).map(Chain::look).unwrap_or_default();
-                    let Some(around) = boxed.around(&geometry) else {
+                    let around = if boxed.model {
+                        Some(geometry)
+                    } else {
+                        boxed.around(&geometry)
+                    };
+                    let Some(around) = around else {
                         continue;
                     };
                     (
@@ -9431,26 +9445,61 @@ fn model_geometry(
     }
 }
 
-/// The camera the running transition's track of `owner`'s box is seen through at `at`,
-/// if a track draws it: what a model's layer is drawn through while it is one.
-fn track_camera(
-    shot: &Shot,
-    owner: &ChainOwner,
-    at: MediaTime,
-    chains: &Chains,
-    (live, captures): (&LiveParams, &dyn Captures),
-) -> Option<SceneCamera> {
+/// The running transition's track that draws `owner`'s box, if one does.
+fn track_of<'a>(shot: &'a Shot, owner: &ChainOwner) -> Option<(&'a Transitioning, &'a TrackEntry)> {
     let transition = shot.transition.as_ref()?;
     let ChainOwner::Item(scene, item) = owner else {
         return None;
     };
-    let (key, track, seen, ..) = transition
+    let entry = transition
         .tracks
         .iter()
         .find(|(key, ..)| key.boxed_item() == Some((scene, item)))?;
+    Some((transition, entry))
+}
+
+/// Where a model a running transition's track draws is posed at `at`: the track's
+/// geometry `elapsed_ms` into it, as the track places the model's layer, or
+/// [`model_geometry`] when the track draws nothing then.
+fn tracked_model_geometry(
+    shot: &Shot,
+    (entry, boxed): (&TrackEntry, &ItemBox),
+    (elapsed_ms, at): (f32, MediaTime),
+    live: &LiveParams,
+) -> Option<ItemGeometry> {
+    let (key, track, _, moved, groups) = entry;
+    sample_track(
+        shot,
+        (key, track, moved, groups),
+        (elapsed_ms, canvas_size(shot.canvas)),
+        at,
+        live,
+    )
+    .map(|sampled| sampled.geometry)
+    .or_else(|| model_geometry(shot, boxed, at, live))
+}
+
+/// How the model item `owner`'s box is posed at `at`, with the camera a running
+/// transition's track sees it through when one draws it. A track moves the model
+/// from its pose at one end to its pose at the other along with the camera, so the
+/// model is posed where the track is, not where its box ends up; any other model is
+/// posed by [`model_geometry`] and has no track camera.
+fn model_pose(
+    shot: &Shot,
+    (owner, boxed): (&ChainOwner, &ItemBox),
+    at: MediaTime,
+    chains: &Chains,
+    (live, captures): (&LiveParams, &dyn Captures),
+) -> Option<(ItemGeometry, Option<SceneCamera>)> {
+    let Some((transition, entry)) = track_of(shot, owner) else {
+        return Some((model_geometry(shot, boxed, at, live)?, None));
+    };
+    let (key, track, seen, ..) = entry;
     let cameras = moving_cameras((shot, transition), chains, at, (live, captures));
     let elapsed = transition::elapsed_ms(transition.start, at);
-    transition.camera(&cameras, (key, track, *seen), elapsed)
+    let camera = transition.camera(&cameras, (key, track, *seen), elapsed);
+    let geometry = tracked_model_geometry(shot, (entry, boxed), (elapsed, at), live)?;
+    Some((geometry, camera))
 }
 
 /// Whether the model `image` places is drawn into the shared pass, so its private
@@ -10132,16 +10181,17 @@ fn draw_model(
             .map(|shown| (id, shown)),
         _ => None,
     };
-    let (Some((source, shown)), Some(geometry)) = (shown, model_geometry(shot, boxed, at, live))
-    else {
+    let (Some((source, shown)), Some((geometry, tracked))) = (
+        shown,
+        model_pose(shot, (owner, boxed), at, chains, (live, captures)),
+    ) else {
         chains.fail(owner);
         return Ok(());
     };
-    // A model a transition's track draws is seen through that track's camera, which a
-    // Move moves, so both sides of a glide draw it the same.
+    // A model a transition's track draws is posed where the track is and seen through
+    // that track's camera, which a Move moves, so both sides of a glide draw it the same.
     // A transition's track composites this layer, so it is drawn even when the scene
     // pass draws the model into the shared depth instead.
-    let tracked = track_camera(shot, owner, at, chains, (live, captures));
     let camera = tracked.or_else(|| {
         moved_camera(
             live.camera_of(scene_id, boxed.camera.as_ref()),
@@ -11294,7 +11344,8 @@ fn draw_track_reflection(
     // Each model a track shows, drawn through its track's camera mirrored, by the
     // layer the track places.
     let mut models: Vec<(&GpuKey, GpuKey)> = Vec::new();
-    for (key, track, seen_by, ..) in &transition.tracks {
+    for entry in &transition.tracks {
+        let (key, track, seen_by, ..) = entry;
         if chains.failed(key) || !shot.is_model_box(key) {
             continue;
         }
@@ -11318,7 +11369,7 @@ fn draw_track_reflection(
             shot.frames
                 .get(source)
                 .and_then(|frame| frame.model.as_ref()),
-            model_geometry(shot, boxed, at, live),
+            tracked_model_geometry(shot, (entry, boxed), (elapsed, at), live),
         ) else {
             continue;
         };
