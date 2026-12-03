@@ -74,7 +74,7 @@ field can drive a channel, an item or a keyframe switch.
 
 | | |
 |---|---|
-| ![A 3D starship cockpit rendered in JStream, its desk showing a Bitwig clip grid and level meters live](docs/media/readme-cockpit-desk.jpg) | ![The same cockpit at warp, its monitors showing a radar, a live camera and an audio spectrum](docs/media/readme-cockpit-warp.jpg) |
+| ![A 3D starship cockpit rendered in JStream, its desk showing a Bitwig clip grid and level meters live](docs/media/readme-cockpit-desk.jpg) | ![The same cockpit at warp, the star field streaking past its windshield](docs/media/readme-cockpit-warp.jpg) |
 
 <sub>An example built with JStream, not part of it: the
 [3D cockpit](https://github.com/jeffmhopkins/StreamingScenes/tree/main/cockpit-3d) in
@@ -97,7 +97,7 @@ filters or WGSL shader packs you can write.
 A built-in MCP server gives an agent the control a person has: it builds and restyles
 scenes, checks its work with snapshots and frame sheets, runs shows, and undoes its own
 edits without touching yours. Steps that can't be undone, such as going live, are marked
-so the agent asks first. The scenes on this page were built by an agent, and the **Agent
+so the agent asks first. The JStream UI scenes on this page were built by an agent, and the **Agent
 activity** panel lists what it changed.
 
 ![The Agent activity panel listing changes an agent made over MCP, beside the scene it built](docs/media/readme-agents.jpg)
