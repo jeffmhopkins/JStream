@@ -31,6 +31,9 @@
 )]
 
 mod binary;
+// Linux only: on CI's macOS runners the fake device never hears the engine's mDNS query,
+// most likely because Local Network privacy blocks the test binary's multicast.
+#[cfg(target_os = "linux")]
 mod cast;
 mod probe;
 #[cfg(target_os = "linux")]
@@ -42,6 +45,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+#[cfg(target_os = "linux")]
 use cast::{Behaviour, FakeCastDevice};
 use futures_util::StreamExt;
 use jstream_control::Control;
@@ -536,6 +540,7 @@ impl Rig {
 
     /// Reads `cast.devices` until it lists `device_id`, which starts scans as they
     /// fall due.
+    #[cfg(target_os = "linux")]
     async fn find_cast_device(&self, device_id: &str) {
         let deadline = Instant::now() + Duration::from_secs(30);
         loop {
@@ -562,6 +567,7 @@ impl Rig {
     }
 
     /// How many `cast.devices_changed` events there have been.
+    #[cfg(target_os = "linux")]
     fn cast_scans(&self) -> usize {
         self.events()
             .iter()
@@ -1170,6 +1176,7 @@ async fn a_recording_is_an_mp4_with_the_program_in_it() {
 
 /// Starts the cast output `tv` to a new fake Cast device (`cast.rs`) and waits until
 /// the device plays it.
+#[cfg(target_os = "linux")]
 async fn cast_to_fake_device(rig: &Rig, behaviour: Behaviour) -> FakeCastDevice {
     rig.edit(red_scene_with_mic()).await;
     let device = FakeCastDevice::start(behaviour);
@@ -1199,6 +1206,7 @@ async fn cast_to_fake_device(rig: &Rig, behaviour: Behaviour) -> FakeCastDevice 
 }
 
 /// The output's latest failure reason, from its state events.
+#[cfg(target_os = "linux")]
 fn failure(rig: &Rig, id: &str) -> Option<String> {
     rig.events()
         .into_iter()
@@ -1220,6 +1228,7 @@ fn failure(rig: &Rig, id: &str) -> Option<String> {
 /// While it plays, with the device repeating its status every second as TVs do, the
 /// output goes `starting` and `active` once and stays there, and `cast.devices_changed`
 /// goes out only for the scan that listed the device (#1943). Stopping stops the app.
+#[cfg(target_os = "linux")] // Linux only, as `mod cast` says.
 #[ignore = "needs ffmpeg, a GPU adapter and the mDNS port: cargo xtask e2e-stream"]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_cast_plays_on_a_fake_device_and_says_active_once() {
@@ -1275,6 +1284,7 @@ async fn a_cast_plays_on_a_fake_device_and_says_active_once() {
 }
 
 /// Someone else casting to the device ends the cast: the output fails, saying so.
+#[cfg(target_os = "linux")] // Linux only, as `mod cast` says.
 #[ignore = "needs ffmpeg, a GPU adapter and the mDNS port: cargo xtask e2e-stream"]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_cast_fails_when_someone_else_casts_to_the_device() {
@@ -1292,6 +1302,7 @@ async fn a_cast_fails_when_someone_else_casts_to_the_device() {
 
 /// A device that goes silent (powered off) fails the output once the channel has heard
 /// nothing for 15 s.
+#[cfg(target_os = "linux")] // Linux only, as `mod cast` says.
 #[ignore = "needs ffmpeg, a GPU adapter and the mDNS port: cargo xtask e2e-stream"]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_cast_fails_when_the_device_stops_answering() {
