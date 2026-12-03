@@ -7,6 +7,40 @@
 //! only loads atomics or takes locks no real-time thread waits on. The engine's stats
 //! thread samples every meter about once a second, outside the collection lock, and
 //! keeps the last ten seconds of samples here to work out `kbps` and `health`.
+//!
+//! # Output stats
+//!
+//! Each tick also lists every running output's live stats (`output_stats.rs`). The output
+//! thread counts each packet the muxer takes while the publish link is `active` into its
+//! `SentCounters` (two relaxed atomic adds: the bytes, and a frame for video), so a link
+//! that is down sends nothing and its tags count as the link's drops instead. A link that
+//! came back but isn't stable yet is still `reconnecting`: its packets reach the server,
+//! but they aren't counted as sent either. A video frame handed over while the link isn't
+//! `active` also adds to a third counter, which only the health reads, so a flapping server
+//! stays `poor`. The link state is the one the output thread's previous pass read, so a
+//! pass's packets count by the link before it changed, in both directions: every packet of
+//! the pass in which the link drops, video and audio, counts as sent, and the video frame
+//! of the pass in which it becomes `active` again counts as lost, though it reached the
+//! server. `output.start` registers an `OutputMeter` for the run once it is armed, with its
+//! uptime counted from when the engine received the `output.start` (before the start waits
+//! for an earlier one, opens the destination and starts the program stage), whose read
+//! gathers those counts with the output's drops: its video encode session's queue-full and
+//! busy drops counted from when the meter was armed (a shared session may have dropped
+//! frames for an earlier output), and the video subscriber's losses, for `dropped_frames`;
+//! the audio subscriber's losses, the output thread's own drops and the publish link's, for
+//! `dropped_packets`. The meters are on their own lock, which the stats thread takes after
+//! the drop ledger and before the collection lock, and never with it. Each meter keeps the
+//! samples of the last ten seconds: `kbps` is the bytes since the newest sample at least
+//! four seconds old (`RATE_WINDOW`, or the oldest kept while the run is younger) over the
+//! time between them, so a keyframe's burst doesn't swing a steady stream's rate, and
+//! `health` compares the newest sample with the one at the window's start (`waiting` until
+//! a video frame was sent, `good` with nothing new lost, `poor` with 2% or more of the
+//! video frames lost, `fair` otherwise). Lost video frames there are the `dropped_frames`
+//! and the frames handed over while the link isn't `active`, so an outage keeps the output
+//! `poor` until it leaves the window, not just while it reconnects. Under the collection
+//! lock the engine then makes an output that is `reconnecting` `poor`. The stop drops the
+//! meter with the output's drop guard, so the next tick leaves the output out. A virtual
+//! camera output has no meter yet.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};

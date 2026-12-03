@@ -4,8 +4,6 @@
 //! returns the filesystem path the person picked. The extension filter and the path
 //! checks around it are pure, so they are tested on every platform. Opening the dialog
 //! needs a window and a person, which CI does not have.
-//!
-//! Docs: crates/jstream-platform-windows/README.md#purpose
 
 #[cfg(windows)]
 use jstream_platform::PlatformError;

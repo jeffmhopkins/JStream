@@ -2,7 +2,7 @@
 //! one choice applies at once. Low, Medium and High are built in and can't be changed;
 //! the person saves their own beside them, and renames or deletes those. The profiles,
 //! and which one was last chosen, are UI settings: the server keeps them under
-//! [`PROFILES_KEY`] for every client (ADR-0084), and a session with no server in front
+//! [`PROFILES_KEY`] for every client, and a session with no server in front
 //! keeps them in the browser. Applying one is a single `studio.set_rendering`; the engine
 //! knows nothing of profiles.
 //!
@@ -11,8 +11,6 @@
 //! texture memory and 3D model limits, which decide whether a model loads at all rather
 //! than how it looks, so choosing Low never stops a model from loading. A profile is
 //! shown as modified while a setting it names differs from the engine's.
-//!
-//! Docs: crates/jstream-ui/README.md#design, docs/UI-FEATURES.md#header
 
 use crate::app::SessionContext;
 use crate::dialog::Info;

@@ -1,4 +1,4 @@
-//! A minimal D-Bus client for the ScreenCast portal (ADR-0060 §3).
+//! A minimal D-Bus client for the ScreenCast portal.
 //!
 //! The portal needs a handful of method calls and two signals, so this is a small
 //! implementation of the [D-Bus wire protocol](https://dbus.freedesktop.org/doc/dbus-specification.html)

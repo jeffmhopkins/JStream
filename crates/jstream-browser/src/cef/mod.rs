@@ -1,6 +1,6 @@
 //! The CEF backend (Windows, Linux and macOS, feature `cef`): pages run in the sandboxed browser
 //! helper process, which this backend starts and drives over a private byte stream each
-//! way (ADR-0048, ADR-0095, ARCH › Browser source). No CEF code runs in the engine's
+//! way (ARCH › Browser source). No CEF code runs in the engine's
 //! process.
 //!
 //! **The helper on Windows.** It starts on the first [`BrowserBackend::open`]:
@@ -15,7 +15,7 @@
 //! be on the line. It paints in software and writes each paint into a slot file in
 //! `<folder>`, a private folder this backend makes for it and removes when it stops
 //! ([`cpu`]). On macOS it is in the app bundle's `Contents/MacOS`, beside the host, with
-//! CEF's framework and helper apps in `Contents/Frameworks` (ADR-0157).
+//! CEF's framework and helper apps in `Contents/Frameworks`.
 //!
 //! Either way the backend then sends the cache and log settings, and waits for CEF to
 //! start. Pages are then opened, restyled and closed by message ([`Link`]).
@@ -94,7 +94,7 @@ pub struct CefConfig {
     /// `jstream-browser-helper.dll` and CEF's runtime files beside it; on Linux
     /// `jstream-browser-helper`, with `libcef.so` and CEF's runtime files beside it; on
     /// macOS `jstream-browser-helper` in `JStream.app/Contents/MacOS`, with CEF's
-    /// framework and helper apps in `Contents/Frameworks` (ADR-0157).
+    /// framework and helper apps in `Contents/Frameworks`.
     pub helper: PathBuf,
     /// CEF's root cache folder. Pages keep no cookies or storage on disk: each runs in
     /// CEF's in-memory profile, and this folder holds only CEF's own state.

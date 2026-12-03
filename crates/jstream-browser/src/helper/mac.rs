@@ -1,4 +1,4 @@
-//! The helper on macOS (ADR-0157): what CEF needs of a process before it starts, which on
+//! The helper on macOS: what CEF needs of a process before it starts, which on
 //! Windows the bootstrap exe and on Linux the executable's own linking provide.
 //!
 //! **The bundle.** The browser process is `JStream.app/Contents/MacOS/jstream-browser-helper`.
@@ -89,8 +89,7 @@ impl Framework {
         if loader.is_null() {
             return Err(format!(
                 "CEF's framework didn't load: JStream.app must hold {FRAMEWORK} in \
-                 Contents/Frameworks, as scripts/mac/bundle-app.sh lays it out \
-                 (docs/adr/0157-browser-sources-on-macos.md)"
+                 Contents/Frameworks, as scripts/mac/bundle-app.sh lays it out"
             ));
         }
         Ok(Self(loader))

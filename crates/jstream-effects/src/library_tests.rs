@@ -1,4 +1,4 @@
-//! The shader library (ADR-0302): every built-in shader of `jstream-ui`'s library,
+//! The shader library: every built-in shader of `jstream-ui`'s library,
 //! written as the shader editor writes it (`crates/jstream-ui/shaders/packs.snap`, which
 //! that crate's test keeps current), loads here and draws on the test adapter.
 //!
@@ -8,7 +8,7 @@
 //! look through.
 //!
 //! Every entry is drawn with a song playing at 120 BPM; one that hears audio gets
-//! made-up music, and one that reads the DAW data image (ADR-0304) a made-up arpeggio.
+//! made-up music, and one that reads the DAW data image a made-up arpeggio.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

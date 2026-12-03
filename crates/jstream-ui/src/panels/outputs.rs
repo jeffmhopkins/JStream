@@ -1,7 +1,7 @@
 //! The outputs panel (#1206): a header with the pipeline's health from `stats.tick` and
 //! Start all (or Stop all), then one compact row for the program output and for each
 //! output, with its state, Start or Stop, its FX button, which shows that chain in the
-//! Filters panel (spec-panels.md 9, ADR-0080), and a ⋯ menu (Settings…, Duplicate,
+//! Filters panel, and a ⋯ menu (Settings…, Duplicate,
 //! Delete…). A running output's row has a second line with its bitrate, drops and
 //! uptime from `stats.tick`'s `outputs`. An output's settings (its server URL or path,
 //! stream key, video mix, encoder profile and audio bus) are in its own dialog, which
@@ -15,8 +15,6 @@
 //! `output.set_key`, and the field is emptied. It never goes into a signal, the page's
 //! storage, the console or an error message, and the engine never sends it back: the
 //! panel only learns `key_set` from `output.status`.
-//!
-//! Docs: crates/jstream-ui/README.md#design, docs/RULES.md#R-SEC-001
 
 use crate::app::SessionContext;
 use crate::dialog::Modal;
@@ -57,7 +55,7 @@ pub struct OutputRow {
     pub cleartext: bool,
     /// The file the output records to while it runs (`output.status`'s and the active
     /// `output.state_changed`'s `recording_file`, from 0.201): a folder output's start
-    /// picks a new one each time (ADR-0262).
+    /// picks a new one each time.
     pub recording_file: Option<String>,
     /// The engine's own recordings folder, which a folder output with an empty folder
     /// records into (`output.status`'s `recordings_folder`, from 0.201). `None` from an
@@ -65,7 +63,7 @@ pub struct OutputRow {
     pub recordings_folder: Option<String>,
     /// While it is `failed`, why (`output.status`'s and the failed
     /// `output.state_changed`'s `reason`, from 0.217): text from outside JStream, shown
-    /// as plain text (ADR-0296). `None` in every other state and from an older engine.
+    /// as plain text. `None` in every other state and from an older engine.
     pub failure: Option<String>,
 }
 
@@ -287,7 +285,7 @@ pub enum NewKind {
     /// A stream to an RTMP(S) server.
     Rtmp,
     /// A recording into a folder on the engine's machine: a new, timestamped file each
-    /// start (ADR-0262). An empty folder is the engine's own, which `output.status`
+    /// start. An empty folder is the engine's own, which `output.status`
     /// names (`recordings_folder`).
     Record,
     /// A recording to one file, as a client older than protocol 0.200 made it. The
@@ -296,7 +294,7 @@ pub enum NewKind {
     /// The virtual camera: the program as a webcam other apps on the engine's machine
     /// see.
     VirtualCam,
-    /// A cast to a Google Cast device on the local network (ADR-0282): the target is
+    /// A cast to a Google Cast device on the local network: the target is
     /// the device's ID, picked from `cast.devices`.
     Cast,
 }
@@ -327,8 +325,8 @@ pub fn create_edit(output_id: OutputId, kind: NewKind, target: &str) -> Edit {
     cast_create_edit(output_id, kind, target, "")
 }
 
-/// [`create_edit`], with the name of the cast's device as `cast.devices` listed it
-/// (ADR-0282 §4), which other kinds ignore.
+/// [`create_edit`], with the name of the cast's device as `cast.devices` listed it,
+/// which other kinds ignore.
 pub fn cast_create_edit(
     output_id: OutputId,
     kind: NewKind,
@@ -387,7 +385,7 @@ pub fn bus_edit(output_id: OutputId, value: &str) -> Edit {
 
 /// Why a failed output failed, as its row says it under its name: the engine's
 /// `reason` (0.217) as plain text, with control characters made spaces since it carries
-/// a server's or a device's words (ADR-0296). `None` unless the row is `failed` with a
+/// a server's or a device's words. `None` unless the row is `failed` with a
 /// reason.
 pub fn failure_note(row: &OutputRow) -> Option<String> {
     if row.state != OutputState::Failed {
@@ -671,7 +669,7 @@ pub fn describe_kind(kind: &OutputKind, own_folder: Option<&str>) -> String {
 pub const CLEARTEXT_WARNING: &str = "This server is plain rtmp://, so the stream key is sent unencrypted. Use rtmps:// if the service offers it.";
 
 /// The warning a cast output shows, which the engine always reports as `cleartext`:
-/// the device fetches the stream over plain HTTP on the local network (ADR-0281 §4).
+/// the device fetches the stream over plain HTTP on the local network.
 pub const CAST_CLEARTEXT_WARNING: &str = "The picture and sound go to the device unencrypted over your local network, so others on it could watch.";
 
 /// The cleartext warning for an output that needs it ([`CLEARTEXT_WARNING`], or
@@ -684,7 +682,7 @@ pub fn cleartext_warning(row: &OutputRow) -> Option<&'static str> {
 }
 
 /// A cast device as a person reads it: its name, or with none its ID. The name is
-/// third-party text from the LAN (ADR-0059), which Leptos escapes like any text.
+/// third-party text from the LAN, which Leptos escapes like any text.
 pub fn cast_device_label(device_id: &str, name: &str) -> String {
     if name.trim().is_empty() {
         device_id.to_owned()
@@ -716,7 +714,7 @@ pub fn state_label(state: OutputState) -> &'static str {
 }
 
 /// How many filters the chains hold: the count beside an FX button's funnel, shown
-/// once there is one (spec-panels.md U1).
+/// once there is one.
 pub fn fx_count(chains: &FilterChains) -> usize {
     chains.video.len() + chains.audio.len()
 }
@@ -970,7 +968,7 @@ pub fn describe_row(row: &OutputRow) -> String {
 
 /// The name of the encoder profile an output uses, or with none "Engine default", or
 /// for a recording "Last recording's", whose encoding a recording with no profile of
-/// its own takes (ADR-0262).
+/// its own takes.
 pub fn encoder_name(
     encoders: &[EncoderProfileInfo],
     chosen: Option<&EncoderProfileId>,
@@ -1213,7 +1211,7 @@ pub async fn send_settings(
 }
 
 /// Why a new output's typed name can't be used, if it can't: blank, or another
-/// output's (C16).
+/// output's.
 pub fn name_problem<'a>(
     typed: &str,
     taken: impl IntoIterator<Item = &'a OutputId>,
@@ -1809,7 +1807,7 @@ pub fn Outputs() -> impl IntoView {
                         }}
                     </div>
                     // While an encoder or mix is open its form's Delete, Cancel and Save
-                    // are the footer (C17); otherwise Close is.
+                    // are the footer; otherwise Close is.
                     <Show when=move || {
                         panel.pick.with(|pick| {
                             panel.encoders.with(|e| {
@@ -1835,8 +1833,8 @@ pub fn Outputs() -> impl IntoView {
     .into_any()
 }
 
-/// The program's row, first: "Master" and the FX button of the master chain
-/// (spec-panels.md U1). What the program filters do is its tooltip.
+/// The program's row, first: "Master" and the FX button of the master chain.
+/// What the program filters do is its tooltip.
 #[component]
 fn ProgramRow(panel: Panel) -> impl IntoView {
     let master = move || {
@@ -1871,7 +1869,7 @@ fn ProgramRow(panel: Panel) -> impl IntoView {
     }
 }
 
-/// What the program's filters do: its row's tooltip (spec-panels.md U2).
+/// What the program's filters do: its row's tooltip.
 pub const PROGRAM_NOTE: &str =
     "Program filters apply to every output; each output can add its own after them.";
 
@@ -1892,7 +1890,7 @@ fn OutputLine(panel: Panel, output_id: OutputId) -> impl IntoView {
     let summary = move || {
         row.with(|row| {
             row.as_ref().map(|row| {
-                // A running recording shows the file it writes now (ADR-0262).
+                // A running recording shows the file it writes now.
                 let target = match &row.recording_file {
                     Some(file) if is_running(row.state) => last_name(file),
                     _ => target_summary(&row.info.kind, row.recordings_folder.as_deref()),
@@ -2069,7 +2067,7 @@ pub fn cast_scan_help(scanning: bool, found: usize, problem: Option<&str>) -> St
     }
 }
 
-/// The cast device row of the output dialog (ADR-0282 §4). A new cast picks its device
+/// The cast device row of the output dialog. A new cast picks its device
 /// from `cast.devices`, which scans when the dialog opens and again on Scan again, and
 /// re-reads on each `cast.devices_changed`. An existing cast shows its device: another
 /// device is another output.
@@ -2814,7 +2812,7 @@ fn OutputDialog(panel: Panel, editing: Editing) -> impl IntoView {
     }
 }
 
-/// What deleting an output removes (C16): its settings, and its saved stream key when
+/// What deleting an output removes: its settings, and its saved stream key when
 /// it has one, for good.
 pub fn delete_body(keyed: bool) -> &'static str {
     if keyed {
@@ -3164,7 +3162,7 @@ mod tests {
         now(control.hello(hello)).expect("hello");
         assert!(!NewKind::VirtualCam.needs_target());
         assert!(NewKind::Rtmp.needs_target() && NewKind::RecordFile.needs_target());
-        // A folder recording may leave its folder empty: the engine's own (ADR-0262).
+        // A folder recording may leave its folder empty: the engine's own.
         assert!(!NewKind::Record.needs_target() && NewKind::Record.has_target());
         let id = OutputId::new("output-1");
         let create = create_edit(id.clone(), NewKind::VirtualCam, "ignored");
@@ -3656,7 +3654,7 @@ mod tests {
         assert_eq!(health.reading().short(), "4 frames dropped");
     }
 
-    /// A new output takes the name typed (C16): blank or another output's is refused,
+    /// A new output takes the name typed: blank or another output's is refused,
     /// in the dialog as it is typed and by the engine's list when it is sent.
     #[test]
     fn a_new_output_takes_the_name_typed() {
@@ -3977,7 +3975,7 @@ mod tests {
     }
 
     /// A cast is made with its device's ID and name, reads back as a cast, and names its
-    /// device in its row; its device isn't changed by an edit (ADR-0282 §4).
+    /// device in its row; its device isn't changed by an edit.
     #[test]
     fn a_cast_output_is_made_for_its_device_and_keeps_it() {
         use super::{OutputDraft, draft_edits, new_kind, target_summary};

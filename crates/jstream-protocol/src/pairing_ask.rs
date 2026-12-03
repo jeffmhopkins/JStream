@@ -1,5 +1,5 @@
 //! A device asking to pair, answered by the person on the host instead of with a code
-//! (0.193, [ADR-0235](../../../docs/adr/0235-pair-a-device-by-approving-it-on-the-host.md)).
+//! (0.193).
 //!
 //! A device posts its name to `POST /api/v1/pair/ask` and waits. Every admitted client
 //! hears `pairing.asked`, and any of them may answer with `pairing.answer`; every one

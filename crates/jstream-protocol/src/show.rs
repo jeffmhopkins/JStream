@@ -1,6 +1,5 @@
-//! Shows ([ADR-0210](../../../docs/adr/0210-shows-a-run-order-with-bookmarks.md), since
-//! 0.180): a saved run order of scenes, laid out on tracks in show time, with bookmarks
-//! the show pauses at or jumps to, and loops.
+//! Shows (since 0.180): a saved run order of scenes, laid out on tracks in show time, with
+//! bookmarks the show pauses at or jumps to, and loops.
 //!
 //! A show is a collection object (`show.set`, `show.delete`, listed in `state.get`'s
 //! `shows` and saved in the file). A collection holds any number of shows and runs one at
@@ -9,7 +8,7 @@
 //! `show`, and `show.changed` says what it did. None of them is an edit, so running a
 //! show never fills an undo history and is never saved.
 //!
-//! The wire calls a sequence a timeline (`timeline.*`, ADR-0184), so a show is never
+//! The wire calls a sequence a timeline (`timeline.*`), so a show is never
 //! called one here.
 
 use crate::command::Action;
@@ -51,8 +50,8 @@ pub const DEFAULT_IMAGE_MS: u32 = 10_000;
 /// How many bookmarks `show.go_to_number` reaches, by their order in the show.
 pub const SHOW_NUMBERED_BOOKMARKS: u8 = 8;
 
-/// A show: tracks of clips in show time, bookmarks and loops (ADR-0210 decisions 2 to
-/// 4). Every element in it (a clip, a track, a marker, a cue, a bookmark, a loop) has an
+/// A show: tracks of clips in show time, bookmarks and loops.
+/// Every element in it (a clip, a track, a marker, a cue, a bookmark, a loop) has an
 /// ID unique within the show.
 ///
 /// A clip naming a scene, source, timeline, keyframe or preset the collection doesn't
@@ -290,8 +289,8 @@ pub struct AudioClip {
     pub gain_db: Finite32,
 }
 
-/// A bookmark: a named point in show time that the show can jump to (ADR-0210
-/// decision 4). A pausing one also stops the show there until `show.continue`.
+/// A bookmark: a named point in show time that the show can jump to.
+/// A pausing one also stops the show there until `show.continue`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct ShowBookmark {
     /// Its ID, unique within the show.
@@ -324,9 +323,9 @@ pub struct ShowBookmark {
     pub note: String,
 }
 
-/// A loop: a span of show time that the show plays again and again once it is inside
-/// it, until a jump outside it or `show.continue` leaves (ADR-0210 decision 7). A
-/// bookmark at `start_ms` is inside the loop; one at `end_ms` is outside it.
+/// A loop: a span of show time that the show plays again and again once it is inside it,
+/// until a jump outside it or `show.continue` leaves. A bookmark at `start_ms` is inside
+/// the loop; one at `end_ms` is outside it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct ShowLoop {
     /// Its ID, unique within the show.
@@ -363,7 +362,7 @@ pub enum LoopLeave {
     Unknown,
 }
 
-/// What a show does when it reaches its end (ADR-0210 decision 11). A show never ends
+/// What a show does when it reaches its end. A show never ends
 /// the stream.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -392,8 +391,7 @@ impl ShowEnd {
     }
 }
 
-/// What the Run view's Next monitor shows (ADR-0210 decision 13). Program is never
-/// slowed to draw Next.
+/// What the Run view's Next monitor shows. Program is never slowed to draw Next.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
@@ -870,7 +868,7 @@ fn spans_problem(at: &str, spans: impl Iterator<Item = (u32, u32)>) -> Option<(S
     None
 }
 
-/// A running show, as `studio.get` reports it in `show` (ADR-0210 decision 2).
+/// A running show, as `studio.get` reports it in `show`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct RunningShow {
     /// The show.

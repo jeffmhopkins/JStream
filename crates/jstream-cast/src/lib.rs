@@ -1,7 +1,6 @@
-//! The Google Cast sender side of the cast output, without I/O
-//! (docs/adr/0282-cast-output-plays-live-hls-on-the-default-media-receiver.md).
+//! The Google Cast sender side of the cast output, without I/O.
 //!
-//! Docs: crates/jstream-cast/README.md#purpose, docs/ARCHITECTURE.md#crate-map, docs/adr/0281-cast-outputs-serve-the-program-to-one-device-on-the-lan.md, docs/adr/0282-cast-output-plays-live-hls-on-the-default-media-receiver.md
+//! Docs: crates/jstream-cast/README.md#purpose, docs/ARCHITECTURE.md#crate-map, docs/DECISIONS.md#D-035, docs/DECISIONS.md#D-110
 //!
 //! A cast output plays the live program on a Google Cast device on the local network. The
 //! engine finds the device with mDNS, opens the Cast control channel to it (TLS on port

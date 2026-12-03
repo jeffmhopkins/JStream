@@ -1,6 +1,5 @@
-//! `quality.probe` (0.110, ADR-0132 §3 as ADR-0145 refines it): how close the pictures a
-//! stream's decoder would show are to the frames its encoder was given, as PSNR and
-//! SSIM.
+//! `quality.probe` (0.110): how close the pictures a stream's decoder would show are to the
+//! frames its encoder was given, as PSNR and SSIM.
 
 use crate::error::ProtocolError;
 use crate::finite::Finite32;

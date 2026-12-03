@@ -152,7 +152,7 @@ fn pattern(across: f32, s: f32, w: f32, along: f32) -> f32 {
 }
 
 // `v` held half a texel inside the image px span `lo..hi`, so a bilinear sample never
-// blends in the next slice's texels (#1377); a span under a texel takes its middle.
+// blends in the next slice's texels; a span under a texel takes its middle.
 fn within_slice(v: f32, lo: f32, hi: f32) -> f32 {
     let mid = (lo + hi) * 0.5;
     return clamp(v, min(lo + 0.5, mid), max(hi - 0.5, mid));

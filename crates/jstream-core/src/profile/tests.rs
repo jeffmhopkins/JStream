@@ -1,4 +1,4 @@
-//! The profiler's windows, from meters driven by hand (ADR-0103).
+//! The profiler's windows, from meters driven by hand.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};

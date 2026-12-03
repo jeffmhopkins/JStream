@@ -1,4 +1,4 @@
-//! `item.show`, `item.hide` and `item.toggle` (ADR-0101) through `InProcessControl`: they
+//! `item.show`, `item.hide` and `item.toggle` through `InProcessControl`: they
 //! change the placement's visibility as `item.set_visible` does, with a `rev` and no
 //! undo step, play the item's own appear and disappear effects on program, and can be
 //! bound to hotkeys, which go with the item.
@@ -194,7 +194,7 @@ fn hide_plays_the_items_own_disappear_effect() {
 
 /// Under a `cut`, `inherit` is no animation. The initial cut lasts no time (#1209), so
 /// an item's own effect has nothing to play over and shows on the next frame too. A
-/// cut that stores a duration still plays that effect over it (ADR-0101).
+/// cut that stores a duration still plays that effect over it.
 #[test]
 fn under_a_cut_an_inherited_effect_shows_at_once_and_an_own_one_plays() {
     let engine = scene(Vec::new());
@@ -281,7 +281,7 @@ fn showing_a_shown_item_changes_nothing_and_errors_name_the_actions_fields() {
     );
 }
 
-/// An action is never undone (ADR-0024 §5): it makes no step, and the sender's undo
+/// An action is never undone: it makes no step, and the sender's undo
 /// still takes back its last batch. Another client's undo that would overwrite the
 /// toggle conflicts.
 #[test]

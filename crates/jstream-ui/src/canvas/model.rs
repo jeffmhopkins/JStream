@@ -2,9 +2,7 @@
 //! boxes, taken from the shared [`Collection`], the live values a drag shows as it
 //! goes (`live.set` and `live.cancel`), `item.set_geometry` (and `item.set_crop` for a
 //! crop) as one batch per finished gesture, `scene.set_camera` for a 3D scene's orbit
-//! and dolly (ADR-0094), and `history.undo` and `history.redo` (ADR-0032).
-//!
-//! Docs: crates/jstream-ui/README.md#canvas, docs/adr/0032-live-edits-and-undo.md
+//! and dolly, and `history.undo` and `history.redo`.
 
 use crate::canvas::camera::Shape;
 use crate::store::{Collection, Sizes, SourceDepths};
@@ -68,12 +66,12 @@ pub struct CanvasItem {
     pub crop: Crop,
     /// Its source's own size in pixels, while the engine knows it.
     pub source_size: Option<(u32, u32)>,
-    /// Its source's depth in the same pixels, for a 3D model (ADR-0107 decision 8).
+    /// Its source's depth in the same pixels, for a 3D model.
     pub source_depth: Option<u32>,
-    /// Whether its box is locked (ADR-0096): the canvas selects it but never drags it.
+    /// Whether its box is locked: the canvas selects it but never drags it.
     pub locked: bool,
     /// What a 3D scene outlines and hits it by: its box, its model's bounds
-    /// ([`CanvasItem::solid`]), or a 3D group's children (ADR-0164 decision 6).
+    /// ([`CanvasItem::solid`]), or a 3D group's children.
     pub shape: Shape,
 }
 
@@ -87,11 +85,11 @@ pub struct Layout {
     /// The scene and its name, or `None` when the collection has no scene.
     pub scene: Option<(SceneId, String)>,
     /// The name of the scene's parent, when it is a keyframe scene: its items are the
-    /// parent's, and their boxes are its overrides (ADR-0049).
+    /// parent's, and their boxes are its overrides.
     pub keyframe_of: Option<String>,
     /// Its items, in stacking order: the first is at the bottom.
     pub items: Vec<CanvasItem>,
-    /// The camera it is seen through when it is a 3D scene (ADR-0094): its own, or on a
+    /// The camera it is seen through when it is a 3D scene: its own, or on a
     /// keyframe scene its override or else its parent's.
     pub camera: Option<SceneCamera>,
 }
@@ -116,7 +114,7 @@ impl CanvasItem {
     }
 
     /// The bounds of the 3D model it shows, from its source's size and depth, which the
-    /// canvas outlines and hits it by in a 3D scene (ADR-0107 decision 8). `None` for
+    /// canvas outlines and hits it by in a 3D scene. `None` for
     /// any other item, or while the engine knows no depth for its source.
     pub fn solid(&self) -> Option<SolidBounds> {
         let (width, height) = self.source_size?;
@@ -218,7 +216,7 @@ impl Layout {
         self.items.iter().find(|item| &item.item_id == item_id)
     }
 
-    /// Whether the item is locked (ADR-0096), so no drag, handle or arrow key moves it.
+    /// Whether the item is locked, so no drag, handle or arrow key moves it.
     pub fn is_locked(&self, item_id: &ItemId) -> bool {
         self.item(item_id).is_some_and(|item| item.locked)
     }
@@ -298,7 +296,7 @@ impl Layout {
 const MAX_GROUP_NESTING: usize = 8;
 
 /// Works out the shapes of a 3D scene's items, in stacking order, as the engine plans
-/// its pass (ADR-0164 decision 1): an item placing a group with the `group` role and
+/// its pass: an item placing a group with the `group` role and
 /// `share_space` on, by a geometry, is drawn as its children, each group shared once per
 /// scene (the first visible item placing it), never through itself, and to
 /// [`MAX_GROUP_NESTING`] deep. Anything else is drawn as one box.
@@ -392,7 +390,7 @@ fn geometry_edits(
 /// The batch that places each item in `scene_id` at its new geometry, and crops each
 /// of `crops`: one batch, so one undo step however many items a gesture moved, ending
 /// the drag's gesture if its live values reached the engine. It carries no
-/// `expected_rev`: a drag's commit is last writer wins per field (ADR-0032).
+/// `expected_rev`: a drag's commit is last writer wins per field.
 pub fn set_geometry(
     scene_id: SceneId,
     placed: Vec<(ItemId, ItemGeometry)>,
@@ -461,7 +459,7 @@ pub async fn commit_camera(
 }
 
 /// What one `live.set` sends: each moved item's geometry, each cropped item's crop, and
-/// other live edits (a model's object poses, ADR-0268).
+/// other live edits (a model's object poses).
 pub type LiveValues = (Vec<(ItemId, ItemGeometry)>, Vec<(ItemId, Crop)>, Vec<Edit>);
 
 /// Shows the items at these geometries and crops, and the scene through `camera`, on
@@ -490,7 +488,7 @@ pub async fn live_set(
 
 /// Commits `edits` as one batch, ending `gesture` if its live values reached the engine,
 /// and returns the revision it produced: a drag of something other than a box, such as
-/// a model's object pose (ADR-0268).
+/// a model's object pose.
 pub async fn commit_edits(
     control: &dyn Control,
     edits: Vec<Edit>,
@@ -839,7 +837,7 @@ mod tests {
         );
     }
 
-    /// ADR-0094: an orbit shows its camera live and commits it in one step, which the
+    /// An orbit shows its camera live and commits it in one step, which the
     /// layout then reports as the scene's camera; a keyframe scene shows its parent's.
     #[test]
     fn an_orbit_commits_the_scene_s_camera() {
@@ -1156,7 +1154,7 @@ mod tests {
         load(&control, "s3")
     }
 
-    /// ADR-0164 decision 6 (#1596): in a 3D scene a group that shares the space is
+    /// In a 3D scene a group that shares the space is
     /// outlined by the hull of its children and hit only inside them, not by its own box
     /// over the whole canvas; a flat group is still one box.
     #[test]

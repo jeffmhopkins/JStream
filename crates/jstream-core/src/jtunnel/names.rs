@@ -1,11 +1,10 @@
-//! The names JStream gives a JTunnel sender's modulation params
-//! ([ADR-0181](../../../../docs/adr/0181-jstream-names-a-jtunnel-senders-params.md)).
+//! The names JStream gives a JTunnel sender's modulation params.
 //!
 //! A JTunnel sender streams its 32 modulation params as its `params` key's `values`, so
 //! a `data` motion modifier or value binding reads Mod 5 as key `params`, field
 //! `values.4`. [`param_names`] walks the collection for those readers and names each
 //! slot after what it drives: the item's source and property, the scene's camera
-//! property, the binding's target, or the channel (ADR-0183) that reads it as an input. The receiver sends each accepted sender whose
+//! property, the binding's target, or the channel that reads it as an input. The receiver sends each accepted sender whose
 //! state it uses the names for its slots, and JTunnel shows them in the DAW.
 
 use std::collections::BTreeMap;

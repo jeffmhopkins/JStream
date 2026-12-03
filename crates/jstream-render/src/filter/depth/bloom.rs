@@ -1,4 +1,4 @@
-//! `depth_bloom` (ADR-0151 decision 8): bloom whose glow stays with what glows. A bright
+//! `depth_bloom`: bloom whose glow stays with what glows. A bright
 //! pass keeps the light above `threshold` (linear luma of the straight colour, with a
 //! soft knee), faded out toward `far_px`, at half the picture's size; a separable blur
 //! there spreads it over `radius_px`, and with `steady` the glow rises toward this

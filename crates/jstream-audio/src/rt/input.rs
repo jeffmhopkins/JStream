@@ -80,7 +80,7 @@ pub(crate) struct InputShared {
     /// The input's fader and mute, applied before its sends.
     pub(crate) gain: GainParam,
     /// The activity gain, 0..=1, applied after the fader and meter and before the sends
-    /// (ADR-0028's audio that follows the program).
+    /// (audio that follows the program).
     pub(crate) activity: AtomicF32,
     /// Whether a keyed filter reading this input hears silence instead of its block
     /// ([`InputControl::set_key_silenced`](crate::InputControl::set_key_silenced)).

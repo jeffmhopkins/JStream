@@ -5,8 +5,6 @@
 //! objects are reached through `js_sys::Reflect` instead of typed bindings: no build
 //! flag and no new web-sys features. Native builds (tests, clippy) get a stand-in
 //! that draws nothing.
-//!
-//! Docs: crates/jstream-ui/README.md#canvas
 
 #[cfg(target_arch = "wasm32")]
 pub use web::Screen;

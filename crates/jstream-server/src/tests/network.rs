@@ -1,4 +1,4 @@
-//! The network listener (ADR-0104) end to end: TLS on a loopback port the gate treats as
+//! The network listener end to end: TLS on a loopback port the gate treats as
 //! the network's, a client that pins the certificate's fingerprint as a native client
 //! does, and the pairing exchange over it. Hermetic: loopback sockets only (R-TEST-004).
 
@@ -258,7 +258,7 @@ fn upgrade_headers(authorization: &str) -> Vec<(&str, &str)> {
     ]
 }
 
-/// ADR-0104 §2 and §3: the network listener speaks TLS only, serves the certificate the
+/// The network listener speaks TLS only, serves the certificate the
 /// client pinned, refuses the control token, and admits a device paired over it.
 #[test]
 fn the_network_listener_is_tls_only_and_takes_device_tokens_only() {
@@ -335,7 +335,7 @@ fn the_network_listener_is_tls_only_and_takes_device_tokens_only() {
     assert_eq!(reply.status, 101, "{}", reply.body);
 }
 
-/// The host UI's own token (ADR-0131 §2) is the host's alone: the network listener
+/// The host UI's own token is the host's alone: the network listener
 /// refuses it as it refuses the control token.
 #[test]
 fn the_network_listener_refuses_the_host_uis_token() {
@@ -360,7 +360,7 @@ fn the_network_listener_refuses_the_host_uis_token() {
     assert!(reply.body.contains("paired device"), "{}", reply.body);
 }
 
-/// ADR-0044's five wrong attempts hold across both listeners: four from the host and
+/// Pairing's five wrong attempts hold across both listeners: four from the host and
 /// one from the network void the code, so the network adds no guesses at it.
 #[test]
 fn wrong_codes_from_both_listeners_share_the_five_attempts() {
@@ -401,7 +401,7 @@ fn wrong_codes_from_both_listeners_share_the_five_attempts() {
     assert_eq!(reply.status, 401, "{}", reply.body);
 }
 
-/// ADR-0047 on the network listener: the pairing page is served there, though the
+/// Browser pairing on the network listener: the pairing page is served there, though the
 /// host's own listener is plain HTTP and serves none.
 #[test]
 fn the_pairing_page_is_served_on_the_network_listener() {
@@ -421,7 +421,7 @@ fn the_pairing_page_is_served_on_the_network_listener() {
     assert_ne!(local.status, 200);
 }
 
-/// ADR-0234 decision 3: with `ServerConfig::pairing` off, as the desktop app sets it, the
+/// With `ServerConfig::pairing` off, as the desktop app sets it, the
 /// server pairs while the network listener is open, so its `/pair` page is served there
 /// too, and the UI's challenge points a browser to it (#1745 B1).
 #[test]
@@ -440,7 +440,7 @@ fn the_pairing_page_is_served_while_the_listener_is_open_with_pairing_off() {
     assert!(reply.body.contains("fingerprint"), "{}", reply.body);
 }
 
-/// ADR-0283 decision 4: a source's camera page is served only to a paired device. A
+/// A source's camera page is served only to a paired device. A
 /// browser without a device token gets a `401` that links to pairing, with the camera
 /// link as where to go next; a link no source ID could make is 404.
 #[test]
@@ -529,7 +529,7 @@ fn pairing_start_names_the_network_listener_and_its_fingerprint() {
     assert_eq!(harness.start_pairing_with_network(&control).1, None);
 }
 
-/// ADR-0234: the host opens and closes the network listener while the server runs. Closed,
+/// The host opens and closes the network listener while the server runs. Closed,
 /// nothing connects there and the host pairs no device (pairing off, as the desktop app
 /// sets it); opened, a device pairs and connects; closed again, its session ends and it
 /// can't connect; reopened, the same device is admitted again.
@@ -602,7 +602,7 @@ fn the_network_listener_opens_and_closes_while_the_server_runs() {
     let _ = harness.pair_over_network(pin);
 }
 
-/// ADR-0235: a device asks to pair over the network listener; every session hears
+/// A device asks to pair over the network listener; every session hears
 /// `pairing.asked` with its name and address; allowed, the held request gets a device
 /// token that the listener admits; denied, it gets `403`. Each ask ends with
 /// `pairing.ask_ended`, and an ask no one holds can't be answered.
@@ -681,7 +681,7 @@ fn a_device_that_asks_is_paired_when_the_person_allows_it() {
     assert_eq!(outcome, PairingAskOutcome::Denied);
 }
 
-/// ADR-0234 and ADR-0235: closing the network listener ends an ask held on it at once,
+/// Closing the network listener ends an ask held on it at once,
 /// as `closed`, with `503`, so the close doesn't wait for the person's answer and
 /// nothing pairs after network access is turned off (#1802 B1).
 #[test]

@@ -10,6 +10,27 @@
 //! emits one about once a second, so a client sees the engine's CPU use when idle too.
 //!
 //! [`Engine::start_stats_heartbeat`]: crate::Engine::start_stats_heartbeat
+//!
+//! # Engine load
+//!
+//! Each tick also carries the engine's load (`load.rs`): the milliseconds since the engine
+//! started, the program frames drawn so far, the process's CPU time and the logical CPUs.
+//! The render thread counts each tick it composites into the
+//! [`RenderHub`](src/runtime/render.rs) (one relaxed atomic add, R-RT-003), across every
+//! run of the program stage, so the total only grows and stops while no output runs. A
+//! skipped tick is not a frame. The CPU time comes from the `ProcessCpu` the host hands
+//! [`Engine::set_process_cpu`](src/engine.rs); the sampler reads it before it takes the
+//! collection lock. Without one, `cpu_ms` is left out. The GPU share comes the same way
+//! from the `ProcessGpu` the host hands [`Engine::set_process_gpu`](src/engine.rs), capped
+//! at 1000 thousandths; it is no total but the reader's share since its previous reading,
+//! so each tick's covers the interval since the last tick. Without one (every host but
+//! Windows today), `gpu_permille` is left out.
+//!
+//! While no output runs there is no sampler, so a host that wants ticks while idle calls
+//! [`Engine::start_stats_heartbeat`](src/engine.rs): a `jstream-stats-idle` thread that
+//! holds the engine weakly and emits a tick about once a second while no program stage's
+//! `jstream-stats` thread runs, ending once the last engine handle is gone. The daemon and
+//! the desktop app start it; tests and an embedding host call `emit_stats_tick` as before.
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};

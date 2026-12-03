@@ -1,4 +1,4 @@
-//! The VA-API parameters of one H.264 picture to decode (ADR-0072 (b)), from the
+//! The VA-API parameters of one H.264 picture to decode, from the
 //! planner's [`PicturePlan`]: the picture's parameter buffer, its scaling lists, and
 //! each slice's parameters. The same fields FFmpeg's VA-API hwaccel fills, from the
 //! same syntax elements, so every driver reads them as it is used to.

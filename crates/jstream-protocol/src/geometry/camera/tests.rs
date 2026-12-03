@@ -1,4 +1,4 @@
-//! Scene cameras (ADR-0094): the framing camera reproduces 2D boxes, the projection
+//! Scene cameras: the framing camera reproduces 2D boxes, the projection
 //! matches a direct pinhole computation, and the plane map's inverse and near clip hold
 //! through a camera.
 
@@ -74,7 +74,7 @@ fn near(got: CanvasPoint, expected: CanvasPoint, tolerance: f32) {
     );
 }
 
-/// The local point `(x, y)` of `geometry` in the scene's space, by the ADR-0022 rotations.
+/// The local point `(x, y)` of `geometry` in the scene's space, by the placement's rotations.
 fn world(geometry: ItemGeometry, x: f32, y: f32) -> Vec3 {
     let (x, y, z) = super::super::rotate_z(x, y, 0.0, geometry.rotation_deg.get());
     let (x, y, z) = super::super::rotate_y(x, y, z, geometry.turn_deg.get());
@@ -300,7 +300,7 @@ fn looking_straight_down_keeps_right_on_the_right() {
     assert!(far.y < 540.0, "{far:?}");
 }
 
-/// #1047: a camera facing `−z` that tilts up or down to the pole keeps its picture's
+/// A camera facing `−z` that tilts up or down to the pole keeps its picture's
 /// right on the right all the way there, inside the 0.01° fallback cone too, so an orbit
 /// through straight up doesn't turn the picture over for a moment.
 #[test]
@@ -446,8 +446,7 @@ fn on_plane_inverts_place() {
     assert_eq!(framing.on_plane(ahead, 5000.0), None);
 }
 
-/// ADR-0108 decision 1: focus and blur are optional on the wire, checked, and not
-/// written when absent.
+/// Focus and blur are optional on the wire, checked, and not written when absent.
 #[test]
 fn depth_of_field_is_optional_and_checked() {
     let at = vec3(960.0, 540.0, 1000.0);
@@ -474,7 +473,7 @@ fn depth_of_field_is_optional_and_checked() {
     assert!((c.target_distance() - 1000.0).abs() < 1e-3);
 }
 
-/// ADR-0108 decision 2: the blur is 0 on the focus plane, `blur_px` at half its distance
+/// The blur is 0 on the focus plane, `blur_px` at half its distance
 /// and far behind it, and capped close to the camera; with no focus or no blur it is 0.
 #[test]
 fn the_blur_follows_the_thin_lens() {
@@ -496,7 +495,7 @@ fn the_blur_follows_the_thin_lens() {
     assert_eq!(view(c).focus(), None, "no blur");
 }
 
-/// ADR-0223: a fixed-aperture camera blurs by `blur_px` when it frames the canvas, by the
+/// A fixed-aperture camera blurs by `blur_px` when it frames the canvas, by the
 /// square of its focal length as it zooms, and less as its focus moves away, so a dolly
 /// zoom that keeps its subject the same size softens the background; off, the zoom and
 /// the focus leave the blur alone. The field isn't written while off.
@@ -542,7 +541,7 @@ fn a_fixed_aperture_blurs_like_a_real_lens() {
     assert!((super::lens_blur(8.0, 1080.0, 45.0, distance) - 8.0).abs() < 1e-3);
 }
 
-/// ADR-0143 decision 3: a scene point taken into the viewing frame lands where a model
+/// A scene point taken into the viewing frame lands where a model
 /// placed there does, and a direction is the difference of two points.
 #[test]
 fn in_view_matches_a_model_placed_at_the_point() {
@@ -574,7 +573,7 @@ fn in_view_matches_a_model_placed_at_the_point() {
     }
 }
 
-/// ADR-0143 decision 2: a light sits at its item's centre and shines out of the back of
+/// A light sits at its item's centre and shines out of the back of
 /// its box: away from the viewer unturned, and along a placed model's back axis when
 /// turned.
 #[test]
@@ -633,7 +632,7 @@ fn front(geometry: ItemGeometry) -> [f64; 3] {
     n.map(|c| c / len)
 }
 
-/// ADR-0151 decision 2: a billboard's front points at the camera whatever its own turn
+/// A billboard's front points at the camera whatever its own turn
 /// and tilt, its roll is kept, and it draws as an unturned billboard would.
 #[test]
 fn a_billboard_faces_the_camera() {
@@ -662,7 +661,7 @@ fn a_billboard_faces_the_camera() {
     }
 }
 
-/// ADR-0151 decision 2: `billboard` changes nothing in a 2D scene, nor for an item
+/// `billboard` changes nothing in a 2D scene, nor for an item
 /// that isn't one.
 #[test]
 fn a_billboard_is_flat_without_a_camera() {
@@ -675,7 +674,7 @@ fn a_billboard_is_flat_without_a_camera() {
     assert_eq!(turned.facing(&seen), turned);
 }
 
-/// ADR-0151 decision 2: a billboard light turns with its box, so it shines away from
+/// A billboard light turns with its box, so it shines away from
 /// the camera.
 #[test]
 fn a_billboard_light_shines_away_from_the_camera() {

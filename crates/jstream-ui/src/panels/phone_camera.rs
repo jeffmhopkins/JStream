@@ -1,4 +1,4 @@
-//! **Connect a phone**, in a Phone camera source's Properties (ADR-0283 decisions 3 and 5).
+//! **Connect a phone**, in a Phone camera source's Properties.
 //!
 //! - **One button.** Connect a phone opens a pairing code (`pairing.start`, as the
 //!   Devices page does) and shows a QR code of the pairing page with the source's camera
@@ -16,8 +16,6 @@
 //! - **Without network access** `pairing.start` names no address, and the panel says to
 //!   turn on Allow devices on my network (Settings › Devices). A session that pairs no
 //!   devices says so.
-//!
-//! Docs: crates/jstream-ui/README.md#design, docs/adr/0283-a-phones-camera-reaches-a-scene-over-the-network-listener.md
 
 use crate::app::SessionContext;
 use crate::pairing::{OpenCode, countdown, start};

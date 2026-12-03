@@ -1,4 +1,4 @@
-//! Buses and the send matrix (docs/adr/0028-audio-model-v2.md).
+//! Buses and the send matrix.
 //!
 //! The mixer holds up to [`MAX_BUSES`] stereo buses in fixed slots. Slot 0 is the
 //! master bus, which exists for the mixer's whole life. Every bus has an id the control
@@ -8,7 +8,7 @@
 //! Each input has one [`SendParam`] per slot: the bus it targets and its gain. A send
 //! counts only while the bus in that slot has the id it targets, so a send to a removed
 //! bus does nothing, and does not leak into the bus that later takes its slot. A new
-//! input sends to the master at unity (0 dB), as ADR-0028 sets for new sources.
+//! input sends to the master at unity (0 dB), as every new source does.
 //!
 //! Everything here is atomics, so the control plane and the mixer thread never wait on
 //! each other (docs/RULES.md#R-RT-003).

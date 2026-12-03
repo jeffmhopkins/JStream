@@ -17,7 +17,7 @@
 //! up to 128 px takes at most 8 steps. Jump flood distances are near-exact (an
 //! occasional pixel takes a seed a little farther than the nearest).
 //!
-//! Under a bound (#1070) each pass shades only the bound and clears the rest. That
+//! Under a bound each pass shades only the bound and clears the rest. That
 //! costs neither method anything within the bound: the bound holds every seed within
 //! the reach of a pixel it shades, the scans read only along the row and the column
 //! between a pixel and its seed, and the flood's steps that carry a seed to a pixel

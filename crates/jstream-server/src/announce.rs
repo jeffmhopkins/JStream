@@ -1,4 +1,4 @@
-//! Announcing the network listener on the local network (ADR-0233): mDNS / DNS-SD, so a
+//! Announcing the network listener on the local network: mDNS / DNS-SD, so a
 //! device such as a Stream Deck plugin finds JStream without typing its address.
 //!
 //! - **What.** One service instance, `<host name>._jstream._tcp.local`: a PTR record from
@@ -21,7 +21,7 @@
 //!   read with bounds on its size, its questions and the labels walked, so a hostile
 //!   datagram costs a few steps.
 //! - **Trust.** Finding JStream admits no one: pairing still needs the code and the
-//!   certificate fingerprint the host shows (ADR-0104, ADR-0044).
+//!   certificate fingerprint the host shows.
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::time::Duration;

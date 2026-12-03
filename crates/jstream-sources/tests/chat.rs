@@ -207,7 +207,7 @@ fn a_restyle_redraws_and_the_font_needs_a_restart() {
 }
 
 /// Painting never fails the source: a featured message the settings can't draw shows
-/// nothing, and the next one is drawn (review B2 on #363).
+/// nothing, and the next one is drawn.
 #[test]
 fn a_message_too_large_to_draw_shows_nothing_and_never_fails() {
     let ctx = Context::default();
@@ -250,7 +250,7 @@ fn a_message_too_large_to_draw_never_fails_creating_or_updating() {
 }
 
 /// `frame` never draws: a newly featured message waits for the painter, so a host that
-/// asks for frames under a lock never draws under it (review B4 on #363).
+/// asks for frames under a lock never draws under it.
 #[test]
 fn frame_hands_out_the_painted_frame_and_never_draws() {
     let ctx = Context::default();

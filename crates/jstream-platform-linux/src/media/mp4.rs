@@ -1,4 +1,4 @@
-//! An MP4 and QuickTime (`.mov`) demuxer (ISO/IEC 14496-12, ADR-0072 (d)): the movie
+//! An MP4 and QuickTime (`.mov`) demuxer (ISO/IEC 14496-12): the movie
 //! box's sample tables, read once, then each track's samples by offset.
 //!
 //! It reads what playback needs of the first video track and the first audio track:

@@ -18,8 +18,6 @@
 //! Binary messages are read as array buffers and parsed as [`BinaryFrame`]s into the
 //! channel [`Control::binary`] last opened, which holds at most [`BINARY_BUFFER`] of
 //! them and drops up to a keyframe when full ([`KeyframeGate`]), as on native targets.
-//!
-//! Docs: crates/jstream-control/README.md#design, docs/adr/0006-mcp-full-access.md, docs/adr/0045-leptos-web-ui.md
 
 use crate::WS_PROTOCOL;
 use crate::control::{BinaryStream, BoxFuture, Control, EventStream};

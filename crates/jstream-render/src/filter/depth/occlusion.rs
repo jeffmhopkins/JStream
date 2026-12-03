@@ -1,4 +1,4 @@
-//! `ambient_occlusion` (ADR-0151 decision 5): darkens creases and contact points in a 3D
+//! `ambient_occlusion`: darkens creases and contact points in a 3D
 //! scene, read from its view depth. A first pass rebuilds each pixel's point and normal
 //! from the depth and counts the samples of a hemisphere of `radius_px` around it that
 //! the depth puts behind something nearer, in a pattern rotated over a 4 × 4 tile, for
@@ -185,8 +185,7 @@ impl AmbientOcclusion {
 }
 
 impl Pass for AmbientOcclusion {
-    /// Timed as packs are: the guard draws the 3D extras cheaper when it runs too long
-    /// (ADR-0247).
+    /// Timed as packs are: the guard draws the 3D extras cheaper when it runs too long.
     fn timed(&self) -> Option<&str> {
         Some(KIND)
     }

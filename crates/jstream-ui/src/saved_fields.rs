@@ -10,8 +10,6 @@
 //! has and [`SHOWN`] doesn't, so a new saved field, motion kind, binding target or
 //! trigger can't land without saying where it is shown, and on one [`SHOWN`] names
 //! that the schema no longer has.
-//!
-//! Docs: crates/jstream-ui/README.md#design, docs/UI-FEATURES.md#mappings
 
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};

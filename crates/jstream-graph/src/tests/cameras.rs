@@ -1,6 +1,5 @@
-//! Scene cameras (ADR-0094): `scene.set_camera`, its checks and inverse, a keyframe
-//! scene's override, removing a parent's camera, deleting a scene, and the collection
-//! file.
+//! Scene cameras: `scene.set_camera`, its checks and inverse, a keyframe scene's override,
+//! removing a parent's camera, deleting a scene, and the collection file.
 
 use super::{add, apply_err, apply_ok, fixture, invalid_reason};
 use crate::Graph;
@@ -88,8 +87,8 @@ fn a_bad_camera_is_refused_with_its_field() {
 fn a_keyframe_follows_or_overrides_its_parent_camera() {
     let mut graph = fixture();
     apply_ok(&mut graph, vec![variant("k", "a")]);
-    // A keyframe of a 2D scene may have a camera of its own (ADR-0128), which removing
-    // the 2D parent's (none) camera leaves alone.
+    // A keyframe of a 2D scene may have a camera of its own, which removing the 2D parent's
+    // (none) camera leaves alone.
     apply_ok(&mut graph, vec![set("k", Some(moved(200.0)))]);
     assert_eq!(effective(&graph, "k"), Some(moved(200.0)));
     assert_eq!(effective(&graph, "a"), None);
@@ -248,7 +247,7 @@ fn camera_motion_and_a_follow_camera_are_set_reported_and_undone() {
         &mut graph,
         vec![set_motion("a", sway()), set_follow("a", Some("s1"))],
     );
-    // The follow is a `follow_pointer` filter on the item (ADR-0120).
+    // The follow is a `follow_pointer` filter on the item.
     let filter = Edit::FilterRemove {
         owner: jstream_protocol::FilterOwner::Item {
             item_id: ItemId::new("s1"),
@@ -271,9 +270,9 @@ fn camera_motion_and_a_follow_camera_are_set_reported_and_undone() {
     assert_eq!(s1.effects[0].kind, jstream_protocol::FOLLOW_POINTER_KIND);
 }
 
-/// ADR-0120: setting the follow again changes the item's filter in place, setting it on
-/// another capture moves it there, and removing it removes the filter; a disabled
-/// filter follows nothing, and each step undoes.
+/// Setting the follow again changes the item's filter in place, setting it on another
+/// capture moves it there, and removing it removes the filter; a disabled filter follows
+/// nothing, and each step undoes.
 #[test]
 fn the_follow_shortcut_edits_the_items_filter() {
     let mut graph = with_screen();
@@ -332,7 +331,7 @@ fn the_follow_shortcut_edits_the_items_filter() {
     assert_eq!((count(&a, "s1"), count(&a, "w1")), (0, 0));
 }
 
-/// ADR-0120: the filter goes only on a display or window capture item's own effects.
+/// The filter goes only on a display or window capture item's own effects.
 #[test]
 fn a_follow_filter_goes_only_on_a_capture_item() {
     let mut graph = with_screen();
@@ -422,7 +421,7 @@ fn deleting_a_scene_restores_its_camera_motion_and_follow_on_undo() {
     assert_eq!(info(&undone, "a"), before);
 }
 
-/// ADR-0120: the follow goes with its item, and comes back with it on undo.
+/// The follow goes with its item, and comes back with it on undo.
 #[test]
 fn removing_the_followed_item_removes_the_follow() {
     let mut graph = with_screen();
@@ -461,8 +460,8 @@ fn with_rig() -> Graph {
     graph
 }
 
-/// ADR-0164 §5: a camera rides with a group item of its own scene, set, reported,
-/// undone and restored with the scene.
+/// A camera rides with a group item of its own scene, set, reported, undone and restored
+/// with the scene.
 #[test]
 fn a_camera_anchor_is_set_reported_and_undone() {
     let mut graph = with_rig();

@@ -1,4 +1,4 @@
-//! The gesture table (ADR-0032): every client's open live-value gestures, which gesture
+//! The gesture table: every client's open live-value gestures, which gesture
 //! holds each parameter, and the values of committed gestures that the render thread
 //! has not caught up with yet.
 //!
@@ -7,7 +7,90 @@
 //! channel ([`LiveParams`]). Live values are runtime state: nothing here changes `rev`,
 //! is undone or is saved.
 //!
-//! Docs: crates/jstream-core/README.md#design, docs/adr/0032-live-edits-and-undo.md, docs/ARCHITECTURE.md#threading
+//! # Live values
+//!
+//! Live values live in `gesture.rs`'s table, under the collection lock, and reach the
+//! render thread through the render parameter channel, never through the collection:
+//! - **`live.set`** checks the message's shape (1 to 256 values, each a live-adjustable
+//!   setter, a fader's carrying its gain alone (`live_problem`), room for a new gesture
+//!   among the client's 16), refuses a `send.set` to a send that doesn't exist
+//!   (`values.<n>.bus_id`: a live value never adds a send), then applies the values to a
+//!   copy of the graph exactly as a batch would, naming a failure `values.<n>.<field>`. The
+//!   copy is thrown away: `rev`, the undo history, the collection file and every collection
+//!   read stay as they were. The values go into the gesture, each taking its parameter (an
+//!   item's placement, set by `item.set_transform` or `item.set_geometry`, or its crop)
+//!   from any gesture that held it, and the table is published on the channel
+//!   (`RenderHub::publish_live`, a `LiveParams` of per-item overrides, swapped with
+//!   `arc-swap` only when it changed). A value whose `scene_id` names a keyframe scene is a
+//!   parameter of its own, the keyframe's field of the item, so a gesture on the parent's
+//!   item and one on the keyframe's can both be open. A batch that deletes an item, or a
+//!   keyframe scene, drops the live values addressed to it.
+//! - **Source settings** (`source.set_settings`) are live values too, for the parameters
+//!   the source's kind marks `live`; a patch naming any other is refused at
+//!   `values.<n>.patch.<param>` (`check_live_settings`). Each key of each source is a
+//!   parameter of its own. So are, since each `live` setting of each filter
+//!   (`filter.set_settings`, checked against the filter kind's descriptor the same way, the
+//!   filter found by `State::filter`), each item's opacity (`item.set_opacity`, a keyframe
+//!   scene's override a parameter of its own as for placement), each source's and bus's
+//!   fader (`source.set_audio`, `bus.set_fader`, the gain alone) and each send
+//!   (`send.set`). None of these go on the channel: while any gesture holds one, the engine
+//!   keeps `shown`, the collection with those values applied (`Graph::with_values`, which
+//!   keeps `rev`), and uses it instead of the collection for the live sources, the audio
+//!   mix and the render snapshot, rebuilding it (and publishing a snapshot) when the
+//!   setting values change, when a gesture ends and after every applied batch, undo and
+//!   redo. The mixer's audio sources and the bus routing follow `shown` too (`redraw`,
+//!   `route_audio`), so a live fader or send is heard as it moves. No collection read shows
+//!   it. A batch that deletes a source, filter, item, bus or send drops the live values
+//!   addressed to it (`Gestures::drop_missing`), and a committed one is in the collection,
+//!   so it doesn't wait on the releasing list.
+//! - **Value bindings** add their setter edits to `shown` the same way, after the gestures'
+//!   values, so a moved control wins over a gesture on the same setting; through them
+//!   `shown` also carries filter settings, faders and sends, which the mixer and the render
+//!   snapshot follow as they follow a stored change. The `jstream-values` thread rebuilds
+//!   it when those edits change, at most about 30 times a second, or 60 while a value is
+//!   moving.
+//! - **A show's audio tracks** put their faders' levels in `shown` the same way, before the
+//!   gestures' values and the bindings' edits, so a drag or a moved control wins (Shows);
+//!   the live ticker rebuilds it when they change, a frame at a time while a fade runs.
+//! - **The channel.** The render thread reads it after it adopts the snapshot on every
+//!   tick, with a pointer compare, and hands a replaced one to the collector
+//!   (`RenderReader::adopt`, R-RT-003). `compose` applies an item's live placement and crop
+//!   wherever the item is drawn, nested passes included, with no new snapshot and no
+//!   allocation. Each layer a keyframe scene draws carries the keyframe and which of the
+//!   item's geometry and crop it overrides (`Through`): there the keyframe's own live value
+//!   wins, then the item's own in a field the keyframe doesn't override (it follows the
+//!   parent there), then the shot's. A keyframe's live value shows nowhere else. A running
+//!   transition's tracks, a group's children moving inside its layer among them, are the
+//!   exception: they move between the items as the collection holds them, so a live value
+//!   on a program item shows once the transition ends. `video.snapshot` and the preview
+//!   thread read the channel with the snapshot under the lock, so a snapshot or a preview
+//!   picture shows an open gesture as the output does; a preview stream is due when the
+//!   live values change.
+//! - **`live.changed`** is coalesced per gesture: a gesture whose last event is at least
+//!   1/30 s old sends its unsent values at once; otherwise the `jstream-live` thread sends
+//!   the newest values when the interval is up. The thread starts when there is such work
+//!   and exits when there is none, and never holds the lock while it sleeps.
+//! - **Commit.** A batch with `ends_gesture` is refused with `invalid_argument` unless the
+//!   client has that gesture open; it is checked after the idempotency key, so a retried
+//!   commit gets its first answer. Once the batch applies, the gesture's unsent values go
+//!   out, then `state.changed`, then `live.ended` (`committed`, with `rev`). The gesture's
+//!   values move to the releasing list with the render generation current after the commit
+//!   (the generation of the snapshot that carries it), and leave the channel once
+//!   `RenderHub::caught_up` says the render thread holds that generation or is stopped.
+//!   That is checked at once, then by `jstream-live` when it next wakes (within one
+//!   coalescing interval, 1/30 s, if it was already sleeping) and every 4 ms after that, so
+//!   the render thread never waits and no frame shows the value from before the gesture in
+//!   between (ARCH › Threads, "Live-value handover").
+//! - **Cancel and expiry.** `live.cancel` and a session's end (`InProcessControl`'s drop)
+//!   send the gesture's unsent values, then `live.ended` (`cancelled` or `expired`), and
+//!   drop its values from the channel at once. Cancelling a gesture that isn't open is a
+//!   no-op that succeeds. Each such gesture gets one audit entry (see *Audit log*); a
+//!   `live.set` never does.
+//! - **Deletes.** After every applied batch, undo and redo, live values on an item that is
+//!   gone are dropped from every gesture and from the releasing list.
+//! - **Not yet:** a parameter channel for the values drawn through `shown`, so a drag on
+//!   one costs no copy of the collection and no replan per value, and a sample-accurate
+//!   ramp for a live fader or send (the consequences).
 
 use crate::snapshot::LiveParams;
 use jstream_graph::State;
@@ -32,20 +115,19 @@ enum Param {
     Placement(Option<SceneId>, ItemId),
     /// An item's crop.
     Crop(Option<SceneId>, ItemId),
-    /// One setting of a source, which its kind marks `live` (ADR-0091).
+    /// One setting of a source, which its kind marks `live`.
     Setting(SourceId, String),
-    /// A scene's camera, or a keyframe scene's override of it (ADR-0094).
+    /// A scene's camera, or a keyframe scene's override of it.
     Camera(SceneId),
-    /// One setting of a filter, which its kind marks `live` (ADR-0213).
+    /// One setting of a filter, which its kind marks `live`.
     FilterSetting(FilterOwner, FilterId, String),
-    /// An item's opacity, as the item has it or as a keyframe scene overrides it
-    /// (ADR-0213).
+    /// An item's opacity, as the item has it or as a keyframe scene overrides it.
     Opacity(Option<SceneId>, ItemId),
-    /// A source's fader (ADR-0213).
+    /// A source's fader.
     SourceGain(SourceId),
-    /// A bus's fader (ADR-0213).
+    /// A bus's fader.
     BusGain(BusId),
-    /// The gain of a source's send into a bus (ADR-0213).
+    /// The gain of a source's send into a bus.
     SendGain(SourceId, BusId),
 }
 
@@ -79,7 +161,7 @@ impl Param {
     }
 
     /// Whether the engine draws and hears it through the collection with the value
-    /// applied (ADR-0091, ADR-0213) rather than the render parameter channel: every
+    /// applied rather than the render parameter channel: every
     /// parameter but an item's placement and crop and a scene's camera.
     fn is_drawn(&self) -> bool {
         !matches!(
@@ -128,7 +210,7 @@ impl Param {
 }
 
 /// `value` as one value per parameter: a source's or a filter's settings patch split
-/// into one setting each (ADR-0091, ADR-0213), any other value as it is.
+/// into one setting each, any other value as it is.
 fn split(value: Edit) -> Vec<Edit> {
     let one = |id: &str, v: &serde_json::Value| {
         let mut one = Settings::new();
@@ -432,8 +514,8 @@ impl Gestures {
     }
 
     /// The open gestures' values the engine draws the collection with applied: sources'
-    /// and filters' settings, one setting each, items' opacity and the gains (ADR-0091,
-    /// ADR-0213). Committed gestures' values are in the collection already, so none
+    /// and filters' settings, one setting each, items' opacity and the gains.
+    /// Committed gestures' values are in the collection already, so none
     /// wait for the render thread.
     pub(crate) fn drawn(&self) -> Vec<Edit> {
         self.holders

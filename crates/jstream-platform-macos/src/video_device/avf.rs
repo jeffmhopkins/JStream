@@ -57,7 +57,7 @@ const WATCH: Duration = Duration::from_millis(500);
 /// The kind of device the errors name, as on every platform.
 const KIND: &str = "video capture device";
 
-/// Webcams through AVFoundation (ADR-0063 §10): built-in, Continuity and external (USB)
+/// Webcams through AVFoundation: built-in, Continuity and external (USB)
 /// cameras.
 ///
 /// IDs are the cameras' `uniqueID`s, which stay the same across reboots. Every format is
@@ -88,7 +88,7 @@ struct GpuPath {
 }
 
 impl AvFoundationVideoDevices {
-    /// The backend, on a release at or above ADR-0063's floor.
+    /// The backend, on a release at or above [`MacosVersion::FLOOR`](crate::MacosVersion::FLOOR).
     ///
     /// # Errors
     /// [`PlatformError::Unsupported`] below macOS 14.0.
@@ -294,8 +294,7 @@ impl VideoDevices for AvFoundationVideoDevices {
     /// delivers each pixel buffer as a `GpuFrame` over its own IOSurface
     /// (`Bgra8UnormSrgb`, `TEXTURE_BINDING | COPY_SRC`) at the open format's size,
     /// labelled as `policy::Delivery::color` says: the CPU path's colour space, in full
-    /// range. AVFoundation's capture buffers come from IOSurface-backed pools (ADR-0063
-    /// §10), and each goes back to its pool once the GPU is done with it. It opens every
+    /// range. AVFoundation's capture buffers come from IOSurface-backed pools, and each goes back to its pool once the GPU is done with it. It opens every
     /// listed format that fits in one of the device's textures.
     ///
     /// # Errors
@@ -585,7 +584,7 @@ impl AvfStream {
         let key =
             unsafe { &*std::ptr::from_ref(kCVPixelBufferPixelFormatTypeKey).cast::<NSString>() };
         // Only the pixel format: AVFoundation's capture buffers are IOSurface-backed as
-        // they come (ADR-0063 §10), which the GPU path needs.
+        // they come, which the GPU path needs.
         let pixel_format = NSNumber::new_u32(delivery.pixel_format_type());
         let value: &AnyObject = pixel_format.as_ref();
         let settings = NSDictionary::<NSString, AnyObject>::from_slices(&[key], &[value]);

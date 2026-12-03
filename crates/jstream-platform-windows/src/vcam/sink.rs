@@ -47,7 +47,7 @@ use crate::security::{self, LOCAL_SERVICE_SID};
 /// colour bars.
 const HEARTBEAT: Duration = Duration::from_millis(200);
 
-/// The Windows virtual camera's engine side (`VcamSink`, ADR-0020).
+/// The Windows virtual camera's engine side (`VcamSink`).
 ///
 /// [`start`](VcamSink::start) creates, in this session's namespace and with the
 /// contract's DACL for this user, a ring of shared BGRA textures, a shared fence and the

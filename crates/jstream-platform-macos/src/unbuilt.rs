@@ -1,6 +1,5 @@
 //! A stand-in GPU interop with no device, for a host that wants the engine on a device of
-//! its own and the CPU frame paths. The daemon and the desktop app use `MetalGpu`
-//! (ADR-0063 §8).
+//! its own and the CPU frame paths. The daemon and the desktop app use `MetalGpu`.
 
 use jstream_platform::media::FrameSize;
 use jstream_platform::{GpuContext, GpuFrame, GpuInterop, PlatformError};

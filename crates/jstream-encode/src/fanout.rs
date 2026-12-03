@@ -178,7 +178,7 @@ impl Subscription {
     /// What the stream carries: the codec that was opened, and the settings it was opened
     /// with. A muxer builds its track header from these (frame size, rate, bit rate, and
     /// the AAC `AudioSpecificConfig`); H.264 parameter sets travel in-band in keyframes
-    /// (see the crate README's open questions).
+    /// (see the crate docs).
     pub fn info(&self) -> &StreamInfo {
         &self.shared.info
     }

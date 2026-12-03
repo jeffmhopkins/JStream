@@ -1,4 +1,4 @@
-//! The UI settings the server keeps for its clients (ADR-0084): `ui_settings.get` and
+//! The UI settings the server keeps for its clients: `ui_settings.get` and
 //! `ui_settings.set`, so the desktop app and every browser of one engine show the same
 //! workspace.
 //!
@@ -15,7 +15,7 @@
 //!   undo and no event, and outlives switching collections.
 //! - **The host reads them too.** [`UiSettingsView`] lets the app that runs the server
 //!   read a key and wait for changes, so a setting the UI keeps can steer the host (the
-//!   desktop app's global hotkeys, ADR-0112 §6).
+//!   desktop app's global hotkeys).
 
 use crate::devices::create_private;
 use serde_json::{Map, Value, json};

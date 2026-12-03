@@ -1,4 +1,4 @@
-//! `source.mute` and `bus.mute` (ADR-0207): they set a mute as `source.set_audio` and
+//! `source.mute` and `bus.mute`: they set a mute as `source.set_audio` and
 //! `bus.set_fader` do, with a `rev` and no undo step; a hotkey or MIDI binding runs them,
 //! and a held note's release runs `push_to_talk`'s and `push_to_mute`'s opposite.
 
@@ -156,7 +156,7 @@ fn a_mute_binding_goes_with_its_bus() {
 }
 
 /// A pad bound to push-to-talk: the note-on unmutes the master, the note-off mutes it
-/// again, run by the engine itself (ADR-0122 decision 1, ADR-0207), from an input the
+/// again, run by the engine itself, from an input the
 /// person let run bindings.
 #[test]
 fn a_held_pad_talks_until_it_is_let_go() {
@@ -175,7 +175,7 @@ fn a_held_pad_talks_until_it_is_let_go() {
         }]),
     )
     .expect("binds");
-    // A JTunnel sender with "Use this sender's MIDI" on (ADR-0123 §3).
+    // A JTunnel sender with "Use this sender's MIDI" on.
     let midi = engine.midi_inputs();
     midi.set_bindable(["Pads".to_owned()]);
     let note = |on: bool| {

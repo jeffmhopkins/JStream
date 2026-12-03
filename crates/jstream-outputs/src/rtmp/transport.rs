@@ -1,7 +1,17 @@
 //! Opening the byte stream a session runs over: TCP for `rtmp://`, TLS over TCP for
 //! `rtmps://` (rustls with the `ring` provider, docs/RULES.md#R-DEP-006).
 //!
-//! Docs: crates/jstream-outputs/README.md#purpose
+//! Over `rtmp://` the stream key in `publish` travels in the clear. When that crosses the
+//! network (any host but `localhost` or a loopback address) the engine logs a warning and
+//! the output reports `cleartext`; this module only carries the bytes.
+//!
+//! **Why the OS trust store.** The usual compiled-in root set, `webpki-roots` (Mozilla's
+//! CA list), is licensed CDLA-Permissive-2.0, which is not on the `deny.toml` allow list
+//! (docs/RULES.md#R-DEP-001). `rustls-native-certs` reads the platform's store instead
+//! (the current user's `ROOT` store on Windows, the Security framework on macOS, the
+//! OpenSSL-style bundle on Linux) and compiles no C. The trade-off: Windows fills its
+//! local `ROOT` store on demand through Windows Update, so a root no Windows program has
+//! needed yet may be missing, which shows up as an `UnknownIssuer` handshake failure.
 
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpStream, ToSocketAddrs};

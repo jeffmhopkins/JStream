@@ -1,4 +1,4 @@
-//! The virtual camera on Linux, through v4l2loopback (ADR-0156): the parts that don't
+//! The virtual camera on Linux, through v4l2loopback: the parts that don't
 //! call Linux, tested on every platform. The sink itself, [`LoopbackVcam`], is in
 //! `v4l2/loopback.rs`.
 //!

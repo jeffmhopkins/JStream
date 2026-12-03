@@ -1,10 +1,14 @@
 //! Reading a broadcast's live chat: [`LiveClient::chat_messages`] fetches one page of
 //! `liveChatMessages.list`, and [`ChatPoller`] keeps polling it at the interval the API
-//! asks for, never faster (ADR-0041 §5).
+//! asks for, never faster.
 //!
 //! Message text and author names come from strangers. They are kept as plain text, with
 //! control characters replaced and their length capped, and whatever draws them draws
-//! them as text (ADR-0041 §2).
+//! them as text.
+//!
+//! Every page costs quota from the one daily quota the built-in client shares across all
+//! its users, so reading chat through the API must stay opt-in for the person, off by
+//! default. A browser source showing YouTube's own chat page costs no quota.
 
 use std::time::{Duration, Instant};
 
@@ -222,7 +226,7 @@ impl ChatPoller {
     /// # Errors
     /// The error of a failed request. The poller has already scheduled its retry, so
     /// the caller reports the error and carries on; [`YoutubeError::is_quota`] tells a
-    /// quota error, which the engine surfaces as a protocol error (ADR-0041 §5).
+    /// quota error, which the engine surfaces as a protocol error.
     /// [`YoutubeError::SignInRequired`] needs the user, so polling it again only fails
     /// again.
     pub fn poll(&mut self, client: &mut LiveClient, now: Instant) -> Result<Poll, YoutubeError> {

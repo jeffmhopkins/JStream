@@ -60,7 +60,7 @@ pub(crate) enum ToHelper {
     Released { page: u32, slot: u8 },
     /// Close every page and exit.
     Shutdown,
-    /// An update to a page's `window.jstream` (ADR-0102), within
+    /// An update to a page's `window.jstream`, within
     /// [`MAX_PAGE_DATA_BYTES`](crate::MAX_PAGE_DATA_BYTES). Nothing for a page opened
     /// without a page API.
     PageData { page: u32, data: PageData },
@@ -91,8 +91,7 @@ pub(crate) enum ToEngine {
     Audio { page: u32, samples: Vec<f32> },
     /// A page's audio stream failed.
     AudioFailed { page: u32, reason: String },
-    /// A page's refused requests so far, and the latest one, described without its URL
-    /// (ADR-0048).
+    /// A page's refused requests so far, and the latest one, described without its URL.
     Denied {
         page: u32,
         count: u64,
@@ -125,7 +124,7 @@ pub(crate) enum ToEngine {
     /// How a page's main document last loaded: `error` is CEF's error code for a load
     /// that failed (never `ERR_ABORTED`, a load another replaced), 0 for one that ended,
     /// and `status` the HTTP status it ended with (0 for a page with none, such as a
-    /// file). Numbers only, so the helper sends no text and no URL (ADR-0048); the engine
+    /// file). Numbers only, so the helper sends no text and no URL; the engine
     /// words them ([`crate::load_failure`]).
     Loaded { page: u32, error: i32, status: u32 },
 }

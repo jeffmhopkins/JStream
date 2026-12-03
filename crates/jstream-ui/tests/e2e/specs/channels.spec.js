@@ -1,4 +1,4 @@
-// Channels (ADR-0183): the Channels panel makes a channel by search, opens its card, and
+// Channels: the Channels panel makes a channel by search, opens its card, and
 // a shaping change is one `channel.set`.
 import { test, expect, connect, rev } from '../fixtures.js';
 

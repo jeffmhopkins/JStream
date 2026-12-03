@@ -1,4 +1,4 @@
-//! How many pixels 3D models are drawn with (ADR-0197): the program stage's render
+//! How many pixels 3D models are drawn with: the program stage's render
 //! thread draws a model's layer smaller while the GPU can't keep its frames in time, so
 //! that the outputs' frames are not the ones that give way. [`Governor`] chooses the
 //! size once a tick from the GPU time of the frames that were timed and from whether the
@@ -148,8 +148,7 @@ impl Mode {
 /// after it over its time before; until a step down has been timed it is the worst
 /// case, all of the frame's GPU time growing with the model's pixels. It decides
 /// nothing for the first [`START_S`] seconds, whose frames upload and compile, nor for
-/// the [`START_S`] seconds after an output starts ([`Self::output_started`],
-/// ADR-0236).
+/// the [`START_S`] seconds after an output starts ([`Self::output_started`]).
 ///
 /// It steps down only while the frames before drew a model: with none there is nothing
 /// to gain. On a device that can't time its frames it has only the first signal, and
@@ -171,7 +170,7 @@ pub(crate) struct Governor {
     /// Whether the rendering switches fixed the size on the last tick: no economy then.
     fixed: bool,
     /// Whether economy is held for good, whatever the size, since a 3D extra's pass ran
-    /// too long ([`Self::hold_economy`], ADR-0247).
+    /// too long ([`Self::hold_economy`]).
     held: bool,
     /// The floor `sizes` were made for.
     made_for: u32,
@@ -255,7 +254,7 @@ impl Governor {
     /// Holds economy from now on, whatever the size and the GPU's load, even at a size
     /// the rendering switches fix: a built-in 3D extra's pass ran over half the frame
     /// budget for many frames running, which a slower GPU could take for a hang and
-    /// reset (ADR-0247). Logged once.
+    /// reset. Logged once.
     pub(crate) fn hold_economy(&mut self, kind: &str) {
         if !self.held {
             tracing::warn!(
@@ -400,7 +399,7 @@ impl Governor {
         // Behind with frames that leave room is a hitch fewer pixels would not shorten
         // (a scene's or view's first frames, an upload, another app's work): it steps
         // down only where the last frame timed at this size was long too, or none can
-        // be timed (ADR-0236).
+        // be timed.
         let long = !self.timed
             || self
                 .last
@@ -844,7 +843,7 @@ mod tests {
         assert_eq!((governor.percent().get(), governor.economy()), (85, false));
     }
 
-    /// ADR-0247: economy held after a 3D extra ran too long stays, with room to spare,
+    /// Economy held after a 3D extra ran too long stays, with room to spare,
     /// at full size and at a size the rendering switches fix.
     #[test]
     fn a_held_economy_stays_whatever_the_load_and_size() {

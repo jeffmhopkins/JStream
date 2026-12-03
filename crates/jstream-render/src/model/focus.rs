@@ -1,7 +1,28 @@
-//! Depth of field on a model's layer (ADR-0165): the layer blurred by the depth of the
+//! Depth of field on a model's layer: the layer blurred by the depth of the
 //! surface each pixel shows, in six fullscreen passes over the model's colour and view
-//! depth, the gather of the wider blurs at half the layer's size (ADR-0193). [`crate::Compositor::draw_model`] runs it when the model's camera has depth of
-//! field; otherwise the model draws with no pass.
+//! depth, the gather of the wider blurs at half the layer's size.
+//! [`crate::Compositor::draw_model`] runs it when the model's camera has depth of field;
+//! otherwise the model draws with no pass.
+//!
+//! The passes: `tiles.wgsl` takes the largest circle of confusion in each 8 × 8 block,
+//! `reach.wgsl` the largest of the tiles that reach each tile, and `pack.wgsl` puts each
+//! pixel's `1 / w` beside its tile's reach `R`. The blur is then two layers. A pixel of
+//! radius `r` spreads in the *wide* one by a share that is 0 under 0.75 px and 1 from
+//! 2 px, and in the *narrow* one by the rest. `gather.wgsl` draws the wide layer at half
+//! size from 48 taps on a turned golden-angle spiral over radius `R`; a tap adds its
+//! colour where its own radius reaches the pixel, and a tap farther than the pixel reaches
+//! no farther than the pixel's own radius, so a soft near part spreads over a sharp far
+//! one and never the reverse. `smooth.wgsl` evens out the gather's grain, and
+//! `resolve.wgsl` takes the wide layer back to full size and spreads the narrow layer
+//! over the 3 × 3 pixels around. Where the model covers the whole disc, the result is
+//! held up to the pixel's own opacity, so a bright backdrop can't speckle an opaque
+//! out-of-focus surface. Colours are read through `finite`, so one NaN pixel isn't spread
+//! into a disc. Where `R` is under half a pixel the pixel is copied, so a model in focus
+//! draws exactly as without depth of field.
+//!
+//! The blur and its 64-pixel cap count in canvas pixels; on a layer with fewer pixels
+//! than its extent both are scaled by the layer's width over the extent's. A scene's
+//! shared models are blurred once, as one layer, rather than model by model.
 
 use crate::error::RenderError;
 use crate::filter::params::Uniforms;
@@ -62,7 +83,7 @@ const GATHER: Shader = Shader {
     blend: Blend::Replace,
 };
 
-/// The largest blur radius, in canvas pixels: ADR-0108's cap.
+/// The largest blur radius, in canvas pixels: the camera's cap.
 const MAX_BLUR_PX: f32 = 64.0;
 
 /// The kind name the pass runs under; it is no filter kind a chain can hold.
@@ -101,7 +122,7 @@ impl Pass for ModelFocus {
             });
         };
         // The blur and its cap count in canvas pixels. A layer drawn with fewer pixels
-        // than the canvas it stands for (ADR-0197) blurs over as much of the picture.
+        // than the canvas it stands for blurs over as much of the picture.
         let scale = match input.extent().0 {
             0 => 1.0,
             canvas => width as f32 / canvas as f32,

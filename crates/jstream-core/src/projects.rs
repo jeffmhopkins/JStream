@@ -1,9 +1,47 @@
-//! Projects (ADR-0121): the pieces of `collection.open`, `collection.new` and
+//! Projects: the pieces of `collection.open`, `collection.new` and
 //! `collection.save_as` that need no engine lock. The path rules, the stream keys' scope
 //! names, the recent list the host names a file for, and the rewrite that keeps
 //! `collection` asset references naming the same files after a save as.
 //!
-//! Docs: crates/jstream-core/README.md#design, docs/ARCHITECTURE.md#persistence
+//! # Projects
+//!
+//! **Projects** (`projects.rs`). With a collection file named, `collection.open`,
+//! `collection.new`, `collection.revert` (the open file again) and `collection.save_as`
+//! switch the open project, and `collection.info` reports it; without one they answer
+//! `unsupported`. Each holds the collection file's mutex for the whole call. An open, a new
+//! or a revert is refused while the project is unsaved, unless `discard_unsaved` (always,
+//! for a revert) drops the changes. An open reads and loads the file into a graph with the
+//! engine's kinds, restoring its recovery file unless it is the project already open; a
+//! revert never restores one. A new loads an empty one with the sample labels, the default
+//! `recording` output and the default microphone and desktop audio sources, and writes it
+//! to its path before anything stops (`CollectionFile::create_new`, which never replaces a
+//! file). An open writes nothing, so a file that can't be read, loaded or written leaves
+//! everything as it was. Then pending stale stream keys are removed under the old scope,
+//! every running output stops through `output.stop` (with its events and audit entry), and,
+//! under the collection lock, `replace_collection` swaps the graph: `rev` one past the old
+//! one unless the file's is later, open gestures cancelled, timelines stopped, every
+//! client's undo history and idempotency keys cleared, the first scene on program, sources
+//! rebuilt with the new folder behind `collection` assets, then what follows any batch
+//! (`state.changed`) and `studio.changed`. A switch that fails after that removes the file
+//! a new made. A save as refuses a path where anything is, copies each output's stream key
+//! to the new path's scope, rewrites asset references for the new folder
+//! (`move_collection_assets`), and makes the file with `create_new` under the collection
+//! lock, so no batch lands between the copy and the switch; a rewrite is a new `rev` and
+//! clears undo, and a save as that fails removes the copied keys. The new file holds the
+//! unsaved changes, so the old project's recovery file is removed, as it is after a switch.
+//! Each ends with `collection.file_changed` and puts the file first in the recent list
+//! (`with_recent_collections`, at most ten, kept in a JSON file the host names;
+//! `recent_collections` reads it for a host's startup).
+//!
+//! **Moving a host's default project**. `Engine::move_collection_file(to)` is a save as the
+//! engine makes itself, as the client `engine`: it refuses a path where anything is, copies
+//! the keys and rewrites the asset references as any save as does. Then it removes each
+//! output's key under the old path's scope and renames the old file with `MOVED_SUFFIX`
+//! (`.moved`) appended, logging a failure of either, since the move has happened.
+//! `rename_recent_collection` names the new path in a recent list file where the old one
+//! stood, keeping the order, for a host that moves its default project before its engine
+//! has the list. The desktop app does both once, on an engine of its own, before its engine
+//! starts.
 
 use jstream_protocol::{AssetRoot, OutputId, ProtocolError, check_asset_path};
 use serde::{Deserialize, Serialize};
@@ -17,7 +55,7 @@ pub(crate) const MAX_RECENT: usize = 10;
 
 /// `path`, as `collection.open`, `collection.new` and `collection.save_as` take it: an
 /// absolute path that follows the `absolute` asset path rules, so it names no UNC
-/// share, device or NT object path (ADR-0121 §2).
+/// share, device or NT object path.
 ///
 /// # Errors
 /// `invalid_argument` on `path` otherwise.
@@ -40,7 +78,7 @@ pub(crate) fn checked_path(path: &str) -> Result<PathBuf, ProtocolError> {
     Ok(checked)
 }
 
-/// The stream-key scope of the project saved at `path` (ADR-0121 §5): a hash of the
+/// The stream-key scope of the project saved at `path`: a hash of the
 /// path, its folder resolved through any links, so it is the same before and after the
 /// file is made. Only the engine's machine decides it: nothing in a project file names
 /// it, so a file someone else hands over never reaches the keys of a project of one's
@@ -79,7 +117,7 @@ pub(crate) fn path_text(path: &Path) -> String {
     path.display().to_string()
 }
 
-/// The projects in the recent list kept at `path` (ADR-0121 §6), most recent first:
+/// The projects in the recent list kept at `path`, most recent first:
 /// where a host looks for the project to open at startup. A missing or unreadable file
 /// lists none.
 pub fn recent_collections(path: &Path) -> Vec<PathBuf> {
@@ -91,12 +129,12 @@ pub fn recent_collections(path: &Path) -> Vec<PathBuf> {
 }
 
 /// What [`Engine::move_collection_file`](crate::Engine::move_collection_file) appends
-/// to the name of the file it moved away from (ADR-0163 §2): `collection.json` becomes
+/// to the name of the file it moved away from: `collection.json` becomes
 /// `collection.json.moved`, so a host that looks for the old file finds none, and the
 /// person still has the old copy.
 pub const MOVED_SUFFIX: &str = ".moved";
 
-/// Names `to` in place of `from` in the recent list kept at `path` (ADR-0163 §2), where
+/// Names `to` in place of `from` in the recent list kept at `path`, where
 /// `from` stood, so a moved project keeps its place and the order of the others holds. A
 /// list without `from` gets `to` last, unless it holds it already. A list that can't be
 /// read is read as empty, as [`recent_collections`] reads it, and a failed save is
@@ -191,7 +229,7 @@ impl Recent {
 }
 
 /// Rewrites, in place, the asset references in a collection file's `json` for a save
-/// as from the folder `from` to the folder `to` (ADR-0121 §4): a `collection` reference
+/// as from the folder `from` to the folder `to`: a `collection` reference
 /// keeps naming the same file, relative to `to` when the file is under it and otherwise
 /// `absolute`, and an `absolute` reference to a file under `to` becomes relative to it.
 /// Returns how many it rewrote. Both folders are absolute. A reference whose new path

@@ -3,7 +3,7 @@
 //! its dark parts turn see-through, and rolling scanlines, a sweep band, an edge glow,
 //! grain, a colour fringe, a flicker and an occasional sideways glitch go over it.
 //! `reveal` materialises it from one side behind a bright leading edge, so a Move
-//! between a keyframe at `reveal` 0 and one at 1 (ADR-0127) plays its arrival and its
+//! between a keyframe at `reveal` 0 and one at 1 plays its arrival and its
 //! departure.
 //!
 //! The time-driven parts (the roll, the sweep, the flicker, the glitch and the grain's

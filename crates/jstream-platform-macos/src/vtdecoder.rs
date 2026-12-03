@@ -1,4 +1,4 @@
-//! The VideoToolbox H.264 and HEVC decoder (ADR-0063 §6): a `VTDecompressionSession` fed
+//! The VideoToolbox H.264 and HEVC decoder: a `VTDecompressionSession` fed
 //! the engine's Annex B packets, whose frames come back as CPU frames in presentation
 //! order.
 //!
@@ -20,7 +20,7 @@
 //! order. [`poll`](VideoDecoder::poll) never blocks.
 //!
 //! GPU frames (the IOSurface-backed pixel buffers imported into Metal) follow once the
-//! Metal interop spike lands (ADR-0063 §8).
+//! Metal interop spike lands.
 
 use std::ffi::{c_int, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};

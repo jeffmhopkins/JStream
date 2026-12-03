@@ -1,8 +1,6 @@
 //! The collection state: the canvas, sources, scenes and the items that place sources in
 //! scenes, the outputs, and the encoder profiles they use.
 //!
-//! Docs: docs/ARCHITECTURE.md#data-model, docs/adr/0022-item-transform-and-canvas.md
-//!
 //! Everything here is read-only from outside the crate. The only way to change it is
 //! [`Graph::apply`](crate::Graph::apply), which keeps the invariants below:
 //!
@@ -12,10 +10,10 @@
 //! - Every `builtin` source's kind is one the graph's kinds describe, and its settings
 //!   hold exactly that kind's parameters, each valid for its descriptor. A `scene`
 //!   source has no settings.
-//! - Every source's filters (ADR-0026) have IDs unique within the source, sit on a
-//!   chain the source has (video if its kind produces video, audio if it produces audio
-//!   and is not a `scene` source), hold at most [`MAX_CHAIN_FILTERS`] per chain, and are
-//!   of a filter kind of that chain whose settings hold exactly its parameters.
+//! - Every source's filters have IDs unique within the source, sit on a chain the source
+//!   has (video if its kind produces video, audio if it produces audio and is not a `scene`
+//!   source), hold at most [`MAX_CHAIN_FILTERS`] per chain, and are of a filter kind of
+//!   that chain whose settings hold exactly its parameters.
 //! - Every scene and source that a settings value (a source's or a filter's) refers to
 //!   exists. A source's
 //!   `duplicated_from` is a plain link, not a reference: it never names the source
@@ -33,41 +31,37 @@
 //!   engine can open: H.264 and AAC, with bit rates and keyframe interval in range.
 //! - Every output's video mix exists, every mix passes `VideoMix::problem`, and the
 //!   scene a `scene` mix shows exists.
-//! - Every item's opacity is in [0, 1]. Every blend mode is one the compositor draws
-//!   (ADR-0082).
-//! - A scene's filters and an item's effects (ADR-0065) are video chains: their audio
-//!   chains are empty, each holds at most [`MAX_CHAIN_FILTERS`] filters of
-//!   `video_filter` kinds, and filter IDs are unique within the owner. A keyframe scene
-//!   has no filters of its own.
+//! - Every item's opacity is in [0, 1]. Every blend mode is one the compositor draws.
+//! - A scene's filters and an item's effects are video chains: their audio chains are
+//!   empty, each holds at most [`MAX_CHAIN_FILTERS`] filters of `video_filter` kinds, and
+//!   filter IDs are unique within the owner. A keyframe scene has no filters of its own.
 //! - There is at least one transition preset, and the default names one of them. Every
 //!   preset's kind is a transition kind the graph's kinds describe, with exactly its
 //!   parameters, and a duration of at most [`MAX_DURATION_MS`]. Every scene's
 //!   `transition_in` and `transition_out` name existing presets, and every item's
-//!   transition settings are valid (ADR-0029).
+//!   transition settings are valid.
 //! - A source has audio settings exactly when it is an audio source: its kind produces
-//!   audio, or it is a `scene` source (ADR-0028). A `scene` source's fader is 0 dB and
-//!   unmuted.
+//!   audio, or it is a `scene` source. A `scene` source's fader is 0 dB and unmuted.
 //! - The master bus always exists, and there are at most [`MAX_BUSES`] buses. Every
 //!   fader and send gain is within the protocol's −100 to +24 dB.
 //! - Every send's source is an audio source that is not a `scene` source, and its bus
 //!   exists. Sends only run from sources into buses, so the audio graph has no cycle.
-//! - Every hotkey binding's chord is valid, its action can be bound, and every object
-//!   its action names exists (ADR-0024 §5, ADR-0040 §3). So does every controller
-//!   binding's, with a valid trigger in place of the chord (ADR-0122).
+//! - Every hotkey binding's chord is valid, its action can be bound, and every object its
+//!   action names exists. So does every controller binding's, with a valid trigger in place
+//!   of the chord.
 //! - Folder and label IDs are non-empty and unique within their kind. Every scene's
 //!   folder and every folder's parent exists, and no folder sits inside itself. Every
-//!   label a source carries exists (ADR-0024 §3 and §4).
-//! - A folder that belongs to a scene (ADR-0222) names an existing scene that is not a
-//!   variant, and its parent belongs to the same scene; a folder of the scene list has
-//!   a parent of the scene list. A variant's folder, if any, belongs to its parent, any
-//!   other scene's to none, and a timeline's to its scene's family: the scene, or its
-//!   parent for a variant.
-//! - A keyframe scene's (a variant's, ADR-0024 §2) `variant_of` names an existing scene
-//!   that is not a variant. A variant has no items and the role `scene`, and
-//!   each of its overrides names an item in its parent's tree ([`State::tree_items`]:
-//!   the parent's own, or a child of a group placed in it, at any depth) and sets at least one
-//!   field, each valid as the item's own would be: a geometry placement, an opacity
-//!   in [0, 1]. The variant depends on its parent, so the cycle check counts that edge.
+//!   label a source carries exists.
+//! - A folder that belongs to a scene names an existing scene that is not a variant, and
+//!   its parent belongs to the same scene; a folder of the scene list has a parent of the
+//!   scene list. A variant's folder, if any, belongs to its parent, any other scene's to
+//!   none, and a timeline's to its scene's family: the scene, or its parent for a variant.
+//! - A keyframe scene's (a variant's) `variant_of` names an existing scene that is not a
+//!   variant. A variant has no items and the role `scene`, and each of its overrides names
+//!   an item in its parent's tree ([`State::tree_items`]: the parent's own, or a child of a
+//!   group placed in it, at any depth) and sets at least one field, each valid as the
+//!   item's own would be: a geometry placement, an opacity in [0, 1]. The variant depends
+//!   on its parent, so the cycle check counts that edge.
 //!
 //! The structs have private fields so that later additions (the full 3D transform,
 //! chains on buses and outputs) don't break callers.
@@ -89,16 +83,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use jstream_protocol::KeyframeTiming;
 pub use jstream_protocol::MAX_CHAIN_FILTERS;
 
-/// A keyframe scene's overrides of its parent's items (ADR-0049 §1): per item, the
-/// fields it sets, each a whole value. An overridden geometry is always a
-/// [`Placement::Geometry`]. Overridden effects are [`Chains`] whose audio chain is
-/// always empty, which the keyframe draws in place of the item's own (ADR-0088).
-/// Overridden motion is a whole [`MotionList`], moved with in place of the item's own
-/// (ADR-0099). An overridden timing applies to transitions into the keyframe (ADR-0129).
+/// A keyframe scene's overrides of its parent's items: per item, the fields it sets, each a
+/// whole value. An overridden geometry is always a [`Placement::Geometry`]. Overridden
+/// effects are [`Chains`] whose audio chain is always empty, which the keyframe draws in
+/// place of the item's own. Overridden motion is a whole [`MotionList`], moved with in
+/// place of the item's own. An overridden timing applies to transitions into the keyframe.
 pub type Overrides =
     jstream_anim::Keyframe<ItemId, Placement, Crop, Chains, MotionList, KeyframeTiming>;
 
-/// An item's motion modifiers (ADR-0099), in order, checked by `item.set_motion`.
+/// An item's motion modifiers, in order, checked by `item.set_motion`.
 pub type MotionList = Vec<jstream_protocol::MotionModifier>;
 
 /// The scene graph of one collection, its revision, and the kinds it can create.
@@ -146,7 +139,7 @@ impl Graph {
     /// Removes the kind descriptors with these IDs: an effect pack that's gone. What the
     /// collection holds of those kinds stays, as a collection file loaded without them
     /// keeps it, and each filter of them records the version it was stored by, so the
-    /// kind coming back newer moves it through its renames (ADR-0025 › Versioning a kind).
+    /// kind coming back newer moves it through its renames.
     #[must_use]
     pub fn without_kinds<'a>(mut self, ids: impl IntoIterator<Item = &'a str>) -> Self {
         let mut removed = std::collections::BTreeMap::new();
@@ -182,7 +175,7 @@ impl Graph {
     }
 
     /// This graph at revision `rev`, with its state unchanged: a collection the engine
-    /// opens in place of another keeps its revisions increasing (ADR-0121 §3).
+    /// opens in place of another keeps its revisions increasing.
     #[must_use]
     pub fn with_rev(mut self, rev: Rev) -> Self {
         self.rev = rev;
@@ -190,8 +183,8 @@ impl Graph {
     }
 }
 
-/// The largest canvas side this engine accepts, in pixels. ADR-0022 asks for at least
-/// 7680×4320; each side may be up to this, in either orientation.
+/// The largest canvas side this engine accepts, in pixels. A canvas of at least 7680×4320
+/// is supported; each side may be up to this, in either orientation.
 pub const MAX_CANVAS_EDGE: u32 = 8192;
 
 /// The most buses a collection holds, the master included: what the mixer holds.
@@ -202,9 +195,9 @@ pub const MAX_BUSES: usize = jstream_protocol::MAX_BUSES;
 #[derive(Clone, Debug, PartialEq)]
 pub struct State {
     pub(crate) canvas: Canvas,
-    /// The base frame rate, 30 or 60 (ADR-0119). A new collection is 30.
+    /// The base frame rate, 30 or 60. A new collection is 30.
     pub(crate) base_fps: u32,
-    /// The space every blend mode mixes in (ADR-0126). A new collection is `srgb`.
+    /// The space every blend mode mixes in. A new collection is `srgb`.
     pub(crate) blending: jstream_protocol::Blending,
     pub(crate) sources: BTreeMap<SourceId, Source>,
     pub(crate) scenes: Vec<Scene>,
@@ -217,38 +210,36 @@ pub struct State {
     /// Each send's gain in dB, keyed by bus, then by source: the order `bus.list`
     /// reports them in.
     pub(crate) sends: BTreeMap<(BusId, SourceId), Finite32>,
-    /// The master stage's chains (ADR-0080 §1).
+    /// The master stage's chains.
     pub(crate) master: Chains,
-    /// The actions each chord runs, in the order they were bound (ADR-0208): never an
-    /// empty list.
+    /// The actions each chord runs, in the order they were bound: never an empty list.
     pub(crate) hotkeys: BTreeMap<Chord, Vec<Action>>,
-    /// The labels each binding carries (ADR-0133), ordered by ID. A chord with none has
-    /// no entry, and a cleared binding takes its entry with it.
+    /// The labels each binding carries, ordered by ID. A chord with none has no entry, and
+    /// a cleared binding takes its entry with it.
     pub(crate) hotkey_labels: BTreeMap<Chord, BTreeSet<LabelId>>,
-    /// The controller bindings (ADR-0122), ordered by trigger: the actions each trigger
-    /// runs, in the order they were bound (ADR-0208), never an empty list.
+    /// The controller bindings, ordered by trigger: the actions each trigger runs, in the
+    /// order they were bound, never an empty list.
     pub(crate) bindings: BTreeMap<Trigger, Vec<Action>>,
-    /// The value bindings (ADR-0178), by ID.
+    /// The value bindings, by ID.
     pub(crate) value_bindings: BTreeMap<String, jstream_protocol::ValueBinding>,
-    /// The channels (ADR-0183), by ID.
+    /// The channels, by ID.
     pub(crate) channels: BTreeMap<String, jstream_protocol::ChannelInfo>,
-    /// The shows (ADR-0210), by ID.
+    /// The shows, by ID.
     pub(crate) shows: BTreeMap<jstream_protocol::ShowId, jstream_protocol::ShowInfo>,
     /// In folder order.
     pub(crate) folders: Vec<Folder>,
     /// In label order.
     pub(crate) labels: Vec<Label>,
-    /// The keyframe scene each placed scene is drawn through (keyframe tracks,
-    /// ADR-0116, ADR-0118): runtime state on the engine's graph.
-    /// [`Graph::apply`](crate::Graph::apply) keeps it, nothing saves it, and it is not a
-    /// revision. Empty until a switch sets it.
+    /// The keyframe scene each placed scene is drawn through (keyframe tracks): runtime
+    /// state on the engine's graph. [`Graph::apply`](crate::Graph::apply) keeps it, nothing
+    /// saves it, and it is not a revision. Empty until a switch sets it.
     pub(crate) placed_keyframes: BTreeMap<SceneId, SceneId>,
-    /// The internal show scene (ADR-0210 decision 12), if the engine made one: the scene
-    /// drawn over program for every output, with program as its bottom layer and its
-    /// items above it. It is an ordinary scene of `scenes`, but nothing may place it,
-    /// show it on program or point a video mix at it, so no scene can contain it. Saved
-    /// in the collection file, set only by the engine through
-    /// [`Graph::set_show_scene`](crate::Graph::set_show_scene), and not a revision.
+    /// The internal show scene, if the engine made one: the scene drawn over program for
+    /// every output, with program as its bottom layer and its items above it. It is an
+    /// ordinary scene of `scenes`, but nothing may place it, show it on program or point a
+    /// video mix at it, so no scene can contain it. Saved in the collection file, set only
+    /// by the engine through [`Graph::set_show_scene`](crate::Graph::set_show_scene), and
+    /// not a revision.
     pub(crate) show_scene: Option<SceneId>,
 }
 
@@ -293,12 +284,12 @@ impl State {
         self.canvas
     }
 
-    /// The collection's base frame rate, 30 or 60 (ADR-0119).
+    /// The collection's base frame rate, 30 or 60.
     pub fn base_fps(&self) -> u32 {
         self.base_fps
     }
 
-    /// The space every blend mode mixes in (ADR-0126).
+    /// The space every blend mode mixes in.
     pub fn blending(&self) -> jstream_protocol::Blending {
         self.blending
     }
@@ -313,8 +304,8 @@ impl State {
         self.sources.get(id)
     }
 
-    /// The master stage's filter chains, which apply to everything leaving JStream
-    /// (ADR-0080 §1): a video chain over each mix an output draws, and an audio chain.
+    /// The master stage's filter chains, which apply to everything leaving JStream: a video
+    /// chain over each mix an output draws, and an audio chain.
     pub fn master(&self) -> &Chains {
         &self.master
     }
@@ -329,12 +320,12 @@ impl State {
         &self.scenes
     }
 
-    /// Every channel (ADR-0183), ordered by ID.
+    /// Every channel, ordered by ID.
     pub fn channels(&self) -> impl ExactSizeIterator<Item = &jstream_protocol::ChannelInfo> {
         self.channels.values()
     }
 
-    /// Every value binding (ADR-0178), ordered by ID.
+    /// Every value binding, ordered by ID.
     pub fn value_bindings(&self) -> impl ExactSizeIterator<Item = &jstream_protocol::ValueBinding> {
         self.value_bindings.values()
     }
@@ -445,7 +436,7 @@ impl State {
     }
 
     /// Every hotkey binding, ordered by chord, then by the order the chord's actions
-    /// were bound (ADR-0208): the chord and one action it runs.
+    /// were bound: the chord and one action it runs.
     pub fn hotkeys(&self) -> impl Iterator<Item = (&Chord, &Action)> {
         self.hotkeys
             .iter()
@@ -462,7 +453,7 @@ impl State {
     }
 
     /// The labels the binding of this chord carries, ordered by ID: none for a chord
-    /// with no binding (ADR-0133).
+    /// with no binding.
     pub fn hotkey_labels(&self, chord: &Chord) -> Vec<LabelId> {
         self.hotkey_labels
             .get(chord)
@@ -483,16 +474,16 @@ impl State {
             .collect()
     }
 
-    /// Every controller binding (ADR-0122), ordered by trigger, then by the order the
-    /// trigger's actions were bound (ADR-0208): the trigger and one action it runs.
+    /// Every controller binding, ordered by trigger, then by the order the trigger's
+    /// actions were bound: the trigger and one action it runs.
     pub fn bindings(&self) -> impl Iterator<Item = (&Trigger, &Action)> {
         self.bindings
             .iter()
             .flat_map(|(trigger, actions)| actions.iter().map(move |action| (trigger, action)))
     }
 
-    /// The actions bound to this trigger, in the order they were bound (ADR-0208):
-    /// empty for a trigger that isn't bound.
+    /// The actions bound to this trigger, in the order they were bound: empty for a trigger
+    /// that isn't bound.
     pub fn trigger_actions(&self, trigger: &Trigger) -> &[Action] {
         self.bindings
             .get(trigger)
@@ -533,7 +524,7 @@ impl State {
 
     /// The items `scene` draws, bottom first: its own, or for a keyframe scene its
     /// parent's at their effective values, each overridden field taking the variant's
-    /// value and every other field the parent's current one (ADR-0049 §1).
+    /// value and every other field the parent's current one.
     pub fn shown_items<'a>(&'a self, scene: &'a Scene) -> Vec<Cow<'a, Item>> {
         let Some(parent) = scene.variant_of.as_ref().and_then(|id| self.scene(id)) else {
             return scene.items.iter().map(Cow::Borrowed).collect();
@@ -541,9 +532,8 @@ impl State {
         Self::items_through(parent, scene)
     }
 
-    /// The items of `scene` as the keyframe scene `keyframe` shows them: the parent's
-    /// own, or a group's in its tree (ADR-0024 §2, ADR-0040 §2), each at its effective
-    /// values, its effects included (ADR-0088).
+    /// The items of `scene` as the keyframe scene `keyframe` shows them: the parent's own,
+    /// or a group's in its tree, each at its effective values, its effects included.
     pub fn items_through<'a>(scene: &'a Scene, keyframe: &'a Scene) -> Vec<Cow<'a, Item>> {
         scene
             .items
@@ -559,9 +549,9 @@ impl State {
                         // An override's opacity was checked to be in [0, 1] when it
                         // was written; the parent's is kept if it somehow isn't.
                         opacity: Finite32::new(props.opacity).unwrap_or(item.opacity),
-                        // Overridden effects replace the item's own, whole (ADR-0088).
+                        // Overridden effects replace the item's own, whole.
                         effects: o.effects.clone().unwrap_or_else(|| item.effects.clone()),
-                        // So does overridden motion (ADR-0099).
+                        // So does overridden motion.
                         motion: o.motion.clone().unwrap_or_else(|| item.motion.clone()),
                         ..item.clone()
                     })
@@ -570,9 +560,8 @@ impl State {
             .collect()
     }
 
-    /// The keyframe scene that scene `scene_id` is drawn through where another scene
-    /// places it (ADR-0116), if this graph sets one and it is still one of its
-    /// keyframe scenes.
+    /// The keyframe scene that scene `scene_id` is drawn through where another scene places
+    /// it, if this graph sets one and it is still one of its keyframe scenes.
     pub fn placed_keyframe(&self, scene_id: &SceneId) -> Option<&Scene> {
         let keyframe = self.scene(self.placed_keyframes.get(scene_id)?)?;
         (keyframe.variant_of.as_ref() == Some(scene_id)).then_some(keyframe)
@@ -618,9 +607,9 @@ impl State {
     }
 
     /// Whether the placement of `item_id` that `scene_id` names is visible, as
-    /// `item.set_visible` with that `scene_id` would change it: a keyframe scene's
-    /// override if it has one, else the item's own (ADR-0101's `item.toggle`). `None`
-    /// for an item the collection doesn't have.
+    /// `item.set_visible` with that `scene_id` would change it: a keyframe scene's override
+    /// if it has one, else the item's own, for `item.toggle`. `None` for an item the
+    /// collection doesn't have.
     pub fn visible_in(&self, item_id: &ItemId, scene_id: Option<&SceneId>) -> Option<bool> {
         let (_, item) = self.item(item_id)?;
         let keyframe = scene_id
@@ -632,9 +621,9 @@ impl State {
         })
     }
 
-    /// The items in the tree of scene `root`, which a keyframe scene of it may override
-    /// (ADR-0024 §2): `root`'s own, and the items of every group placed in it, at any
-    /// depth. A group placed twice counts once (ADR-0040 §2).
+    /// The items in the tree of scene `root`, which a keyframe scene of it may override:
+    /// `root`'s own, and the items of every group placed in it, at any depth. A group
+    /// placed twice counts once.
     pub fn tree_items<'a>(&'a self, root: &'a SceneId) -> BTreeSet<&'a ItemId> {
         let mut items = BTreeSet::new();
         let mut seen = BTreeSet::new();
@@ -660,7 +649,7 @@ impl State {
     }
 
     /// The scene a keyframe scene shows the items of, or the scene itself: the head of
-    /// its family (ADR-0049 §3).
+    /// its family.
     pub fn family_of<'a>(&'a self, scene: &'a SceneId) -> &'a SceneId {
         self.scene(scene)
             .and_then(|s| s.variant_of.as_ref())
@@ -716,9 +705,9 @@ impl Source {
         &self.settings
     }
 
-    /// The source it was copied from, as `source.duplicate` recorded it (ADR-0023). A
-    /// plain link, not a dependency edge: it may name a source that has since been
-    /// deleted, and queries report it only while that source exists.
+    /// The source it was copied from, as `source.duplicate` recorded it. A plain link, not
+    /// a dependency edge: it may name a source that has since been deleted, and queries
+    /// report it only while that source exists.
     pub fn duplicated_from(&self) -> Option<&SourceId> {
         self.duplicated_from.as_ref()
     }
@@ -729,8 +718,7 @@ impl Source {
         self.audio.as_ref()
     }
 
-    /// The labels it carries, ordered by ID (ADR-0024 §4). Every item placing it shares
-    /// them.
+    /// The labels it carries, ordered by ID. Every item placing it shares them.
     pub fn labels(&self) -> &BTreeSet<LabelId> {
         &self.labels
     }
@@ -740,14 +728,14 @@ impl Source {
         self.favourite
     }
 
-    /// Its filter chains (ADR-0026).
+    /// Its filter chains.
     pub fn filters(&self) -> &Chains {
         &self.filters
     }
 }
 
-/// An owner's two filter chains, each first filter first (ADR-0026): a source's, the master
-/// stage's, an output's, a scene's or an item's (ADR-0080, ADR-0065).
+/// An owner's two filter chains, each first filter first: a source's, the master stage's,
+/// an output's, a scene's or an item's.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Chains {
     pub(crate) video: Vec<Filter>,
@@ -827,7 +815,7 @@ impl Filter {
     }
 }
 
-/// The collection's transition presets and its default (ADR-0029).
+/// The collection's transition presets and its default.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Transitions {
     pub(crate) presets: BTreeMap<TransitionPresetId, Preset>,
@@ -921,29 +909,28 @@ pub struct Scene {
     pub(crate) transition_out: Option<TransitionPresetId>,
     pub(crate) folder: Option<FolderId>,
     pub(crate) meta: SceneMeta,
-    /// Its options (ADR-0089): whether its audio reaches the Mixer when nested.
+    /// Its options: whether its audio reaches the Mixer when nested.
     pub(crate) options: SceneOptions,
-    /// Its camera (ADR-0094), which makes it a 3D scene. On a keyframe scene, its
-    /// override of its parent's; [`State::effective_camera`] gives what it draws through.
+    /// Its camera, which makes it a 3D scene. On a keyframe scene, its override of its
+    /// parent's; [`State::effective_camera`] gives what it draws through.
     pub(crate) camera: Option<SceneCamera>,
-    /// The 3D group item its camera rides with (ADR-0164 §5); always `None` for a
-    /// keyframe scene, which rides with its parent's.
+    /// The 3D group item its camera rides with; always `None` for a keyframe scene, which
+    /// rides with its parent's.
     pub(crate) camera_anchor: Option<ItemId>,
-    /// Its camera motion (ADR-0113); always empty for a keyframe scene, which draws its
-    /// parent's.
+    /// Its camera motion; always empty for a keyframe scene, which draws its parent's.
     pub(crate) camera_motion: Vec<CameraMotionModifier>,
-    /// Its PTZ shots (ADR-0146 §6). On a keyframe scene, only its own, which replace
-    /// its parent's for the same cameras; [`State::effective_ptz_shots`] merges them.
+    /// Its PTZ shots. On a keyframe scene, only its own, which replace its parent's for the
+    /// same cameras; [`State::effective_ptz_shots`] merges them.
     pub(crate) ptz_shots: Vec<PtzShot>,
-    /// Its timelines (ADR-0115), by ID.
+    /// Its timelines, by ID.
     pub(crate) timelines: BTreeMap<TimelineId, TimelineInfo>,
     pub(crate) items: Vec<Item>,
     /// The scene it is a keyframe scene of, if it is one.
     pub(crate) variant_of: Option<SceneId>,
     /// A keyframe scene's overrides; always empty for any other scene.
     pub(crate) overrides: Overrides,
-    /// Its filters (ADR-0065), run on its composite: a video chain only, and always
-    /// empty for a keyframe scene.
+    /// Its filters, run on its composite: a video chain only, and always empty for a
+    /// keyframe scene.
     pub(crate) filters: Chains,
 }
 
@@ -983,39 +970,38 @@ impl Scene {
         &self.meta
     }
 
-    /// Its options (ADR-0089), which `scene.set_options` sets.
+    /// Its options, which `scene.set_options` sets.
     pub fn options(&self) -> &SceneOptions {
         &self.options
     }
 
-    /// Its camera (ADR-0094), which `scene.set_camera` sets: a keyframe scene's override
-    /// of its parent's, if it is one. [`State::effective_camera`] gives the camera it
-    /// draws through.
+    /// Its camera, which `scene.set_camera` sets: a keyframe scene's override of its
+    /// parent's, if it is one. [`State::effective_camera`] gives the camera it draws
+    /// through.
     pub fn camera(&self) -> Option<&SceneCamera> {
         self.camera.as_ref()
     }
 
-    /// The group item its camera rides with (ADR-0164 §5), as stored; always `None` for
-    /// a keyframe scene, which rides with its parent's. It may name no 3D group any more,
-    /// and is then ignored.
+    /// The group item its camera rides with, as stored; always `None` for a keyframe scene,
+    /// which rides with its parent's. It may name no 3D group any more, and is then
+    /// ignored.
     pub fn camera_anchor(&self) -> Option<&ItemId> {
         self.camera_anchor.as_ref()
     }
 
-    /// Its camera motion (ADR-0113); always empty for a keyframe scene, which draws its
-    /// parent's.
+    /// Its camera motion; always empty for a keyframe scene, which draws its parent's.
     pub fn camera_motion(&self) -> &[CameraMotionModifier] {
         &self.camera_motion
     }
 
-    /// Its own PTZ shots (ADR-0146 §6), which `scene.set_ptz_shots` sets. On a keyframe
-    /// scene they replace its parent's for the same cameras;
-    /// [`State::effective_ptz_shots`] gives what the scene sends.
+    /// Its own PTZ shots, which `scene.set_ptz_shots` sets. On a keyframe scene they
+    /// replace its parent's for the same cameras; [`State::effective_ptz_shots`] gives what
+    /// the scene sends.
     pub fn ptz_shots(&self) -> &[PtzShot] {
         &self.ptz_shots
     }
 
-    /// Its follow camera (ADR-0113, ADR-0120): the first enabled
+    /// Its follow camera: the first enabled
     /// [`FOLLOW_POINTER_KIND`](jstream_protocol::FOLLOW_POINTER_KIND) filter on its items'
     /// effects, in stacking order, read as a [`CameraFollow`] of that item. `None` when
     /// none is on, and always for a keyframe scene, which draws its parent's.
@@ -1026,7 +1012,7 @@ impl Scene {
         self.items.iter().find_map(Item::follow)
     }
 
-    /// Its timelines (ADR-0115), ordered by ID.
+    /// Its timelines, ordered by ID.
     pub fn timelines(&self) -> &BTreeMap<TimelineId, TimelineInfo> {
         &self.timelines
     }
@@ -1037,7 +1023,7 @@ impl Scene {
         &self.items
     }
 
-    /// The scene it is a keyframe scene of (ADR-0024 §2), if it is one.
+    /// The scene it is a keyframe scene of, if it is one.
     pub fn variant_of(&self) -> Option<&SceneId> {
         self.variant_of.as_ref()
     }
@@ -1047,15 +1033,15 @@ impl Scene {
         &self.overrides
     }
 
-    /// Its filters (ADR-0065), which run on its whole composite. Only the video chain
-    /// holds any, and a keyframe scene has none: it shows its parent's.
+    /// Its filters, which run on its whole composite. Only the video chain holds any, and a
+    /// keyframe scene has none: it shows its parent's.
     pub fn filters(&self) -> &Chains {
         &self.filters
     }
 }
 
-/// One folder of the scene list (ADR-0024 §3), or of one scene's keyframe scenes and
-/// timelines (ADR-0222): for organising only.
+/// One folder of the scene list, or of one scene's keyframe scenes and timelines: for
+/// organising only.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Folder {
     pub(crate) id: FolderId,
@@ -1081,14 +1067,14 @@ impl Folder {
         self.parent.as_ref()
     }
 
-    /// The scene whose keyframe scenes and timelines it organises (ADR-0222), or `None`
-    /// for a folder of the scene list.
+    /// The scene whose keyframe scenes and timelines it organises, or `None` for a folder
+    /// of the scene list.
     pub fn scene(&self) -> Option<&SceneId> {
         self.scene.as_ref()
     }
 }
 
-/// One label that sources carry (ADR-0024 §4).
+/// One label that sources carry.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Label {
     pub(crate) id: LabelId,
@@ -1119,7 +1105,7 @@ impl Label {
     }
 }
 
-/// Where an item sits, in one of ADR-0022's two forms. Only an edit changes the form.
+/// Where an item sits, in one of its two forms. Only an edit changes the form.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum Placement {
@@ -1150,21 +1136,21 @@ pub struct Item {
     pub(crate) visible: bool,
     pub(crate) opacity: Finite32,
     pub(crate) blend: BlendMode,
-    /// Its effects (ADR-0065): a video chain, whose audio chain is always empty. Kept as
-    /// [`Chains`] so the filter edits address it as they address any owner's.
+    /// Its effects: a video chain, whose audio chain is always empty. Kept as [`Chains`] so
+    /// the filter edits address it as they address any owner's.
     pub(crate) effects: Chains,
     pub(crate) transition: ItemTransition,
-    /// Whether its canvas box is locked (ADR-0096): an editing aid the engine stores and
-    /// reports, and never enforces.
+    /// Whether its canvas box is locked: an editing aid the engine stores and reports, and
+    /// never enforces.
     pub(crate) locked: bool,
-    /// Its motion modifiers (ADR-0099): evaluated as each frame is drawn, never stored.
+    /// Its motion modifiers: evaluated as each frame is drawn, never stored.
     pub(crate) motion: MotionList,
-    /// Where its effects run (ADR-0106): over its box, or over the canvas once placed.
+    /// Where its effects run: over its box, or over the canvas once placed.
     pub(crate) effects_space: jstream_protocol::EffectsSpace,
 }
 
 impl Item {
-    /// Its motion modifiers (ADR-0099), in order.
+    /// Its motion modifiers, in order.
     pub fn motion(&self) -> &[jstream_protocol::MotionModifier] {
         &self.motion
     }
@@ -1204,15 +1190,15 @@ impl Item {
         self.blend
     }
 
-    /// Its effects (ADR-0065), first first: the video filters that run on this
-    /// placement's cropped, fitted box, before its opacity and blend.
+    /// Its effects, first first: the video filters that run on this placement's cropped,
+    /// fitted box, before its opacity and blend.
     pub fn effects(&self) -> &[Filter] {
         &self.effects.video
     }
 
     /// The follow camera its first enabled
-    /// [`FOLLOW_POINTER_KIND`](jstream_protocol::FOLLOW_POINTER_KIND) effect sets
-    /// (ADR-0120), or `None`.
+    /// [`FOLLOW_POINTER_KIND`](jstream_protocol::FOLLOW_POINTER_KIND) effect sets, or
+    /// `None`.
     pub fn follow(&self) -> Option<CameraFollow> {
         self.effects
             .video
@@ -1221,13 +1207,12 @@ impl Item {
             .map(|f| CameraFollow::from_settings(self.id.clone(), &f.settings))
     }
 
-    /// Where its effects run (ADR-0106): over its box before it is placed, or over the
-    /// canvas after.
+    /// Where its effects run: over its box before it is placed, or over the canvas after.
     pub fn effects_space(&self) -> jstream_protocol::EffectsSpace {
         self.effects_space
     }
 
-    /// Its transition settings (ADR-0029 §6).
+    /// Its transition settings.
     pub fn transition(&self) -> &ItemTransition {
         &self.transition
     }
@@ -1250,7 +1235,7 @@ pub struct Output {
     pub(crate) id: OutputId,
     pub(crate) kind: OutputKind,
     pub(crate) encoder_profile: Option<EncoderProfileId>,
-    /// Its own chains, after the master stage (ADR-0080 §2).
+    /// Its own chains, after the master stage.
     pub(crate) filters: Chains,
     pub(crate) video_mix: Option<VideoMixId>,
     /// The bus whose audio it carries: the master by default. The protocol's
@@ -1275,8 +1260,8 @@ impl Output {
         self.encoder_profile.as_ref()
     }
 
-    /// Its own filter chains, which run after the master stage (ADR-0080 §2): a video
-    /// chain, and an audio chain when it carries audio.
+    /// Its own filter chains, which run after the master stage: a video chain, and an audio
+    /// chain when it carries audio.
     pub fn filters(&self) -> &Chains {
         &self.filters
     }
@@ -1308,8 +1293,8 @@ impl Output {
     }
 
     /// Whether its own video filter chain has any filters. Such an output gets its own
-    /// render pass and encoder session (ADR-0080 §3), even when every filter is off, so
-    /// switching one never moves the output between sessions.
+    /// render pass and encoder session, even when every filter is off, so switching one
+    /// never moves the output between sessions.
     pub fn has_video_chain(&self) -> bool {
         !self.filters.chain(FilterChain::Video).is_empty()
     }

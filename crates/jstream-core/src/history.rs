@@ -1,4 +1,4 @@
-//! Per-client undo and redo (ADR-0013, ADR-0032).
+//! Per-client undo and redo.
 //!
 //! Every batch a client applies becomes one step on that client's undo stack, holding
 //! the inverse batch `Graph::apply` returned. An undo applies the inverse and moves the
@@ -14,6 +14,64 @@
 //! is never overwritten.
 //!
 //! History is kept in memory for a client's session and dropped when the session ends.
+//!
+//! # Undo and redo
+//!
+//! Per client, in `history.rs`, under the collection lock:
+//! - **Stacks.** Each `client_id` has an undo stack and a redo stack. An applied batch
+//!   pushes one step holding the inverse batch the graph returned, and clears the redo
+//!   stack. An undo applies that inverse as one batch (`rev` + 1, `state.changed` with
+//!   `cause: undo`) and moves the step to the redo stack, now holding the inverse the graph
+//!   returned for the undo, which is the step again; a redo does the reverse. A step keeps
+//!   the `rev` its batch first produced (`step_rev`). The undo stack keeps the newest 100
+//!   steps by default (`with_history_limit`; 0 keeps none). A session's history is dropped
+//!   when it closes, since a reconnecting client gets a new `client_id`, and every client's
+//!   when a project is opened or created, or a save as rewrites asset references.
+//! - **Order of checks.** A used idempotency key returns its first result (keys are shared
+//!   with batches and store the whole result); then `expected_rev` (`rev_conflict`); then
+//!   an empty stack (`history_empty`). None of these drops a step.
+//! - **Conflicts.** Each applied batch, undo and redo is logged with what it *touched*, the
+//!   `Touched` set `jstream-graph` returns with it, from its edits and the inverse's (so a
+//!   delete also names what it removed): objects created or deleted, objects used (an
+//!   item's scene and source, both sources of an `item.set_source`, a `scene` source's
+//!   scene, a duplicate's original, the scenes an `item.move` and its inverse name, the
+//!   profile an `output.set_encoder` names, the preset a scene override or
+//!   `transition.set_default` names, what a hotkey binding's action names), properties set
+//!   (names, a scene's role, an item's placement, whether set as a transform or a geometry,
+//!   crop, visibility, opacity and blend, an item's index, which `item.move` also sets,
+//!   which source an item places, each settings parameter, a filter's switch, settings
+//!   parameters and index, an output's target and encoder choice, a profile's encoding,
+//!   each audio field a `source.set_audio` or `bus.set_fader` sets, a bus's name, a send's
+//!   gain, a preset's fields, a scene's transition overrides, an item's transition
+//!   settings), the scenes' order, the canvas size, and the default preset. A send is an
+//!   object of its own, which uses its source and its bus, so changing two sources' sends
+//!   into one bus doesn't conflict, and deleting a bus conflicts with every change to its
+//!   sends. An undo or redo first applies the step's edits to a copy of the graph, so the
+//!   step's touched set includes what they touch *now*: undoing `scene.create` also deletes
+//!   the items the scene holds now, even ones whose own step was dropped. The step
+//!   conflicts with another client's later entry, logged after the step was last applied or
+//!   undone, when either creates or deletes an object the other touches, when both set the
+//!   same property, when both reorder scenes, when both set the canvas size, or when both
+//!   set the default preset. Two items added to one scene do not conflict. A conflict fails
+//!   with `undo_conflict` naming the first such entry, nothing applied, and the step
+//!   dropped. Edits that pass the check but no longer apply also fail with `undo_conflict`,
+//!   naming the latest entry by another client, and drop the step. Edits that fail only
+//!   because an output is running (undoing `output.create` while it runs, or a running
+//!   output's `output.set_audio_buses`, which would move it to another bus) answer the
+//!   graph's own `invalid_argument` and keep the step for a retry once it is stopped; with
+//!   no other client's entry to blame, any other failure does too. The log is pruned to the
+//!   oldest `since` of any kept step. Only when there is no conflict does the copy replace
+//!   the graph.
+//! - **Not steps:** actions (outputs, stream keys, live values), queries and history calls.
+//!   A gesture's step is its committing batch.
+//! - **The engine's own changes.** When an effect pack's new version moves filters'
+//!   settings through its renames (Snapshots), that revision is logged under the client
+//!   `engine` with the filters' settings as touched, and is no step. A client's earlier
+//!   step that set those settings then conflicts with it, so its undo fails with
+//!   `undo_conflict` instead of writing an old ID back. A new version is that revision even
+//!   when no filter of the kind is left to move, so an earlier step that re-adds a deleted
+//!   one with the old IDs, which the new version refuses, also fails with `undo_conflict`
+//!   (a step that no longer applies names the latest other change), not `invalid_argument`.
 
 use jstream_graph::Touched;
 use jstream_protocol::{ClientId, Edit, HistoryDirection, Rev};
@@ -79,7 +137,7 @@ impl Default for History {
 
 impl History {
     /// Drops every client's stacks and the conflict log: the collection they undo was
-    /// replaced (ADR-0121 §3). The limit stays.
+    /// replaced. The limit stays.
     pub(crate) fn clear(&mut self) {
         self.clients.clear();
         self.log.clear();
@@ -102,7 +160,7 @@ impl History {
     /// Records a batch `client_id` applied: a new step on its undo stack, holding
     /// `inverse`, and its redo stack cleared. `touched` is what the graph says it
     /// touched. A batch with no inverse changed nothing (only `item.clear_override`s of
-    /// fields that weren't overridden, ADR-0049 §2), so it is logged but is no step: an
+    /// fields that weren't overridden), so it is logged but is no step: an
     /// undo of it would be an empty batch, and its redo stack is kept.
     pub(crate) fn record_batch(
         &mut self,
@@ -196,7 +254,7 @@ impl History {
     /// `now` is what applying the step's edits to the current state touches, its new
     /// inverse included, when they apply. It can name more than the step did when it
     /// was recorded: undoing `scene.create` deletes whatever items the scene holds now,
-    /// including ones whose own step was dropped (ADR-0032: an undo never overwrites
+    /// including ones whose own step was dropped (an undo never overwrites
     /// another client's work).
     pub(crate) fn conflict(
         &self,

@@ -1,4 +1,4 @@
-//! Direct vendor encoders on the GPU path (ADR-0217): NVIDIA's NVENC and AMD's AMF,
+//! Direct vendor encoders on the GPU path: NVIDIA's NVENC and AMD's AMF,
 //! reached through the vendor's own runtime DLL, which its display driver installs, and
 //! tried before the Media Foundation hardware MFT for the same GPU: by default only for a
 //! vendor whose hardware run has passed ([`Vendor::proven`]), or for any with
@@ -47,7 +47,7 @@ pub(crate) enum Vendor {
     Nvidia,
     /// AMD (`0x1002`): AMF.
     Amd,
-    /// Any other (Intel's encoders are reached through Media Foundation only, ADR-0140).
+    /// Any other (Intel's encoders are reached through Media Foundation only).
     Other,
 }
 
@@ -71,7 +71,7 @@ impl Vendor {
     }
 
     /// Whether this vendor's direct encoder has passed its `hw-tests` run on the
-    /// vendor's hardware, so the default policy tries it (ADR-0217 §6). Each turns on
+    /// vendor's hardware, so the default policy tries it. Each turns on
     /// here, in its own change, once a passing run is posted.
     pub(crate) fn proven(self) -> bool {
         match self {

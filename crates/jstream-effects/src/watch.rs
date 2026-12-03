@@ -4,7 +4,7 @@
 //! `effect.toml`) and stamps each one's manifest and the shader files that manifest
 //! named when it was last read, by modification time and size (or absence). A folder
 //! whose stamp changed is reloaded, and the poll reports which kinds appeared,
-//! changed or disappeared, for the engine's `kind.changed` events (ADR-0025). A reload
+//! changed or disappeared, for the engine's `kind.changed` events. A reload
 //! that fails keeps the last good version of the pack live and reports the error once,
 //! so a half-saved shader never takes an effect off the air. A load that panics (naga
 //! parsing or validating a pack's WGSL, which is untrusted) is caught around that one
@@ -237,7 +237,7 @@ impl PackWatcher {
 
 /// Loads the pack in `dir` as a poll loads one: on a [`LOAD_THREAD`], a panic caught and
 /// returned as [`PackError::Panicked`]. For a host that checks a pack before it puts it
-/// where the watcher reads (ADR-0097's staging folder).
+/// where the watcher reads (the host's staging folder).
 ///
 /// # Errors
 /// What [`Pack::load`] fails with, or [`PackError::Panicked`].
@@ -246,8 +246,8 @@ pub fn load_pack(dir: &Path, prelude: &str) -> Result<Pack, PackError> {
 }
 
 /// The name of the thread each pack loads on. A panic there is caught and becomes
-/// [`PackError::Panicked`], so an app's panic hook can leave it out of its crash reports
-/// (#999): the pack's error already says what happened.
+/// [`PackError::Panicked`], so an app's panic hook can leave it out of its crash reports:
+/// the pack's error already says what happened.
 pub const LOAD_THREAD: &str = "jstream-pack-load";
 
 /// `load(dir, prelude)` on a [`LOAD_THREAD`] of its own, with a panic caught and

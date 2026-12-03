@@ -1,4 +1,4 @@
-//! The Linux desktop app's AppImage (ADR-0141 decision 5). `cargo xtask dist-linux
+//! The Linux desktop app's AppImage (D-007). `cargo xtask dist-linux
 //! --linuxdeploy <AppImage> --appimage-runtime <file>` builds it next to the `.deb`, from
 //! the same release build, UI and browser helper's folder.
 //!
@@ -11,7 +11,7 @@
 //! `././` (`/usr/lib/…` reads `././/lib/…`), and the AppImage's `AppRun` starts `jstream`
 //! from the AppDir's `usr`, so the relative path resolves inside it (as Tauri's AppImages
 //! do). `chrome-sandbox` is left out: an AppImage can't hold a setuid file, so its browser
-//! sources need unprivileged user namespaces (ADR-0095).
+//! sources need unprivileged user namespaces (D-014).
 //!
 //! Docs: docs/ARCHITECTURE.md#packaging
 
@@ -290,7 +290,7 @@ mod tests {
         );
         let notice = fs::read_to_string(appdir.join("usr/share/doc/jstream/NOTICE.txt"))
             .expect("the licence notice");
-        assert!(notice.contains("Via LA"), "ADR-0062's AAC notice");
+        assert!(notice.contains("Via LA"), "the AAC notice D-023 requires");
         let _ = fs::remove_dir_all(&scratch);
     }
 }

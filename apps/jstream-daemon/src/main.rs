@@ -2,19 +2,32 @@
 //! serves it through `jstream-server`'s authenticated WebSocket API on `127.0.0.1`, one
 //! `InProcessControl` session per connection, so `jstream-cli --url …` and
 //! `jstream-cli mcp` can drive it, and MCP over streamable HTTP on the same port, one
-//! session per MCP session (ADR-0001: the app only wires the engine to its
-//! interfaces). It creates or reuses the user-only control token file (ADR-0006), keeps
-//! the paired devices' token digests in a user-only file beside it (ADR-0044), logs
+//! session per MCP session (the app only wires the engine to its
+//! interfaces). It creates or reuses the user-only control token file, keeps
+//! the paired devices' token digests in a user-only file beside it, logs
 //! to stderr and to rotating files, writes local crash reports on a panic (R-SEC-004),
-//! and stops gracefully on Ctrl-C. On Windows the engine is live: it runs the media
-//! pipeline on the Windows backends and publishes over RTMP(S), after checking that
-//! Media Foundation is installed. The optional `--register-vcam` registers an
-//! administrators-only copy of the virtual camera's media source, and `--unregister-vcam`
-//! removes it (`register`). With `--collection` it loads the collection from a file
-//! and saves every change there, and it records every batch, undo, redo and action in an
-//! audit log next to its log files. Not yet: the web UI.
+//! and stops gracefully on Ctrl-C. On Windows, macOS and 64-bit Linux the engine is live
+//! (`serve`); on Windows it first checks that Media Foundation and its AAC encoder are
+//! installed. The optional `--register-vcam` registers an administrators-only copy of the
+//! virtual camera's media source, and `--unregister-vcam` removes it (`register`). With
+//! `--collection` it loads the collection from a file and saves every change there, and
+//! it records every batch, undo, redo and action in an audit log next to its log files.
+//! With `--ui-dir` it serves the web UI's files.
 //!
-//! Docs: docs/ARCHITECTURE.md#shape, docs/ARCHITECTURE.md#crate-map, apps/jstream-daemon/README.md#purpose, apps/jstream-daemon/README.md#usage, apps/jstream-daemon/README.md#design, docs/adr/0001-library-first-engine.md, docs/adr/0006-mcp-full-access.md
+//! The daemon installs the one `tracing` subscriber: the same text lines to stderr (so
+//! stdout keeps only the lines scripts read) and to the log files, under one `Targets`
+//! filter from `--log-level` or `RUST_LOG`. It is installed before the token is loaded,
+//! and nothing is logged before it. Output goes through locked stdout and stderr, best
+//! effort: with stdout closed the server still runs. Failures are `anyhow` errors; only
+//! the exit code's kind matters. The signal handlers are installed before the server
+//! binds, so a failure to install them is a startup error, not a daemon that can't stop
+//! gracefully.
+//!
+//! The panic hook is installed as soon as the log directory exists, with the `Secrets`
+//! list that `token`, `serve` and the YouTube setup register the control token, stream
+//! keys and OAuth tokens with. On Windows a native crash also writes a minidump there.
+//!
+//! Docs: docs/ARCHITECTURE.md#shape, docs/ARCHITECTURE.md#crate-map, apps/jstream-daemon/README.md#purpose, apps/jstream-daemon/README.md#map, docs/DECISIONS.md#D-050, docs/DECISIONS.md#D-001
 
 #![forbid(unsafe_code)]
 
@@ -194,7 +207,7 @@ fn init_logging(dir: &Path, filter: Targets, secrets: &Secrets) -> Result<(), Fa
         logs::create_new,
     );
     // A native crash is not a panic. On Windows the same folder also gets a
-    // minidump (ADR-0258). Installed before the log subscriber, so a crash while
+    // minidump. Installed before the log subscriber, so a crash while
     // logging still leaves a dump.
     #[cfg(windows)]
     let dumps = jstream_platform_windows::install_native_dump(dir);
@@ -295,7 +308,7 @@ fn run(mut options: Options) -> Result<(), Failure> {
         return Err(anyhow::anyhow!("unusable UI directory `{dir}`: not a directory").into());
     }
     let (token, provenance) = token::load_or_create(&path, &secrets)?;
-    // The network listener's certificate, beside the token file (ADR-0104 §4).
+    // The network listener's certificate, beside the token file.
     let network = options
         .lan
         .as_ref()
@@ -313,7 +326,7 @@ fn run(mut options: Options) -> Result<(), Failure> {
         let ui_dir = options.ui_dir.as_deref().map(Path::new);
         let device_file = token::device_file(&path);
         // In the data folder, where the desktop app keeps them too, so both show the
-        // same workspace (ADR-0084).
+        // same workspace.
         let ui_settings = jstream_platform::paths::data_dir()
             .map(|dir| dir.join(jstream_platform::paths::UI_SETTINGS_FILE));
         let server = serve::bind(
@@ -374,7 +387,7 @@ fn run(mut options: Options) -> Result<(), Failure> {
     })
 }
 
-/// The network listener's settings for `--lan` (ADR-0104): its address, and the key and
+/// The network listener's settings for `--lan`: its address, and the key and
 /// certificate in the file beside the token file, made on first use or by
 /// `--lan-renew`. Also the lines to print about the certificate: whether it was just
 /// made, and which of the machine's names and addresses it no longer carries.

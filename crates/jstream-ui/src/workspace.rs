@@ -4,10 +4,8 @@
 //! zones, dragged by their tabs to another group, half or zone, resized with the
 //! splitters and dividers, collapsed by their title and closed with a second click on
 //! their ×. The dock is kept in the browser's storage, so the layout survives a reload,
-//! and in the engine's UI settings (ADR-0084), so the desktop app and every browser of
+//! and in the engine's UI settings, so the desktop app and every browser of
 //! one engine show the same layout.
-//!
-//! Docs: docs/UI-FEATURES.md#docking, crates/jstream-ui/README.md#design
 
 use crate::app::SessionContext;
 use crate::canvas::Canvas;
@@ -74,7 +72,7 @@ enum Shared {
 }
 
 /// Where the browser keeps the dock it last read from or sent to the server, so a
-/// change the server never received is known on the next load (ADR-0084).
+/// change the server never received is known on the next load.
 const SHARED_KEY: &str = "jstream.dock.shared";
 
 /// The dock this browser last read from or sent to the server, if it kept one.
@@ -94,7 +92,7 @@ fn keep_shared(value: &Value) {
     }
 }
 
-/// Shares `dock` through the engine's UI settings (ADR-0084) while the workspace is
+/// Shares `dock` through the engine's UI settings while the workspace is
 /// shown. When the server answers, [`ui_settings::first_step`] decides: show its dock,
 /// send this browser's (when the server keeps none, or this browser holds a change the
 /// server never received), or leave both alone. Each change after that is sent once the

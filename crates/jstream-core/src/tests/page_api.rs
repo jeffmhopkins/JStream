@@ -1,4 +1,4 @@
-//! The page API (ADR-0102): a `browser` source with `page_api` on is told whether it is
+//! The page API: a `browser` source with `page_api` on is told whether it is
 //! shown on program and on preview, nested scenes included, which scenes those are, and
 //! the shared values its grant covers, each only when it changes, and the levels of the
 //! bus it is given while the mixer runs.
@@ -249,7 +249,7 @@ fn a_page_without_the_grant_is_sent_nothing() {
 }
 
 /// A page granted live data reads its sender's keys as they land, and a key that goes as
-/// `null` (ADR-0171 decision 10).
+/// `null`.
 #[test]
 fn a_page_granted_live_data_reads_its_senders_keys() {
     let clock = FakeClock::new(Timebase::MICROS);
@@ -300,7 +300,7 @@ fn a_page_granted_live_data_reads_its_senders_keys() {
 }
 
 /// A page given a bus reads its levels and bands each page frame while the mixer runs,
-/// and `null` while it doesn't (ADR-0102 decision 8).
+/// and `null` while it doesn't.
 #[test]
 fn a_page_given_a_bus_reads_its_levels_while_the_mixer_runs() {
     use jstream_protocol::{BusId, Finite32};

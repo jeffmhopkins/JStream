@@ -1,5 +1,5 @@
 //! [`VaapiVp8Decoder`]: VP8 decoding on the GPU through VA-API's VLD entry point, for
-//! media files (ADR-0072 (b)). `media::vp8` reads each frame's header and keeps what
+//! media files. `media::vp8` reads each frame's header and keeps what
 //! carries between frames; this module keeps which surface is the last, golden and
 //! alternate frame, hands the GPU the parameters (`vp8_dec`) and the frame, and reads
 //! the shown frames back through the shared [`Core`].

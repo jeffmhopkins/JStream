@@ -1,12 +1,59 @@
-//! Built-in video filters (roadmap Lane V; ADR-0025 kind descriptors, ADR-0026 source
-//! filter chains). Each kind is a `video_filter` descriptor plus a GPU pass that reads one
-//! premultiplied linear image and writes another, possibly of a different size.
+//! Built-in video filters, and the harness that draws them and pack effects. Each kind is
+//! a `video_filter` descriptor plus a GPU pass that reads one premultiplied linear image
+//! and writes another, possibly of a different size. The kinds are grouped one module
+//! each: `pack` (single-pass), `aspect`, `multipass`, `assets` and `depth`. A test checks
+//! that every kind is unique, that its defaults pass its descriptor, and that they build
+//! its pass; `tests/kinds.rs` snapshots every descriptor.
 //!
-//! This is the shared harness the filter groups build on. `jstream-core`'s chain runtime
-//! (V0) keeps a [`VideoFilter`] per enabled filter of a source's video chain and runs
-//! them in order, each into a layer it keeps, through
-//! [`crate::Compositor::apply_filter_into`]; [`descriptors`] is how its `kind.list`
-//! gets these kinds.
+//! **Where they run.** `jstream-core`'s chain runtime keeps a [`VideoFilter`] per enabled
+//! filter and runs them in order, each into a layer it keeps, through
+//! [`crate::Compositor::apply_filter_into`]: a source's video chain before placement, a
+//! scene's over its composite, an item's effects over its box (in a layer grown by their
+//! summed [`outset`]s), and the master's and an output's over the mix. [`descriptors`] is
+//! how its `kind.list` gets these kinds.
+//!
+//! **The harness.**
+//! - [`VideoFilter::new`] builds a kind's pass and `set_settings` updates it in place,
+//!   keeping its state. `output_size` is the size it draws for an input; only aspect
+//!   ratio changes it.
+//! - `apply_filter_into` refuses an output of another size than the filter reports, the
+//!   input itself, or an image that isn't a layer. Its [`FilterClock`] carries the
+//!   media-clock time and the song (beat, tempo, bar, playing). The prelude's
+//!   `frame.time` is that time wrapped to a day, so a kind that moves with time works
+//!   its phase out on the CPU in `f64` and passes it in its `Params`. An imported input's
+//!   `FrameSync`, and any image the filter reads besides it, is staged right before the
+//!   submit, as `render` stages.
+//! - Every filter shader is appended to one prelude (`prelude.wgsl`, exported as
+//!   [`PRELUDE`]): the fullscreen triangle, the bindings, the 64-byte `Frame` uniform and
+//!   the colour helpers. `src`, `texel` and `aux` always return premultiplied linear
+//!   colour, whatever the input's alpha mode.
+//! - A pipeline is built on first use and kept, keyed by the shader's label and source
+//!   (up to four sources per label, so a reloaded pack's old and new filters don't evict
+//!   each other), and taken from the device's shared pipelines when another compositor
+//!   built it. A shader wgpu refuses is a `RenderError`, not a panic, and the refusal is
+//!   cached so it isn't compiled again every frame; a backend's internal error is cached
+//!   in the compositor alone, so the next compositor tries again.
+//! - A multi-pass filter draws into scratch layers first (`pass.rs`). A draw either
+//!   replaces its target or blends premultiplied src-over it.
+//!
+//! **Bounded filters.** Some kinds draw transparent wherever they are far from their
+//! input's visible texels and keep their input's size. Such a kind gives
+//! [`Pass::reach`], how far past that content it can draw, in input texels; the reach is
+//! the kind's whole support. When the input's content is known (`Image::content`: a
+//! transparent scene's layer, or a bounded filter's output), `apply_filter_into` grows it
+//! by the padding, the reach and a pixel into a bound on the output, and each draw shades
+//! only that bound. A target whose content is known is loaded and made transparent over
+//! that content rather than cleared whole, which costs about 2 ms a 1080p layer on a
+//! software renderer. The output's content is then known too, so the next filter of the
+//! chain is bounded, and so is the scene that places it. Every other kind (a held frame, a
+//! scroll, a program, a reshaped frame, a pack effect) can draw anywhere. A kind that opts
+//! in must join the test that draws each kind both bounded and whole
+//! (`tests/content.rs`), because nothing else checks that promise.
+//!
+//! **External kinds.** [`ExternalFilter`] is the seam for a pack effect, whose WGSL arrives
+//! at run time; [`ExternalProgram`] the seam for a shader source's program (`program`).
+//! `jstream-effects` implements both. Pack passes can be timed on the GPU (`timer.rs`)
+//! so `jstream-core` can quarantine one that runs too long.
 
 mod aspect;
 mod assets;
@@ -50,11 +97,10 @@ pub struct FilterClock {
     /// Seconds since the media clock's origin.
     pub seconds: f64,
     /// Quarter notes since the start of the song, as the engine's MIDI clock gives it at
-    /// `seconds` (ADR-0148): carried on while it plays, held while it is stopped or
+    /// `seconds`: carried on while it plays, held while it is stopped or
     /// quiet, and 0 before any clock is heard.
     pub beat: f64,
-    /// That clock's tempo in quarter notes per minute, or 0 while none is known
-    /// (ADR-0304).
+    /// That clock's tempo in quarter notes per minute, or 0 while none is known.
     pub bpm: f64,
     /// Quarter notes in a bar, from the time signature a DAW's clock sends; 0 reads as 4,
     /// what MIDI clock, which carries no meter, is taken to count.
@@ -74,7 +120,7 @@ impl FilterClock {
         }
     }
 
-    /// The song's position as a shader reads it (ADR-0304): the beat wrapped to
+    /// The song's position as a shader reads it: the beat wrapped to
     /// [`SONG_WRAP_BEATS`], where it is in its beat and in its bar (0 to 1), the bar
     /// count, the tempo, and 1 while playing or 0, worked out in `f64` so a long song
     /// keeps its phase exact.
@@ -104,7 +150,7 @@ impl FilterClock {
 
 /// A shader's `beat` is wrapped to this many quarter notes, so an `f32` keeps better
 /// than a thousandth of a beat: a whole number of bars in 2/4, 3/4, 4/4, 5/4, 6/8 and
-/// 7/8 (ADR-0304).
+/// 7/8.
 pub const SONG_WRAP_BEATS: f64 = 3360.0;
 
 /// Every built-in video filter kind, ordered by ID.
@@ -118,12 +164,10 @@ pub fn descriptors() -> Vec<KindDescriptor> {
 }
 
 /// How far a built-in filter of `kind_id` draws past each edge of its input at
-/// `settings`, in the pixels its settings count in (the input's extent, ADR-0211), never more than its kind's `max_outset_px` ([ADR-0136]):
+/// `settings`, in the pixels its settings count in (the input's extent), never more than its kind's `max_outset_px`:
 /// a drop shadow its offset plus its blur, a glow or a bloom its radius, an outline
 /// outside its width, a border its outer stroke after its gap. `None` for a kind that declares no outset, or one this crate
 /// doesn't draw; a caller then takes the declared `max_outset_px`.
-///
-/// [ADR-0136]: ../../../docs/adr/0136-an-effects-outset-follows-its-settings.md
 pub fn outset(kind_id: &str, settings: &Settings) -> Option<f32> {
     multipass::outset(kind_id, settings)
         .or_else(|| depth::outset(kind_id, settings))
@@ -194,7 +238,7 @@ impl VideoFilter {
         Self::of(kind_id, Box::new(external::External::new(filter, settings)))
     }
 
-    /// A shader source's program (ADR-0093), a kind defined outside this crate, with
+    /// A shader source's program, a kind defined outside this crate, with
     /// `settings` complete as the graph stores them. It ignores its input and draws the
     /// program's picture at [`ExternalProgram::size`].
     pub fn program(
@@ -218,7 +262,7 @@ impl VideoFilter {
     }
 
     /// Hands a shader source that reads the DAW data image what a DAW or MIDI
-    /// controller is doing this frame (ADR-0304); the image is written again only when
+    /// controller is doing this frame; the image is written again only when
     /// it changed. Other kinds ignore it.
     pub fn set_daw(&mut self, daw: &ProgramDaw) {
         self.pass.set_daw(daw);
@@ -249,7 +293,7 @@ impl VideoFilter {
     }
 
     /// Scales its pixel-unit settings to `input`'s texels per extent pixel, before it
-    /// draws over `input` (#1680): a blur reaches as far across the picture whatever
+    /// draws over `input`: a blur reaches as far across the picture whatever
     /// texels the image holds. Nothing changes while the scale holds, so a steady input
     /// costs a comparison; a kind with no such settings ignores it.
     pub(crate) fn fit(&mut self, input: &crate::Image) {
@@ -266,7 +310,7 @@ impl VideoFilter {
     /// The size this filter draws for an input of `width` by `height`. Most filters keep
     /// the size; aspect ratio reshapes it, which changes the source's reported size for
     /// every placement. An effect that draws outside its input (a drop shadow, an outside
-    /// outline, a glow) keeps it, and what falls past the frame is cut (ADR-0065 §5),
+    /// outline, a glow) keeps it, and what falls past the frame is cut,
     /// unless it is padded ([`Self::set_pad`]).
     pub fn output_size(&self, width: u32, height: u32) -> (u32, u32) {
         let grow = |side: u32| side.saturating_add(self.pad.saturating_mul(2));
@@ -278,9 +322,9 @@ impl VideoFilter {
     /// counts in texels, as the pass's reach does once its settings are scaled
     /// ([`Self::set_settings`]); only an item's effects pad, over a layer placed at
     /// its box's size, whose texels per extent pixel are the scale its pad is worked
-    /// out at (ADR-0219, #1720). An item's
+    /// out at. An item's
     /// effects pad their layer at the first effect that draws past its input, so the
-    /// ones before it frame the item's box itself (ADR-0065 §5).
+    /// ones before it frame the item's box itself.
     pub fn set_pad(&mut self, pad: u32) {
         self.pad = pad;
         self.pass.set_pad(pad);
@@ -301,14 +345,14 @@ impl VideoFilter {
     }
 
     /// Whether it reads a scene's view depth ([`reads_depth`] of its kind), so the engine
-    /// draws one for the scene chain that holds it (ADR-0143 decision 4).
+    /// draws one for the scene chain that holds it.
     pub fn reads_depth(&self) -> bool {
         reads_depth(&self.kind)
     }
 
     /// Hands a depth-aware filter its scene's view depth for the next frame, or `None`
     /// where there is none (a 2D scene, a chain that isn't a scene's): it then passes its
-    /// input through (ADR-0143 decision 5). The image must come from the compositor that
+    /// input through. The image must come from the compositor that
     /// draws the filter. Other kinds ignore it.
     pub fn set_depth(&mut self, depth: Option<ViewDepth>) {
         self.pass.set_depth(depth);

@@ -17,19 +17,19 @@
 //!   to drain: the encoder path.
 //! - `composite_1080p_blend`: the submit frame of 4 items, each drawn with one blend
 //!   mode: `normal`, `multiply` (two fixed-function draws) and `overlay` (a backdrop
-//!   copy and a pass per item, ADR-0082).
-//! - `composite_1080p_camera`: the submit frame of N items in a 3D scene (ADR-0094): each
+//!   copy and a pass per item).
+//! - `composite_1080p_camera`: the submit frame of N items in a 3D scene: each
 //!   turned and at its own depth, seen through an off-axis camera and sorted far to near,
 //!   so every item takes the 3D path (its mip chain, anisotropic sampling, edge coverage).
 //! - `model_1080p`: one built-in sphere drawn into a 1080p layer through that camera,
-//!   lit by the studio rig, then placed in the scene (ADR-0107), the per-frame cost of a
+//!   lit by the studio rig, then placed in the scene, the per-frame cost of a
 //!   model; the same with a cube, the cheapest closed shape; and the sphere lit by a
-//!   spot light that casts shadows, its 2048² shadow map drawn each frame (ADR-0151).
+//!   spot light that casts shadows, its 2048² shadow map drawn each frame.
 //! - `depth_fog_1080p_camera`: what a depth-aware scene filter adds to N of those
-//!   cards (ADR-0143): the scene's view depth, then `depth_fog` over its composite;
+//!   cards: the scene's view depth, then `depth_fog` over its composite;
 //!   `ambient_occlusion_1080p_camera`, `volumetric_fog_1080p_camera` and
 //!   `depth_bloom_1080p_camera` the same with
-//!   `ambient_occlusion`, `volumetric_fog` and `depth_bloom` (ADR-0151).
+//!   `ambient_occlusion`, `volumetric_fog` and `depth_bloom`.
 //! - `rewrite_rgba8_1080p`: refilling a 1080p upload in place (the bytes copied into a
 //!   buffer, then premultiplied in linear light on the GPU), as an image or media source
 //!   does on a new frame: `rewrite` with the GPU's work waited for, `rewrite_call` the
@@ -337,7 +337,7 @@ fn three_d(c: &mut Criterion) {
             });
         });
     }
-    // The sphere lit by one spot light that casts shadows (ADR-0151 decision 3): its
+    // The sphere lit by one spot light that casts shadows: its
     // 2048 x 2048 map drawn from the light each frame, then the lit draw reading it.
     let sphere = compositor
         .upload_model(
@@ -435,7 +435,7 @@ fn three_d(c: &mut Criterion) {
     });
     group.finish();
 
-    // A scene's view depth and depth fog over its composite (ADR-0143): the cost a
+    // A scene's view depth and depth fog over its composite: the cost a
     // depth-aware scene filter adds on top of drawing the scene, which is drawn once
     // outside the loop.
     for (id, group_name) in [
@@ -533,7 +533,7 @@ fn rewrite(c: &mut Criterion) {
         });
     });
     // What the calling thread (the render thread) spends, without waiting for the GPU
-    // to run the conversion: the cost a tick pays for a new CPU frame (ADR-0117 §2).
+    // to run the conversion: the cost a tick pays for a new CPU frame.
     group.bench_function("rewrite_call", |b| {
         b.iter_custom(|iters| {
             let mut spent = std::time::Duration::ZERO;

@@ -1,11 +1,3 @@
-<!-- @doc
-id = "FUZZ"
-title = "Fuzz targets"
-kind = "guide"
-status = "active"
-review_every = "180d"
--->
-
 # Fuzz targets
 
 [cargo-fuzz](https://rust-fuzz.github.io/book/cargo-fuzz.html) targets (libFuzzer) for the
@@ -21,9 +13,6 @@ accepts.
 
 <a id="targets"></a>
 ## Targets
-<!-- @section
-covers = ["fuzz/fuzz_targets/**"]
--->
 
 No target may panic, overflow or run out of memory on any input. Most also check a
 property of what they accept:
@@ -50,9 +39,6 @@ fuzz; the `mux` target covers the parsing the muxers do on their way in.
 
 <a id="running"></a>
 ## Running
-<!-- @section
-covers = ["fuzz/Cargo.toml", "fuzz/seed.sh"]
--->
 
 ```sh
 rustup toolchain install nightly --profile minimal
@@ -81,9 +67,6 @@ and run in `cargo test`.
 
 <a id="ci"></a>
 ## In CI
-<!-- @section
-covers = [".github/workflows/fuzz.yml"]
--->
 
 The scheduled `fuzz` workflow ([R-GIT-003](../docs/RULES.md#R-GIT-003)) runs every
 target, nightly and when started by hand from the Actions tab. It never runs on a PR and

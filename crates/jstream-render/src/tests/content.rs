@@ -1,4 +1,4 @@
-//! A nested scene's layer drawn only over what its scene drew (#1070): the same pixels as
+//! A nested scene's layer drawn only over what its scene drew: the same pixels as
 //! the whole layer, with fewer of them shaded.
 
 use std::sync::Arc;
@@ -433,7 +433,7 @@ fn moved(compositor: &mut Compositor, layer: &Image, at_x: f32, at_y: f32) {
 }
 
 /// A layer drawn again after its content moved, or after it emptied, is made
-/// transparent where it was rather than cleared whole (#1449), and holds the same pixels
+/// transparent where it was rather than cleared whole, and holds the same pixels
 /// as a new layer drawn once.
 #[test]
 fn a_layer_drawn_again_keeps_nothing_of_what_it_held() {
@@ -779,8 +779,8 @@ fn shown(compositor: &mut Compositor, layer: &Image) -> Snapshot {
     output.pixels().expect("invariant: read back").clone()
 }
 
-/// A layer that still holds the very draw it is asked for is left as it is
-/// (ADR-0194), and is drawn again when anything it shows has changed: an image's
+/// A layer that still holds the very draw it is asked for is left as it is,
+/// and is drawn again when anything it shows has changed: an image's
 /// texels, an item's place or opacity, the background, the blending space, or the
 /// layer itself.
 #[test]
@@ -1004,8 +1004,8 @@ fn cells<'a>(images: &'a [Image; 4], moved: f32, faded: f32) -> [Item<'a>; 4] {
     ]
 }
 
-/// A layer in which a few items changed is drawn again only over their boxes
-/// (ADR-0201), to the very pixels a whole redraw gives, in both blending spaces: an
+/// A layer in which a few items changed is drawn again only over their boxes,
+/// to the very pixels a whole redraw gives, in both blending spaces: an
 /// item moved, one faded under another, an image's texels changed. A change over more
 /// than half of it, an added item, or a background draws it whole.
 #[test]

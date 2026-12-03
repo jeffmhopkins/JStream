@@ -1,5 +1,5 @@
 //! What a VA-API AV1 session is configured with, and the parameter buffers and packed
-//! headers it submits for each picture (ADR-0060 §6).
+//! headers it submits for each picture.
 //!
 //! The stream is shaped like the H.264 and HEVC ones (`h264`, `hevc`): key frames and
 //! inter frames only, each inter frame predicted from the one before, one tile and one

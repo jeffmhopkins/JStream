@@ -1,4 +1,4 @@
-// Ambient occlusion, second pass (ADR-0151 decision 5), drawn at the picture's size with
+// Ambient occlusion, second pass, drawn at the picture's size with
 // the shader-source prelude for its three textures: the picture; the first pass's
 // output, at half the size: for one pixel of each block of two by two, red the occluded
 // share and green that pixel's 1 / w (0 where nothing was drawn); and the scene's view

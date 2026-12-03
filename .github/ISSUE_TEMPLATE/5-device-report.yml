@@ -1,0 +1,78 @@
+name: Device report
+description: Tell us whether a camera, capture card, microphone, controller or encoder works with JStream.
+labels: ["device", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Reports that a device works are as useful as reports that it doesn't: they tell us what has been tried.
+  - type: input
+    id: device
+    attributes:
+      label: Device
+      description: Make and model, and firmware if you know it.
+      placeholder: Elgato HD60 X
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind of device
+      options:
+        - Camera or webcam
+        - Capture card
+        - Microphone or audio interface
+        - MIDI or other controller
+        - PTZ camera
+        - Hardware encoder (GPU)
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: connection
+    attributes:
+      label: Connection
+      placeholder: USB 3, HDMI in, network, built in
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - Windows
+        - macOS
+        - Linux
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: JStream version and build
+      description: From Help, About JStream.
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: OS version
+      description: On Linux, also the distribution and desktop.
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: Does it work?
+      options:
+        - Works
+        - Works with problems
+        - Does not work
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you tried, and what you saw. Formats or resolutions offered, if it matters.
+    validations:
+      required: true

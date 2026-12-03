@@ -1,4 +1,4 @@
-//! The built-in shapes of ADR-0107 decision 1, each one unit across, centred on the
+//! The built-in shapes (plane, cube, sphere, cylinder, cone), each one unit across, centred on the
 //! origin, with one material named `"shape"`.
 //!
 //! Texture coordinates are the usual ones for each shape: a plane and each face of a

@@ -1,15 +1,13 @@
-//! Crop on the canvas (CV-08, ADR-0022): what an item's picture covers in its box, the
+//! Crop on the canvas: what an item's picture covers in its box, the
 //! box and crop a crop handle's drag gives, and the uncropped extent the crop ghost
 //! draws.
 //!
 //! The crop is in whole pixels of the source's own frame, so these need the source's
-//! size (`source.sizes`, ADR-0022 decision 4). A drag moves one edge of the picture, as
+//! size (`source.sizes`). A drag moves one edge of the picture, as
 //! the prototype's crop does: the box shrinks or grows on that side, the picture keeps
 //! its scale, and the edge stops at the uncropped extent. The box becomes the picture's
 //! rectangle, so a `fit` box that left room around its picture closes onto it, and a
 //! `fill` box's clipped margins count as crop.
-//!
-//! Docs: crates/jstream-ui/README.md#canvas, docs/adr/0022-item-transform-and-canvas.md
 
 use crate::canvas::transform::{MIN_SIZE, Point, from_local, rotate, with_box};
 use crate::store::{Collection, Sizes};

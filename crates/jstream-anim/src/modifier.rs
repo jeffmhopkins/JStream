@@ -1,14 +1,11 @@
-//! Motion modifiers ([ADR-0099](../../../docs/adr/0099-native-motion-modifiers-and-timelines.md)
-//! decision 3): continuous changes to an item's properties, evaluated as pure functions of
-//! the animation time, never stored. An audio modifier
-//! ([ADR-0100](../../../docs/adr/0100-audio-reactive-motion-modifiers.md)) also reads an
-//! envelope level the evaluator hands in.
+//! Motion modifiers: continuous changes to an item's properties, evaluated as pure
+//! functions of the animation time, never stored. An audio modifier also reads an envelope
+//! level the evaluator hands in.
 
 use crate::audio::Audio;
 use crate::midi::Midi;
 
-/// The most modifiers one item holds (ADR-0099 decision 5, raised to 32 by ADR-0176
-/// decision 6).
+/// The most modifiers one item holds.
 pub const MAX_MODIFIERS: usize = 32;
 
 /// The property a modifier changes.
@@ -22,12 +19,12 @@ pub enum Property {
     Scale,
     /// In-plane rotation, in degrees, added.
     Rotation,
-    /// The 3D tilt about the horizontal axis (ADR-0094), in degrees, added.
+    /// The 3D tilt about the horizontal axis, in degrees, added.
     Tilt,
-    /// The 3D turn about the vertical axis (ADR-0094), in degrees, added.
+    /// The 3D turn about the vertical axis, in degrees, added.
     Turn,
-    /// The 3D offset along the viewing axis (ADR-0094's `depth_px`), in pixels toward
-    /// the viewer, added.
+    /// The 3D offset along the viewing axis (the wire's `depth_px`), in pixels toward the
+    /// viewer, added.
     Depth,
     /// Opacity: the value `v` multiplies it by `1 + v`, clamped to `0..=1` after.
     Opacity,
@@ -39,8 +36,7 @@ pub enum Property {
     CropRight,
     /// Source pixels cut off the bottom edge, added.
     CropBottom,
-    /// The box's width alone about its centre: the value `v` multiplies it by `1 + v`
-    /// (ADR-0178).
+    /// The box's width alone about its centre: the value `v` multiplies it by `1 + v`.
     Width,
     /// The box's height alone about its centre, as [`Property::Width`].
     Height,
@@ -175,19 +171,18 @@ pub enum Kind {
         /// How long it lasts, in milliseconds.
         duration_ms: f64,
     },
-    /// Follows a measure of a bus or a source ([ADR-0100](../../../docs/adr/0100-audio-reactive-motion-modifiers.md)),
-    /// through an [`Envelope`](crate::Envelope) the evaluator keeps per item and
-    /// modifier. What it hears is named beside the modifier, outside this crate.
+    /// Follows a measure of a bus or a source, through an [`Envelope`](crate::Envelope) the
+    /// evaluator keeps per item and modifier. What it hears is named beside the modifier,
+    /// outside this crate.
     Audio(Audio),
-    /// Follows a MIDI controller ([ADR-0168](../../../docs/adr/0168-midi-controllers-drive-motion.md)),
-    /// through a [`Smoothing`](crate::Smoothing) the evaluator keeps per item and
-    /// modifier. Which controller it follows is named beside the modifier, outside this
-    /// crate. A `data` modifier (ADR-0171 decision 3) is one too: what it follows is a
+    /// Follows a MIDI controller, through a [`Smoothing`](crate::Smoothing) the evaluator
+    /// keeps per item and modifier. Which controller it follows is named beside the
+    /// modifier, outside this crate. A `data` modifier is one too: what it follows is a
     /// field of live data, read as `0..=1` outside this crate.
     Midi(Midi),
 }
 
-/// Where a modifier's time starts (ADR-0099 decision 3).
+/// Where a modifier's time starts.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Clock {
     /// The animation time: every item with the same parameters moves in step.
@@ -213,8 +208,8 @@ pub struct Modifier {
     pub clock: Clock,
     /// Whether it applies. A disabled modifier contributes nothing.
     pub enabled: bool,
-    /// Whether its value replaces the property's own (ADR-0203) rather than adding to
-    /// it: see [`Offsets::set`].
+    /// Whether its value replaces the property's own rather than adding to it: see
+    /// [`Offsets::set`].
     pub replace: bool,
 }
 
@@ -436,14 +431,13 @@ pub struct Offsets {
     pub opacity: f32,
     /// Added to each crop edge, in source pixels: left, top, right, bottom.
     pub crop: [f32; 4],
-    /// Multiplies the width and the height alone, after `scale` (ADR-0178).
+    /// Multiplies the width and the height alone, after `scale`.
     pub size: [f32; 2],
-    /// What a `replace` modifier (ADR-0203) sets each property to, by
-    /// [`Property::ALL`]'s order, before the offsets above add to it: the value, and how
-    /// far toward it from the item's own value it goes (its amount, 1 for all the way).
-    /// The value is the property itself: x, y, the angles, depth and crops in their own
-    /// units, the opacity from 0 to 1, and the scale, width and height as the factor
-    /// itself. The last one in the list wins.
+    /// What a `replace` modifier sets each property to, by [`Property::ALL`]'s order,
+    /// before the offsets above add to it: the value, and how far toward it from the item's
+    /// own value it goes (its amount, 1 for all the way). The value is the property itself:
+    /// x, y, the angles, depth and crops in their own units, the opacity from 0 to 1, and
+    /// the scale, width and height as the factor itself. The last one in the list wins.
     pub set: [Option<(f32, f32)>; 14],
 }
 
@@ -553,8 +547,7 @@ impl Offsets {
 
     /// The blend from `self` (progress 0) to `to` (progress 1) at `progress`, which a
     /// spring may take past 1. During a Move between keyframes the item evaluates both
-    /// sides' modifiers and blends their outputs, so every wave keeps its phase
-    /// (ADR-0099 decision 3).
+    /// sides' modifiers and blends their outputs, so every wave keeps its phase.
     pub fn blend(&self, to: &Offsets, progress: f32) -> Offsets {
         let lerp = |a: f32, b: f32| a + (b - a) * progress;
         Offsets {
@@ -619,9 +612,9 @@ pub fn evaluate_with(
     evaluate_scaled(modifiers, engine_s, shown_s, triggered, heard, |_| 1.0)
 }
 
-/// As [`evaluate_with`], with each modifier's value multiplied by `amount` of its ID
-/// before it is applied: what an `amount` channel sets (ADR-0183 decision 7). An amount
-/// of 1 applies it as it is, 0 not at all.
+/// As [`evaluate_with`], with each modifier's value multiplied by `amount` of its ID before
+/// it is applied: what an `amount` channel sets. An amount of 1 applies it as it is, 0 not
+/// at all.
 pub fn evaluate_scaled(
     modifiers: &[Modifier],
     engine_s: f64,

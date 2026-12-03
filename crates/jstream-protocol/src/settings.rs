@@ -1,5 +1,4 @@
-//! Settings maps and the typed references inside them (ADR-0025,
-//! docs/adr/0025-typed-settings-kind-descriptors.md).
+//! Settings maps and the typed references inside them.
 //!
 //! A settings map goes from parameter ID to a plain JSON value. Scalars are plain JSON:
 //! booleans, numbers, strings, and colours as `#rrggbb` or `#rrggbbaa` strings.

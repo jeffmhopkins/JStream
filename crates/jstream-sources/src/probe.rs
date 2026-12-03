@@ -1,4 +1,4 @@
-//! The `reflection_probe` source (ADR-0170 decision 3): an invisible box the item that
+//! The `reflection_probe` source: an invisible box the item that
 //! places it puts in a 3D scene, centred where the item is. The engine draws the scene
 //! from the box's centre into a panorama, and a `scene`-lit model or lit card inside the
 //! box reflects that capture in place of the environment, in a scene whose

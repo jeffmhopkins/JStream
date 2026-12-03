@@ -1,4 +1,4 @@
-//! The GPU interop on Metal (ADR-0063 §8, ARCH › GPU pipeline), ported from spike S6.
+//! The GPU interop on Metal (ARCH › GPU pipeline), ported from spike S6.
 //!
 //! # Behaviour
 //!
@@ -104,7 +104,7 @@ unsafe impl Sync for PixelBuffer {}
 /// The platform's state for one [`GpuContext`].
 ///
 /// Fields drop in order: the raw Metal objects go before `device`, a clone of the wgpu
-/// device, so it outlives them (README › GPU frames, driver lifetime).
+/// device, so it outlives them (`jstream_platform` crate docs › GPU frames, driver lifetime).
 pub(crate) struct Shared {
     /// Signalled only by the context's queue, after each staged use (module docs).
     event: SharedEvent,
@@ -359,9 +359,9 @@ impl GpuInterop for MetalGpu {
             // Timestamp queries where the adapter has them, so the compositor can time
             // effect-pack passes on this device (#349) and stamp a frame's spans without
             // a pass (`spans.rs` in jstream-render), the adapter's own format features,
-            // so it draws models with every sample count it can (ADR-0242), BC textures,
-            // so a model's compressed textures go up as they are (ADR-0269), and drawing
-            // into `Rg11b10Ufloat`, so a sky's bake is packed (ADR-0270).
+            // so it draws models with every sample count it can, BC textures,
+            // so a model's compressed textures go up as they are, and drawing
+            // into `Rg11b10Ufloat`, so a sky's bake is packed.
             required_features: adapter.features()
                 & (wgpu::Features::TIMESTAMP_QUERY
                     | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS

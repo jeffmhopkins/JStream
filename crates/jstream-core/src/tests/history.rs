@@ -1,4 +1,4 @@
-//! Per-client undo and redo (ADR-0032): `history.undo` and `history.redo` through
+//! Per-client undo and redo: `history.undo` and `history.redo` through
 //! `InProcessControl`.
 
 use super::{
@@ -109,7 +109,7 @@ fn undo_and_redo_move_one_step_each_way() {
     assert_eq!(redo(&control).expect("redo"), (Rev(5), one_rev, 1, 1));
     assert_eq!(redo(&control).expect("redo"), (Rev(6), Rev(2), 2, 0));
     assert_eq!(names(&control), ["a", "b", "c"]);
-    // Removing and restoring the only scene also moves program (ADR-0030).
+    // Removing and restoring the only scene also moves program.
     assert!(matches!(
         drain(&mut events).as_slice(),
         [
@@ -152,7 +152,7 @@ fn program(control: &dyn Control) -> Option<SceneId> {
 }
 
 /// Undo and redo keep program valid like a batch does, and never put a restored scene
-/// back on program (ADR-0030).
+/// back on program.
 #[test]
 fn program_follows_undo_and_redo() {
     let engine = Engine::new();
@@ -499,7 +499,7 @@ fn undo_and_redo_are_audited() {
     );
 }
 
-/// Folders, labels and metadata (ADR-0024 §3 and §4) go through the engine like any
+/// Folders, labels and metadata go through the engine like any
 /// edit: `state.get` reports them, and undo takes them back one step at a time.
 #[test]
 fn folders_and_labels_are_undoable_collection_state() {

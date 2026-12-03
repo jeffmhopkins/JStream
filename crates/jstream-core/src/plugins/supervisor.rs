@@ -1,5 +1,5 @@
-//! `HostSupervisor`: keeps one CLAP filter instance's host process running (ADR-0035 ›
-//! 3). It runs on a control thread, never the audio thread, and is driven by `tick`.
+//! `HostSupervisor`: keeps one CLAP filter instance's host process running.
+//! It runs on a control thread, never the audio thread, and is driven by `tick`.
 //!
 //! - A host is started, then ready once the block says so. The caller then adds the
 //!   mixer's CLAP filter on the host's block (removing any older one).

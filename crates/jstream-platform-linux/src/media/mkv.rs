@@ -1,4 +1,4 @@
-//! A Matroska and WebM demuxer (ADR-0072 (d)): the tracks, then every cluster's blocks
+//! A Matroska and WebM demuxer: the tracks, then every cluster's blocks
 //! by position and time, read once when the file opens.
 //!
 //! It reads what playback needs of the first video track and the first audio track: the

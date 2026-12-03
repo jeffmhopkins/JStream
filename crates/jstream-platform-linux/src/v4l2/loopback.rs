@@ -1,4 +1,4 @@
-//! The virtual camera's sink on a v4l2loopback device (ADR-0156): [`LoopbackVcam`].
+//! The virtual camera's sink on a v4l2loopback device: [`LoopbackVcam`].
 //!
 //! A start lists the `/dev/videoN` nodes, tries the v4l2loopback ones in
 //! [`pick`](crate::vcam::pick)'s order, and keeps the first whose output format it can
@@ -60,7 +60,7 @@ impl Drop for Started {
 }
 
 /// The virtual camera on Linux: frames written to a v4l2loopback device, which apps
-/// read as a webcam (ADR-0156).
+/// read as a webcam.
 ///
 /// The user installs and loads v4l2loopback; JStream never runs anything as root. A
 /// start without a writable v4l2loopback device fails with

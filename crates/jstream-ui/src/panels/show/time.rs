@@ -1,7 +1,5 @@
 //! Show time on screen: how a time reads ("5:30"), the ruler's ticks, and the part of the
 //! show in view, which the zoom bar's two handles and its middle move.
-//!
-//! Docs: crates/jstream-ui/README.md#design
 
 /// The shortest span the view zooms in to, in ms.
 pub const MIN_SPAN_MS: f64 = 5_000.0;

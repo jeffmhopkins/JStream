@@ -1,4 +1,4 @@
-//! The Microphone and Camera permissions (ADR-0063 §4, §10, §11), and the hint for the
+//! The Microphone and Camera permissions, and the hint for the
 //! system audio recording permission. The Camera permission is checked the same way
 //! before a webcam opens (`crate::video_device`).
 //!

@@ -1,10 +1,10 @@
-//! The bounded queue of engine events waiting for a plugin (ADR-0069).
+//! The bounded queue of engine events waiting for a plugin.
 
 use jstream_control::protocol::Event;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, PoisonError};
 
-/// The most events a plugin's queue holds (ADR-0069). An event that arrives with the
+/// The most events a plugin's queue holds. An event that arrives with the
 /// queue full drops every queued event first, and the plugin is next handed one
 /// `events.dropped` notice with the count, as a WebSocket client that reads too slowly
 /// is.

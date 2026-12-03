@@ -1,8 +1,8 @@
 //! Makes the Linux helper find `libcef.so` beside itself (`$ORIGIN`), where it ships and
-//! where `cef-dll-sys` copies it in a build folder (ADR-0095). On macOS, links the C++
+//! where `cef-dll-sys` copies it in a build folder. On macOS, links the C++
 //! standard library: `cef-dll-sys` compiles CEF's framework loader and sandbox entry
 //! (`cef_scoped_library_loader_mac.mm`, `cef_scoped_sandbox_context_mac.mm`) into its
-//! rlib without naming `libc++`, and the helper is what calls them (ADR-0157). It is a
+//! rlib without naming `libc++`, and the helper is what calls them. It is a
 //! link argument for the executable: a `rustc-link-lib` here would reach only the
 //! package's library, the Windows DLL, and never the executable's link line.
 //!

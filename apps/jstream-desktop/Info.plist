@@ -2,11 +2,11 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
   The macOS app's usage strings, which the camera, microphone and system audio recording
-  prompts require (ADR-0063 §11). Tauri's context macro embeds this file, with the
+  prompts require. Tauri's context macro embeds this file, with the
   product name added, in the binary's __TEXT,__info_plist section, so a bare `jstream`
   has them; scripts/mac/bundle-app.sh copies it into JStream.app's Contents and adds the
   bundle keys. The same strings as the daemon's Info.plist.
-  Docs: apps/jstream-desktop/README.md#design
+  Docs: apps/jstream-desktop/README.md#map
 -->
 <plist version="1.0">
 <dict>

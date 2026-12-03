@@ -4,8 +4,6 @@
 //! `data-primary`) unless the key was meant for a text area, a button or a select.
 //! A press on the dialog's own header drags it, and that place is remembered for the
 //! page. `Info` is a setting's (i), with the details behind it (UI-DESIGN › Copy).
-//!
-//! Docs: docs/UI-FEATURES.md#dialogs, docs/UI-DESIGN.md#dialogs, docs/UI-DESIGN.md#copy
 
 use leptos::ev;
 use leptos::html;
@@ -70,7 +68,7 @@ fn is_double_click(previous: Option<(f64, f64)>, at: (f64, f64), elapsed_ms: f64
 }
 
 /// Where each dialog was left, by its accessible name, for this page. The shell
-/// provides it. The engine's UI settings (ADR-0084) are the layout that follows the
+/// provides it. The engine's UI settings are the layout that follows the
 /// person; a dialog's place does not, and a reload forgets it. With no context, a
 /// dialog stays centred.
 #[derive(Clone, Copy)]
@@ -457,7 +455,7 @@ pub fn Modal(
                 }
                 on:pointercancel=move |event: ev::PointerEvent| end_drag(&event, false)
                 on:contextmenu=move |event: ev::MouseEvent| {
-                    // A setting's row hands the click to its control button (VC-03).
+                    // A setting's row hands the click to its control button.
                     if let Some(at) = control_menu {
                         crate::panels::learn::row_context(at, &event);
                     }

@@ -1,7 +1,6 @@
-// The Mappings panel (UI-FEATURES MP-01, MP-02): a channel shows as a group in the
-// Mappings tab, opening it from there shows its card, the Sources tab says where a
-// sender's Mods come from while none is sending, and the Automation tab (MP-04) lists
-// what changes a scene by itself.
+// The Mappings panel: a channel shows as a group in the Mappings tab, opening it from
+// there shows its card, the Sources tab says where a sender's Mods come from while none
+// is sending, and the Automation tab lists what changes a scene by itself.
 import { test, expect, connect, rev, liveSources } from '../fixtures.js';
 
 async function showFromView(page, name) {

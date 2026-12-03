@@ -16,9 +16,9 @@ unsafe_allowed = false
 workspace = true
 
 [features]
-# The network listener (ADR-0104): a second, TLS-only listener for devices on the network,
+# The network listener: a second, TLS-only listener for devices on the network,
 # with a self-signed certificate made on the host. The daemon and the desktop app turn it
-# on; without it the server listens on loopback only, as before.
+# on; without it the server listens on loopback only.
 tls = ["dep:rcgen", "dep:ring", "dep:rustls", "dep:socket2", "dep:tokio-rustls"]
 
 [dependencies]
@@ -34,12 +34,12 @@ jstream-control.workspace = true
 jstream-mcp.workspace = true
 jstream-protocol.workspace = true
 # Reads only the envelope (`type`, `id`) of a message over the request limit, skipping
-# the rest unparsed (ADR-0074); already in the tree through every protocol crate.
+# the rest unparsed; already in the tree through every protocol crate.
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["macros", "net", "rt", "sync", "time"] }
-# The network listener's certificate (ADR-0104 §4): an ECDSA P-256 key and a self-signed
+# The network listener's certificate: an ECDSA P-256 key and a self-signed
 # certificate, made once on the host. `tls` only.
 rcgen = { workspace = true, optional = true }
 # The certificate's SHA-256 fingerprint, as a browser's certificate viewer shows it, and
@@ -47,7 +47,7 @@ rcgen = { workspace = true, optional = true }
 ring = { workspace = true, optional = true }
 rustls = { workspace = true, optional = true }
 tokio-rustls = { workspace = true, optional = true }
-# The mDNS socket that announces the network listener (ADR-0233): port 5353 shared with
+# The mDNS socket that announces the network listener: port 5353 shared with
 # the system's responder. `tls` only.
 socket2 = { workspace = true, optional = true }
 # A span per connection; accepted and refused upgrades are logged (R-RS-005).

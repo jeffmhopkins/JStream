@@ -1,5 +1,5 @@
 //! The MJPEG decode hook through Media Foundation's MJPEG decoder MFT: an OS decoder, as
-//! docs/adr/0140-source-types-and-decoding-scope-v3.md asks for video codecs.
+//! every video codec is.
 
 use std::mem::ManuallyDrop;
 

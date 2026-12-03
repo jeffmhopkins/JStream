@@ -1,4 +1,4 @@
-// Pass 4: what spreads over each pixel, at half the layer's size (ADR-0193). Each texel
+// Pass 4: what spreads over each pixel, at half the layer's size. Each texel
 // stands for a block of two by two pixels and gathers for one of them, `chosen`
 // (resolve.wgsl names the same one). The input is the model's layer, premultiplied
 // linear; `aux` holds each pixel's `1 / w` (red) and reach R (green), both at full size.

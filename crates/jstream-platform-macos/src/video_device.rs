@@ -1,4 +1,4 @@
-//! Webcams through AVFoundation (ADR-0063 §10).
+//! Webcams through AVFoundation.
 //!
 //! [`AvFoundationVideoDevices`] lists built-in, Continuity and external (USB) cameras from
 //! an `AVCaptureDeviceDiscoverySession`, under their `uniqueID`s, with their formats and

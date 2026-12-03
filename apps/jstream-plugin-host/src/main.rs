@@ -1,4 +1,4 @@
-//! `jstream-plugin-host`: the out-of-process CLAP plugin host (ADR-0035). The engine
+//! `jstream-plugin-host`: the out-of-process CLAP plugin host. The engine
 //! starts one per CLAP filter instance, so a plugin that crashes or hangs costs only its
 //! own filter. It is the only program that links `jstream-plugin-clap`, so third-party
 //! native code never loads into the engine's process.
@@ -14,7 +14,7 @@
 //! Exit status: 0 after a clean run or scan, 1 on a failure (also reported on stdout as
 //! an `Error` message, and on the block), 2 for a usage error.
 //!
-//! Docs: apps/jstream-plugin-host/README.md#purpose, docs/ARCHITECTURE.md#crate-map, docs/ARCHITECTURE.md#shape, docs/adr/0035-clap-plugins-out-of-process.md
+//! Docs: apps/jstream-plugin-host/README.md#purpose, docs/ARCHITECTURE.md#crate-map, docs/ARCHITECTURE.md#shape, docs/DECISIONS.md#D-120
 
 #![forbid(unsafe_code)]
 

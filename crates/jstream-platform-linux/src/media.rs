@@ -1,22 +1,28 @@
-//! Media files on Linux (ADR-0072): the [`MediaDecoders`] backend, [`LinuxMediaDecoders`].
+//! Media files on Linux: the [`MediaDecoders`] backend, [`LinuxMediaDecoders`].
 //!
-//! Linux has no OS media stack, so the crate demuxes and decodes on its own, in the
-//! order ADR-0072 sets: pure-Rust demuxers and decoders first, VA-API for video, and
+//! Linux has no OS media stack, so the crate demuxes and decodes on its own, in this
+//! order: pure-Rust demuxers and decoders first, VA-API for video, and
 //! the system's FFmpeg only for the gaps, once its two gates pass (it isn't built yet).
 //!
 //! What plays so far:
 //! - **Audio files** through symphonia's readers and decoders ([`audio`]): WAV, FLAC,
 //!   Ogg, MP3 and ADTS AAC, with PCM, FLAC, Vorbis, MP3 and AAC-LC audio, and Opus
-//!   through `rusty-opus` ([`opus`], ADR-0159).
+//!   through `rusty-opus` ([`opus`]).
 //! - **Movie files** (MP4, MOV, Matroska and WebM) through the crate's own demuxers,
 //!   their H.264, VP8, VP9 and AV1 (profile 0) video through VA-API ([`h264`], [`vp8`],
 //!   [`vp9`], [`av1`]) and their audio as above (Linux only).
 //!
-//! AAC is AAC-LC only (ADR-0160): [`aac`] refuses, by name, a stream that needs more,
+//! AAC is AAC-LC only: [`aac`] refuses, by name, a stream that needs more,
 //! such as HE-AAC that it declares. A container this backend can't read, or a codec it
 //! can't decode, is [`PlatformError::Unsupported`], naming it.
 //!
 //! Everything here is pure Rust and platform-independent, and tested everywhere.
+//!
+//! Not built yet: video codecs other than H.264, VP8, VP9 and AV1; compressed Matroska
+//! tracks other than header stripping; H.264 field pictures and 10-bit or 4:2:2 streams;
+//! VP9 and AV1 beyond 8-bit profile 0; AV1's spatial layers and large-scale tiles; video
+//! that changes its frame size partway; and the system's FFmpeg as the fallback behind its
+//! two gates. A movie whose audio doesn't decode plays without sound.
 
 #[cfg_attr(
     not(target_os = "linux"),
@@ -106,7 +112,7 @@ use audio::AudioFile;
 /// What `NotFound` names.
 const KIND: &str = "media file";
 
-/// Local media files on Linux: the [`MediaDecoders`] backend (ADR-0072).
+/// Local media files on Linux: the [`MediaDecoders`] backend.
 ///
 /// Creating it loads nothing; each open file reads and decodes on the caller's thread.
 #[derive(Clone, Copy, Debug, Default)]

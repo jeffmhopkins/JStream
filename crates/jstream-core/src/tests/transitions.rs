@@ -1,4 +1,4 @@
-//! Studio mode and transitions (T1, ADR-0029): a switch resolves its preset, the program
+//! Studio mode and transitions (T1): a switch resolves its preset, the program
 //! mix draws the transition until it ends on the media clock, a switch mid-way starts
 //! from what is on screen, and preview is set without touching program.
 
@@ -386,7 +386,7 @@ fn a_snapshot_mid_fade_mixes_both_scenes() {
 }
 
 /// `video.snapshot` mid-Move between two keyframes whose item effect differs only in
-/// its settings draws the settings blended (ADR-0127): a `color_correction` multiplying
+/// its settings draws the settings blended: a `color_correction` multiplying
 /// red by white on one side and by black on the other is about half red halfway.
 #[test]
 fn a_snapshot_mid_move_draws_blended_effect_settings() {
@@ -451,7 +451,7 @@ fn a_snapshot_mid_move_draws_blended_effect_settings() {
     assert!(red < 8, "the Move ended on black: {red}");
 }
 
-/// A scene with a scene filter (ADR-0065 §6) is one picture in a transition: it arrives
+/// A scene with a scene filter is one picture in a transition: it arrives
 /// and leaves as one track however many items it has, and pairs with nothing.
 #[test]
 fn a_scene_with_a_filter_transitions_as_one_picture() {
@@ -496,8 +496,8 @@ fn a_scene_with_a_filter_transitions_as_one_picture() {
     );
 }
 
-/// A Move pairs two placements of a source only when their effects match (ADR-0065
-/// §6): `a1` and `b1` both place `red`, and pair until `b1` gets an effect.
+/// A Move pairs two placements of a source only when their effects match:
+/// `a1` and `b1` both place `red`, and pair until `b1` gets an effect.
 #[test]
 fn a_move_pairs_items_only_when_their_effects_match() {
     use jstream_protocol::{FilterChain, FilterId, FilterOwner, ItemId};
@@ -548,7 +548,7 @@ fn a_move_pairs_items_only_when_their_effects_match() {
 }
 
 /// A nested scene is flattened into its items for a Move only while it and they all
-/// draw `normal` (ADR-0082 §5): its items blend with its own layer, so flattening one
+/// draw `normal`: its items blend with its own layer, so flattening one
 /// with a blend mode would draw something else. Flattened, `n1` in the nested scene
 /// pairs with `a1`, both placing `red`; whole, nothing pairs.
 #[test]
@@ -603,7 +603,7 @@ fn a_nested_scene_with_a_blend_mode_moves_as_one_picture() {
     assert_eq!(tracks("b"), Some(3), "n is placed with a mode");
 }
 
-/// The shot planned when a transition ends draws an item's effects (ADR-0065 §5): the
+/// The shot planned when a transition ends draws an item's effects: the
 /// program scene is planned again with each item's box and its effects' chain, not a
 /// box the transition left without its chain (#960).
 #[test]
@@ -801,7 +801,7 @@ fn a_snapshot_shows_the_stinger_cover_the_cut() {
     assert_eq!(centre(&control), Some([0, 0xff, 0, 0xff]), "ended");
 }
 
-/// A scene camera at `x`, otherwise the framing camera (ADR-0094).
+/// A scene camera at `x`, otherwise the framing camera.
 fn camera_at(x: f32) -> jstream_protocol::SceneCamera {
     let framing = jstream_protocol::SceneCamera::framing(jstream_protocol::Canvas::DEFAULT);
     jstream_protocol::SceneCamera {
@@ -819,7 +819,7 @@ fn set_camera(scene: &str, camera: Option<jstream_protocol::SceneCamera>) -> Edi
 
 /// A switch that cuts short a Fade between two cameras moves no camera: what was on
 /// screen leaves through the camera each item had, and the new scene comes in through
-/// its own, even by a `move` preset (ADR-0094 decision 7).
+/// its own, even by a `move` preset.
 #[test]
 fn a_switch_mid_fade_keeps_each_leaving_items_camera() {
     let (engine, clock) = studio();
@@ -856,7 +856,7 @@ fn a_switch_mid_fade_keeps_each_leaving_items_camera() {
 }
 
 /// A stinger's scene is seen through its own camera, or none, over both sides, and
-/// keeps it when a switch cuts the stinger short (ADR-0094 decision 7).
+/// keeps it when a switch cuts the stinger short.
 #[test]
 fn a_stingers_items_keep_their_scenes_camera() {
     let (engine, clock) = studio();
@@ -918,7 +918,7 @@ fn a_stingers_items_keep_their_scenes_camera() {
 }
 
 /// A Move cut short by another Move keeps moving one camera, from where it was, for
-/// every track, so a third quick switch moves too (ADR-0094 decision 7).
+/// every track, so a third quick switch moves too.
 #[test]
 fn moves_cut_short_keep_moving_one_camera() {
     let (engine, clock) = studio();
@@ -958,7 +958,7 @@ fn moves_cut_short_keep_moving_one_camera() {
     assert!(x > 925.0 && x < 1100.0, "from on the way to c: {x}");
 }
 
-/// A scene camera's live aim turns the picture the program mix draws (ADR-0152): panned
+/// A scene camera's live aim turns the picture the program mix draws: panned
 /// 60° away, the canvas leaves the centre of the view, and aimed home again it is back.
 /// A missing software adapter skips the test, and fails it when `CI` is set.
 #[test]
@@ -1213,7 +1213,7 @@ fn a_held_screen_moves_from_the_time_its_shown_end_does() {
     assert_eq!(from, to, "the held end sways from the same time");
 }
 
-/// A scene with a video chain is one picture in a transition (ADR-0065 §6), drawn by its
+/// A scene with a video chain is one picture in a transition, drawn by its
 /// own camera: a Fade into or out of a 3D one draws that picture flat, through no camera,
 /// so it isn't seen through its camera a second time.
 #[test]

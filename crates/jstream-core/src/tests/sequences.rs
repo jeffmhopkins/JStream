@@ -1,4 +1,4 @@
-//! Sequences (ADR-0184): a timeline's lane moves a channel from where it is, a trigger
+//! Sequences: a timeline's lane moves a channel from where it is, a trigger
 //! plays a timeline when a channel rises, and a delayed play waits and can be cancelled.
 
 use super::{batch, block_on, connected, create, edits, query};

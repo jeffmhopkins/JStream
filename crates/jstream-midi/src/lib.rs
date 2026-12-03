@@ -1,7 +1,6 @@
-//! JStream's MIDI model for controller input
-//! (docs/adr/0122-controller-input-midi-and-one-binding-system.md).
+//! JStream's MIDI model for controller input.
 //!
-//! Docs: crates/jstream-midi/README.md#purpose, docs/ARCHITECTURE.md#crate-map, docs/adr/0122-controller-input-midi-and-one-binding-system.md
+//! Docs: crates/jstream-midi/README.md#purpose, docs/ARCHITECTURE.md#crate-map, docs/DECISIONS.md#D-082
 //!
 //! Two parts, both free of I/O, allocation and locks, so a MIDI input thread can run them
 //! on every event:
@@ -12,7 +11,7 @@
 //!   status bytes.
 //! - [`Tempo`]: the tempo and transport a MIDI clock gives. Clock ticks (24 per quarter
 //!   note), start, stop, continue and song position, each stamped with the media-clock
-//!   time it maps to (ADR-0014), become a BPM, a beat and a bar, which the engine reads
+//!   time it maps to, become a BPM, a beat and a bar, which the engine reads
 //!   at a render tick's time.
 //!
 //! ```

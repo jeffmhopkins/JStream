@@ -13,11 +13,11 @@
 # required, and on every push they took two of the few runners the account gets, so a PR
 # that wants its benches checked before merge asks for them; `main` runs them on every merge
 # anyway. Drafts and PRs into any branch but main (a wave, a train or a stack) still skip
-# them: that branch's own PR into main runs them (ADR-0231).
+# them: that branch's own PR into main runs them (D-132).
 # Editing this file is a governance change (R-GOV-001).
 
 # Third-party actions are pinned to full commit SHAs, with the release in a trailing comment.
-# Dependabot proposes updates (ADR-0056). Manual pins: resolve with `git ls-remote --tags`, dereferencing annotated tags (^{}).
+# Dependabot proposes updates (D-133). Manual pins: resolve with `git ls-remote --tags`, dereferencing annotated tags (^{}).
 
 name: bench
 

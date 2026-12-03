@@ -338,7 +338,7 @@ fn display_window_webcam_and_spout_sources_say_what_to_capture() {
         matches!(own_rate.capture(), Some(CaptureSpec::Device(None, want)) if want.canvas_fps.is_none() && want.fps_centi == Some(6000)),
         "a rate the source names doesn't follow the program's"
     );
-    // A webcam's sound is its device's paired audio (#716); the engine records it.
+    // A webcam's sound is its device's paired audio; the engine records it.
     let webcam = registry.descriptor("webcam").expect("webcam");
     assert!(webcam.video && webcam.audio);
     assert_eq!(
@@ -849,7 +849,7 @@ fn a_webp_animation_counts_the_decoders_buffers() {
 
 /// A still image hands its frame out as a `Still`, which lets go of its pixels once no
 /// one holds them and decodes the file again for the next frame; a file that changed
-/// size since fails, as nothing placed at the old size can show it (#1139).
+/// size since fails, as nothing placed at the old size can show it.
 #[test]
 fn a_still_image_decodes_its_file_again_once_its_pixels_are_let_go_of() {
     let dir = folder("still-again");

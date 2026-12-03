@@ -1,5 +1,5 @@
-//! The ring of shared textures that GPU capture copies frames into (`jstream-platform`
-//! README › GPU frames, frame lifetime): which slot the next frame goes to.
+//! The ring of shared textures that GPU capture copies frames into (`jstream_platform`
+//! crate docs › GPU frames, capture rings): which slot the next frame goes to.
 //!
 //! A slot is free once nothing holds its frame and the GPU has finished with its last
 //! staged use. The ring reuses a free slot of the frame's size, allocates while it has

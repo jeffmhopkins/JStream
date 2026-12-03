@@ -1,5 +1,5 @@
-//! The person's own folders, which the app saves into so its files show where people look
-//! (ADR-0163): the default project in `Documents\JStream`, and screenshots in Downloads.
+//! The person's own folders, which the app saves into so its files show where people look:
+//! the default project in `Documents\JStream`, and screenshots in Downloads.
 //!
 //! - **The default project** is `Documents\JStream\My project.json` (`~/Documents/JStream`
 //!   on macOS and Linux), and `collection.json` in the data folder for a portable app or
@@ -17,7 +17,7 @@
 //!   [`WEBVIEW_DIR`] in its data folder instead ([`webview_profile`]), so it neither
 //!   starts with another copy's layout nor changes it (#1974).
 //!
-//! Docs: apps/jstream-desktop/README.md#design
+//! Docs: apps/jstream-desktop/README.md#map
 
 use jstream_platform::paths::{self, UserFolder};
 use std::collections::HashSet;
@@ -25,8 +25,8 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-/// The collection file in the data folder: the default project before ADR-0163, and still
-/// a portable app's.
+/// The collection file in the data folder: a portable app's default
+/// project, and the one older builds used.
 pub const COLLECTION: &str = "collection.json";
 
 /// Where `folder` is for this user: the shell's known folder on Windows, and the

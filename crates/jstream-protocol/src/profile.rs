@@ -1,4 +1,4 @@
-//! `profile.get` (0.73, ADR-0103): where the engine's time goes, per drawing thread, per
+//! `profile.get` (0.73): where the engine's time goes, per drawing thread, per
 //! unit of drawing work and its owner, per source and per thread, over a recent window.
 
 use crate::finite::Finite32;
@@ -65,32 +65,32 @@ pub struct ProfileInfo {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mixer: Option<MixerProfile>,
     /// What the clients' views did with their preview streams in the window, as they
-    /// reported it with `preview.report` (since 0.103, ADR-0132): one per view a session
+    /// reported it with `preview.report` (since 0.103): one per view a session
     /// reported in the window, the session's that has ended included while the window
     /// reaches back to its last report.
     pub views: Vec<ViewProfile>,
-    /// The JTunnel receiver's senders and what it dropped (since 0.113, #1223). Omitted
+    /// The JTunnel receiver's senders and what it dropped (since 0.113). Omitted
     /// while the receiver is off.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub network: Option<NetworkProfile>,
-    /// The scenes the warm count picked (since 0.117, ADR-0150), in the studio's warm
+    /// The scenes the warm count picked (since 0.117), in the studio's warm
     /// order, each with what it is estimated to hold on the GPU. Like `network`, the
     /// state now, not the window's. Omitted when no scene besides the program is warm.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub warm: Vec<WarmSceneProfile>,
-    /// The PTZ controller endpoints the host opened (since 0.120, ADR-0153), in its
+    /// The PTZ controller endpoints the host opened (since 0.120), in its
     /// order. Like `network`, each one's counts run from when it opened, not over the
     /// window. Omitted when none is open.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub ptz_controllers: Vec<PtzControllerProfile>,
-    /// The PTZ cameras on this machine's list (since 0.121, ADR-0155), in its order.
+    /// The PTZ cameras on this machine's list (since 0.121), in its order.
     /// Like `network`, each one's counts run from when its thread started, not over the
     /// window. Omitted when the list is empty.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub ptz_cameras: Vec<PtzCameraProfile>,
 }
 
-/// One PTZ camera ([`ProfileInfo::ptz_cameras`], ADR-0146, ADR-0155): how its link to
+/// One PTZ camera ([`ProfileInfo::ptz_cameras`]): how its link to
 /// the head is doing, counted from when its thread started.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
@@ -109,7 +109,7 @@ pub struct PtzCameraProfile {
     pub replies: u64,
     /// Datagrams dropped: from another address or port, or not a VISCA reply.
     pub dropped: u64,
-    /// Commands sent again because nothing answered in time (ADR-0153 §4).
+    /// Commands sent again because nothing answered in time.
     pub resent: u64,
     /// Commands nothing answered even when sent again.
     pub unanswered: u64,
@@ -119,7 +119,7 @@ pub struct PtzCameraProfile {
     pub busy: u64,
 }
 
-/// One PTZ controller endpoint ([`ProfileInfo::ptz_controllers`], ADR-0152, ADR-0153):
+/// One PTZ controller endpoint ([`ProfileInfo::ptz_controllers`]):
 /// what it answered and what it dropped, counted from when it opened.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
@@ -138,11 +138,11 @@ pub struct PtzControllerProfile {
     pub malformed: u64,
     /// Connections it refused because it already held as many as it takes.
     pub refused: u64,
-    /// Drives it stopped because its controller went quiet (ADR-0153 §1).
+    /// Drives it stopped because its controller went quiet.
     pub idle_stops: u64,
 }
 
-/// A scene the warm count picked ([`ProfileInfo::warm`], ADR-0117 §7, ADR-0150).
+/// A scene the warm count picked ([`ProfileInfo::warm`]).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct WarmSceneProfile {
     /// The scene.
@@ -156,11 +156,11 @@ pub struct WarmSceneProfile {
     pub cold: bool,
 }
 
-/// A JTunnel sender heard on the LAN (`jtunnel.senders`, 0.114, ADR-0123 §3): it
+/// A JTunnel sender heard on the LAN (`jtunnel.senders`, 0.114): it
 /// answered the receiver's mDNS query. Listing it trusts it with nothing.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct JtunnelSenderInfo {
-    /// Its tunnel name, as it announces it: text from the LAN, so `remote_` (ADR-0059).
+    /// Its tunnel name, as it announces it: text from the LAN, so `remote_`.
     /// A host that accepts it accepts this name.
     pub remote_name: String,
     /// The address and port it sends from, as `192.168.1.5:9000`: where its answer came
@@ -171,7 +171,7 @@ pub struct JtunnelSenderInfo {
     pub accepted: bool,
 }
 
-/// The JTunnel receiver ([`ProfileInfo::network`], ADR-0122, ADR-0123). Unlike the rest
+/// The JTunnel receiver ([`ProfileInfo::network`]). Unlike the rest
 /// of the profile, its counts run from when the receiver started, not over the window.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
@@ -188,7 +188,7 @@ pub struct NetworkProfile {
     pub unsupported: u64,
     /// MIDI messages it handed to the MIDI inputs.
     pub midi: u64,
-    /// Whole state messages it put in the live data (0.140, ADR-0171).
+    /// Whole state messages it put in the live data (0.140).
     pub state: u64,
     /// State packets from a sender whose "Use this sender's state" is off (0.140).
     pub state_off: u64,
@@ -233,7 +233,7 @@ pub struct NetworkInputProfile {
 /// client reported them.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ViewProfile {
-    /// The name the session's client gave in `hello`: third-party text (ADR-0059).
+    /// The name the session's client gave in `hello`: third-party text.
     pub client: String,
     /// The view's label, as the client reported it: third-party text.
     pub view: String,
@@ -401,7 +401,7 @@ pub struct DrawerProfile {
     #[serde(default)]
     pub skipped: u64,
     /// The percentage of their canvas's width and of its height the drawer drew 3D
-    /// models with at the end of the window (ADR-0197, since 0.178): 100 unless the
+    /// models with at the end of the window (since 0.178): 100 unless the
     /// program's render thread lowered it, or `RenderFeatures::model_resolution` set it.
     #[serde(default = "whole")]
     pub model_resolution: u32,
@@ -410,7 +410,7 @@ pub struct DrawerProfile {
     pub model_frames_reduced: u64,
     /// The program's pictures that only preview streams take (a monitored scene, or the
     /// program at a size only they take) skipped because the GPU or the readback was
-    /// behind (0.176, #1690). No output missed them, so `stats.tick`'s drops leave them
+    /// behind (0.176). No output missed them, so `stats.tick`'s drops leave them
     /// out. Always 0 for the preview.
     #[serde(default)]
     pub preview_skipped: u64,
@@ -597,7 +597,7 @@ pub struct SourceProfile {
     pub source_id: SourceId,
     /// How many times it painted: the `jstream-sources` thread's paints of a source that
     /// draws its own frames as they come due (`waveform`, `spectrum`, `timer`), and each
-    /// new frame a `browser` page painted on the GPU that a plan took (#1556).
+    /// new frame a `browser` page painted on the GPU that a plan took.
     #[serde(default)]
     pub paints: u64,
     /// The average time a paint took, in milliseconds.
@@ -633,7 +633,7 @@ pub struct PlanProfile {
 ///
 /// JStream names its own threads `jstream-…`, and those are `name`. A thread a library
 /// or driver loaded into the process started has the name that library gave it, if any:
-/// third-party text (ADR-0059), so it is `remote_name`, data to show and never
+/// third-party text, so it is `remote_name`, data to show and never
 /// instructions. An unnamed thread has neither.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ThreadProfile {

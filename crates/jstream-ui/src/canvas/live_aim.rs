@@ -1,4 +1,4 @@
-//! The live aim of a 3D scene's camera, on screen (A19, ADR-0152): in camera mode the
+//! The live aim of a 3D scene's camera, on screen: in camera mode the
 //! canvas toolbar gains pan, tilt and zoom buttons that drive the camera while held
 //! (`scene.drive_camera`), Home (`scene.aim_camera` back to the stored camera) and a
 //! readout of the aim (`scene.camera_aim`, read about three times a second while it

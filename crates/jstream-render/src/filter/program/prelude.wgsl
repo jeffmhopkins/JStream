@@ -1,4 +1,4 @@
-// Shared by every pass of a shader source (ADR-0093): a fullscreen triangle, the
+// Shared by every pass of a shader source: a fullscreen triangle, the
 // source's `sys` uniform, two samplers, and colour, noise and sky helpers (`colour.wgsl`,
 // `noise.wgsl` and `sky.wgsl`, which the host appends to this file). A pack's generated
 // header comes next: its `Params` as `p` at binding 3, and one texture per name the pass
@@ -22,7 +22,7 @@ struct System {
     peak: f32,
     // An audio source's onset: 1 on a sudden rise of the spectrum, decaying to 0.
     onset: f32,
-    // The song's position (ADR-0304), from a DAW's clock over JTunnel or a MIDI clock:
+    // The song's position, from a DAW's clock over JTunnel or a MIDI clock:
     // quarter notes since its start, wrapped to 3360, and where it is in its beat, 0
     // to 1. All the song's values are 0 before any clock is heard.
     beat: f32,

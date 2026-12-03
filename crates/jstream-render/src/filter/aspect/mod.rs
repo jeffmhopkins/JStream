@@ -1,4 +1,4 @@
-//! The aspect ratio filter (roadmap V1a): changes the frame's shape before it is placed, so the source's reported size changes.
+//! The aspect ratio filter: changes the frame's shape before it is placed, so the source's reported size changes.
 
 mod ratio;
 

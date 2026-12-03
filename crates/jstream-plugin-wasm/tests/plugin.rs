@@ -137,7 +137,7 @@ fn a_denied_call_never_reaches_control() {
 
 #[test]
 fn a_denied_call_is_forbidden_when_refusals_are_forbidden() {
-    // The engine's setting (ADR-0069): the denial comes back as a failed call, not as
+    // The engine's setting: the denial comes back as a failed call, not as
     // `STATUS_DENIED`, and still never reaches `Control`.
     let call = r#"{"kind":"action","action":{"type":"output.start","output_id":"main"}}"#;
     let config = PluginConfig {
@@ -439,7 +439,7 @@ fn stop_granted(limits: Limits) -> PluginConfig {
 
 #[test]
 fn calls_past_the_cap_a_second_never_reach_control() {
-    // ADR-0069: 50 commands a second by default. Sixty in one invocation, well inside a
+    // 50 commands a second by default. Sixty in one invocation, well inside a
     // second: the first fifty reach `Control`, the last ten are limited, and the plugin
     // isn't stopped.
     assert_eq!(Limits::DEFAULT_COMMANDS_PER_SECOND, 50);
@@ -544,7 +544,7 @@ fn create_granted(limits: Limits) -> PluginConfig {
 
 #[test]
 fn every_edit_of_a_batch_counts_against_the_cap() {
-    // ADR-0069 caps commands, and each edit of a batch is one (ADR-0013). With a cap of
+    // The cap counts commands, and each edit of a batch is one. With a cap of
     // five, one batch of three reaches `Control` and a second doesn't fit.
     let limits = Limits::default().with_commands_per_second(5);
     let (plugin, fake) = load(&repeating_plugin(&batch(3)), create_granted(limits));
@@ -653,7 +653,7 @@ fn queued_events_reach_the_plugin_as_json_in_order() {
 
 #[test]
 fn a_full_queue_reaches_the_plugin_as_one_events_dropped_notice() {
-    // ADR-0069: at most 1,000 queued events. The 1,001st drops the thousand, so the
+    // At most 1,000 queued events. The 1,001st drops the thousand, so the
     // plugin is handed `events.dropped` with that count, then the newest event.
     let full = u64::try_from(MAX_QUEUED_EVENTS).expect("fits");
     assert_eq!(full, 1_000);

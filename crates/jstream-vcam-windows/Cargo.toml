@@ -9,7 +9,7 @@ publish.workspace = true
 
 [package.metadata.jstream]
 layer = 2
-summary = "`cdylib` COM media source loaded by Frame Server (ADR-0020), serving the engine's frames through the `jstream-vcam-proto` contract. Depends only on L0 and `windows`"
+summary = "`cdylib` COM media source loaded by the Windows camera Frame Server, serving the engine's frames through the `jstream-vcam-proto` contract. Depends only on L0 and `windows`"
 unsafe_allowed = true
 
 # `jstream_vcam_windows.dll` is what Frame Server loads. The `rlib` is for the unit tests

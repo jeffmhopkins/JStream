@@ -1,4 +1,4 @@
-//! A keyframe's timing of one item (ADR-0129): the delay, easing and duration the item
+//! A keyframe's timing of one item: the delay, easing and duration the item
 //! takes in moves into that keyframe, each in place of the item's own or the preset's.
 //! The Inspector shows it while a keyframe scene is shown, and a field left at "Item's"
 //! or blank follows the item and the preset.

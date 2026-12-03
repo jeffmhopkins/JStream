@@ -21,7 +21,7 @@ workspace = true
 # Run them on a Windows machine with a display and a DX12 GPU:
 # `cargo test -p jstream-core --features hw-tests --lib windows_gpu -- --ignored --nocapture`.
 hw-tests = []
-# Sandboxed WASM automation plugins (ADR-0069): `plugin.install`, `plugin.grant` and
+# Sandboxed WASM automation plugins: `plugin.install`, `plugin.grant` and
 # `plugin.enable` run them on `jstream-plugin-wasm`'s host. On by default; a build without
 # it answers those actions with `unsupported` and leaves wasmtime out.
 wasm-plugins = ["dep:jstream-plugin-wasm"]
@@ -32,10 +32,10 @@ default = ["wasm-plugins"]
 arc-swap.workspace = true
 blake3.workspace = true
 futures-core.workspace = true
-# Motion modifiers, evaluated per frame on the render thread (ADR-0099).
+# Motion modifiers, evaluated per frame on the render thread.
 jstream-anim.workspace = true
 jstream-audio.workspace = true
-# The cast output's HLS window and sender session (ADR-0282).
+# The cast output's HLS window and sender session.
 jstream-cast.workspace = true
 jstream-control.workspace = true
 jstream-effects.workspace = true
@@ -45,34 +45,34 @@ jstream-media.workspace = true
 jstream-mux.workspace = true
 jstream-outputs.workspace = true
 jstream-platform.workspace = true
-# The plugin-host control messages and block the CLAP supervisor reads (ADR-0035).
+# The plugin-host control messages and block the CLAP supervisor reads.
 jstream-plugin-proto.workspace = true
-# The wasmtime host the engine runs automation plugins on (ADR-0069), behind
+# The wasmtime host the engine runs automation plugins on, behind
 # `wasm-plugins`.
 jstream-plugin-wasm = { workspace = true, optional = true }
-# The JTunnel wire format and playout the receiver drives (ADR-0122, ADR-0123).
+# The JTunnel wire format and playout the receiver drives.
 jstream-jtunnel.workspace = true
 jstream-protocol.workspace = true
 jstream-render.workspace = true
-# The built-in source kinds and their descriptors (ADR-0140, ADR-0025).
+# The built-in source kinds and their descriptors.
 jstream-sources.workspace = true
-# The local date and time a folder recording's file is named after (ADR-0262).
+# The local date and time a folder recording's file is named after.
 jiff.workspace = true
-# PNG for `video.snapshot` (ADR-0140). Encoding only; deflate stays pure Rust.
+# PNG for `video.snapshot`. Encoding only; deflate stays pure Rust.
 png.workspace = true
-# The installed WASM plugins' file (`plugins.json`, ADR-0076).
+# The installed WASM plugins' file (`plugins.json`).
 serde.workspace = true
 # Settings values: the audio filter kinds' defaults and the mixer kernels read from them
-# (ADR-0025, ADR-0026), the CLAP kinds' parameter defaults, and saved collection files in
+#, the CLAP kinds' parameter defaults, and saved collection files in
 # the engine tests.
 serde_json.workspace = true
 # The JTunnel receiver's mDNS listener, which shares port 5353 with the system's responder
-# (ADR-0123 §3).
+#.
 socket2.workspace = true
 thiserror.workspace = true
-# Sign-in and the Live API for YouTube outputs and the YouTube commands (ADR-0058).
+# Sign-in and the Live API for YouTube outputs and the YouTube commands.
 jstream-youtube.workspace = true
-# VISCA's bytes for the PTZ cameras the engine drives (ADR-0146), pure and fuzzed.
+# VISCA's bytes for the PTZ cameras the engine drives, pure and fuzzed.
 jstream-visca.workspace = true
 # Spans around commands, outputs and sessions (R-RS-005).
 tracing.workspace = true
@@ -106,9 +106,9 @@ jstream-protocol = { workspace = true, features = ["fixtures"] }
 # Decodes the preview stream's JPEGs in its tests; already in the tree for the image
 # source (`jstream-sources`).
 zune-jpeg.workspace = true
-# The built-in kinds' snapshot, reviewed like an API diff (ADR-0025).
+# The built-in kinds' snapshot, reviewed like an API diff.
 insta.workspace = true
-# `src/reactive.rs`: MIDI messages that MIDI motion modifiers follow (ADR-0168).
+# `src/reactive.rs`: MIDI messages that MIDI motion modifiers follow.
 jstream-midi.workspace = true
 # The WASM text format, for the automation plugins the engine tests install.
 wat.workspace = true

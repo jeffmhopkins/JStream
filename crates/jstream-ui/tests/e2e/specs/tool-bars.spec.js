@@ -1,4 +1,4 @@
-// The tool bars under the Scenes and Sources rows (SC-11, OB-10): add, remove,
+// The tool bars under the Scenes and Sources rows: add, remove,
 // properties, filters, and one step up or down. The mock engine makes no delete plans, so
 // Delete scene, which asks with the plan's summary, is covered natively.
 import { test, expect, connect, openAddSource } from '../fixtures.js';

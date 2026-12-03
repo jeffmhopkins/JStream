@@ -1,7 +1,7 @@
-//! The mock's audio (ADR-0028): each audio source's settings, the buses and the sends,
-//! with `jstream-graph`'s rules, error codes and fields. Which builtin kinds have audio,
-//! and video, comes from [`MockEngine::with_kinds`](super::MockEngine::with_kinds); a
-//! kind it wasn't told about has neither.
+//! The mock's audio: each audio source's settings, the buses and the sends, with
+//! `jstream-graph`'s rules, error codes and fields. Which builtin kinds have audio, and
+//! video, comes from [`MockEngine::with_kinds`](super::MockEngine::with_kinds); a kind it
+//! wasn't told about has neither.
 
 use super::{Collection, already_exists, check_id, check_name, invalid, not_found};
 use jstream_protocol::{

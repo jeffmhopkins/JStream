@@ -60,14 +60,14 @@ pub enum Event {
         /// a start. It mixes JStream's words with the text a streaming server or a cast
         /// device sent (a server's code and description, a device's error), and nothing
         /// marks where theirs starts, so the whole reason is text from outside JStream:
-        /// data, never instructions, shown as plain text (ADR-0296). At most
+        /// data, never instructions, shown as plain text. At most
         /// [`MAX_OUTPUT_FAILURE_CHARS`](crate::MAX_OUTPUT_FAILURE_CHARS) characters.
         /// Absent for every other state, when the engine has no reason to give, and from
         /// a server older than 0.217.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         reason: Option<String>,
     },
-    /// A source's size changed (ADR-0022 §4, 0.40), including when it became known (its
+    /// A source's size changed (0.40), including when it became known (its
     /// first frame) or unknown (it stopped, failed, or was deleted). Runtime state, so it
     /// carries no `rev`. The size is the one `source.sizes` reports.
     #[serde(rename = "source.size_changed")]
@@ -113,7 +113,7 @@ pub enum Event {
     /// The scene on program or on preview changed: after a `scene.switch` or a
     /// `studio.set_preview`, or after a batch, undo or redo deleted the scene (it gives
     /// way to the first remaining scene) or created the collection's first scene (it goes
-    /// on program and on preview). Studio state is runtime state (ADR-0030), so the event
+    /// on program and on preview). Studio state is runtime state, so the event
     /// carries no `rev`; a `state.changed` for the same edits comes first.
     #[serde(rename = "studio.changed")]
     StudioChanged {
@@ -134,7 +134,7 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         request_id: Option<RequestId>,
     },
-    /// The scenes kept warm beside the program changed (ADR-0288, since 0.214): one
+    /// The scenes kept warm beside the program changed (since 0.214): one
     /// became warm or cold, moved in their order, or became ready or stopped being
     /// ready. It carries all of them, as `studio.get`'s `warm` reports them, so a
     /// client waiting for a scene `scene.warm` warmed watches for it with `ready`.
@@ -145,7 +145,7 @@ pub enum Event {
         /// The warm scenes, in the order they rank. Empty when none is.
         warm: Vec<crate::WarmScene>,
     },
-    /// The keyframe a scene's placements draw it through changed (ADR-0116, since 0.88):
+    /// The keyframe a scene's placements draw it through changed (since 0.88):
     /// a `scene.set_keyframe` set it, or a batch, undo or redo deleted the scene or the
     /// keyframe scene (`keyframe_id` omitted). Studio state, so it carries no `rev`.
     #[serde(rename = "scene.keyframe_changed")]
@@ -161,7 +161,7 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         request_id: Option<RequestId>,
     },
-    /// A shared value changed (0.78, ADR-0102 decision 7): a `values.set` gave it a new
+    /// A shared value changed (0.78): a `values.set` gave it a new
     /// value, or removed it. Not collection state, so it carries no `rev`.
     #[serde(rename = "values.changed")]
     ValuesChanged {
@@ -176,7 +176,7 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         request_id: Option<RequestId>,
     },
-    /// **Deprecated** (ADR-0080), removed in 1.0. JStream has no privacy
+    /// **Deprecated**, removed in 1.0. JStream has no privacy
     /// screen, so the engine never sends it.
     #[serde(rename = "privacy.changed")]
     PrivacyChanged {
@@ -222,7 +222,7 @@ pub enum Event {
         /// What the scene filter chains and item effects, and the running outputs'
         /// output stage (0.66), add to each frame: their offscreen layers, GPU passes and
         /// the layers' texture bytes, as the current render plan schedules them
-        /// (ADR-0065 §7; 0.54). An older engine leaves it out.
+        /// (0.54). An older engine leaves it out.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         chains: Option<ChainCost>,
         /// Each running output's live stats, by output ID: what it has sent and lost
@@ -232,7 +232,7 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         outputs: Vec<OutputStatsInfo>,
     },
-    /// A gesture's live values changed (ADR-0032): the newest value of each parameter
+    /// A gesture's live values changed: the newest value of each parameter
     /// that changed since the gesture's last `live.changed`, as setter edits. The engine
     /// coalesces them per gesture to at most 30 a second, so a slow client gets fewer,
     /// newer values, never a backlog; the last values before the gesture ends are always
@@ -268,8 +268,8 @@ pub enum Event {
         /// The new state.
         auth: YoutubeAuth,
     },
-    /// What YouTube says about the stream a running `youtube` output sends to changed
-    /// (ADR-0058). The engine polls the stream's health while the output runs and sends
+    /// What YouTube says about the stream a running `youtube` output sends to changed.
+    /// The engine polls the stream's health while the output runs and sends
     /// this when the status, the health or the issues differ from the last report, and
     /// once on the first reading.
     #[serde(rename = "youtube.health_changed")]
@@ -288,7 +288,7 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         issues: Vec<HealthIssue>,
     },
-    /// A running `youtube` output's audience (ADR-0041 §3, 0.38): sent when a reading
+    /// A running `youtube` output's audience (0.38): sent when a reading
     /// differs from the last one, and once on the first. The engine reads it about once
     /// a minute while the output runs, less often or not at all when the day's quota
     /// runs low (the `youtube.stats` query says which).
@@ -298,7 +298,7 @@ pub enum Event {
         #[serde(flatten)]
         stats: AudienceStatsInfo,
     },
-    /// The mixer's levels (ADR-0028): sent about ten times a second while the mixer runs
+    /// The mixer's levels: sent about ten times a second while the mixer runs
     /// (an output is running), and never while it doesn't. Runtime state: a client that
     /// misses one just shows the next. Until event subscriptions exist, every client
     /// receives it.
@@ -311,7 +311,7 @@ pub enum Event {
         #[serde(default)]
         buses: Vec<BusMeter>,
     },
-    /// A plugin was installed, enabled or disabled (0.35, ADR-0069). The engine disables
+    /// A plugin was installed, enabled or disabled (0.35). The engine disables
     /// a plugin that runs past a limit or traps, says why, and never re-enables it by
     /// itself.
     #[serde(rename = "plugin.state_changed")]
@@ -325,7 +325,7 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         reason: Option<PluginDisabledReason>,
         /// The name the plugin's manifest gives itself: the plugin's own text, never an
-        /// instruction (ADR-0059). Omitted when it gives none.
+        /// instruction. Omitted when it gives none.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         remote_name: Option<String>,
     },
@@ -337,7 +337,7 @@ pub enum Event {
         /// The plugin.
         plugin_id: PluginId,
     },
-    /// The program stage's GPU device was lost (0.61, #349): a GPU hang that the OS
+    /// The program stage's GPU device was lost (0.61): a GPU hang that the OS
     /// reset (Windows' TDR), a driver reset or a removed GPU. The engine opens a new
     /// device and the outputs repeat their last frame meanwhile, unless `recovering` is
     /// `false`. A loss is blamed on the effect-pack kinds drawn in the frames before it;
@@ -360,7 +360,7 @@ pub enum Event {
         /// losses, or nothing it could switch to): the outputs that drew on it fail.
         recovering: bool,
     },
-    /// An effect-pack kind ran too long on the program stage's GPU (0.102, #349): its
+    /// An effect-pack kind ran too long on the program stage's GPU (0.102): its
     /// pass took more than half the frame budget in 30 frames running, as timestamp
     /// queries measure it where the GPU has them. The engine quarantines it before the
     /// OS resets a device it hangs, as after a device loss (`gpu.device_lost`): its
@@ -381,8 +381,8 @@ pub enum Event {
         #[serde(default)]
         quarantined: Vec<String>,
     },
-    /// A timeline started, was sought, looped, ended, stopped or was removed (ADR-0115,
-    /// since 0.87): never once a frame. Playing is studio state, so it carries no `rev`.
+    /// A timeline started, was sought, looped, ended, stopped or was removed (since 0.87): never
+    /// once a frame. Playing is studio state, so it carries no `rev`.
     #[serde(rename = "timeline.changed")]
     TimelineChanged {
         /// The timeline.
@@ -400,7 +400,7 @@ pub enum Event {
         pass: u64,
     },
     /// A show started, paused, continued, jumped, looped, went off script, ended or
-    /// stopped (ADR-0210, since 0.180): never once a frame. Running a show is studio
+    /// stopped (since 0.180): never once a frame. Running a show is studio
     /// state, so it carries no `rev`; `studio.get` reports the running show in full.
     #[serde(rename = "show.changed")]
     ShowChanged {
@@ -419,7 +419,7 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         loop_id: Option<String>,
     },
-    /// A timeline's cue fired (ADR-0115, since 0.87), once per cue on each pass, and once
+    /// A timeline's cue fired (since 0.87), once per cue on each pass, and once
     /// for each cue `timeline.seek` runs. The cue's action has its own events (a
     /// `scene.switch` cue's `studio.changed` follows).
     #[serde(rename = "timeline.cue_fired")]
@@ -437,7 +437,7 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         error: Option<ProtocolError>,
     },
-    /// The engine saves the collection to another file (0.94, ADR-0121): a
+    /// The engine saves the collection to another file (0.94): a
     /// `collection.open`, `collection.new` or `collection.save_as` succeeded. After an
     /// open or a new, `state.changed` and `studio.changed` come first, and the client
     /// reads the new collection with `state.get`.
@@ -453,7 +453,7 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         request_id: Option<RequestId>,
     },
-    /// The open project's unsaved changes came or went (0.220, ADR-0299): an edit, undo
+    /// The open project's unsaved changes came or went (0.220): an edit, undo
     /// or redo made the collection differ from the project file, or one made them the
     /// same again, or `collection.save` wrote it. A switch to another project says so
     /// with `collection.file_changed` instead; `collection.info` then answers whether the
@@ -463,8 +463,8 @@ pub enum Event {
         /// Whether the collection now differs from the project file.
         unsaved: bool,
     },
-    /// The kinds `kind.list` and `kind.describe` answer changed without an edit (0.107,
-    /// #1328): a CLAP scan found an effect or a changed one, or an effect pack was
+    /// The kinds `kind.list` and `kind.describe` answer changed without an edit (0.107):
+    /// a CLAP scan found an effect or a changed one, or an effect pack was
     /// added, changed or removed, or one of its effects was quarantined or re-enabled.
     /// Runtime state, so no `rev`. A client that keeps the kinds reads `kind.list`
     /// again; one that misses it sees the change on its next read.
@@ -473,15 +473,15 @@ pub enum Event {
         /// What changed them.
         cause: KindsCause,
     },
-    /// A client asked to connect and is held until the person answers (0.108,
-    /// ADR-0131). A UI shows a prompt and answers with `agent.approve`. Runtime state,
-    /// so no `rev`; `agent.approved` lists the requests still open.
+    /// A client asked to connect and is held until the person answers (0.108). A UI shows a prompt
+    /// and answers with `agent.approve`. Runtime state, so no `rev`; `agent.approved` lists the
+    /// requests still open.
     #[serde(rename = "agent.approval_requested")]
     AgentApprovalRequested {
         /// The request.
         approval: crate::AgentApproval,
     },
-    /// A held client's request ended (0.108, ADR-0131): answered, timed out, or the
+    /// A held client's request ended (0.108): answered, timed out, or the
     /// client went away. A UI closes its prompt.
     #[serde(rename = "agent.approval_resolved")]
     AgentApprovalResolved {
@@ -490,7 +490,7 @@ pub enum Event {
         /// How it ended.
         outcome: crate::ApprovalOutcome,
     },
-    /// A device asked to pair and waits for the person's answer (0.193, ADR-0235). A UI
+    /// A device asked to pair and waits for the person's answer (0.193). A UI
     /// shows a prompt with Allow and Deny and answers with `pairing.answer`. Runtime
     /// state, so no `rev`.
     #[serde(rename = "pairing.asked")]
@@ -498,7 +498,7 @@ pub enum Event {
         /// The ask.
         ask: crate::PairingAsk,
     },
-    /// A device's ask to pair ended (0.193, ADR-0235): answered, timed out, or the
+    /// A device's ask to pair ended (0.193): answered, timed out, or the
     /// device went away. A UI closes its prompt.
     #[serde(rename = "pairing.ask_ended")]
     PairingAskEnded {
@@ -507,18 +507,18 @@ pub enum Event {
         /// How it ended.
         outcome: crate::PairingAskOutcome,
     },
-    /// The JTunnel senders `jtunnel.senders` lists changed (0.114, ADR-0123 §3): one was
+    /// The JTunnel senders `jtunnel.senders` lists changed (0.114): one was
     /// heard for the first time, said goodbye, or went unheard for 35 s, or the host
     /// turned receiving on, off or started it again with other senders. Runtime state,
     /// so no `rev`. A client that shows them reads `jtunnel.senders` again.
     #[serde(rename = "jtunnel.senders_changed")]
     JtunnelSendersChanged {},
-    /// A scan for Google Cast devices ended (0.210, ADR-0282), so `cast.devices` lists
+    /// A scan for Google Cast devices ended (0.210), so `cast.devices` lists
     /// what it found. Runtime state, so no `rev`. A client that shows them reads
     /// `cast.devices` again.
     #[serde(rename = "cast.devices_changed")]
     CastDevicesChanged {},
-    /// A `remote_camera` source's feed should send a keyframe next (0.213, ADR-0283):
+    /// A `remote_camera` source's feed should send a keyframe next (0.213):
     /// the engine couldn't decode what it got, or its first picture is still to come.
     /// The device that feeds `channel` encodes its next picture as a keyframe; every
     /// other client ignores it. Runtime state, so no `rev`.
@@ -529,7 +529,7 @@ pub enum Event {
         /// The feed's channel, as `camera.attach` gave it.
         channel: u32,
     },
-    /// A `remote_camera` source's feed ended (0.213, ADR-0283): another session took
+    /// A `remote_camera` source's feed ended (0.213): another session took
     /// it over, the session detached, or the source was deleted. The device that fed
     /// `channel` stops sending and says why. Runtime state, so no `rev`.
     #[serde(rename = "camera.detached")]
@@ -541,10 +541,10 @@ pub enum Event {
         /// Why it ended, for a person to read.
         reason: String,
     },
-    /// The camera controls a `remote_camera` source's device offers changed (0.215,
-    /// ADR-0289): it reported them with `camera.report_controls`, or its feed ended and
-    /// they went (`controls` is then empty). A client that shows them uses `controls`,
-    /// which is what `camera.controls` now answers. Runtime state, so no `rev`.
+    /// The camera controls a `remote_camera` source's device offers changed (0.215): it reported
+    /// them with `camera.report_controls`, or its feed ended and they went (`controls` is then
+    /// empty). A client that shows them uses `controls`, which is what `camera.controls` now
+    /// answers. Runtime state, so no `rev`.
     #[serde(rename = "camera.controls_changed")]
     CameraControlsChanged {
         /// The source.
@@ -553,7 +553,7 @@ pub enum Event {
         controls: Vec<crate::CameraControlInfo>,
     },
     /// What a `remote_camera` source's `camera_controls` setting asks of the device that
-    /// feeds `channel` (0.215, ADR-0289): sent when the setting changes while a device
+    /// feeds `channel` (0.215): sent when the setting changes while a device
     /// feeds the source. The device sets each control named, by hand or, for
     /// `"auto"`, to its own automatic mode, and leaves the others as they are; every
     /// other client ignores it. `camera.attach`'s answer carries the setting a feed
@@ -627,7 +627,7 @@ impl Event {
 #[non_exhaustive]
 pub enum CollectionCause {
     /// `collection.open`: another collection was loaded. Also `collection.revert`
-    /// (0.220, ADR-0299), which loads the open file again without its unsaved changes.
+    /// (0.220), which loads the open file again without its unsaved changes.
     Open,
     /// `collection.new`: an empty collection was created.
     New,
@@ -686,8 +686,8 @@ pub struct EngineLoad {
 }
 
 /// What the video chains of scenes and items, and since 0.66 the output stage's, add to
-/// each frame the engine draws (ADR-0065 §7, ADR-0080), as the current render plan
-/// schedules them: a gauge, not a running total.
+/// each frame the engine draws, as the current render plan schedules them: a gauge, not a
+/// running total.
 ///
 /// A scene with an enabled video filter is composited once per frame into a
 /// canvas-sized layer, however many places show it, and each enabled filter then draws
@@ -695,8 +695,8 @@ pub struct EngineLoad {
 /// layer the size of its box plus the effects' outset, and each enabled effect then
 /// draws one pass into a layer of its own. An item placed in two scenes counts once for
 /// each. A filter of a kind the engine doesn't draw is bypassed and not counted. Every
-/// layer is `Rgba16Float`, 8 bytes a pixel. Not counted: a source's own filters
-/// (ADR-0026), the scenes a `scene_mask` reads, and the canvas-sized layer a nested
+/// layer is `Rgba16Float`, 8 bytes a pixel. Not counted: a source's own filters,
+/// the scenes a `scene_mask` reads, and the canvas-sized layer a nested
 /// scene without a chain is drawn into for an item with effects that shows it (it takes
 /// the place of the layer the scene would be drawn into anyway).
 ///
@@ -777,7 +777,7 @@ pub struct OutputStatsInfo {
     /// What the output sent over the last four seconds, in kilobits a second (bytes
     /// times 8 over the milliseconds since the sample four seconds back, or since the
     /// run's first sample while it is younger), so a keyframe's burst doesn't swing it
-    /// (#1693; over the last tick's interval before 0.176). 0 on the first tick of a run
+    /// (over the last tick's interval before 0.176). 0 on the first tick of a run
     /// that hasn't sent anything yet.
     #[serde(default)]
     pub kbps: u32,

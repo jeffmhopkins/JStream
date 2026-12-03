@@ -1,4 +1,4 @@
-//! The control token file (ADR-0006), through `jstream_server::token_file`, which the
+//! The control token file, through `jstream_server::token_file`, which the
 //! desktop app's `--mcp` shares: the daemon reuses the token in an existing file, so
 //! clients configured with it keep working across restarts, and otherwise creates the
 //! file with a new random token.

@@ -1,4 +1,4 @@
-//! Live data (ADR-0171 decision 2): each JTunnel sender's newest state message per key,
+//! Live data: each JTunnel sender's newest state message per key,
 //! and the watches that read one field of one key without a lock.
 //!
 //! The JTunnel receive thread puts each whole message in with [`LiveData::put`], as
@@ -311,7 +311,7 @@ pub struct LiveData {
     /// Counts every change to any sender's messages, so a reader that draws from many
     /// keys (a `grid` source) can tell nothing changed with one atomic load.
     changes: Arc<AtomicU64>,
-    /// The channels' values (ADR-0183), carried beside the data so every reader that
+    /// The channels' values, carried beside the data so every reader that
     /// planning hands live data to can find a channel's cell too.
     channels: crate::ChannelLevels,
 }
@@ -564,7 +564,7 @@ impl LiveData {
         cell
     }
 
-    /// The channels' cells (ADR-0183), which the engine's channel ticker stores.
+    /// The channels' cells, which the engine's channel ticker stores.
     #[must_use]
     pub fn channels(&self) -> &crate::ChannelLevels {
         &self.channels

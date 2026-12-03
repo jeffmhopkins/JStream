@@ -302,7 +302,7 @@ test('with described kinds, rows summarise, the window keeps a change on Escape,
   await types.getByRole('option', { name: 'Sharpen' }).click();
   await expect(add.locator('.add-filter-kind')).toHaveText('Video · Detail');
   await expect(add.locator('.add-filter-hint')).toHaveText('Crisper detail');
-  // Its settings are chips under a Settings eyebrow (C15).
+  // Its settings are chips under a Settings eyebrow.
   await expect(add.getByRole('list', { name: 'Settings' }).getByRole('listitem')).toHaveText(['Amount']);
   const start = await rev(page);
   await add.getByRole('button', { name: 'Add filter' }).click();
@@ -358,7 +358,7 @@ test('a setting the engine refuses after its row or dialog has closed shows in t
 });
 
 // #1734, #1739: a filter's number is the shared click-drag field, and a drag on a live
-// setting follows live (ADR-0213): its values reach the engine as a gesture's
+// setting follows live: its values reach the engine as a gesture's
 // `live.set` before the release, which commits the gesture in one batch with
 // `ends_gesture`, so one Undo takes the whole drag back.
 test('dragging a filter setting shows it live before the release, and undoes in one step', async ({ page, daemon }) => {

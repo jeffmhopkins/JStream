@@ -1,4 +1,4 @@
-//! The Map control dialog (UI-FEATURES VC-03): one place to choose what drives a
+//! The Map control dialog: one place to choose what drives a
 //! setting. A right-click on a mappable setting, or its control button, offers "Map
 //! control…", which opens it on that setting. The person picks a source from what is
 //! arriving now, each with its live value and what it drives already: a JTunnel
@@ -13,9 +13,7 @@
 //! number of settings read one control, Mod, channel or audio level. A key is a press,
 //! not a value, so it maps through a channel it switches ([`key_edits`]), and the setting
 //! follows that channel: a second setting mapped to that key follows the same channel. A
-//! key that runs something else keeps doing it and switches the channel too (ADR-0208).
-//!
-//! Docs: docs/UI-FEATURES.md#automation, docs/adr/0178-value-bindings-drive-any-number.md
+//! key that runs something else keeps doing it and switches the channel too.
 
 use crate::app::SessionContext;
 use crate::dialog::Modal;
@@ -293,7 +291,7 @@ pub fn channel_reader(channel_id: &str, range: (f64, f64)) -> MotionKind {
 }
 
 /// Whether `chord` is bound to anything but a channel's switch: mapping it here adds to
-/// that, since a chord runs several actions (ADR-0208).
+/// that, since a chord runs several actions.
 pub fn key_taken(collection: &Collection, chord: &Chord) -> bool {
     collection.hotkeys.iter().any(|b| &b.chord == chord) && key_channel(collection, chord).is_none()
 }
@@ -317,12 +315,12 @@ pub struct KeyMapping<'a> {
     pub starts_on: bool,
 }
 
-/// The edits that map a key onto a setting (ADR-0183 decision 6). A key is a press, so
+/// The edits that map a key onto a setting. A key is a press, so
 /// it switches a channel and the setting follows that channel between `ends`. A key
 /// that switches a channel already keeps it, and the setting joins what follows it: one
 /// key, many settings. Otherwise a new channel is made, resting at 1 and fading over
 /// `fade_ms`, and its switch is added to what the key runs, after anything it runs
-/// already (ADR-0208).
+/// already.
 pub fn key_edits(collection: &Collection, map: &KeyMapping<'_>) -> Vec<Edit> {
     if let Some(channel_id) = key_channel(collection, map.chord) {
         return map.target.set(
@@ -691,7 +689,7 @@ fn MapControl(request: MapControlRequest) -> impl IntoView {
     };
 
     // JTunnel: Mods, and any other field of a sender's data.
-    // One JTunnel sender is live at a time, so a Mod follows it unnamed (ADR-0221).
+    // One JTunnel sender is live at a time, so a Mod follows it unnamed.
     let any_sender = RwSignal::new(true);
     let opened = RwSignal::new(None::<(String, String, Vec<(String, String)>)>);
     let open_key = move |sender: String, key: String| {
@@ -840,7 +838,7 @@ fn MapControl(request: MapControlRequest) -> impl IntoView {
                             .into_iter()
                             .map(|(field, value)| {
                                 // Live data comes only from JTunnel, one sender live at
-                                // a time: the reader names none (ADR-0221).
+                                // a time: the reader names none.
                                 let reader = data_reader(None, &key, &field);
                                 let is_chosen = {
                                     let reader = reader.clone();

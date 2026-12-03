@@ -1,18 +1,16 @@
-//! A scene camera's motion modifiers and its follow mode
-//! ([ADR-0113](../../../docs/adr/0113-camera-motion-and-follow-pointer.md)).
+//! A scene camera's motion modifiers and its follow mode.
 //!
 //! A scene with a camera may also hold `camera_motion`, at most [`MAX_MOTION_MODIFIERS`]
 //! [`CameraMotionModifier`]s, which change the camera continuously as it is drawn with the
 //! same kinds and clocks as an item's ([`MotionKind`], [`MotionClock`]), less `audio`,
-//! since a camera hears nothing. Since 0.167 a camera's modifiers may be `midi`
-//! (ADR-0168) or `data` (ADR-0171), so a controller or a DAW's live data drives its
-//! position, aim, pan, tilt, roll and field of view through the same follower an item's
-//! use (ADR-0176). It may also hold
-//! `camera_follow`, a [`CameraFollow`], whose camera glides after the pointer over a
-//! display or window capture in the scene. Both belong to the scene family, beside the
-//! camera. Camera motion is set with `scene.set_camera_motion`. Since 0.91 the follow
-//! camera is a filter, [`FOLLOW_POINTER_KIND`], on the followed item's effects (ADR-0120):
-//! `camera_follow` reports it, and `scene.set_camera_follow` sets that filter.
+//! since a camera hears nothing. Since 0.167 a camera's modifiers may be `midi` or `data`,
+//! so a controller or a DAW's live data drives its position, aim, pan, tilt, roll and field
+//! of view through the same follower an item's use. It may also hold `camera_follow`, a
+//! [`CameraFollow`], whose camera glides after the pointer over a display or window capture
+//! in the scene. Both belong to the scene family, beside the camera. Camera motion is set
+//! with `scene.set_camera_motion`. Since 0.91 the follow camera is a filter,
+//! [`FOLLOW_POINTER_KIND`], on the followed item's effects: `camera_follow` reports it, and
+//! `scene.set_camera_follow` sets that filter.
 
 use crate::finite::Finite32;
 use crate::id::ItemId;
@@ -57,12 +55,12 @@ pub enum CameraProperty {
     /// The blur far from focus, in canvas pixels; only a camera with a focus shows it.
     Blur,
     /// The view turned about the vertical through the camera, to the right, in degrees
-    /// (since 0.167, ADR-0176): its target swings about its position.
+    /// (since 0.167): its target swings about its position.
     Pan,
-    /// The view turned up, in degrees (since 0.167, ADR-0176): its target swings about
+    /// The view turned up, in degrees (since 0.167): its target swings about
     /// its position, held within 89° of level.
     Tilt,
-    /// Whether the camera autofocuses (since 0.167, ADR-0176 decision 5): added to 1
+    /// Whether the camera autofocuses (since 0.167): added to 1
     /// when the camera's `autofocus` is on and 0 when off, and on while the sum is at
     /// least one half. A `midi` modifier from 0 to 1 turns it on with a button or a
     /// fader past its middle; from 0 to -1 turns it off.
@@ -111,12 +109,11 @@ pub struct CameraMotionModifier {
     /// Whether it runs. Default `true`, which isn't written.
     #[serde(default = "enabled", skip_serializing_if = "is_true")]
     pub enabled: bool,
-    /// A channel whose value, 0 to 1, multiplies what it adds (ADR-0183 decision 7,
-    /// since 0.169). A channel the collection doesn't hold applies it fully. Omitted for
-    /// none.
+    /// A channel whose value, 0 to 1, multiplies what it adds (since 0.169). A channel the
+    /// collection doesn't hold applies it fully. Omitted for none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub amount: Option<String>,
-    /// Whether it adds to the camera's property or replaces it (ADR-0203, since 0.186).
+    /// Whether it adds to the camera's property or replaces it (since 0.186).
     /// Default `add`, omitted. Only a `midi`, `data`, `channel` or `audio` modifier may
     /// replace.
     #[serde(default, skip_serializing_if = "crate::MappingMode::is_add")]
@@ -134,8 +131,8 @@ fn is_true(value: &bool) -> bool {
 /// Whether a camera's motion list may be stored: at most 32 modifiers, unique well-formed
 /// IDs, known properties, kinds and clocks, and each kind's parameters in range, as
 /// [`check_motion`] checks an item's. An `audio` modifier is refused: a camera hears
-/// nothing, so it would only ever sit at its `from` (ADR-0100). A `midi` or `data` one
-/// is taken since 0.167 (ADR-0176).
+/// nothing, so it would only ever sit at its `from`. A `midi` or `data` one
+/// is taken since 0.167.
 ///
 /// # Errors
 /// The first problem, naming its field (`motion` or `motion.N.<param>`).
@@ -187,7 +184,7 @@ pub const FOLLOW_ZOOM_RANGE: (f32, f32) = (1.0, 4.0);
 /// What one zoom step multiplies a follow camera's zoom by.
 pub const FOLLOW_ZOOM_STEP: f32 = 1.25;
 
-/// A camera that follows the pointer over a display or window capture (ADR-0113 §2).
+/// A camera that follows the pointer over a display or window capture.
 /// While a scene has one, the engine computes its camera's position and target every
 /// frame; the camera's field of view, roll, depth sorting and blur apply as always, and
 /// with a blur its focus is where it looks.
@@ -216,14 +213,14 @@ pub struct CameraFollow {
     #[serde(default = "default_smooth")]
     pub smooth_ms: u32,
     /// The safe margin, in percent of the frame's width and height on each side, from 0
-    /// to 40 (since 0.91, #1216). Default 10: the pointer stays in the middle 80% of the
+    /// to 40 (since 0.91). Default 10: the pointer stays in the middle 80% of the
     /// frame on every frame, whatever the smoothing, wherever the item's box lets the
     /// frame reach it. At 0 it stays inside the frame.
     #[serde(default = "default_margin")]
     pub safe_margin_pct: u32,
     /// Whether the zoom holds (since 0.124): the camera stays at the distance the zoom
     /// asks for, and near the item's edges it only pans, its frame stopping at the edge.
-    /// Default true. Off, it is ADR-0113's: it pulls back on a fast pointer and moves
+    /// Default true. Off, it is the original follow: it pulls back on a fast pointer and moves
     /// nearer where a corner would show past the item.
     #[serde(default = "yes")]
     pub hold_zoom: bool,
@@ -261,7 +258,7 @@ fn default_margin() -> u32 {
     10
 }
 
-/// The filter kind that is a follow camera (ADR-0120): a `video_filter` on a display or
+/// The filter kind that is a follow camera: a `video_filter` on a display or
 /// window capture item's effects, which draws nothing itself and drives its scene's
 /// camera instead. Its settings are a [`CameraFollow`]'s numbers.
 pub const FOLLOW_POINTER_KIND: &str = "follow_pointer";
@@ -491,7 +488,7 @@ mod tests {
             .map(|(n, p)| drift(&format!("m{n}"), *p))
             .collect();
         assert_eq!(field_of(&all), None);
-        // 32 since 0.167 (ADR-0176 decision 6): a controller on every property and more.
+        // 32 since 0.167: a controller on every property and more.
         let full: Vec<_> = (0..MAX_MOTION_MODIFIERS)
             .map(|n| drift(&format!("m{n}"), CameraProperty::Roll))
             .collect();
@@ -514,7 +511,7 @@ mod tests {
         .expect("parses");
         assert_eq!(newer.property, CameraProperty::Unknown);
         assert_eq!(field_of(&[newer]).as_deref(), Some("motion.0.property"));
-        // An audio modifier would never hear anything on a camera (#1149 review B4).
+        // An audio modifier would never hear anything on a camera.
         let heard: CameraMotionModifier = serde_json::from_value(serde_json::json!({
             "modifier_id": "pulse", "property": "fov", "kind": "audio"
         }))
@@ -524,7 +521,7 @@ mod tests {
             field_of(&[drift("a", CameraProperty::Fov), heard]).as_deref(),
             Some("motion.1.kind")
         );
-        // A MIDI one follows a controller there since 0.167 (ADR-0176), and a data one
+        // A MIDI one follows a controller there since 0.167, and a data one
         // live data; each is checked as an item's is.
         let fader: CameraMotionModifier = serde_json::from_value(serde_json::json!({
             "modifier_id": "fader", "property": "fov", "kind": "midi", "controller": 1,
@@ -616,7 +613,7 @@ mod tests {
         );
     }
 
-    /// ADR-0120: a follow's numbers are its filter's settings, every parameter of the
+    /// A follow's numbers are its filter's settings, every parameter of the
     /// descriptor, and read back the same; a missing or out-of-range one reads as its
     /// default or its range's end.
     #[test]
@@ -655,7 +652,7 @@ mod tests {
             CameraFollow::from_settings(ItemId::new("screen"), &Settings::new()),
             CameraFollow::of(ItemId::new("screen"))
         );
-        // ADR-0161: a follow saved or sent without `hold_zoom` holds its zoom.
+        // A follow saved or sent without `hold_zoom` holds its zoom.
         assert!(CameraFollow::from_settings(ItemId::new("screen"), &Settings::new()).hold_zoom);
         let sent: CameraFollow =
             serde_json::from_value(serde_json::json!({"item_id": "screen"})).expect("parses");

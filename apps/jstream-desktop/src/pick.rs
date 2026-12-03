@@ -10,7 +10,7 @@
 //! shown unowned, as the window doesn't hand the portal its identifier yet. On macOS it
 //! is AppKit's open or save panel, app-modal (`jstream-platform-macos`).
 //!
-//! Docs: apps/jstream-desktop/README.md#design
+//! Docs: apps/jstream-desktop/README.md#map
 
 #[cfg(windows)]
 use jstream_platform_windows::{Pick, PickKind};

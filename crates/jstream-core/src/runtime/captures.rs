@@ -24,11 +24,149 @@
 //! capture restarts on the CPU path, and so does a webcam or capture card on the GPU
 //! path. One already on the CPU path runs on.
 //!
-//! Each capture's frame size, which `source.sizes` reports for its sources (ADR-0022
-//! §4), goes back to the engine as a [`SizeChange`] on a channel the render thread never
+//! Each capture's frame size, which `source.sizes` reports for its sources,
+//! goes back to the engine as a [`SizeChange`] on a channel the render thread never
 //! waits on, only when it changes: its first frame, a resize, and `None` once it is no
 //! longer captured. Nothing is sent, and nothing allocated, while the size holds. A
 //! capture restarting on the CPU path keeps the size it had until a frame says otherwise.
+//!
+//! # Captures
+//!
+//! **Captures** (`runtime/captures.rs`). Opening the program stage starts no capture. Each
+//! tick the render thread compares what the snapshot captures (`Shot::captures`, one key
+//! per source, so two sources showing the same target run two captures; see *Snapshots*)
+//! with what it runs: it asks the pipeline's `jstream-capture` thread to start each new
+//! one, with `Capture::start_with` and the source's `CaptureOptions::for_source` (the
+//! defaults for the primary display that fills an output with no scene). A source whose
+//! `show_cursor` is on asks for the pointer as `CursorCapture::Drawn`, drawn in by the OS;
+//! off, as `Hidden`, left out (WGC's `IsCursorCaptureEnabled`). The engine never draws the
+//! pointer itself. A changed `show_cursor` is a new key, so that source's capture starts
+//! again. The render thread hands that thread the stream of each one no longer shown, which
+//! it drops, so starting and stopping a capture (OS calls that can block) never run on the
+//! render thread. Both go through channels it never waits on, and it takes the started
+//! streams with `try_recv` (R-RT-002, R-RT-003). After reading the mailboxes it sends each
+//! capture's frame size, only when it changes (the first frame, a resize, and none once the
+//! capture is no longer wanted), on another such channel (`SizeChange`), so a steady size
+//! sends and allocates nothing. A capture restarting after a failure or a move off the GPU
+//! path keeps the size it had until a frame says otherwise. A follow camera asks a running
+//! capture where the pointer is (`Captures::pointer`, the stream's
+//! `CaptureStream::pointer`, a few OS calls that return at once on Windows and macOS,
+//! `None` elsewhere) as it draws; nothing keeps or sends it. The primary display is looked
+//! up when its capture starts, and so is the active Spout sender for a `spout` source with
+//! an empty `target` (else the first one listed; none running is a failed start, retried).
+//! A webcam or capture card is opened on the backends' `VideoDevices` (shared with the
+//! preview thread's captures, `SharedVideoDevices`, which passes a camera control's read
+//! and set straight to the backend; see *Preview streams*), in the format `device_format`
+//! picks from those it lists: on the backend's GPU view (`VideoDevices::on_context`) when
+//! there is one and it takes that uncompressed format, else on the CPU path; MJPEG always
+//! on the CPU path (see *Capture path*). A capture asking a format other than the one its
+//! device is open in switches the shared device to it for every reader (see *Preview
+//! streams*). The candidates are frames that arrive uncompressed as RGBA, BGRA or NV12
+//! (YUY2 is delivered as NV12), the largest of at most 1920x1080 (else the smallest). Then,
+//! while the source leaves the rate to the engine, the rate that suits the program's base
+//! rate (`DeviceFormatWant::canvas_fps`, from the source `Context`'s frame rate, so a
+//! change of base rate builds the source again): the base rate itself (29.97 counts as 30),
+//! else its smallest whole multiple, else the slowest rate above it, else the fastest below
+//! it. A device faster than the canvas only captures frames the program never shows: a 120
+//! fps capture card on a 30 fps canvas cost about a third more CPU than at 30. Then NV12,
+//! which needs no conversion, over RGBA or BGRA, then YUY2, then MJPEG. An empty `device`
+//! is the first device listed, looked up when it starts. A `remote_camera` source's capture
+//! (`CaptureSpec::Remote`) is the stream of its device camera's newest decoded NV12 picture
+//! (`Cameras::capture`, Device cameras), on the CPU path, started once however many sources
+//! show it, like a display or a window; it fails to start where the platform can't decode
+//! received video. MJPEG is a candidate when the device offers it and the platform's codecs
+//! make a decoder (`Codecs::capture_decoder`, Media Foundation's on Windows): one decoder
+//! per stream, passed to `VideoDevices::open`. Without a decoder (the default, and Linux
+//! and macOS for now), only uncompressed formats are chosen, so a device that offers only
+//! MJPEG doesn't start. Its paired audio input is recorded by the audio sources' thread
+//! (see *Audio sources*), not here. A capture that doesn't start, or whose stream reports
+//! `DeviceLost` (a closed window, an unplugged display or webcam), keeps its last frame and
+//! is started again 2 s later on the media clock. Opening a webcam or capture card logs, at
+//! `info`, how long listing its formats and opening it took (`listed_ms`, `opened_ms`), and
+//! its first frame how long it took since the start was asked for (`first_frame_ms`), so a
+//! slow first show can be traced to its step. The frames a stream replaced count in
+//! `capture_frames` only beside a read that took no new frame (see Drop counts). At the end
+//! of the render loop the captures are stopped and the `jstream-capture` thread joined,
+//! before the context is dropped.
+//!
+//! The mixer thread builds its mixer, polls the media clock and pushes 48 kHz stereo blocks
+//! mixed from the audio sources' inputs, the pages' audio and the media files' sound (see
+//! *Audio sources*), meters each master block's true peak and loudness, and also pushes
+//! each block into the engine's program audio scope for the `waveform` and `spectrum`
+//! sources, and each drawn bus's and source's block into its scope (lock-free rings: no
+//! lock, no allocation; the list of scopes comes through `arc-swap`, see *Audio routing*),
+//! and each bus monitor's block into its feed (the routes come over a channel, see *Bus
+//! monitors*). Once the stage is up, the engine routes the collection's buses, faders and
+//! sends into its mixer until it stops (see *Audio routing*). Every running output shares
+//! that one program stage (capture, render, mixer, audio inputs); the first `output.start`
+//! builds it, unless an H.264 preview stream of the program already has, and it stops once
+//! the last output and the last such stream have let go of it. Starts are serialized, and
+//! the preview opens the stage under the same lock. Encode threads are the ones inside the
+//! encoder sessions: outputs with the same video mix and encoder profile share one video
+//! session (an output with its own video chain would get its own); those of them with no
+//! audio chain that carry the master bus share one audio session of it; an output with an
+//! audio chain, or one carrying another bus, has an audio session of its own that the mixer
+//! thread feeds from the output's tap. The render and mixer threads take a new session's
+//! inputs from a channel, never a lock, and hand a finished session's input to the
+//! collector rather than drop it. While the stage has no session and no virtual camera, or
+//! no mix is due on a tick, it draws nothing but still adopts the latest render snapshot. A
+//! virtual camera is fed the program at the canvas size on every camera tick, which is
+//! every base tick at 30 fps and every second one at 60. The program is still drawn on
+//! every base tick while a camera runs, even if no session is on it; its video mix doesn't
+//! apply yet. Every pipeline thread starts under the `tracing` dispatcher of the call that
+//! starts it (`spawn`), so its events go where that call's do: the global subscriber in a
+//! host, a test's own in a test. Each output but a virtual camera has its own output thread
+//! that muxes; a virtual camera's thread converts and publishes what the render thread
+//! sends it through a tap, which the render thread takes from a channel like a session's
+//! input and hands to the collector when it leaves. An output leaving a session others
+//! still use takes what is queued for it and goes; the last one drains the encoders. The
+//! output thread muxes FLV and sends tags to the publish target, or, for a recording
+//! output, muxes fragmented MP4 and writes it to the file, syncing each fragment (writes
+//! may block on the disk; the encoder queues absorb that and drop when full). The
+//! `output.start` that opens the program stage also starts `jstream-stats`, which is not a
+//! real-time thread: it emits `stats.tick` about once a second from the stage counters, and
+//! once more when the last output stops, and `meters.tick` about ten times a second. The
+//! stage also starts `jstream-capture-sizes`, not a real-time thread either: it records
+//! each capture size the render thread sends under the collection lock and announces the
+//! sources it changes (`source.size_changed`, *Source sizes*), and when the render thread
+//! lets go of its captures it forgets them all and ends. `Program`'s drop joins it after
+//! the render thread. It also joins `jstream-device-losses`, which hands each lost device
+//! the render thread sends to the engine (the lost-device paragraph above). The render loop
+//! counts each tick it composites into the render hub (`stats.tick`'s `program_frames`),
+//! and publishes capture drops and the frames an encode ring or a GPU that is behind drops
+//! (`encode_frames`), and a tick that falls a whole period behind the clock skips to the
+//! current tick and counts the skipped ones in `render_ticks`. Each frame it draws is timed
+//! into its `DrawMeter` (the skipped ticks too; a tick that fails part-way is discarded),
+//! which allocates nothing in a steady frame and publishes one snapshot of its totals about
+//! once a second, and the cameras its frame drew its scenes through when they change (at
+//! most 20 times a second, and 4 while they don't), the meter's only allocations, handing
+//! what they replace to the collector (*Profile* in Contents: media). The render thread
+//! uploads no 3D model: its draw's `Chains` asks the `jstream-models` thread for each
+//! (`Chains::upload_models_aside`, see *Snapshots*). After its draws it uploads the warm
+//! scenes' stills its cache holds no texture of, from held pixels only
+//! (`snapshot::keep_warm_stills`, see *Snapshots*). None of those threads lock the
+//! collection: the render thread reads the render snapshot and then the live values on the
+//! parameter channel, which it draws over it, and what the render and mixer threads let go
+//! of (replaced snapshots and live values, the warm scenes' replaced lists of captures,
+//! models and stills, GPU images, replaced profile totals, finished sessions' inputs, the
+//! frame buffers and encode targets of a mix no session needs any more, replaced lists of
+//! bus and source scopes) goes to the program stage's `jstream-collector` thread.
+//! `output.stop` during `starting` cancels that start and emits `stopped` only after the
+//! start has dropped its threads. The render and mixer threads catch a panic at their
+//! boundary (R-RT-006); a capture error or a missing frame repeats the last one, and a
+//! render panic repeats the last frame until teardown. A fatal error on the render, mixer
+//! or output thread (a publish or recording write failure, an encoder stream that ends
+//! before stop, a render or mixer panic) is a channel message to a watcher the control
+//! thread started; the watcher emits `failed` and stops the pipeline. A program-stage
+//! failure reaches every running output. Frame hand-off is the encoder session queues. The
+//! audio and outputs snapshots are still rows of the ARCH thread table, not this cut. The
+//! mixer also has its own collector, which frees input rings, their counters and their own
+//! blocks, removed buses' state, and removed filter chains and filters. The program stage's
+//! `jstream-audio-sources` thread opens and closes the audio sources' inputs as the
+//! collection changes (see *Audio sources*); it takes no engine lock and is joined, and
+//! every input closed, after the mixer thread stops. A media file's input is fed by that
+//! source's `jstream-media-audio` thread, which `jstream-sources` starts when the input
+//! opens and joins when it closes.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -60,7 +198,7 @@ pub(crate) struct Backends {
     pub(crate) devices: Arc<dyn VideoDevices>,
     pub(crate) gpu_devices: Option<Arc<dyn VideoDevices>>,
     pub(crate) codecs: Arc<dyn Codecs>,
-    /// The device cameras that `remote_camera` sources show (ADR-0283).
+    /// The device cameras that `remote_camera` sources show.
     pub(crate) cameras: Arc<crate::cameras::Cameras>,
 }
 
@@ -211,7 +349,7 @@ fn start_on(backends: &Backends, spec: &CaptureKey) -> Result<Opened, String> {
     }
     .with_cursor(cursor(spec))
     // A Spout sender's premultiplied colour arrives as `Unorm`, the format
-    // `import_premultiplied` samples (ADR-0317).
+    // `import_premultiplied` samples.
     .with_premultiplied(matches!(
         spec.spec,
         CaptureSpec::Spout(_, SpoutAlpha::Premultiplied)
@@ -615,7 +753,7 @@ enum State {
 }
 
 enum Latest {
-    /// As it arrived: the compositor converts it on the GPU (ADR-0117 §2).
+    /// As it arrived: the compositor converts it on the GPU.
     Cpu(VideoFrame),
     Gpu(GpuFrame),
 }
@@ -1036,7 +1174,7 @@ fn once_per_device<'a>(found: impl Iterator<Item = (&'a CaptureKey, u64)>) -> u6
 
 /// `surface` when it is a CPU frame the compositor converts (packed RGBA8 or BGRA8, or
 /// NV12, which YUY2 is delivered as) with planes long enough for its size. Checking rows
-/// costs one comparison each; the pixels are converted on the GPU (ADR-0117 §2).
+/// costs one comparison each; the pixels are converted on the GPU.
 fn readable_cpu_frame(surface: VideoSurface) -> Option<VideoFrame> {
     let VideoSurface::Cpu(frame) = surface else {
         return None;

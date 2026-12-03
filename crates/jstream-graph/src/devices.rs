@@ -1,8 +1,8 @@
-//! The audio sources a collection starts with (ADR-0276): the system's default input
-//! and what its default output plays, each an ordinary `audio_input` or `desktop_audio`
-//! source on the master bus, so the Mixer shows them and the person can change, mute or
-//! delete them like any other. Before, the program recorded both without a source while
-//! the collection had no audio-only source, and nothing showed or controlled them.
+//! The audio sources a collection starts with: the system's default input and what its
+//! default output plays, each an ordinary `audio_input` or `desktop_audio` source on the
+//! master bus, so the Mixer shows them and the person can change, mute or delete them like
+//! any other. Before, the program recorded both without a source while the collection had
+//! no audio-only source, and nothing showed or controlled them.
 
 use crate::apply::apply_edit;
 use crate::model::Graph;

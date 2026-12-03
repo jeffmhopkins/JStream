@@ -1,4 +1,4 @@
-//! The drawing threads' side of `profile.get` (ADR-0103): a [`DrawMeter`] that times each
+//! The drawing threads' side of `profile.get`: a [`DrawMeter`] that times each
 //! unit of a frame's work into maps it keeps from frame to frame, and publishes its
 //! running totals once a second as one immutable [`DrawerTotals`].
 //!
@@ -181,7 +181,7 @@ pub(crate) struct DrawerTotals {
     pub(crate) submits: u64,
     pub(crate) phases: [u64; PHASES],
     pub(crate) units: Vec<(UnitKey, UnitTotals)>,
-    /// The size 3D models were last drawn at, a percentage (ADR-0197); 0 before the
+    /// The size 3D models were last drawn at, a percentage; 0 before the
     /// drawer said.
     pub(crate) model_percent: u32,
     /// The frames drawn with them at less than 100.
@@ -375,7 +375,7 @@ fn add<K: Ord + Clone>(map: &mut BTreeMap<K, Acc>, key: &K, took: u64) {
     }
 }
 
-/// Times a drawing thread's frames and their units (ADR-0103). Owned by the thread that
+/// Times a drawing thread's frames and their units. Owned by the thread that
 /// draws; [`Self::default`] publishes nowhere (`video.snapshot`, tests).
 pub(crate) struct DrawMeter {
     slot: Option<Arc<DrawerSlot>>,
@@ -504,7 +504,7 @@ impl DrawMeter {
     }
 
     /// Says the size this frame's 3D models are drawn at, a percentage of their canvas's
-    /// width and of its height (ADR-0197), for `profile.get` to report.
+    /// width and of its height, for `profile.get` to report.
     pub(crate) fn model_percent(&mut self, percent: u32) {
         self.model_percent = percent;
         if percent < 100 {

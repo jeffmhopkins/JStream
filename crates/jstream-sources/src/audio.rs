@@ -1,7 +1,7 @@
 //! The audio-only kinds: `audio_input`, `desktop_audio`, `app_audio` and
 //! `network_audio`. They make no frames; the engine records each into a mixer input,
 //! from the [`AudioTarget`] its settings name: a device or application through the
-//! platform's audio I/O, a network sender through the engine's receiver (ADR-0122).
+//! platform's audio I/O, a network sender through the engine's receiver.
 
 use crate::describe::{kind, param};
 use crate::{Context, Source, SourceError, SourceKind};

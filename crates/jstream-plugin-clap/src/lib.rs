@@ -1,5 +1,5 @@
 //! A safe wrapper over the CLAP audio plugin ABI, for
-//! JStream's out-of-process plugin host (ADR-0035). Layer 2 and `unsafe`: the plugin is
+//! JStream's out-of-process plugin host. Layer 2 and `unsafe`: the plugin is
 //! a C ABI in a native library, reached through the `clap-sys` bindings
 //! (R-UNSAFE-004). Only `jstream-plugin-host` links this crate, which lint-deps checks,
 //! so third-party native code never loads into the engine's process.
@@ -17,8 +17,6 @@
 //! everything the plugin returns (strings, counts, port layouts) is checked before use.
 //! A plugin is still native code running with the user's rights: hosting it out of
 //! process isolates its crashes, not its behaviour.
-//!
-//! Docs: docs/ARCHITECTURE.md#crate-map, crates/jstream-plugin-clap/README.md#purpose, docs/adr/0035-clap-plugins-out-of-process.md
 
 mod error;
 mod host;

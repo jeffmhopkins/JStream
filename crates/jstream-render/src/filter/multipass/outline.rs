@@ -1,6 +1,6 @@
 //! `outline`: a stroke of `width` px around the input's alpha shape, outside it or
 //! inside it. Either way it draws within the input's frame, so an outside stroke past
-//! the frame's edge is cut (ADR-0065 §5); on an item, its `max_outset_px` gives the
+//! the frame's edge is cut; on an item, its `max_outset_px` gives the
 //! effects layer room for the widest outside stroke past the box.
 //!
 //! Method: [`jfa`] gives every pixel the vector to its nearest seed within `width + 1`
@@ -132,7 +132,7 @@ mod tests {
     const RED: [u8; 4] = [255, 0, 0, 255];
     const WHITE: [u8; 4] = [255, 255, 255, 255];
 
-    /// ADR-0065 §5: outside or inside, the frame keeps its size.
+    /// Outside or inside, the frame keeps its size.
     #[test]
     fn the_frame_keeps_its_size() {
         for position in ["outside", "inside"] {
@@ -245,7 +245,7 @@ mod tests {
         }
     }
 
-    /// ADR-0065 §5: an outside stroke past the frame's edge is cut, so an opaque frame
+    /// An outside stroke past the frame's edge is cut, so an opaque frame
     /// shows no stroke at all.
     #[test]
     fn an_outside_stroke_past_the_frame_is_cut() {

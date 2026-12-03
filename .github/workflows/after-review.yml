@@ -1,4 +1,4 @@
-# after-review: the CI jobs a PR runs only once review passes (ADR-0054). review-gate.yml
+# after-review: the CI jobs a PR runs only once review passes (D-132). review-gate.yml
 # dispatches this workflow on the PR's branch when it sets `review-gate` to success. Pushes
 # to main run it too. The job names match the required checks in docs/RULES.md#R-GIT-003,
 # and none of them is defined in ci.yml, so neither workflow reports a skipped run under
@@ -9,7 +9,7 @@
 # Editing this file is a governance change (R-GOV-001).
 
 # Third-party actions are pinned to full commit SHAs, with the release in a trailing comment.
-# Dependabot proposes updates (ADR-0056). Manual pins: resolve with `git ls-remote --tags`, dereferencing annotated tags (^{}).
+# Dependabot proposes updates (D-133). Manual pins: resolve with `git ls-remote --tags`, dereferencing annotated tags (^{}).
 
 name: after-review
 
@@ -41,7 +41,7 @@ env:
 
 jobs:
   # Whether the Windows `clippy` and `test` jobs already passed at a head with the same build
-  # inputs (ADR-0248): every file but the docs no build reads, hashed by
+  # inputs (D-132): every file but the docs no build reads, hashed by
   # after-review-inputs.sh. A pass leaves a marker in the Actions cache under that hash (the
   # `record` job). A run sees its own branch's markers and main's. When a marker is found the
   # job is not run again; this job reports its pass to the PR instead.
@@ -138,7 +138,7 @@ jobs:
       # Platform tests (`hw-tests`) only run on real hardware, but they must still compile:
       # type-check them on the platform they target.
       - run: cargo clippy -p jstream-platform-windows -p jstream-core --all-targets --features hw-tests --locked -- -D warnings
-      # The CEF backend of the browser source (ADR-0046) must compile too, and so must the
+      # The CEF backend of the browser source (D-055) must compile too, and so must the
       # desktop app's and the daemon's wiring of it. `dox` type-checks it against
       # cef-dll-sys's bundled bindings without downloading or building CEF.
       - run: cargo clippy -p jstream-browser -p jstream-browser-helper -p jstream-desktop -p jstream-daemon --all-targets --features jstream-browser/dox,jstream-browser-helper/dox,jstream-desktop/dox,jstream-daemon/dox --locked -- -D warnings
@@ -151,7 +151,7 @@ jobs:
           RESULT: ${{ job.status }}
         run: bash .github/after-review-status.sh
 
-  # The Windows tests (ADR-0248). `test-build` builds the workspace's tests once and packs
+  # The Windows tests (D-132). `test-build` builds the workspace's tests once and packs
   # them with cargo-nextest; four `test-shard` runners each run a quarter of them from that
   # archive, so the GPU tests, one at a time on each runner, take a quarter as long. The
   # doctests (which nextest doesn't run) and the browser engine side's tests run here.
@@ -185,8 +185,8 @@ jobs:
           retention-days: 1
       - name: Doctests
         run: cargo test --workspace --doc --locked
-      # The browser source's engine side (feature `cef`) builds without CEF since
-      # ADR-0048, so its Windows-only tests (the helper's pipes) can run here.
+      # The browser source's engine side (feature `cef`) builds without CEF
+      # (D-055), so its Windows-only tests (the helper's pipes) can run here.
       - name: Test the browser engine side
         run: cargo test -p jstream-browser --features cef --locked
 
@@ -244,7 +244,7 @@ jobs:
           set -euo pipefail
           echo "plan: $PLAN, earlier pass: $PASSED, build: $BUILD, shards: $SHARDS"
           if [ "$PLAN" = success ] && [ "$PASSED" = true ]; then
-            echo "Passed at an earlier head with the same build inputs (ADR-0248)."
+            echo "Passed at an earlier head with the same build inputs (D-132)."
           elif [ "$BUILD" != success ] || [ "$SHARDS" != success ]; then
             exit 1
           fi
@@ -339,10 +339,10 @@ jobs:
           RESULT: ${{ job.status }}
         run: bash .github/after-review-status.sh
 
-  # The portable Windows zip (ADR-0020). `dist-ui` builds the web UI for release, with
+  # The portable Windows zip (D-005). `dist-ui` builds the web UI for release, with
   # trunk and the wasm-bindgen CLI pinned and checked as in ci.yml's `wasm`, plus binaryen
   # (the `wasm-opt` a release build runs); `dist` runs `cargo xtask dist` with it on Windows,
-  # browser helper and CEF runtime included (ARCH › Packaging).
+  # browser helper and CEF runtime included (docs/ARCHITECTURE.md#packaging).
   # The zip is uploaded as is (`archive: false`), so the download is the zip a user
   # unzips. Not required (R-GIT-003).
   dist-ui:
@@ -436,7 +436,7 @@ jobs:
           $ninja = Join-Path $vs 'Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja'
           if (-not (Test-Path (Join-Path $ninja 'ninja.exe'))) { throw "no ninja.exe under $vs" }
           Add-Content -Path $env:GITHUB_PATH -Value $ninja
-      # The DirectX Shader Compiler the zip ships beside the exes (ADR-0175): Microsoft's
+      # The DirectX Shader Compiler the zip ships beside the exes (D-026): Microsoft's
       # release, pinned and checked against its SHA-256 here; `dist` checks each file it
       # copies against its own pinned hash.
       - name: The DirectX Shader Compiler
@@ -472,10 +472,10 @@ jobs:
           RESULT: ${{ job.status }}
         run: bash .github/after-review-status.sh
 
-  # The Linux desktop app's .deb (ADR-0141 decision 5): `cargo xtask dist-linux` with the
+  # The Linux desktop app's .deb (D-007): `cargo xtask dist-linux` with the
   # release UI from `dist-ui`, the release binaries built with the `webkitgtk` window and
   # `cef` browser sources, and the browser helper's folder (CEF downloaded by its build,
-  # ADR-0095), packed by `dpkg-deb` (ARCH › Packaging). The step fails unless
+  # D-014), packed by `dpkg-deb` (docs/ARCHITECTURE.md#packaging). The step fails unless
   # `chrome-sandbox` is packed setuid root. It builds the AppImage from the same build too,
   # with linuxdeploy, its GTK plugin and the AppImage type 2 runtime, each pinned and
   # checked against its SHA-256 here, as trunk is in `ui-e2e`. Both are uploaded as they
@@ -580,7 +580,7 @@ jobs:
           RESULT: ${{ job.status }}
         run: bash .github/after-review-status.sh
 
-  # Required from M3 (R-GIT-003, ADR-0063 §14).
+  # Required (R-GIT-003, D-004).
   macos:
     runs-on: macos-latest
     continue-on-error: true
@@ -599,7 +599,7 @@ jobs:
         run: bash .github/after-review-status.sh
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      # The macOS platform crate on its own target, lints first (ADR-0063 §14).
+      # The macOS platform crate on its own target, lints first (D-004).
       - run: cargo clippy -p jstream-platform-macos --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
       - name: Report the result to the PR
@@ -611,8 +611,8 @@ jobs:
           RESULT: ${{ job.status }}
         run: bash .github/after-review-status.sh
 
-  # The desktop app on macOS (ADR-0144): lints it natively, builds the release binary with
-  # `cef` browser sources and the browser helper with CEF (ADR-0157; its build downloads
+  # The desktop app on macOS (D-008): lints it natively, builds the release binary with
+  # `cef` browser sources and the browser helper with CEF (D-009; its build downloads
   # the pinned CEF and builds its wrapper with CMake and Ninja), bundles JStream.app and the
   # disk image (ad-hoc signed from the inside out; scripts/mac/bundle-app.sh), then starts
   # the app from the bundle with a fresh home folder and waits for its window's UI to

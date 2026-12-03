@@ -1,7 +1,6 @@
-//! Keyframe scenes (ADR-0024 §2, ADR-0040 §1, ADR-0049): creating one, its overrides
-//! and their inverses, what it draws, the edits it refuses, the overrides an item's
-//! removal drops, deleting a parent, and the collection file; and a keyframe's override
-//! of an item's effects (ADR-0088).
+//! Keyframe scenes: creating one, its overrides and their inverses, what it draws, the
+//! edits it refuses, the overrides an item's removal drops, deleting a parent, and the
+//! collection file; and a keyframe's override of an item's effects.
 
 use super::{
     add, apply_err, apply_ok, blocker, blockers, fixture, invalid_reason, plan, scene_create,
@@ -274,8 +273,8 @@ fn a_keyframe_scene_refuses_what_it_cant_hold() {
         index: 0,
     };
     assert_eq!(refused(&mut graph, into).0, "edits.0.scene_id");
-    // It sits under its parent, so only in one of its parent's folders (ADR-0222), not
-    // in one of the scene list's.
+    // It sits under its parent, so only in one of its parent's folders, not in one of the
+    // scene list's.
     let folder = Edit::SceneSetFolder {
         scene_id: SceneId::new("k"),
         folder_id: Some(FolderId::new("f")),
@@ -499,9 +498,9 @@ fn nested_groups() -> Graph {
     graph
 }
 
-/// Overrides of a group's children at any depth (ADR-0024 §2, #846): written and shown
-/// through the group, kept while any path reaches the child (ADR-0040 §2), and dropped,
-/// with undo restoring them, by each edit that takes the child out of the tree (§1).
+/// Overrides of a group's children at any depth (#846): written and shown through the
+/// group, kept while any path reaches the child, and dropped, with undo restoring them, by
+/// each edit that takes the child out of the tree (§1).
 #[test]
 fn a_keyframe_overrides_a_groups_children_at_any_depth() {
     let mut graph = nested_groups();
@@ -643,7 +642,7 @@ fn keyframe_scenes_save_and_load() {
 }
 
 /// A scene's background is one of its options, and checked; a keyframe scene shows its
-/// parent's, so it can't have one of its own (ADR-0089 §4).
+/// parent's, so it can't have one of its own.
 #[test]
 fn a_background_is_checked_and_a_keyframe_has_none_of_its_own() {
     let mut graph = family();
@@ -670,8 +669,8 @@ fn a_background_is_checked_and_a_keyframe_has_none_of_its_own() {
     assert!(reason.contains("parent"), "{reason}");
 }
 
-/// A scene is kept warm through its options (ADR-0117 §7); a keyframe scene is shown
-/// through its parent, so it can't be kept warm itself.
+/// A scene is kept warm through its options; a keyframe scene is shown through its parent,
+/// so it can't be kept warm itself.
 #[test]
 fn a_scene_is_kept_warm_but_not_a_keyframe() {
     let mut graph = family();
@@ -694,8 +693,8 @@ fn a_scene_is_kept_warm_but_not_a_keyframe() {
     assert!(reason.contains("parent"), "{reason}");
 }
 
-/// A scene's surfaces reflect each other through its options (ADR-0170 decision 2); a
-/// keyframe scene is drawn as its parent, so it can't turn reflections on itself.
+/// A scene's surfaces reflect each other through its options; a keyframe scene is drawn as
+/// its parent, so it can't turn reflections on itself.
 #[test]
 fn a_scene_reflects_but_not_a_keyframe() {
     let mut graph = family();
@@ -718,8 +717,8 @@ fn a_scene_reflects_but_not_a_keyframe() {
     assert!(reason.contains("parent"), "{reason}");
 }
 
-/// A keyframe's override of an item's effects (ADR-0088): one `tint` per entry, with
-/// `amount` set and `mask` naming a scene, or the defaults.
+/// A keyframe's override of an item's effects: one `tint` per entry, with `amount` set and
+/// `mask` naming a scene, or the defaults.
 fn effects(entries: &[(&str, Option<f64>, Option<&str>)]) -> Vec<FilterInfo> {
     entries
         .iter()
@@ -895,7 +894,7 @@ fn set_effects_refuses_what_an_item_effect_would() {
         ),
         "edits.0.effects.0.settings.mask"
     );
-    // Filter edits still refuse a keyframe scene as their owner (ADR-0065 §3).
+    // Filter edits still refuse a keyframe scene as their owner.
     let on_keyframe = Edit::FilterAdd {
         owner: FilterOwner::Scene {
             scene_id: SceneId::new("k"),
@@ -1044,9 +1043,9 @@ fn tint_on(owner: FilterOwner, id: &str) -> Edit {
     }
 }
 
-/// The `keyframe` owner edits one effect of a keyframe's override (ADR-0088): the first
-/// edit copies the item's own effects and undoes by clearing the override, later ones
-/// undo as on any owner, and the item's own effects never change.
+/// The `keyframe` owner edits one effect of a keyframe's override: the first edit copies
+/// the item's own effects and undoes by clearing the override, later ones undo as on any
+/// owner, and the item's own effects never change.
 #[test]
 fn filter_edits_on_the_keyframe_owner_copy_the_items_effects_first() {
     let mut graph = family();
@@ -1146,9 +1145,9 @@ fn the_keyframe_owner_refuses_what_isnt_a_keyframes_item() {
     assert_eq!(field(&mut graph, cycle), "edits.0.settings.mask");
 }
 
-/// An undo of a keyframe effects step conflicts with another client's later filter edit
-/// on that keyframe's effects (ADR-0032, ADR-0088 §4): both touch the item's one effects
-/// property, so the undo can't silently drop it.
+/// An undo of a keyframe effects step conflicts with another client's later filter edit on
+/// that keyframe's effects: both touch the item's one effects property, so the undo can't
+/// silently drop it.
 #[test]
 fn a_keyframe_effects_undo_conflicts_with_a_later_filter_edit_there() {
     let mut graph = family();
@@ -1209,7 +1208,7 @@ fn a_keyframe_effects_undo_conflicts_with_a_later_filter_edit_there() {
     assert!(!c.touched.conflicts_with(&own.touched));
 }
 
-// Motion modifiers (ADR-0099): an item's own list and a keyframe's override of it.
+// Motion modifiers: an item's own list and a keyframe's override of it.
 
 fn wiggle(id: &str, amplitude: f32) -> jstream_protocol::MotionModifier {
     jstream_protocol::MotionModifier {
@@ -1403,9 +1402,9 @@ fn motion_saves_and_loads() {
     assert_eq!(loaded.to_collection_json(), json);
 }
 
-/// #1130: a legacy transform keeps its 0.3 meaning, so one past the bounds where any
-/// source draws it is still stored (ADR-0022), on an item and in a keyframe alike; the
-/// compositor draws it as nothing if it can't place it.
+/// #1130: a legacy transform keeps its 0.3 meaning, so one past the bounds where any source
+/// draws it is still stored, on an item and in a keyframe alike; the compositor draws it as
+/// nothing if it can't place it.
 #[test]
 fn set_transform_still_takes_a_transform_past_drawable() {
     let mut graph = family();

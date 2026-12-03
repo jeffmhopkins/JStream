@@ -2,7 +2,7 @@
 //! backends use are in the PE's delay-import table, and none of them is in its import
 //! table, so a Windows without Media Foundation
 //! still starts the daemon and its startup check can explain what is missing
-//! (apps/jstream-daemon/README.md#design). This also confirms that `/DELAYLOAD`
+//! (apps/jstream-daemon/README.md#map). This also confirms that `/DELAYLOAD`
 //! applies to the `windows` crate's raw-dylib imports. It reads the PE headers itself,
 //! because `dumpbin` is only on the path inside a Visual Studio developer prompt.
 
