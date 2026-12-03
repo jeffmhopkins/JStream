@@ -1,4 +1,4 @@
-//! Mapping mode (UI-FEATURES VC-04): one source is armed, and a drag up or down on any
+//! Mapping mode: one source is armed, and a drag up or down on any
 //! mappable setting maps the source onto it by an amount, as a modulation source is
 //! mapped in a synth. The source moves the setting from where it is now by up to the
 //! amount dragged; Shift drags finely; a click without a drag maps nothing. Any number
@@ -8,8 +8,6 @@
 //! `armed`, and [`MappingBar`] shows it and turns pointer drags on a setting's row
 //! into `drag`, which that setting's control button (`learn.rs`) previews and, once the
 //! drag ends, writes as its value binding.
-//!
-//! Docs: docs/UI-FEATURES.md#automation, docs/adr/0178-value-bindings-drive-any-number.md
 
 use crate::live_sources::{MOD_COUNT, mod_of, mod_reader, reader_name};
 use crate::mapping_index::{self, SourceKey};

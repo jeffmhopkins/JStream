@@ -1,7 +1,5 @@
-//! "Accept a PTZ controller" ([ADR-0123](../../../docs/adr/0123-lan-inputs-jtunnel-and-visca.md)
-//! §5, [ADR-0152](../../../docs/adr/0152-a-ptz-controller-drives-scene-cameras.md),
-//! [ADR-0153](../../../docs/adr/0153-ptz-controller-idle-stop-counters-and-setting.md) §3):
-//! the desktop app's switch for the VISCA controller endpoints, with the endpoints and
+//! "Accept a PTZ controller" ([D-034](../../../docs/DECISIONS.md#D-034),
+//! [D-090](../../../docs/DECISIONS.md#D-090)): the desktop app's switch for the VISCA controller endpoints, with the endpoints and
 //! the controller addresses this machine allows, as the daemon's `--ptz-controller` and
 //! `--ptz-controller-allow` give them.
 //!
@@ -18,7 +16,7 @@
 //!   the engine refuses (an endpoint off the LAN or on every interface, no allowed
 //!   address) is never saved.
 //!
-//! Docs: apps/jstream-desktop/README.md#design
+//! Docs: apps/jstream-desktop/README.md#map
 
 use jstream_core::{
     Engine, PtzController, PtzControllerSetup, PtzControllerTarget, PtzControllers,
@@ -261,7 +259,7 @@ mod tests {
         }
     }
 
-    /// ADR-0123 §5: off until the person turns it on; on, the endpoints open and answer
+    /// Off until the person turns it on; on, the endpoints open and answer
     /// only the allowed addresses.
     #[test]
     fn the_setting_is_off_until_the_person_turns_it_on() {

@@ -17,13 +17,13 @@
 //! ```
 //!
 //! A state packet (type 4, JTunnel 0.13 and later) is one piece of a JSON message under a
-//! key, the sender's side channel of what its DAW is doing (ADR-0171 decision 1);
+//! key, the sender's side channel of what its DAW is doing;
 //! [`StateAssembler`](crate::StateAssembler) puts the pieces back together.
 //!
 //! A names packet (type 5, JTunnel 0.15 and later) goes the other way, from a receiver to
 //! a sender it subscribes to: what the receiver calls each of the sender's
 //! [`MOD_SLOTS`] modulation params, which the sender streams as its `params` key, so the
-//! DAW shows the names ([ADR-0181](../../../docs/adr/0181-jstream-names-a-jtunnel-senders-params.md)).
+//! DAW shows the names ([D-034](../../../docs/DECISIONS.md#D-034)).
 //! The list is whole: a slot it leaves out has no name. [`write_names`] writes one;
 //! JStream never parses one, since it never takes names.
 //!
@@ -91,9 +91,9 @@ pub enum PacketType {
     Subscribe = 2,
     /// A receiver leaving at once.
     Bye = 3,
-    /// One piece of a state message, from a sender (ADR-0171 decision 1).
+    /// One piece of a state message, from a sender.
     State = 4,
-    /// A receiver's names for its sender's modulation params (ADR-0181).
+    /// A receiver's names for its sender's modulation params.
     Names = 5,
 }
 
@@ -359,7 +359,7 @@ pub enum Packet<'a> {
     State(StatePiece<'a>),
 }
 
-/// One piece of a state message (ADR-0171 decision 1): JSON under a key such as
+/// One piece of a state message: JSON under a key such as
 /// `transport` or `track/3`, cut into up to [`MAX_STATE_PIECES`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StatePiece<'a> {

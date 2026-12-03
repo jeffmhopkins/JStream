@@ -2,17 +2,16 @@
 //! (docs/ARCHITECTURE.md#data-model).
 //!
 //! A mix renders one input (the program, the preview, or a scene) with the canvas fitted
-//! inside its resolution ([ADR-0022](../../../docs/adr/0022-item-transform-and-canvas.md)),
-//! on every `fps_divisor`th tick of the engine's base frame rate. It is collection
-//! state, changed by edits (`video_mix.create`, `video_mix.update`, `video_mix.delete`),
-//! and an output names the one it shows with `output.set_video_mix`. An output that names
-//! none shows the program at the engine's canvas size and base rate.
+//! inside its resolution, on every `fps_divisor`th tick of the engine's base frame rate. It
+//! is collection state, changed by edits (`video_mix.create`, `video_mix.update`,
+//! `video_mix.delete`), and an output names the one it shows with `output.set_video_mix`.
+//! An output that names none shows the program at the engine's canvas size and base rate.
 
 use crate::id::{SceneId, VideoMixId};
 
-/// The base frame rate a new collection runs at (ADR-0119).
+/// The base frame rate a new collection runs at.
 pub const DEFAULT_BASE_FPS: u32 = 30;
-/// The faster base frame rate a collection can opt into (ADR-0119).
+/// The faster base frame rate a collection can opt into.
 pub const FAST_BASE_FPS: u32 = 60;
 
 /// Whether `fps` is a base frame rate the engine runs at.
@@ -28,7 +27,7 @@ pub struct VideoMix {
     /// What it shows.
     pub input: MixInput,
     /// Its frame size in pixels. The canvas is fitted inside it, centred, with black
-    /// bars where the aspect ratios differ, never stretched (ADR-0022).
+    /// bars where the aspect ratios differ, never stretched.
     pub resolution: MixResolution,
     /// Renders every `fps_divisor`th tick of the engine's base frame rate: 1 is the base
     /// rate, 2 half of it. Missing parses as 1.
@@ -50,7 +49,7 @@ pub struct MixResolution {
 #[serde(tag = "type", rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum MixInput {
-    /// The scene on program (ADR-0030): it follows `scene.switch`.
+    /// The scene on program: it follows `scene.switch`.
     Program,
     /// The scene on preview. No mix draws studio mode's preview scene yet, so a
     /// `preview` mix shows the program.

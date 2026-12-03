@@ -1,4 +1,4 @@
-// A reflection probe's capture (ADR-0170 decision 3): six square faces of the scene, each
+// A reflection probe's capture: six square faces of the scene, each
 // drawn from the probe's centre through a 90-degree camera, resampled into one
 // equirectangular panorama in the scene's axes, as `model.wgsl`'s `probe_panorama` reads
 // it: its centre along -z, up (-y) at its top. Each texel takes the face its direction

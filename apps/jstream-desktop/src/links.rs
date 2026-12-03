@@ -3,14 +3,14 @@
 //! link to Cisco's OpenH264 licence. None of those load in the window itself
 //! (`shell.rs`).
 //!
-//! Docs: apps/jstream-desktop/README.md#design
+//! Docs: apps/jstream-desktop/README.md#map
 
 /// The project's home on GitHub, from the workspace's `repository`: the UI's links
 /// (`jstream-ui`'s `about.rs`) all start with it.
 pub const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
 
 /// Cisco's licence for its OpenH264 binary. The UI links this exact URL beside the
-/// download offer and in About (ADR-0140). It is the one page outside the project the
+/// download offer and in About. It is the one page outside the project the
 /// window opens, and only as this string: nothing else on that host, and no query or
 /// fragment.
 pub const OPENH264_LICENCE: &str = "https://www.openh264.org/BINARY_LICENSE.txt";

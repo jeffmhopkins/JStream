@@ -12,6 +12,142 @@
 //! or because the host declared it (`Engine::with_output`). After each applied batch,
 //! [`Outputs::sync`] gives a created output a `stopped` state and forgets a deleted one;
 //! the graph refuses to delete one that is running.
+//!
+//! # Outputs
+//!
+//! An output's configuration is collection state (`output.create`, `output.set_target`,
+//! `output.set_path`, `output.delete`, kept by `jstream-graph`); a running output keeps the
+//! target or file it started with, and a changed one applies from its next start; whether
+//! it runs is runtime state, which never changes `rev`. After each applied batch the
+//! runtime states follow the collection: a created output starts `stopped`, and a deleted
+//! one is forgotten. The graph refuses to delete a running output or move one to another
+//! bus (`invalid_argument`), so the batch passes it the running set. A host can also
+//! declare an output with `Engine::with_output(id)`, outside the collection: it starts
+//! `stopped`, has no target and stays known whatever the collection holds. A live host
+//! reads a collection output's target with `output_kind` when its publish opener runs, as
+//! `jstream-daemon` does on Windows (see `jstream-daemon`). A recording output
+//! (`OutputKind::Record`) never calls the opener or takes a one-shot target. A folder
+//! recording output (`folder`) names its file when its start opens, outside the engine's
+//! locks (`src/recordings.rs` and `jstream_outputs::record::new_recording_in`): it makes
+//! the folder, then takes the first free `JStream_<date>_<time>.mp4` there in the machine's
+//! local time, with `_2`, `_3`, … when the name or its `.part` name is taken, and logs the
+//! path at `info`. An empty folder is the engine's own, which the host names with
+//! `with_recordings_folder`; an engine without one, or a folder that is not absolute on
+//! this machine, fails the start with `action_failed` before the output goes `starting`,
+//! and a folder that can't be made or written fails it after. The running pipeline keeps
+//! the file it records to (`Running::recording`, by its finished name), so `output.status`
+//! reports it as `recording_file` while the output runs and the `active`
+//! `output.state_changed` names it too; a `record` output's status also carries the
+//! engine's own folder, `recordings_folder`, when the host named one.
+//!
+//! **Why an output failed.** Every path that settles `failed` with a cause goes through
+//! `fail_output`, which keeps the cause in `Outputs` (`Outputs::fail`, cut to
+//! `MAX_OUTPUT_FAILURE_CHARS` with `…`) and puts it in the `failed`
+//! `output.state_changed`'s `reason`: the pipeline's fatal error for a running output
+//! (`publish_failed`: a publish error, a recording's write failure, a cast its device
+//! ended), and the error a failed start returns as `action_failed` (`abandon_start`).
+//! `output.status` repeats it while the output stays `failed`; any other state clears it. A
+//! teardown that unwinds settles `failed` with no reason.
+//!
+//! **Stream keys.** `with_key_store` injects the OS credential store
+//! (`jstream_platform::StreamKeyStore`). `output.set_key` checks that the output is in the
+//! collection (`not_found`), then the key's shape (`invalid_argument`, field `key`: empty,
+//! over 1024 bytes, or with whitespace, control or non-ASCII characters), then stores it
+//! under the output ID with no engine lock held. `output.clear_key` removes it and succeeds
+//! when there is none, even for an output no longer in the collection. With no store, or
+//! when the store refuses, both fail with `action_failed`. A key is bound to its server:
+//! under the collection lock, an applied batch, undo or redo marks every output it deleted
+//! or whose `OutputKind::key_server` it changed in `State::stale_keys`; once the lock is
+//! released the engine removes those keys from the store and unmarks each one removed.
+//! `output.start` refuses a marked output with `action_failed`, so a start that begins
+//! after the batch never reads the old key for the new server. A start that checked the key
+//! just before the batch is covered by `Engine::output_kind`: until the start settles it
+//! answers the kind the start checked (kept in its `Pending`), so a host's opener reads
+//! that server, never the new one with the old key. For the same reason `output.set_key`
+//! fails with `action_failed` while that output's start is opening: a key sent for the new
+//! server then can't be read with the old one. A store that refuses leaves the output
+//! marked (the batch still succeeds, and a warning is logged) until an `output.set_key` or
+//! `output.clear_key` succeeds. The key is write-only (R-SEC-001): every reason is fixed
+//! text, nothing logs the call's arguments, and no response, event or query carries it. The
+//! crate-root test `secrets_are_redacted` sets a key and checks the reply, `state.get`,
+//! `output.list`, `output.status`, the events, every span and event the engine traces, and
+//! the audit entries.
+//!
+//! **Encoder profiles.** An output's `encoder_profile` (collection state, set with
+//! `output.set_encoder`) picks the encoding its next start opens, or the protocol's
+//! `EncoderProfile::DEFAULT` when it has none. A recording output with none takes the
+//! encoding the last recording started with instead, which `with_last_recording_file` keeps
+//! in the host's file: each recording that becomes active saves its encoding there when it
+//! changed, and the engine reads it at startup. Running outputs share an encoder session
+//! when they have the same key: the video mix (or none, for the program at the canvas size
+//! and base rate), its resolution and rate, and the profile ID and its settings, all as
+//! they were at start. An output with its own video chain (`Output::has_video_chain`: a
+//! filter on it, even a disabled one) adds its ID to the key, so its session and its drawn
+//! frame are its own and it shares with no one, which `output.status` reports as
+//! `dedicated`. A chain added to a running output that started without one takes effect at
+//! its next start; edits to a chain it started with apply live. So `encoder.update`,
+//! `output.set_encoder`, a mix's new resolution or rate, or `output.set_video_mix` on a
+//! running output changes nothing until it restarts, and an output started after the update
+//! opens a session of its own rather than joining one with stale settings. `output.status`
+//! reports, per running output, the profile, the other outputs on the same session, whether
+//! its video encoder is a hardware one (read from `VideoSession::codec`, so a hardware
+//! encoder that fell back to software at its first frame reports software) and whether the
+//! session is `dedicated` to it, plus the video sessions and hardware sessions open; it
+//! does not guess a hardware cap. Instead, while any running output holds a hardware video
+//! session, a new video session opens with `require` in place of `prefer` (`avoid` stays
+//! software), so a refusal can't fall back to software. That refusal fails the start with
+//! `hardware_session_limit`, naming the outputs that hold hardware sessions and keeping the
+//! encoder's message (0.44, `StartError`). This holds only for a codec the platform lists a
+//! hardware encoder for, or when it can't list them: a held session can't be what refuses a
+//! codec the machine has no hardware encoder for (HEVC or AV1 on many GPUs), so that
+//! session opens with its own preference, `prefer` falls back, and a failure stays
+//! `action_failed` with what the machine lacks. An output that is stopping, or failed and
+//! is being joined, still holds its hardware session until that join ends (`Gate::drain`,
+//! then `drained`), so a start in that window counts it and names it among the holders,
+//! rather than falling back on a cap that is still full while another output keeps the
+//! program stage up. The codec list is read only while a hardware session is held. An
+//! output that joins an open session opens nothing, so it is never refused. With no
+//! hardware session open, `prefer` still falls back to software when hardware refuses.
+//! Before either answer stands, a new video session that wanted a hardware encoder and got
+//! none, a refusal or a software one, takes back the hardware sessions preview streams
+//! hold, if any do, and opens once more (Preview streams); `output.status` counts those
+//! preview sessions with the outputs' until then. A new video session that `prefer` opens
+//! in software, because the machine lists no hardware encoder for the codec or the listed
+//! one refused the session at configure, logs a warning naming the output it opens for, the
+//! encoder and why (`why_software` case 1), so the fallback is never silent;
+//! `output.status` reports `hardware` false. A hardware encoder that takes the session and
+//! then refuses its first frame no longer falls back either (its fallback is `prefer`'s
+//! only), but that comes after `output.start` has answered: the output settles `failed`
+//! with the encoder's reason, not this code. With no hardware session held, a `prefer`
+//! hardware encoder that refuses its first frame falls back to software on the platform
+//! (case 3). Each output on that session then logs a warning naming itself and both
+//! encoders when its output thread gets its first video packet (`warn_fallback`, reading
+//! `Subscription::codec`), beside the platform's warning with the refusal.
+//!
+//! **Video mixes.** The render thread keeps one frame per video mix the running sessions
+//! are fed from, each at its session's size, and counts base ticks (1/30 s by default, 1/60
+//! s when the collection opts into it). On a tick it composites only the mixes due on it
+//! (every `fps_divisor`th tick, counted from the last one it drew, so a tick an overrun
+//! skips delays a mix but can't starve it), all in one GPU frame, and pushes each due frame
+//! to that mix's sessions; a tick with nothing due draws nothing. A mix's session is opened
+//! at the mix's resolution with a frame period of `fps_divisor` base ticks, so its
+//! timestamps and keyframe interval follow its rate. A running output follows its mix's
+//! `input` live: the frame is drawn from the scene the render snapshot gives the mix on
+//! that tick, so a changed input (or a `scene.switch`, for a `program` mix) shows from the
+//! next frame. A mix deleted while an output still renders it (pointed elsewhere, then
+//! deleted, while running) draws the program until the output restarts. The render thread
+//! keeps every display and window that the program or any mix shows captured
+//! (`Shot::captures`), not only those of the mixes due on a tick, so a mix's captures are
+//! already running when it next draws.
+//!
+//! **Stream-key scopes.** An output's key is stored under `<scope>/<output_id>`
+//! (`Engine::stream_key_name`, which hosts' publish openers read too), where the scope is
+//! `projects::key_scope`, a hash of the collection file's path with its folder resolved
+//! through links, kept on the engine's own lock and set whenever the file changes. Nothing
+//! in the file names it. Without a collection file, keys stay under the bare output ID. The
+//! collection loaded at startup keeps the keys stored before projects: once the engine has
+//! both it and a key store, each bare key is copied to its scoped name, unless one is
+//! there, and then removed; a store failure leaves that key where it was and is logged.
 
 use jstream_graph::State;
 use jstream_protocol::{
@@ -27,7 +163,7 @@ pub(crate) struct Outputs {
     /// whatever the collection holds.
     declared: BTreeSet<OutputId>,
     /// Why each `failed` output failed, while it stays `failed` (`output.status`'s
-    /// `reason`, ADR-0296). Any other state clears it.
+    /// `reason`). Any other state clears it.
     reasons: BTreeMap<OutputId, String>,
 }
 
@@ -192,7 +328,7 @@ mod tests {
     use super::{Outputs, failure_reason};
     use jstream_protocol::{MAX_OUTPUT_FAILURE_CHARS, OutputId, OutputState};
 
-    /// A failed output keeps why until it leaves `failed` (ADR-0296).
+    /// A failed output keeps why until it leaves `failed`.
     #[test]
     fn a_failure_reason_lasts_while_the_output_stays_failed() {
         let mut outputs = Outputs::default();

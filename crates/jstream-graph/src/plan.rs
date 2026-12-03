@@ -1,11 +1,11 @@
 //! `delete.plan`: the batch that deletes a scene, source, bus, folder or label together
-//! with everything that refers to it ([ADR-0025](../../../docs/adr/0025-typed-settings-kind-descriptors.md)).
+//! with everything that refers to it.
 //!
-//! Rejection stays the only delete: `scene.delete`, `source.delete` and `bus.delete`
-//! refuse while anything refers to their target. The plan spells out the removal as ordinary edits,
-//! so the client can show it, and its undo is the batch's normal inverse.
-//! Hotkey bindings are not blockers: the deletes remove those that name their targets
-//! (ADR-0040 §3), and the plan lists them.
+//! Rejection stays the only delete: `scene.delete`, `source.delete` and `bus.delete` refuse
+//! while anything refers to their target. The plan spells out the removal as ordinary
+//! edits, so the client can show it, and its undo is the batch's normal inverse. Hotkey
+//! bindings are not blockers: the deletes remove those that name their targets, and the
+//! plan lists them.
 
 use crate::deps::{self, Node};
 use crate::model::Graph;
@@ -33,12 +33,10 @@ impl Graph {
     /// - one `transition.update` per transition preset whose settings do, such as a
     ///   stinger naming a deleted scene, in preset ID order, setting each such
     ///   parameter to `null`;
-    /// - one `filter.set_settings` per remaining source filter whose settings do,
-    ///   likewise, then one per remaining scene filter and item effect (ADR-0065 §3), in
-    ///   scene order;
-    /// - one `item.set_effects` per remaining keyframe scene's override whose effects do
-    ///   (ADR-0088), in scene order and then item ID order, with each such parameter
-    ///   `null`;
+    /// - one `filter.set_settings` per remaining source filter whose settings do, likewise,
+    ///   then one per remaining scene filter and item effect, in scene order;
+    /// - one `item.set_effects` per remaining keyframe scene's override whose effects do,
+    ///   in scene order and then item ID order, with each such parameter `null`;
     /// - `source.delete` for each `scene` source that shows a deleted scene;
     /// - `video_mix.update` for each video mix that shows a deleted scene, keeping its
     ///   name, resolution and rate and showing the program instead;
@@ -125,8 +123,8 @@ impl Graph {
         let mut shown_by = Vec::new();
         let mut variants = Vec::new();
         if let Node::Scene(scene_id) = &target {
-            // A keyframe scene goes with its parent (ADR-0024 §2): it has no items of its
-            // own, so it is a leaf like a `scene` source.
+            // A keyframe scene goes with its parent: it has no items of its own, so it is a
+            // leaf like a `scene` source.
             variants.extend(state.variants_of(scene_id).map(|v| v.id.clone()));
             let scenes: Vec<SceneId> = std::iter::once(scene_id.clone())
                 .chain(variants.iter().cloned())
@@ -146,8 +144,8 @@ impl Graph {
         let mut moves: Vec<OutputId> = Vec::new();
         let mut clears: BTreeMap<SourceId, Settings> = BTreeMap::new();
         let mut filter_clears: BTreeMap<(SourceId, FilterId), Settings> = BTreeMap::new();
-        // A scene filter's or an item effect's reference (ADR-0065 §3), cleared after the
-        // item removes, in blocker order.
+        // A scene filter's or an item effect's reference, cleared after the item removes,
+        // in blocker order.
         let mut owner_clears: Vec<(FilterOwner, FilterId, String)> = Vec::new();
         // A transition preset's reference, such as a stinger's scene, set back to `null`.
         let mut preset_clears: BTreeMap<TransitionPresetId, Settings> = BTreeMap::new();
@@ -289,9 +287,9 @@ impl Graph {
                 patch,
             }
         }));
-        // A keyframe scene's overridden effects (ADR-0088): the whole list again, with
-        // each reference to a deleted object `null`. Not for a keyframe scene the batch
-        // deletes, nor an item it removes, whose overrides go with it.
+        // A keyframe scene's overridden effects: the whole list again, with each reference
+        // to a deleted object `null`. Not for a keyframe scene the batch deletes, nor an
+        // item it removes, whose overrides go with it.
         for scene in state.scenes() {
             if scene.variant_of.is_none() || variants.contains(&scene.id) {
                 continue;
@@ -362,7 +360,7 @@ impl Graph {
         );
         edits.push(last);
         // The bindings the batch would remove, as applying it says: those naming a
-        // deleted scene or source, and those naming an item it takes away (ADR-0101).
+        // deleted scene or source, and those naming an item it takes away.
         if let Ok(applied) = self.clone().apply(&edits, None) {
             let mut hotkeys = applied.removed_hotkeys;
             hotkeys.sort_by(|a, b| a.chord.cmp(&b.chord));

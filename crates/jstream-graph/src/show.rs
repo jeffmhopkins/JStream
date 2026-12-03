@@ -1,5 +1,5 @@
-//! Shows (ADR-0210): the `show.set` and `show.delete` edits, and the marker naming the
-//! internal show scene.
+//! Shows: the `show.set` and `show.delete` edits, and the marker naming the internal show
+//! scene.
 //!
 //! A show is a saved run order of scenes; the collection holds only its definition, and
 //! running it is the engine's studio state. `show.set` checks its shape. A clip naming a
@@ -12,7 +12,7 @@ use crate::model::State;
 use jstream_protocol::{Edit, EntityKind, MAX_SHOWS, ProtocolError, ShowId, ShowInfo};
 
 impl Graph {
-    /// Every show (ADR-0210), ordered by ID.
+    /// Every show, ordered by ID.
     pub fn shows(&self) -> impl ExactSizeIterator<Item = &ShowInfo> {
         self.state.shows.values()
     }

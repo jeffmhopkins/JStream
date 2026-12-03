@@ -1,4 +1,4 @@
-//! `volumetric_fog` (ADR-0151 decision 6): fog with height that drifts and is lit by the
+//! `volumetric_fog`: fog with height that drifts and is lit by the
 //! scene's lights. Each pixel marches its viewing ray from `start_px` to the depth there
 //! (or `max_px` where nothing was drawn), in steps jittered per pixel and per frame,
 //! taking density from a falloff above `base_y_px` and moving noise, and at each step
@@ -8,7 +8,7 @@
 //! block of two by two marches, at half the picture's size, and a second pass spreads
 //! each over the pixels around it whose distance is about its own; High marches every
 //! pixel. A light that casts shadows reaches a step
-//! only where its shadow map sees it (ADR-0151 decision 3), so what stands in a beam
+//! only where its shadow map sees it, so what stands in a beam
 //! cuts a shaft of shadow through it. Without a view depth and its camera (a 2D
 //! scene, any chain but a scene's) it passes its input through.
 
@@ -47,7 +47,7 @@ const HALF: Shader = Shader {
     blend: Blend::Replace,
 };
 
-/// Bakes the noise's lattice into a [`LATTICE_SIZE`]-texel square, once (#1869): the
+/// Bakes the noise's lattice into a [`LATTICE_SIZE`]-texel square, once: the
 /// march reads it, one linear read a noise octave, instead of hashing eight corners.
 const BAKE: Shader = Shader {
     label: "filter-volumetric-fog-bake",
@@ -403,8 +403,7 @@ fn lattice(kept: &mut Option<Image>, ctx: &mut Ctx<'_>) -> Result<Image, RenderE
 }
 
 impl Pass for VolumetricFog {
-    /// Timed as packs are: the guard draws the 3D extras cheaper when it runs too long
-    /// (ADR-0247).
+    /// Timed as packs are: the guard draws the 3D extras cheaper when it runs too long.
     fn timed(&self) -> Option<&str> {
         Some(KIND)
     }

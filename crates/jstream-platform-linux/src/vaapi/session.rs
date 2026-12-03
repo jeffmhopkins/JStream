@@ -1,4 +1,4 @@
-//! One VA-API H.264 or HEVC encode session (ADR-0060 §6): a config and context on one
+//! One VA-API H.264 or HEVC encode session: a config and context on one
 //! render node, input surfaces with a coded buffer each, and reconstructed surfaces for
 //! the reference chain.
 //!

@@ -1,4 +1,4 @@
-//! The running macOS release and its ADR-0063 support tier (§2).
+//! The running macOS release and its support tier.
 //!
 //! The floor is macOS 14.0. Some backends need a later point release: Core Audio process
 //! taps, which desktop and application audio use, need 14.2 ([`Feature`]). Supported and
@@ -23,12 +23,12 @@ pub struct MacosVersion {
 }
 
 impl MacosVersion {
-    /// ADR-0063's floor: macOS 14.0 (Sonoma).
+    /// The oldest release JStream supports: macOS 14.0 (Sonoma).
     pub const FLOOR: Self = Self::new(14, 0, 0);
 
     /// The oldest release Apple still ships security updates for: the first entry of the
     /// `macos-security-updated` fact in `docs/facts.toml` (15, 26, 27 today). Below it, an
-    /// Apple Silicon Mac is best effort (ADR-0063 §2). Update it with the fact.
+    /// Apple Silicon Mac is best effort. Update it with the fact.
     pub const OLDEST_PATCHED: Self = Self::new(15, 0, 0);
 
     /// A version from its parts.
@@ -93,7 +93,7 @@ impl Arch {
     }
 }
 
-/// How ADR-0063 §2 supports a Mac.
+/// How well JStream supports a Mac.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SupportTier {
     /// Supported and tested: Apple Silicon on a release Apple still patches
@@ -127,7 +127,7 @@ pub fn check_floor(version: MacosVersion) -> Result<(), PlatformError> {
     } else {
         Err(PlatformError::Unsupported {
             what: format!(
-                "macOS {version} (JStream needs macOS {} or later, ADR-0063)",
+                "macOS {version} (JStream needs macOS {} or later)",
                 MacosVersion::FLOOR
             ),
         })
@@ -138,7 +138,7 @@ pub fn check_floor(version: MacosVersion) -> Result<(), PlatformError> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Feature {
-    /// Core Audio process taps, for desktop and application audio (ADR-0063 §4).
+    /// Core Audio process taps, for desktop and application audio.
     ProcessTaps,
 }
 

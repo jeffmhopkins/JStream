@@ -156,8 +156,8 @@ pub(crate) fn edits() -> Vec<Edit> {
                 ..ItemGeometry::covering_canvas(1920, 1080).expect("positive")
             },
         },
-        // A lit card with its back hidden, and one whose back shows (ADR-0151
-        // decision 10).
+        // A lit card with its back hidden, and one whose back shows.
+        //
         Edit::ItemSetGeometry {
             item_id: ItemId::new("itm_3"),
             scene_id: None,
@@ -474,7 +474,7 @@ pub(crate) fn edits() -> Vec<Edit> {
             name: "Intros".into(),
             parent: Some(FolderId::new("fld_shows")),
         },
-        // A folder under one scene for its keyframes and sequences (ADR-0222).
+        // A folder under one scene for its keyframes and sequences.
         Edit::FolderCreate {
             scene_id: Some(SceneId::new("scn_main")),
             folder_id: FolderId::new("fld_looks"),
@@ -534,7 +534,7 @@ pub(crate) fn edits() -> Vec<Edit> {
                 ..SceneCamera::framing(CameraCanvas::DEFAULT)
             }),
         },
-        // A camera that rides with a 3D group, and one that stops (ADR-0164 §5).
+        // A camera that rides with a 3D group, and one that stops.
         Edit::SceneSetCameraAnchor {
             scene_id: SceneId::new("scn_1"),
             anchor: Some(ItemId::new("itm_rig")),
@@ -543,7 +543,7 @@ pub(crate) fn edits() -> Vec<Edit> {
             scene_id: SceneId::new("scn_1"),
             anchor: None,
         },
-        // A camera's motion, every property (ADR-0113), and a follow camera on and off.
+        // A camera's motion, every property, and a follow camera on and off.
         Edit::SceneSetCameraMotion {
             scene_id: SceneId::new("scn_1"),
             motion: camera_motion(&crate::CameraProperty::ALL[..8]),
@@ -563,7 +563,7 @@ pub(crate) fn edits() -> Vec<Edit> {
             scene_id: SceneId::new("scn_1"),
             follow: None,
         },
-        // PTZ shots (ADR-0146): a preset, and a pose.
+        // PTZ shots: a preset, and a pose.
         Edit::SceneSetPtzShots {
             scene_id: SceneId::new("scn_1"),
             shots: vec![
@@ -672,7 +672,7 @@ pub(crate) fn edits() -> Vec<Edit> {
             chord: Chord::new("Ctrl+Digit1"),
             labels: vec![LabelId::new("lbl_sponsor")],
         },
-        // A second action on the same chord, then clearing just it, then the chord (ADR-0208).
+        // A second action on the same chord, then clearing just it, then the chord.
         Edit::HotkeySet {
             chord: Chord::new("Ctrl+Digit1"),
             action: Action::OutputToggle {
@@ -705,14 +705,14 @@ pub(crate) fn edits() -> Vec<Edit> {
                 via: Vec::new(),
             }),
         },
-        // A value binding, then its removal (ADR-0178).
+        // A value binding, then its removal.
         Edit::BindingSetValue {
             binding: value_bindings().remove(0),
         },
         Edit::BindingClearValue {
             binding_id: "grade_fader".into(),
         },
-        // Value bindings on a source's setting, its fader and a send (ADR-0178).
+        // Value bindings on a source's setting, its fader and a send.
         Edit::BindingSetValue {
             binding: ValueBinding {
                 binding_id: "glow_knob".into(),
@@ -732,7 +732,7 @@ pub(crate) fn edits() -> Vec<Edit> {
                 ..value_bindings().remove(0)
             },
         },
-        // A value binding aiming a PTZ camera's zoom (ADR-0209).
+        // A value binding aiming a PTZ camera's zoom.
         Edit::BindingSetValue {
             binding: ValueBinding {
                 binding_id: "wide_zoom".into(),
@@ -753,7 +753,7 @@ pub(crate) fn edits() -> Vec<Edit> {
                 ..value_bindings().remove(0)
             },
         },
-        // A show, then its delete (ADR-0210).
+        // A show, then its delete.
         Edit::ShowSet { show: show() },
         Edit::ShowDelete {
             show_id: crate::ShowId::new("evening"),
@@ -780,7 +780,7 @@ pub(crate) fn edits() -> Vec<Edit> {
                 ..show()
             },
         },
-        // Switches a binding drives, on at one half (ADR-0207).
+        // Switches a binding drives, on at one half.
         Edit::BindingSetValue {
             binding: ValueBinding {
                 binding_id: "mic_mute".into(),
@@ -821,7 +821,7 @@ pub(crate) fn edits() -> Vec<Edit> {
                 ..value_bindings().remove(0)
             },
         },
-        // A channel, then its delete (ADR-0183).
+        // A channel, then its delete.
         Edit::ChannelSet {
             channel: channels().remove(0),
         },
@@ -853,7 +853,7 @@ pub(crate) fn edits() -> Vec<Edit> {
                 ..channels().remove(0)
             },
         },
-        // A value binding that follows a channel, scaled by another (ADR-0183).
+        // A value binding that follows a channel, scaled by another.
         Edit::BindingSetValue {
             binding: ValueBinding {
                 binding_id: "master_follows_power".into(),
@@ -868,7 +868,7 @@ pub(crate) fn edits() -> Vec<Edit> {
                 ..value_bindings().remove(0)
             },
         },
-        // A timeline, then its delete (ADR-0115).
+        // A timeline, then its delete.
         Edit::TimelineSet {
             scene_id: SceneId::new("scn_1"),
             timeline: volley(),
@@ -877,7 +877,7 @@ pub(crate) fn edits() -> Vec<Edit> {
             timeline_id: TimelineId::new("tl_volley"),
         },
     ];
-    // Every blend mode, each of which the engine draws (ADR-0082).
+    // Every blend mode, each of which the engine draws.
     edits.extend(BlendMode::ALL.map(|blend| Edit::ItemSetBlend {
         item_id: ItemId::new("itm_3"),
         blend,
@@ -889,7 +889,7 @@ pub(crate) fn edits() -> Vec<Edit> {
 
 /// A keyframe scene's edits (protocol 0.39): creating one, writing an override through
 /// a placement edit's `scene_id`, and clearing it; and since 0.63 its effects, whole and
-/// one at a time (ADR-0088).
+/// one at a time.
 fn keyframe_edits() -> Vec<Edit> {
     let mut edits = vec![
         Edit::SceneCreateVariant {
@@ -907,13 +907,13 @@ fn keyframe_edits() -> Vec<Edit> {
             item_id: ItemId::new("itm_2"),
             field: OverrideField::Opacity,
         },
-        // A keyframe's own effects for the item, whole (protocol 0.63, ADR-0088).
+        // A keyframe's own effects for the item, whole (protocol 0.63).
         Edit::ItemSetEffects {
             scene_id: SceneId::new("scn_1_wide"),
             item_id: ItemId::new("itm_2"),
             effects: keyframe_effects(),
         },
-        // One effect of the keyframe's, through the `keyframe` owner (ADR-0088).
+        // One effect of the keyframe's, through the `keyframe` owner.
         Edit::FilterSetEnabled {
             owner: FilterOwner::Keyframe {
                 scene_id: SceneId::new("scn_1_wide"),
@@ -922,7 +922,7 @@ fn keyframe_edits() -> Vec<Edit> {
             filter_id: FilterId::new("flt_frame"),
             enabled: false,
         },
-        // An item's motion modifiers, and a keyframe's own (ADR-0099).
+        // An item's motion modifiers, and a keyframe's own.
         Edit::ItemSetMotion {
             item_id: ItemId::new("itm_1"),
             scene_id: None,
@@ -934,7 +934,7 @@ fn keyframe_edits() -> Vec<Edit> {
             motion: keyframe_motion(),
         },
         // A keyframe's timing for an item in moves into it, every field, then one
-        // field, then none, which clears it (ADR-0129).
+        // field, then none, which clears it.
         Edit::ItemSetTiming {
             scene_id: SceneId::new("scn_1_wide"),
             item_id: ItemId::new("itm_2"),
@@ -953,7 +953,7 @@ fn keyframe_edits() -> Vec<Edit> {
             item_id: ItemId::new("itm_3"),
             timing: KeyframeTiming::default(),
         },
-        // The easings ADR-0129 adds, on a preset and an item.
+        // The easings `ease_in`, `hold` and `cubic_bezier`, on a preset and an item.
         Edit::TransitionUpdate {
             preset_id: TransitionPresetId::new("tr_move"),
             name: None,
@@ -991,7 +991,7 @@ fn keyframe_edits() -> Vec<Edit> {
             },
         },
     ];
-    // Every property and every shape, in lists of at most 8 (ADR-0099).
+    // Every property and every shape, in lists of at most 8.
     let every: Vec<MotionModifier> = MotionProperty::ALL
         .into_iter()
         .zip(MotionShape::ALL.into_iter().cycle())
@@ -1027,7 +1027,7 @@ fn keyframe_edits() -> Vec<Edit> {
                 motion: motion.to_vec(),
             }),
     );
-    // A border's width pulsing on a sine (ADR-0138).
+    // A border's width pulsing on a sine.
     edits.push(Edit::ItemSetMotion {
         item_id: ItemId::new("itm_3"),
         scene_id: None,
@@ -1051,7 +1051,7 @@ fn keyframe_edits() -> Vec<Edit> {
             amount: None,
         }],
     });
-    // A modifier on its source's settings (ADR-0171): one material's glow.
+    // A modifier on its source's settings: one material's glow.
     edits.push(Edit::ItemSetMotion {
         item_id: ItemId::new("itm_3"),
         scene_id: None,
@@ -1075,8 +1075,8 @@ fn keyframe_edits() -> Vec<Edit> {
             amount: None,
         }],
     });
-    // A light coloured by a track's colour and by its clip's state (ADR-0171
-    // decision 5).
+    // A light coloured by a track's colour and by its clip's state.
+    //
     edits.push(Edit::ItemSetMotion {
         item_id: ItemId::new("itm_3"),
         scene_id: None,
@@ -1140,7 +1140,7 @@ fn keyframe_edits() -> Vec<Edit> {
             },
         ],
     });
-    // Every audio measure and curve (ADR-0100), hearing the program mix, a bus and a
+    // Every audio measure and curve, hearing the program mix, a bus and a
     // source.
     edits.push(Edit::ItemSetMotion {
         item_id: ItemId::new("itm_3"),
@@ -1166,7 +1166,7 @@ fn keyframe_edits() -> Vec<Edit> {
     edits
 }
 
-/// A camera motion modifier on each of `properties`: a hand-held sway (ADR-0113).
+/// A camera motion modifier on each of `properties`: a hand-held sway.
 fn camera_motion(properties: &[crate::CameraProperty]) -> Vec<crate::CameraMotionModifier> {
     properties
         .iter()
@@ -1183,7 +1183,7 @@ fn camera_motion(properties: &[crate::CameraProperty]) -> Vec<crate::CameraMotio
             },
             clock: MotionClock::Engine,
             enabled: n % 2 == 0,
-            // The first sways as far as the lean knob says (ADR-0183 decision 7).
+            // The first sways as far as the lean knob says.
             amount: (n == 0).then(|| "lean".into()),
         })
         .collect()
@@ -1204,7 +1204,7 @@ fn item_overrides() -> Vec<ItemOverride> {
     }]
 }
 
-/// A keyframe's timing for one item: every field, the easing a curve (ADR-0129).
+/// A keyframe's timing for one item: every field, the easing a curve.
 fn keyframe_timing() -> KeyframeTiming {
     let f = |v: f32| Finite32::new(v).expect("finite");
     KeyframeTiming {
@@ -1219,7 +1219,7 @@ fn keyframe_timing() -> KeyframeTiming {
     }
 }
 
-/// A gentle sway: every kind, every option, on the properties a sway moves (ADR-0099).
+/// A gentle sway: every kind, every option, on the properties a sway moves.
 fn sway() -> Vec<MotionModifier> {
     let f = |v: f32| Finite32::new(v).expect("finite");
     vec![
@@ -1288,8 +1288,8 @@ fn sway() -> Vec<MotionModifier> {
     ]
 }
 
-/// Lights and a speaker that follow the mix (ADR-0100), every measure and every curve,
-/// and a lever, a wheel and a pad that follow MIDI (ADR-0168).
+/// Lights and a speaker that follow the mix, every measure and every curve,
+/// and a lever, a wheel and a pad that follow MIDI.
 fn reactive() -> Vec<MotionModifier> {
     let f = |v: f32| Finite32::new(v).expect("finite");
     let audio = |audio, audio_source, measure, band: Option<(f32, f32)>, curve| MotionKind::Audio {
@@ -1306,7 +1306,7 @@ fn reactive() -> Vec<MotionModifier> {
         from: f(-0.6),
         to: Finite32::ZERO,
     };
-    // The lever sets its tilt outright (ADR-0203).
+    // The lever sets its tilt outright.
     let modifier = |id: &str, property, kind| MotionModifier {
         mode: if id == "lever" {
             crate::MappingMode::Replace
@@ -1355,8 +1355,8 @@ fn reactive() -> Vec<MotionModifier> {
                 MotionCurve::EaseInOut,
             ),
         ),
-        // A fader tilts it like a lever, a wheel rolls it and pressure swells it
-        // (ADR-0168): every control.
+        // A fader tilts it like a lever, a wheel rolls it and pressure swells it:
+        // every control.
         modifier(
             "lever",
             MotionProperty::Tilt,
@@ -1399,7 +1399,7 @@ fn reactive() -> Vec<MotionModifier> {
                 to: f(0.5),
             },
         ),
-        // A clip's state from a DAW (ADR-0171 decision 3): recording full, playing half.
+        // A clip's state from a DAW: recording full, playing half.
         modifier(
             "clip",
             MotionProperty::Opacity,
@@ -1445,7 +1445,7 @@ fn keyframe_motion() -> Vec<MotionModifier> {
     }]
 }
 
-/// The effects the keyframe scene `scn_1_wide` draws `itm_2` with (ADR-0088).
+/// The effects the keyframe scene `scn_1_wide` draws `itm_2` with.
 fn keyframe_effects() -> Vec<FilterInfo> {
     vec![FilterInfo {
         filter_id: FilterId::new("flt_frame"),
@@ -1455,8 +1455,8 @@ fn keyframe_effects() -> Vec<FilterInfo> {
     }]
 }
 
-/// The filter edits (ADR-0026), on both chains of a source, and on the master stage's
-/// and an output's audio chains (ADR-0080).
+/// The filter edits, on both chains of a source, and on the master stage's
+/// and an output's audio chains.
 fn filter_edits() -> Vec<Edit> {
     let mic = || FilterOwner::Source {
         source_id: SourceId::new("src_mic"),
@@ -1664,7 +1664,7 @@ fn scene_meta() -> SceneMeta {
 /// A two-picture frame sheet of 1×1 tiles. The PNG is the 1×1 black one
 /// `video.snapshot`'s example carries, so the wire example stays small; a real sheet's
 /// size follows from its tiles.
-/// What a phone's back camera offers, as its camera page reports it (ADR-0289).
+/// What a phone's back camera offers, as its camera page reports it.
 fn phone_controls() -> Vec<CameraControlInfo> {
     vec![
         CameraControlInfo {
@@ -1749,9 +1749,9 @@ fn hotkey_bindings() -> Vec<HotkeyBinding> {
     ]
 }
 
-/// The value bindings the fixtures report (ADR-0178): a fader on a scene filter's
+/// The value bindings the fixtures report: a fader on a scene filter's
 /// strength, and a DAW's track volume on a bus fader.
-/// A channel of lights a fader and a pad drive, fading, and a power switch (ADR-0183).
+/// A channel of lights a fader and a pad drive, fading, and a power switch.
 fn channels() -> Vec<crate::ChannelInfo> {
     vec![
         crate::ChannelInfo {
@@ -1821,7 +1821,7 @@ fn value_bindings() -> Vec<ValueBinding> {
             },
             amount: None,
         },
-        // A trim on the music bus, added to its fader and bypassed for now (ADR-0203).
+        // A trim on the music bus, added to its fader and bypassed for now.
         ValueBinding {
             enabled: false,
             mode: crate::MappingMode::Add,
@@ -1870,7 +1870,7 @@ fn controller_bindings() -> Vec<Binding> {
             },
         ),
         // Bitwig's scene 3 selected, any track's playing scene changing, and a Mod
-        // crossing up and down (ADR-0202).
+        // crossing up and down.
         Binding::new(
             Trigger::Data {
                 input: Some("Bitwig".into()),
@@ -2156,7 +2156,7 @@ pub(crate) fn actions() -> Vec<Action> {
             preset_id: Some(TransitionPresetId::new("tr_move")),
             via: Vec::new(),
         },
-        // A Move through two keyframes on its way (ADR-0166 decision 2).
+        // A Move through two keyframes on its way.
         Action::SceneSwitch {
             scene_id: SceneId::new("scn_1_close"),
             preset_id: Some(TransitionPresetId::new("tr_move")),
@@ -2165,7 +2165,7 @@ pub(crate) fn actions() -> Vec<Action> {
         Action::StudioSetPreview {
             scene_id: SceneId::new("scn_1"),
         },
-        // Warming a scene ahead of a switch, and letting it go (ADR-0288).
+        // Warming a scene ahead of a switch, and letting it go.
         Action::SceneWarm {
             scene_id: SceneId::new("scn_2"),
         },
@@ -2180,7 +2180,7 @@ pub(crate) fn actions() -> Vec<Action> {
             scenes: 3,
             gpu_mib: None,
         },
-        // The 3D rendering switches (ADR-0170 decision 1).
+        // The 3D rendering switches.
         Action::StudioSetRendering {
             change: crate::RenderFeaturesChange {
                 shadows: Some(false),
@@ -2194,7 +2194,7 @@ pub(crate) fn actions() -> Vec<Action> {
             scene_id: SceneId::new("scn_1"),
             steps: -2,
         },
-        // A scene camera's live aim (ADR-0152).
+        // A scene camera's live aim.
         Action::SceneDriveCamera {
             scene_id: SceneId::new("scn_1"),
             pan: Some(8),
@@ -2210,7 +2210,7 @@ pub(crate) fn actions() -> Vec<Action> {
             },
             speed: Some(12),
         },
-        // PTZ heads (ADR-0146).
+        // PTZ heads.
         Action::PtzDrive {
             camera: "close".into(),
             pan: -12,
@@ -2438,7 +2438,7 @@ pub(crate) fn actions() -> Vec<Action> {
             item_id: ItemId::new("itm_1"),
             scene_id: None,
         },
-        // Fires an item's triggered motion: one modifier, then all of them (#1107).
+        // Fires an item's triggered motion: one modifier, then all of them.
         Action::ItemTriggerMotion {
             item_id: ItemId::new("itm_1"),
             modifier_id: Some("jolt".into()),
@@ -2447,7 +2447,7 @@ pub(crate) fn actions() -> Vec<Action> {
             item_id: ItemId::new("itm_1"),
             modifier_id: None,
         },
-        // Timelines (ADR-0115).
+        // Timelines.
         Action::TimelinePlay {
             delay_ms: None,
             timeline_id: TimelineId::new("tl_volley"),
@@ -2459,7 +2459,7 @@ pub(crate) fn actions() -> Vec<Action> {
         Action::TimelineStop {
             timeline_id: TimelineId::new("tl_volley"),
         },
-        // Channels (ADR-0183).
+        // Channels.
         Action::ChannelSetValue {
             channel_id: "lights".into(),
             value: Finite32::new(0.75).expect("finite"),
@@ -2493,7 +2493,7 @@ pub(crate) fn actions() -> Vec<Action> {
         Action::SourceRestart {
             source_id: SourceId::new("src_1"),
         },
-        // Mutes (ADR-0207): every way, on a source and on a bus.
+        // Mutes: every way, on a source and on a bus.
         Action::SourceMute {
             source_id: SourceId::new("src_mic"),
             to: crate::MuteTo::Muted,
@@ -2518,11 +2518,11 @@ pub(crate) fn actions() -> Vec<Action> {
             source_id: SourceId::new("src_1"),
             at_ms: 90_000,
         },
-        // The media clock, held and stepped to render frame by frame (ADR-0172).
+        // The media clock, held and stepped to render frame by frame.
         Action::ClockHold,
         Action::ClockStep { ms: 33 },
         Action::ClockRelease,
-        // Running a show (ADR-0210).
+        // Running a show.
         Action::ShowPlay {
             show_id: crate::ShowId::new("evening"),
             bookmark_id: None,
@@ -2548,7 +2548,7 @@ pub(crate) fn actions() -> Vec<Action> {
         Action::ShowArm { at_ms: None },
         Action::ShowPause,
         Action::ShowStop,
-        // Overlays over program, with or without a show (ADR-0210).
+        // Overlays over program, with or without a show.
         Action::OverlayShow {
             scene_id: SceneId::new("scn_panels"),
         },
@@ -2561,8 +2561,7 @@ pub(crate) fn actions() -> Vec<Action> {
     ]
 }
 
-/// A show with every track, two bookmarks, a loop, and an end that goes to a bookmark
-/// (ADR-0210).
+/// A show with every track, two bookmarks, a loop, and an end that goes to a bookmark.
 fn show() -> crate::ShowInfo {
     crate::ShowInfo {
         name: "Evening show".into(),
@@ -2672,7 +2671,7 @@ fn show() -> crate::ShowInfo {
     }
 }
 
-/// A timeline that runs a sequence of cues and loops a range of it (ADR-0115).
+/// A timeline that runs a sequence of cues and loops a range of it.
 fn volley() -> TimelineInfo {
     let show = |at_ms: u32, item: &str| {
         TimelineCue::new(
@@ -5809,7 +5808,7 @@ pub(crate) fn check_names_are_valid() {
     }
 }
 
-/// ADR-0069: every command a client can send (each edit, action, query and history op in
+/// Every command a client can send (each edit, action, query and history op in
 /// the schema) has a place in [`crate::PLUGIN_SCOPES`], and the table names nothing
 /// else. A new command fails this until a PR places it in a class or under "never".
 pub(crate) fn check_every_command_has_a_plugin_scope() {
@@ -5845,7 +5844,7 @@ pub(crate) fn check_every_command_is_classified() {
         "a name is both an edit and an action"
     );
     // The only ways to send a command are a batch of edits or a single action. A
-    // query reads, and a history call (ADR-0032) carries no command.
+    // query reads, and a history call carries no command.
     let call_kinds = schema_tags(&schema, "Call", "kind");
     assert_eq!(
         call_kinds,

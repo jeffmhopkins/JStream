@@ -5,8 +5,6 @@
 //! source is placed centred at the prototype's native size for its type, and an
 //! existing source placed nowhere at its own size when the engine reports one, each
 //! scaled down to fit the canvas, then selected with the Inspector shown.
-//!
-//! Docs: docs/UI-FEATURES.md#dialogs
 
 use crate::app::SessionContext;
 use crate::dialog::Modal;
@@ -85,7 +83,7 @@ impl SourceType {
 /// The Scene type's key: no built-in kind has this ID, which isn't a valid one.
 const SCENE_KEY: &str = "#scene";
 
-/// The Shader type's kind (ADR-0135): no kind has this ID. Creating one writes a new
+/// The Shader type's kind: no kind has this ID. Creating one writes a new
 /// `custom-<n>` pack from [`custom_shader::SOURCE_TEMPLATE`] and creates a source of its
 /// kind.
 pub const NEW_SHADER: &str = "#shader";
@@ -104,7 +102,7 @@ type Known = (
     Option<(f32, f32)>,
 );
 
-/// The prototype's entry for a built-in kind (`SOURCE_TYPES`, spec-workspace.md 6.5).
+/// The prototype's entry for a built-in kind (`SOURCE_TYPES`).
 /// The kinds it doesn't know keep the engine's name.
 fn known(kind: &str) -> Option<Known> {
     use Category::{Audio, Capture, Generated, MediaAndWeb};
@@ -374,7 +372,7 @@ pub fn catalogue(kinds: &[KindSummary], placed: &[&str]) -> Vec<SourceType> {
             },
         })
         .collect();
-    // Write your own (ADR-0135), once the engine lists kinds, as Add filter offers a
+    // Write your own, once the engine lists kinds, as Add filter offers a
     // custom shader.
     if !kinds.is_empty() {
         types.push(SourceType {
@@ -430,7 +428,7 @@ pub fn native_geometry(native: (f32, f32), canvas: Canvas) -> Option<ItemGeometr
     ItemGeometry::try_new(Vec2::new(cw * 0.5, ch * 0.5)?, size).ok()
 }
 
-/// The toast once another placement of a source is added (spec-workspace.md 6.7.2).
+/// The toast once another placement of a source is added.
 pub const REFERENCE_ADDED: &str =
     "Added a reference. Only its position, size, rotation and crop are its own.";
 
@@ -786,7 +784,7 @@ fn AddSourceBody(
             };
             let item_id = ids.item.clone();
             let source_id = ids.source.clone();
-            // A new Shader (ADR-0135): its pack first, then a source of its kind, whose
+            // A new Shader: its pack first, then a source of its kind, whose
             // Properties open with the shader editor over them.
             if t.kind.as_deref() == Some(NEW_SHADER) && choice == Choice::New {
                 let given = name.get_untracked();
@@ -872,7 +870,7 @@ fn AddSourceBody(
                         }
                     });
                 }
-                // Another placement of a visual source is a reference (6.5.6).
+                // Another placement of a visual source is a reference.
                 (Choice::Existing(_), _) if t.kind.is_some() => {
                     studio.apply_noting(&s, edits, REFERENCE_ADDED.into());
                     if let Some(dock) = dock {
@@ -1004,7 +1002,7 @@ fn AddSourceBody(
             })
             .collect_view()
             };
-        // New or one already in the collection (C15): a segmented control when both
+        // New or one already in the collection: a segmented control when both
         // are possible, else whichever is.
         let both = t.creatable && count > 0 && !is_scene;
         let existing_on = move || matches!(choice(), Some(Choice::Existing(_)));
@@ -1298,7 +1296,7 @@ mod tests {
         assert!(found("zebra").is_empty());
     }
 
-    /// Shader writes a new shader source (ADR-0135), offered once the engine lists kinds;
+    /// Shader writes a new shader source, offered once the engine lists kinds;
     /// a shader source written before is listed by its name beside it, and a new one's
     /// name counts them all.
     #[test]

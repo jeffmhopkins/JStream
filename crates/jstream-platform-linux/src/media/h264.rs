@@ -1,4 +1,4 @@
-//! H.264 for a hardware decoder that is told everything (ADR-0072 (b)): the bitstream's
+//! H.264 for a hardware decoder that is told everything: the bitstream's
 //! parameter sets and slice headers parsed in pure Rust, and the decoding process
 //! around the slice data (picture order, reference marking and lists, output order) in
 //! [`dpb`]. The slice data itself is the GPU's to decode, through VA-API.

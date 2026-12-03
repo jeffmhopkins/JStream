@@ -1,8 +1,5 @@
-//! Browser sources' engine (ADR-0021, docs/adr/0021-browser-source.md; ADR-0046,
-//! docs/adr/0046-browser-crate-and-helper.md; ADR-0048,
-//! docs/adr/0048-sandboxed-browser-helper.md): web pages rendered off screen by CEF in a
-//! sandboxed helper process, each page's frames as textures on a GPU device the host hands
-//! it and its audio as a stream the engine records like a device's.
+//! Browser sources' engine: web pages rendered off screen by CEF in a sandboxed helper
+//! process, each page's frames as textures on a GPU device the host hands it and its audio as a stream the engine records like a device's.
 //!
 //! The seam is [`BrowserBackend`], which `jstream-sources` holds injected like every
 //! other backend: [`open`](BrowserBackend::open) a [`PageSpec`] and get a
@@ -14,10 +11,9 @@
 //! (`run_helper`) is built on the same three with the `helper` feature only, which
 //! `jstream-browser-helper` turns on, so no other build downloads or compiles CEF. On
 //! Windows pages' frames cross as shared textures; on Linux and macOS the helper paints in
-//! software and frames cross in CPU memory (ADR-0095, docs/adr/0095-browser-helper-on-linux.md;
-//! ADR-0157, docs/adr/0157-browser-sources-on-macos.md).
+//! software and frames cross in CPU memory.
 //!
-//! Docs: docs/ARCHITECTURE.md#crate-map, crates/jstream-browser/README.md#purpose, docs/adr/0021-browser-source.md, docs/adr/0046-browser-crate-and-helper.md, docs/adr/0048-sandboxed-browser-helper.md, docs/adr/0095-browser-helper-on-linux.md, docs/adr/0157-browser-sources-on-macos.md, docs/security/threat-model.md#browser
+//! Docs: docs/ARCHITECTURE.md#crate-map, crates/jstream-browser/README.md#purpose, docs/DECISIONS.md#D-021, docs/DECISIONS.md#D-055, docs/DECISIONS.md#D-014, docs/DECISIONS.md#D-009, docs/SECURITY-MODEL.md#browser
 
 mod audio;
 #[cfg(all(
@@ -118,7 +114,7 @@ pub trait BrowserBackend: Send + Sync {
     fn open(&self, spec: &PageSpec) -> Result<Box<dyn BrowserPage>, BrowserError>;
 
     /// The GPU device pages deliver their frames on: one on the media adapter, so the
-    /// compositor can sample them where they are (ADR-0004). The host gives one it opens,
+    /// compositor can sample them where they are. The host gives one it opens,
     /// for paints before a program stage; while a stage runs the engine replaces it with
     /// the stage's own context, and passes `None` when the stage stops. With `None`
     /// (the default) pages keep painting but their frames are dropped. Pages open before
@@ -139,7 +135,7 @@ pub trait BrowserPage: Send {
 
     /// Whether the page's frames arrive in CPU memory ([`cpu_frame`](Self::cpu_frame))
     /// instead of on the GPU ([`frame`](Self::frame)): the CEF backend on Linux and macOS, whose
-    /// helper paints in software (ADR-0095). The same for as long as the page is open.
+    /// helper paints in software. The same for as long as the page is open.
     /// `false`, the default, for a backend that paints on the GPU.
     fn paints_on_cpu(&self) -> bool {
         false
@@ -179,7 +175,7 @@ pub trait BrowserPage: Send {
     fn denied_requests(&self) -> u64;
 
     /// The page's first [`MAX_REFUSED_REQUESTS`] refused requests, oldest first, each
-    /// described by its kind, scheme and the policy's reason, never its URL (ADR-0048).
+    /// described by its kind, scheme and the policy's reason, never its URL.
     /// Empty for a backend that doesn't describe them (the default).
     fn refused_requests(&self) -> Vec<RefusedRequest> {
         Vec::new()
@@ -192,7 +188,7 @@ pub trait BrowserPage: Send {
         None
     }
 
-    /// Sends the page an update to its `window.jstream` (ADR-0102), split as
+    /// Sends the page an update to its `window.jstream`, split as
     /// [`PageData::split`] does. Nothing for a page opened without a
     /// [`page_api`](PageSpec::page_api), nor for a backend without pages of its own
     /// (the default).

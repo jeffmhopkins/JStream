@@ -1,6 +1,6 @@
 //! Detects a Windows without Media Foundation, such as an N or KN edition without the
 //! Media Feature Pack, so the host fails with an error the user can act on instead of an
-//! unexplained `MFStartup` failure (ADR-0140's Consequences name this gap).
+//! unexplained `MFStartup` failure.
 //!
 //! The probe loads `mfplat.dll` from System32 and looks for `MFStartup`; when that fails,
 //! the edition (the registry's `EditionID`) picks the advice. The decision is plain data
@@ -8,8 +8,8 @@
 //!
 //! # Behaviour
 //!
-//! **`check_media_foundation`**, the Media Foundation check
-//! (ADR-0140): Windows N and
+//! **`check_media_foundation`**, the Media Foundation check:
+//! Windows N and
 //! KN editions ship without Media Foundation until the user installs the Media Feature
 //! Pack, and Windows Server until it adds the Server Media Foundation feature. The check
 //! loads `mfplat.dll` from System32 only and looks for `MFStartup`. If that fails, it
@@ -117,7 +117,7 @@ mod os {
     ///
     /// The check itself never imports Media Foundation. A binary that links the codecs
     /// must delay-load `mfplat.dll`, or Windows refuses to start it on such a machine
-    /// before this can run (crate README › Media Foundation check).
+    /// before this can run (this module's docs).
     pub fn check_media_foundation() -> Result<(), PlatformError> {
         decide(&Probe {
             media_foundation: media_foundation_loads(),

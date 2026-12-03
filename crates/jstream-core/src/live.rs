@@ -31,7 +31,7 @@
 //! itself (`browser`, [`Source::audio`]) hands it to the program stage's audio inputs
 //! once it is built ([`LiveSources::audio`]), whether or not a plan reaches it.
 //!
-//! A `browser` source paints on the GPU (ADR-0021). While a program stage runs on a
+//! A `browser` source paints on the GPU. While a program stage runs on a
 //! platform GPU context, the browser engine paints on that context's device
 //! ([`LiveSources::use_gpu`]), and the plan takes each source's newest texture
 //! (`Source::gpu_frame`) in place of its transparent stand-in, which the render thread
@@ -39,6 +39,200 @@
 //! every program frame, as an animation asks at its next frame; a page that has not
 //! painted yet asks too. Without a context the browser engine has no device and the
 //! source shows its stand-in.
+//!
+//! # Page API
+//!
+//! **Page API** (`LiveSources::feed_pages`). After every plan (where the engine also syncs
+//! source sizes), after `studio.set_preview`, after a `values.set` that changed something,
+//! and after live settings redraw the collection, the engine hands each running source
+//! whose page has the page API (`Source::page_api`) a `PageView` of the collection as
+//! drawn: whether the program scene shows the source, and whether the preview scene does
+//! (`activity::shown_sources`: the visible items, and through every placed nested scene
+//! source to any depth, whatever its audio, a keyframe's overrides applied as for audio),
+//! the two scenes' IDs and names, the shared values, and each bus's post-fader levels
+//! (`AudioRouting::page_levels`, read without restarting the held peak that `meters.tick`
+//! takes; empty while no mixer runs, and read only while a page is granted). Attaching and
+//! detaching the mixer feed the pages too, so a page given a bus reads `null` and then its
+//! levels. A source granted a MIDI input finds it in the engine's `MidiInputs` as it opens,
+//! and reads it itself on each look; the engine's `tempo.*` values reach pages as other
+//! shared values do, but only a page granted `page_api_tempo`. The source sends its page
+//! only what changed, so this costs nothing when no page is granted and little when nothing
+//! changed, and at most one update per page frame: what changes within a frame is merged
+//! and held, and `page_view` returns when it may go, which is every page frame while a
+//! page's bus has a reading. The earliest of those is the sources' page wake, which the
+//! sources thread wakes for as it does for the plan's own (`LiveSources::wake_at`), so a
+//! held update goes out a frame later whether or not anything else changes. Each look at a
+//! source (`look_timed`) hands it the plan's time too (`Source::page_clock`), from which a
+//! granted page gets its clock anchors.
+//!
+//! # Live sources
+//!
+//! **Live sources.** `live::LiveSources` keeps one running `jstream-sources` `Source` per
+//! source in the collection with a built-in kind, built from the registry
+//! (`Registry::create`) with the source's settings. `sync` runs under the collection lock
+//! after every applied batch, undo and redo, a collection file's load and the host's
+//! injection of media files (`with_backends`), which rebuilds every source so a `media`
+//! source loaded before it plays: it queues a build for a source that is new or whose
+//! settings changed, and drops the instance of a deleted one. Building reads and decodes
+//! files, so it runs on `jstream-sources`, a thread the engine starts with its first build,
+//! never under the collection lock; the thread then installs the source under the lock and
+//! re-plans. Each build is numbered, and only the latest build asked for a source installs,
+//! so a slow build can't replace a newer one. Until its build installs, a source keeps
+//! showing what it showed before, or nothing. A changed setting always rebuilds the source,
+//! live or not, so an animation restarts with it, unless its kind keeps the old instance's
+//! time zero for that change (`Registry::keeps_time`, `SourceKind::keeps_time`): a `timer`
+//! keeps counting through any change but its `mode`, `duration` or `restart` counter. The
+//! build then carries that time zero (`Entry::anchor`; a build queued while another is in
+//! flight keeps what that one keeps, so a later style edit can't undo a restart, and a
+//! `timer` started again moves that anchor with its running instance's zero,
+//! `Entry::rezero`), the thread paints the new instance for it as soon as it is created,
+//! off the lock, so its first plan already shows the count, and `install` gives it that
+//! start. A build that fails is logged at `warn` with the source ID and its error, which
+//! names the file by the path its setting holds, the source draws nothing, and the error is
+//! kept on it (`Entry::failed`) for `source.sizes` to report until a later build succeeds;
+//! a kind that is only described (`NotBuilt`) draws nothing and reports no error.
+//! Audio-only kinds (`audio_input`, `desktop_audio`, `app_audio`, whose descriptors have no
+//! video) get no `Source`: the program stage records them (*Audio sources*). A source with
+//! sound of its own that plays while shown (`Source::sound`, a `media` file's `MediaAudio`)
+//! keeps it beside the source: after each plan (`end_plan`) it is audible exactly when that
+//! plan reached the source, so a hidden item, or a scene that isn't the program, is silent.
+//! `take_audio` hands the engine every running source's sound, with its build's number and
+//! time zero, when an install, a deletion or a new clock changed it; the engine passes that
+//! to the audio sources (`AudioSources::sync_live`) as it publishes the plan. Every source
+//! is built with the engine's one `jstream_sources::AudioScopes` in its `Context`: the
+//! mixer thread pushes each program block into its program scope, each block of a bus a
+//! source draws into that bus's scope, and each block of a source a source draws into that
+//! source's scope (*Audio routing*), and the `waveform` and `spectrum` sources draw the
+//! latest 2048 samples of the scope their `audio_source` setting names, else their `audio`
+//! setting's. The program mix runs only while the program stage does, so with no output
+//! running they draw silence, and once settled on it they are checked every 250 ms rather
+//! than every frame. A `browser` source opens its page in the backend the host gave
+//! `with_browser` (none by default, so it draws nothing and logs `NoBackend`); giving one
+//! rebuilds the sources already there that open through it (`browser` and its
+//! `youtube_chat` preset, `jstream_sources::opens_browser`). Its page's picture is a GPU
+//! frame (`Source::gpu_frame`) on the engine's one GPU context (`runtime/gpu.rs`), which
+//! `with_browser` hands the browser engine (`LiveSources::set_browser`,
+//! `BrowserBackend::use_device`) before any page opens. A program stage lends the live
+//! sources its context (`Engine::use_gpu`, `LiveSources::use_gpu`), the same one, so
+//! nothing moves; when the stage stops or its render thread leaves the GPU path mid-run
+//! (see Runtime) they are handed the engine's context as it is then, which is new only
+//! after a loss, and a context that replaces a lost one is handed over whichever holder saw
+//! the loss (`SharedGpu::on_replaced`). The plan then shows the page's newest texture in
+//! place of its transparent stand-in, as a `Frame` that carries the context's `ContextKey`.
+//! `compose` imports it, premultiplied sRGB (`ResourceCache::import_premultiplied`), only
+//! on a compositor of that context: the program stage's, the preview's and
+//! `video.snapshot`'s all open on it. A compositor on a device of its own (no interop, or a
+//! stage after a fallback) draws it as nothing. A page repaints on its own, so while a
+//! context is set a source that opens through the browser engine asks for a re-plan at the
+//! next program frame, painted yet or not, as an animation asks at its next frame: every
+//! frame of the frame grid, at 30 or at 60. A texture equal to the last one keeps its
+//! version, so the shot doesn't change. Without a context the page shows its stand-in,
+//! transparent. A page that paints on the CPU (CEF on Linux) is a painter instead (*Live
+//! sources*): its paints reach the picture through its frame slot, with or without a
+//! context, and it asks for no re-plan. `LiveSources::audio` lists every running source's
+//! own audio (`Source::audio`, heard whether or not it is shown) for *Audio sources*.
+//!
+//! A source the program mix shows enlarged is drawn at a density, when its kind can be
+//! (`Source::set_density`, the `text` and `timer` kinds). After each plan `Shot::scales`
+//! measures how much each frame its passes draw is enlarged: canvas pixels per pixel of the
+//! frame's extent, from the placements the collection holds (not a gesture's live values,
+//! so a drag is measured once it commits), the most of any item, in the program's passes
+//! and the video mixes', and the items whose effects draw it into their layer. A legacy
+//! item counts only when `legacy_quad` returns a quad. A crop or a zero scale leaves none,
+//! and so does a finite scale whose size or a corner overflows `f32`: the compositor draws
+//! nothing there, and the item doesn't raise the density. A source a video chain runs over
+//! counts as 1, since its filters' settings are in its pixels. `LiveSources::densities`
+//! turns each scale into the next quarter step of a doubling at or above it (1, 1.19, 1.41,
+//! … up to 32) and, when that differs from the source's density, queues a build at it: the
+//! thread creates the source and sets its density there, and `install` keeps the extent it
+//! returned. A build at a new density keeps the running instance's time zero, so a `timer`
+//! keeps counting when its item is resized. The source's frames then reach the plan as
+//! `Frame`s placed at that extent, and `compose` gives their upload that extent
+//! (`ResourceCache::set_extent`), as the chains give their layers their input's. A source
+//! with a build in flight is not asked for another; the plan that installs it measures
+//! again. A source drawn only in a transition's tracks, or not at all, keeps its density.
+//!
+//! **Source sizes**. The engine keeps each source's size, which `source.sizes` reports,
+//! under the collection lock, and brings it up to date after every plan (`sync_sizes`):
+//! after a batch, undo or redo (following its `state.changed`, so a deleted source's
+//! unknown size comes after its deletion), a switch, a `set_source_frame`, a live source's
+//! install, a video filter asset's install, every re-plan an animation asks for, and each
+//! stats tick (`emit_stats_tick`, about once a second), so a running source whose `failure`
+//! comes or goes, such as a page that didn't load, is reported though nothing was planned.
+//! Each change is one `source.size_changed`; a plan that changes no size sends none. A
+//! source's size is its stored frame's when `set_source_frame` gave one, as that frame is
+//! what it shows, else its live source's: the first frame's, which the `jstream-sources`
+//! thread reads when it builds the source (its frame at time zero, which a plan shows first
+//! anyway), then each new frame's that a plan takes, so a source no plan reaches keeps its
+//! first size. A source that shows a 3D model also has a depth (`model_depth`): its bounds
+//! front to back at the scale of its stand-in's size, kept beside the size and sent with
+//! it, so a change of depth alone is a size change too. Its named objects are kept there as
+//! well (`Objects`, `model_objects`): each glTF node's, else mesh's, box, which
+//! `source.sizes` sends as fractions of the model's whole box, so the size and depth beside
+//! them scale them, and its named materials' base-colour textures with their sizes, which
+//! `source.sizes` sends as `textures` (`model_textures`), with their emissive and normal
+//! maps after each base colour's, each saying which map it is. The same pass brings the
+//! video filters' files up to date (`sync_filter_assets`): one `filter.assets_changed` when
+//! any started or finished loading, failed or is no longer read, and a failed file's load,
+//! which changes no plan, runs it alone. A source drawn at a density reports its extent,
+//! the size its frames are placed at. A capture source's (`display`, `window`, `webcam`) is
+//! the frame size of the capture the program stage runs for it (`capture_sizes`, by capture
+//! key, so the sources sharing a webcam share its size), which the render thread reports
+//! (*Captures* in Runtime). It has none while no output runs or its capture hasn't
+//! delivered a frame, and loses it when no source on program shows its capture any more,
+//! which stops that capture, or the stage closes. A `display` or `window` source's capture
+//! is its own, so it runs only while that source is on program; a webcam's runs while any
+//! source showing that device is, so a webcam source off program can have the shared
+//! device's size. A source that failed to build has no size, nor does an audio-only one or
+//! a deleted one; one that failed has its `error` instead, and a running one whose file it
+//! shows only in part its `warning` (`LiveSources::problem`, kept in `problems` and sent
+//! with the size), so a failure, a recovery or a new warning is a size change too. A source
+//! of a video kind with nothing to show (an `image` or `media` source with no file, or a
+//! `media` file with no video stream) shows one transparent pixel, and so reports 1×1. A
+//! `media` file whose length is known also has a duration (`LiveSources::duration_ms`, from
+//! `Source::duration`: its container's length, else one play's once a play has reached its
+//! end), kept beside the size (`durations`) and sent with it as `duration_ms`, so a length
+//! becoming known is a size change too, even when the size stays the same; a file with no
+//! video stream sends its length beside its 1×1.
+//!
+//! # Overview
+//!
+//! **Live sources** (`live.rs`): a running `jstream-sources` source for every source in the
+//! collection, built when it is created, rebuilt when its settings change and dropped when
+//! it is deleted, on the engine's `jstream-sources` thread. A build that fails keeps its
+//! error's text on the source (`Problem`), with a `warn` log, and a running one hands up
+//! `Source::failure` (a page that didn't load, a video that stopped decoding) as its error
+//! and otherwise `Source::warning`: `source.sizes` and `source.size_changed` report them as
+//! `error` and `warning`, so a file or page that fails to load is never only a log line.
+//! The stats tick, once a second, brings `source.sizes` up to date, so one that fails or
+//! recovers while it runs is reported without a settings change. A settings change clears
+//! it as it queues the rebuild, so a fix in progress doesn't read as failed; a kind
+//! described with no builder here (`NotBuilt`, `UnknownKind`) isn't a failure. `build_of`
+//! names a source's latest build and whether it has settled, for warm readiness. Sources
+//! are built with the program's base rate (`Context.frame_rate`), and a `browser` page with
+//! an `fps` of 0, which follows it, is built again when `canvas.set_frame_rate` changes it,
+//! as is a `webcam` whose `fps` is 0, whose device opens at a rate chosen for the base rate
+//! (see Runtime). A `model` source is built under the 3D model limits the rendering
+//! settings set, with whether its textures are compressed (`Context.limits.model`), and
+//! again when they change (`LiveSources::set_features`). The program mix shows their frames
+//! and advances animations and videos on the media clock, and tells a source when it shows
+//! it again, unless `source.seek` played it on from a point since (`LiveSources::seek`, see
+//! *Timelines*); a `timer` countdown or stopwatch starts its count again then (see
+//! *Snapshots*). `media` sources play through the injected backends' media files, and
+//! report their length when it is known (`LiveSources::duration_ms`, `source.sizes`'
+//! `duration_ms`). A frame stored with `set_source_frame` wins over the live one, and a
+//! kind that is only described draws nothing. `kind.describe` with a `source_id` adds what
+//! that source's running instance knows of its own settings to its kind's descriptor
+//! (`LiveSources::describe`, a `model`'s animation names); one that isn't running adds
+//! nothing. A `display`, `window` or `spout` source shows what the output pipeline captures
+//! for its `target` on the render thread (a `spout` source's empty `target` receives the
+//! active Spout sender, else the first listed, and its frame is imported with the alpha its
+//! `alpha` setting names, where every other capture's is opaque), and a `webcam` source
+//! what it captures from its `device` (see *Live sources* and *Snapshots*). Audio-only
+//! kinds make no frames and have no live source. The `waveform` and `spectrum` sources draw
+//! the program mix's audio, a bus's, or another source's, from the engine's `AudioScopes`.
+//! A `browser` source granted the page API is told what it shows its page: its visibility,
+//! the scenes, the shared values, a bus's levels and a MIDI input's state (see *Page API*).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
@@ -90,7 +284,7 @@ pub(crate) struct Problem {
 /// The live sources of one engine. Lives in the engine state, under the collection lock.
 pub(crate) struct LiveSources {
     registry: Arc<Registry>,
-    /// The engine's media clock (ADR-0172): the platform's, or the engine's own before
+    /// The engine's media clock: the platform's, or the engine's own before
     /// the host injects one, and held and stepped by hand when a client asks.
     clock: Arc<HeldClock>,
     /// Declared before `ctx`, so the running sources drop first: a `browser` page closes
@@ -108,7 +302,7 @@ pub(crate) struct LiveSources {
     /// Counts the builds installed, so what is planned from the running sources alone
     /// (the warm scenes' captures) is planned again when one changes.
     installs: u64,
-    /// The sources the warm scenes draw (ADR-0117 §7): they never rest, so showing one
+    /// The sources the warm scenes draw: they never rest, so showing one
     /// finds a page loaded and painting.
     warm: BTreeSet<SourceId>,
     /// The stills those sources show, as [`Self::warm_stills`] found them last.
@@ -123,7 +317,7 @@ pub(crate) struct LiveSources {
     /// Whether a source's sound came, went or moved on the clock since
     /// [`take_audio`](Self::take_audio) last said.
     audio_changed: bool,
-    /// The GPU context the browser engine paints on: the engine's (ADR-0117 §5), which
+    /// The GPU context the browser engine paints on: the engine's, which
     /// the program stage draws on too, or `None` when there is none.
     context: Option<ContextKey>,
     /// Every asset a video filter of the collection reads, and what loading it gave.
@@ -132,7 +326,7 @@ pub(crate) struct LiveSources {
     /// a plan takes them with no copy.
     loaded: Arc<FilterAssets>,
     /// What each source's paints, builds and plans' looks cost, and the plans, for
-    /// `profile.get` (ADR-0103). The thread holds it too.
+    /// `profile.get`. The thread holds it too.
     meters: Arc<SourceMeters>,
     /// The thread that holds and lets go of shown stills' pixels (#1139).
     stills: Stills,
@@ -170,7 +364,7 @@ impl Eq for LiveAudio {}
 struct Entry {
     kind: String,
     settings: Settings,
-    /// The density its frames are drawn at (ADR-0073), as asked for last: every build
+    /// The density its frames are drawn at, as asked for last: every build
     /// asks for it.
     density: f32,
     /// The build asked for last. Only its result is installed.
@@ -181,7 +375,7 @@ struct Entry {
     anchor: Option<MediaTime>,
     running: Option<Running>,
     /// The ticket of the build installed last, whether it started or failed: the build
-    /// asked for last has settled once it is `ticket` (ADR-0288).
+    /// asked for last has settled once it is `ticket`.
     installed: Option<u64>,
     /// Why its last build failed, for a person to read (naming its file), while it
     /// failed: `source.sizes` reports it, so a failure is never only a log line.
@@ -200,7 +394,7 @@ impl Entry {
     }
 
     /// Starts a source that counts from its time zero ([`Source::counts_from_zero`], a
-    /// `timer`, ADR-0214) again from `zero`: the running instance's time zero moves
+    /// `timer`) again from `zero`: the running instance's time zero moves
     /// there, and so does the one a build in flight keeps, so the build keeps the
     /// restart. It is painted for `now` at once, so the next plan shows the new count.
     /// Returns `false`, doing nothing, for any other source or one not running; the
@@ -235,8 +429,8 @@ struct Running {
     /// instance before it that its build kept ([`Entry::anchor`]).
     start: MediaTime,
     /// `start`, shared with the thread's [`Painted`] entry and held while either paints
-    /// the source, so a paint for a time zero moved since (a `timer` started again,
-    /// ADR-0214) never lands after the paint for the new one.
+    /// the source, so a paint for a time zero moved since (a `timer` started again) never
+    /// lands after the paint for the new one.
     zero: Arc<Mutex<MediaTime>>,
     shown: Option<(Arc<VideoFrame>, Frame)>,
     /// The still image it shows and the frame plans show it by, for a source whose one
@@ -252,8 +446,8 @@ struct Running {
     looked: u64,
     /// Whether it was told no mix draws it ([`Source::set_drawn`], #1071).
     resting: bool,
-    /// Whether it was cued to be shown, on a warm scene no mix drew ([`Source::cue`],
-    /// ADR-0117 §7), and not looked at since.
+    /// Whether it was cued to be shown, on a warm scene no mix drew ([`Source::cue`]), and
+    /// not looked at since.
     cued: bool,
     /// Whether it was sought (`source.seek`) since the program last reached it: the
     /// plan that shows it next leaves it playing from the seek, rather than starting it
@@ -264,14 +458,14 @@ struct Running {
     drawn: Arc<AtomicBool>,
     /// The texture it showed last, for a source that paints on the GPU.
     shown_gpu: Option<(GpuFrame, Frame)>,
-    /// A painter's frame slot (ADR-0117 §3), and the frame plans show it by: the thread
+    /// A painter's frame slot, and the frame plans show it by: the thread
     /// stores each new frame of the same size there, with no re-plan.
     slot: Option<(Arc<FrameSlot>, Option<Frame>)>,
     /// Its own size, which its frames are placed at, for a kind that draws them at a
     /// density ([`Source::set_density`]); `None` for the others, which are never built
     /// again for one.
     extent: Option<FrameSize>,
-    /// The size `source.sizes` reports for it (ADR-0022 §4): its first frame's, from the
+    /// The size `source.sizes` reports for it: its first frame's, from the
     /// build, then each new frame's a plan takes. Its extent for a kind drawn at a
     /// density. `None` for a capture source, whose frames reach only the render thread.
     size: Option<FrameSize>,
@@ -365,8 +559,7 @@ impl LiveSources {
         }
     }
 
-    /// What each source's paints, builds and plans' looks cost, and the plans
-    /// (ADR-0103).
+    /// What each source's paints, builds and plans' looks cost, and the plans.
     pub(crate) fn meters(&self) -> Arc<SourceMeters> {
         Arc::clone(&self.meters)
     }
@@ -409,10 +602,10 @@ impl LiveSources {
         self.ctx.audio = Some(scopes);
     }
 
-    /// The MIDI inputs the `midi_*` sources draw (ADR-0137), which the JTunnel receiver
+    /// The MIDI inputs the `midi_*` sources draw, which the JTunnel receiver
     /// feeds.
     pub(crate) fn set_midi(&mut self, midi: Arc<jstream_sources::MidiInputs>) {
-        // Their clock moves the filters that follow the tempo (ADR-0148).
+        // Their clock moves the filters that follow the tempo.
         self.loaded = Arc::new(
             (*self.loaded)
                 .clone()
@@ -421,7 +614,7 @@ impl LiveSources {
         self.ctx.midi = Some(midi);
     }
 
-    /// The live data the `grid` sources draw (ADR-0171 decision 9) and `data` motion
+    /// The live data the `grid` sources draw and `data` motion
     /// modifiers watch (decision 3), which the JTunnel receiver feeds.
     pub(crate) fn set_data(&mut self, data: jstream_sources::LiveData) {
         self.loaded = Arc::new((*self.loaded).clone().with_data(data.clone()));
@@ -450,7 +643,7 @@ impl LiveSources {
     }
 
     /// The browser engine `browser` sources and its presets (`youtube_chat`) open their
-    /// pages in, painting on `context`, the engine's GPU context (ADR-0117 §5), which it is
+    /// pages in, painting on `context`, the engine's GPU context, which it is
     /// given before any page opens. Sources of those kinds built before have none, so
     /// they are built again.
     pub(crate) fn set_browser(
@@ -476,7 +669,7 @@ impl LiveSources {
     /// Gives the browser engine the GPU context to paint on: the engine's, as the browser
     /// engine is set and again once a lost one is replaced, or `None` when there is
     /// none. The context it already paints on is not given again, so pages keep their
-    /// frames (ADR-0117 §5).
+    /// frames.
     pub(crate) fn use_gpu(&mut self, context: Option<&GpuContext>) {
         let key = context.map(GpuContext::key);
         if key == self.context {
@@ -601,7 +794,7 @@ impl LiveSources {
         }
     }
 
-    /// Finds the scope each shader source that hears audio hears (ADR-0093), after the
+    /// Finds the scope each shader source that hears audio hears, after the
     /// scopes were kept for the collection: plans hand it to the program each frame.
     fn sync_heard(&mut self, state: &jstream_graph::State) {
         let heard: BTreeMap<SourceId, Arc<AudioScope>> = match &self.ctx.audio {
@@ -627,7 +820,7 @@ impl LiveSources {
         if !same {
             self.loaded = Arc::new((*self.loaded).clone().with_heard(Arc::new(heard)));
         }
-        // And the scope each audio motion modifier hears (ADR-0100).
+        // And the scope each audio motion modifier hears.
         let motion_heard = match &self.ctx.audio {
             Some(scopes) => {
                 crate::reactive::heard_scopes(scopes, crate::audio::heard_by_motion(state))
@@ -653,7 +846,7 @@ impl LiveSources {
     /// counts, enabled or not, so enabling one shows its asset at once.
     fn sync_assets(&mut self, state: &jstream_graph::State) -> Vec<AssetJob> {
         // Every video chain that can read an asset: each source's, each scene's, each
-        // item's effects (ADR-0065), the master stage's and each output's (ADR-0080).
+        // item's effects, the master stage's and each output's.
         let stage = state.master().chain(FilterChain::Video).iter().chain(
             state
                 .outputs()
@@ -703,8 +896,8 @@ impl LiveSources {
         loads
     }
 
-    /// Sets the 3D rendering switches plans draw with (`studio.set_rendering`, ADR-0170
-    /// decision 1). Returns whether they changed, so the caller re-plans.
+    /// Sets the 3D rendering switches plans draw with (`studio.set_rendering`). Returns
+    /// whether they changed, so the caller re-plans.
     pub(crate) fn set_features(&mut self, features: jstream_protocol::RenderFeatures) -> bool {
         if self.loaded.features() == features {
             return false;
@@ -940,7 +1133,7 @@ impl LiveSources {
     }
 
     /// The engine's media clock, which `clock.hold`, `clock.step` and `clock.release`
-    /// hold and step (ADR-0172).
+    /// hold and step.
     pub(crate) fn clock(&self) -> &Arc<HeldClock> {
         &self.clock
     }
@@ -956,7 +1149,7 @@ impl LiveSources {
         self.worker.wake.notify_all();
     }
 
-    /// Starts source `source_id` again from its beginning (`source.restart`, ADR-0115):
+    /// Starts source `source_id` again from its beginning (`source.restart`):
     /// [`Source::restart`] on its running instance, at `at`. A cue passes the cue's time,
     /// so a late tick starts a media file at the cue rather than when the tick ran; a
     /// call from a client passes the clock's now. `at` is brought onto the source
@@ -1005,7 +1198,7 @@ impl LiveSources {
         }
     }
 
-    /// Tells each running source whose page has the page API (ADR-0102) what it may read
+    /// Tells each running source whose page has the page API what it may read
     /// now: whether it is shown on program and on preview, nested scenes included, the
     /// two scenes, the shared values, and each bus's levels (`buses`, read only when a
     /// page is granted). Each source sends its page only what changed,
@@ -1063,7 +1256,7 @@ impl LiveSources {
     }
 
     /// Draws each source in `scales` ([`Shot::scales`](crate::snapshot::Shot::scales))
-    /// at the density its most enlarged item needs to stay sharp (ADR-0073), for a kind
+    /// at the density its most enlarged item needs to stay sharp, for a kind
     /// that draws at a density. Drawing again can take as long as building, so it is a
     /// build on the thread, at the new density, and the source shows its old frame until
     /// that is installed. Densities go up or down in quarter steps of a doubling, so a
@@ -1114,7 +1307,7 @@ impl LiveSources {
     }
 
     /// Adds what `source_id`'s running instance knows of its own settings to its kind's
-    /// `descriptor` (ADR-0151 decision 7); a source that isn't running adds nothing.
+    /// `descriptor`; a source that isn't running adds nothing.
     pub(crate) fn describe(
         &self,
         source_id: &SourceId,
@@ -1163,7 +1356,7 @@ impl LiveSources {
     }
 
     /// The depth of `source_id`'s running instance at [`Self::size`], for a source with
-    /// depth: a 3D model (ADR-0107 decision 8).
+    /// depth: a 3D model.
     pub(crate) fn depth(&self, source_id: &SourceId) -> Option<u32> {
         let running = self.entries.get(source_id)?.running.as_ref()?;
         let size = running.size?;
@@ -1191,7 +1384,7 @@ impl LiveSources {
         u64::try_from(ms.ticks()).ok()
     }
 
-    /// The 3D model `source_id`'s running instance shows (ADR-0107), if it shows one.
+    /// The 3D model `source_id`'s running instance shows, if it shows one.
     /// It reaches nothing: the source is neither shown nor heard for it.
     pub(crate) fn model(
         &self,
@@ -1203,7 +1396,7 @@ impl LiveSources {
 
     /// Whether a mix (the program's, a video mix's or a preview's) looked at
     /// `source_id`'s running instance in the latest plan: it is drawn anyway, so a warm
-    /// scene that draws it holds nothing more for it (ADR-0150).
+    /// scene that draws it holds nothing more for it.
     pub(crate) fn reached(&self, source_id: &SourceId) -> bool {
         self.entries
             .get(source_id)
@@ -1212,7 +1405,7 @@ impl LiveSources {
     }
 
     /// The build asked for last of `source_id`, by its ticket, and whether it has settled:
-    /// installed, started or failed, with no newer build in flight (ADR-0288). `None` for
+    /// installed, started or failed, with no newer build in flight. `None` for
     /// a source with no live instance to build, which waits for nothing.
     pub(crate) fn build_of(&self, source_id: &SourceId) -> Option<(u64, bool)> {
         let entry = self.entries.get(source_id)?;
@@ -1258,7 +1451,7 @@ impl LiveSources {
 
     /// [`Self::look`] for a plan that is not the program mix's (a scene's preview
     /// stream): the source is not reached by it, so it is neither shown again nor heard
-    /// for it (ADR-0028).
+    /// for it.
     pub(crate) fn look_quiet(
         &mut self,
         source_id: &SourceId,
@@ -1275,7 +1468,7 @@ impl LiveSources {
         versions: &mut u64,
         reach: bool,
     ) -> Option<Look> {
-        // Shown again by the program, a timer starts its count again (ADR-0214), unless
+        // Shown again by the program, a timer starts its count again, unless
         // it was sought since; any other kind restarts in its own `show`.
         let plan = self.plan;
         if reach
@@ -1320,7 +1513,7 @@ impl LiveSources {
         let entry = self.entries.get_mut(source_id)?;
         let running = entry.running.as_mut()?;
         let at = since(now, running.start);
-        // A granted page's clock anchor, when one is due (ADR-0102 decision 4).
+        // A granted page's clock anchor, when one is due.
         running.source.page_clock(now);
         // Cued, it plays on from where it was held, unless the program shows it again
         // now, which plays it from there too.
@@ -1353,7 +1546,7 @@ impl LiveSources {
                 let frame = match &running.shown_gpu {
                     Some((shown, frame)) if *shown == texture => frame.clone(),
                     _ => {
-                        // A new texture is a new paint of the page (ADR-0021): counted, at
+                        // A new texture is a new paint of the page: counted, at
                         // no cost to this thread, so `profile.get` shows how often a
                         // browser source paints (#1556).
                         self.meters.painted(source_id, Duration::ZERO);
@@ -1369,7 +1562,7 @@ impl LiveSources {
             if jstream_sources::opens_browser(&entry.kind) {
                 // Not painted yet: the stand-in, until a re-plan finds the first paint.
                 // A page that paints on the CPU hands its paints over through its frame
-                // slot instead, with no re-plan (ADR-0117 §3).
+                // slot instead, with no re-plan.
                 let (frame, own) =
                     Self::cpu_frame(source_id, running, (at, now), versions, &self.stills)?;
                 let next = if running.slot.is_some() { own } else { next };
@@ -1451,7 +1644,7 @@ impl LiveSources {
     }
 
     /// The stills the warm scenes' sources show ([`Self::set_warm`]), for the program
-    /// stage to keep uploaded (ADR-0212), less those whose source shows a frame stored
+    /// stage to keep uploaded, less those whose source shows a frame stored
     /// in `stored` instead. A still no plan showed yet is shown now, as the plan that
     /// shows it would, but reached by nothing. The same list while the stills are the
     /// same, so publishing it again changes nothing.
@@ -1531,7 +1724,7 @@ impl LiveSources {
             .source
             .next_change(at)
             .and_then(|change| after(running.start, change, now.timebase()));
-        // A model source's frame is its model's stand-in (ADR-0107): the item draws the
+        // A model source's frame is its model's stand-in: the item draws the
         // model in its place.
         let frame = frame
             .with_model(running.source.model())
@@ -1547,7 +1740,7 @@ impl LiveSources {
     /// told it is drawn, and a painter painted for now, as it is looked at
     /// ([`Self::look`]).
     ///
-    /// A source a warm scene draws never rests (ADR-0117 §7). One no mix looked at and
+    /// A source a warm scene draws never rests. One no mix looked at and
     /// the program didn't reach is cued instead ([`Source::cue`]): a media file that
     /// restarts when shown holds its start, so the switch to its scene shows it at once.
     pub(crate) fn rest_undrawn(&mut self) {
@@ -1590,7 +1783,7 @@ impl LiveSources {
         self.worker.wake.notify_all();
     }
 
-    /// Keeps `sources`, which the warm scenes draw (ADR-0117 §7), from resting: one
+    /// Keeps `sources`, which the warm scenes draw, from resting: one
     /// resting now is told it is drawn again, and the thread paints it from now on. One
     /// that leaves the set rests at the next [`rest_undrawn`](Self::rest_undrawn) if no
     /// mix looked at it.
@@ -1797,7 +1990,7 @@ fn after(start: MediaTime, change: MediaTime, timebase: Timebase) -> Option<Medi
 pub(crate) struct Worker {
     queue: Mutex<Queue>,
     wake: Condvar,
-    /// Where the thread counts its paints and builds (ADR-0103).
+    /// Where the thread counts its paints and builds.
     meters: Arc<SourceMeters>,
 }
 
@@ -1976,8 +2169,8 @@ fn run(worker: &Worker, host: &Weak<dyn LiveHost>) {
                     let at = since(now, start);
                     painted.painter.paint(at);
                     worker.meters.painted(&painted.source_id, started.elapsed());
-                    // A painter with a slot hands its new frame to the compositors there
-                    // (ADR-0117 §3); only one of a new size needs a plan to place it.
+                    // A painter with a slot hands its new frame to the compositors there;
+                    // only one of a new size needs a plan to place it.
                     let Some(slot) = &painted.slot else {
                         continue;
                     };

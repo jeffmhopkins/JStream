@@ -1,10 +1,9 @@
-//! PTZ cameras (ADR-0146, #1182): the shots a scene frames its physical heads with, and
+//! PTZ cameras: the shots a scene frames its physical heads with, and
 //! the types the `ptz.*` actions and `ptz.list` carry.
 //!
 //! A head is named by the name the host's PTZ camera list gives it: the list, with each
-//! head's address, belongs to the machine (ADR-0123 §4), so the protocol never carries
-//! an address in. Positions and speeds are the head's own VISCA counts and steps
-//! (ADR-0146 §5).
+//! head's address, belongs to the machine, so the protocol never carries
+//! an address in. Positions and speeds are the head's own VISCA counts and steps.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -81,8 +80,8 @@ impl PtzPose {
     }
 }
 
-/// One shot of a scene: a camera, and the preset it recalls or the pose it moves to
-/// (ADR-0146 §6). Exactly one of `preset` and a pose is set.
+/// One shot of a scene: a camera, and the preset it recalls or the pose it moves to.
+/// Exactly one of `preset` and a pose is set.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct PtzShot {
     /// The camera's name on the machine's PTZ camera list.
@@ -228,7 +227,7 @@ pub enum PtzFocus {
     Stop,
 }
 
-/// How a PTZ camera on the machine's list is reached (ADR-0146 §2).
+/// How a PTZ camera on the machine's list is reached.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum PtzTransport {
@@ -277,8 +276,7 @@ pub struct PtzCameraInfo {
     pub sent: u64,
     /// Replies read from it.
     pub replies: u64,
-    /// Datagrams dropped: from another address or port, or not a VISCA reply
-    /// (ADR-0123 §4).
+    /// Datagrams dropped: from another address or port, or not a VISCA reply.
     pub dropped: u64,
 }
 

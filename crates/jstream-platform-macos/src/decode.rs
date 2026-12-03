@@ -1,4 +1,4 @@
-//! The platform-independent half of the VideoToolbox decoder (ADR-0063 §6): turning the
+//! The platform-independent half of the VideoToolbox decoder: turning the
 //! engine's packets into what a `VTDecompressionSession` takes, and putting its frames
 //! back in presentation order.
 //!

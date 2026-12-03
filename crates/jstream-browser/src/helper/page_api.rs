@@ -1,4 +1,4 @@
-//! The page API in the helper (ADR-0102): its grant and rule cross to the renderer in
+//! The page API in the helper: its grant and rule cross to the renderer in
 //! the browser's `extra_info`, its updates as process messages from the browser process,
 //! and the renderer defines `window.jstream` in each main-frame context the rule covers.
 //!

@@ -1,15 +1,13 @@
-//! Labels (spec-panels.md S4, S7, S8, S20 and I1): the chips a scene's or source's rows
+//! Labels: the chips a scene's or source's rows
 //! and the Inspector's header show, the popover under the row that puts labels on or
 //! takes them off, and the label manager, an inline card in the Scenes or Sources
 //! panel, whichever "Edit labels…" was chosen from, that names, colours, gives icons to,
-//! adds and deletes labels. Labels are collection state (ADR-0024 §4): sources carry
-//! them, so a reference shares its original's, and scenes carry them too (ADR-0078).
-//! Hotkey bindings and timelines carry them too (ADR-0133), and each label's Actions
+//! adds and deletes labels. Labels are collection state: sources carry
+//! them, so a reference shares its original's, and scenes carry them too.
+//! Hotkey bindings and timelines carry them too, and each label's Actions
 //! view gathers what carries it: its keyframes, whose move preset it sets in one batch,
 //! and the hotkeys and timelines it puts the label on or takes it off.
 //! The edits each control sends are plain functions, tested natively.
-//!
-//! Docs: docs/UI-FEATURES.md#scenes, docs/UI-FEATURES.md#objects
 
 use crate::app::SessionContext;
 use crate::dock::PanelId;
@@ -22,12 +20,12 @@ use jstream_control::protocol::{
 };
 use leptos::prelude::*;
 
-/// The label colours (G9).
+/// The label colours.
 pub const SWATCHES: [&str; 8] = [
     "#4C8DFF", "#2EC4D6", "#3FB27F", "#E8A33D", "#E5484D", "#E86BA6", "#B07CFF", "#9AA1AC",
 ];
 
-/// The icon picker's groups and their icons (G8).
+/// The icon picker's groups and their icons.
 pub const ICON_GROUPS: [(&str, &[&str]); 3] = [
     (
         "Sources",
@@ -69,7 +67,7 @@ pub fn pick_tint(color: &str) -> String {
     format!("{color}38")
 }
 
-/// What carries labels: a source, or a scene (ADR-0078).
+/// What carries labels: a source, or a scene.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Tagged {
     /// A source, and so every item placing it.
@@ -191,7 +189,7 @@ pub fn delete_edits(collection: &Collection, label: &LabelId) -> Vec<Edit> {
 }
 
 /// The edit that puts `label` on the binding of `chord` or takes it off, or `None` when
-/// there is no such binding (ADR-0133).
+/// there is no such binding.
 pub fn hotkey_toggle_edit(collection: &Collection, chord: &Chord, label: &LabelId) -> Option<Edit> {
     let binding = collection.hotkeys.iter().find(|b| &b.chord == chord)?;
     let on = !binding.labels.contains(label);
@@ -269,7 +267,7 @@ pub fn members(collection: &Collection, label: &LabelId) -> Option<LabelMembers>
 }
 
 /// The edits that make `preset` the preset every scene in `scenes` is moved into
-/// with, each keeping its preset out: one batch, so one undo step (ADR-0133). A
+/// with, each keeping its preset out: one batch, so one undo step. A
 /// scene that is gone, or already has it, gives none.
 pub fn preset_edits(
     collection: &Collection,
@@ -414,7 +412,7 @@ pub fn LabelChips(
     }
 }
 
-/// A tag button and its popover (S20), which a row or the Inspector's header renders
+/// A tag button and its popover, which a row or the Inspector's header renders
 /// apart: the button in the row, the popover under it, as the prototype does.
 #[derive(Clone, Copy)]
 pub struct TagPopover {
@@ -489,7 +487,7 @@ pub fn TagButton(
     }
 }
 
-/// The popover under a row or the Inspector's header (S20): a check row per label,
+/// The popover under a row or the Inspector's header: a check row per label,
 /// its box filled with the label's colour while `target` carries it, that puts the
 /// label on or takes it off, then "Edit labels…". It stays open until a press outside
 /// it, Escape or the tag button closes it. `indent` lines it up with its row.
@@ -590,7 +588,7 @@ pub fn LabelPopover(
     }
 }
 
-/// The label manager (S7): a card with a row per label (an icon button that opens the
+/// The label manager: a card with a row per label (an icon button that opens the
 /// icon picker, the name, ×, and the colour swatches), then "+ New label".
 #[component]
 pub fn LabelEditor() -> impl IntoView {
@@ -599,7 +597,7 @@ pub fn LabelEditor() -> impl IntoView {
     let manager = expect_context::<LabelManager>();
     // The label whose icon picker is open.
     let picking = RwSignal::new(None::<LabelId>);
-    // The label whose Actions view is open (ADR-0133).
+    // The label whose Actions view is open.
     let acting = RwSignal::new(None::<LabelId>);
     let labels = move || {
         studio
@@ -774,7 +772,7 @@ pub fn LabelEditor() -> impl IntoView {
     }
 }
 
-/// A label's Actions view (ADR-0133): its keyframes, with one control that sets the
+/// A label's Actions view: its keyframes, with one control that sets the
 /// move preset of the chosen ones in one batch, then every hotkey binding and every
 /// timeline, each with a checkbox that puts the label on it or takes it off.
 #[component]

@@ -1,4 +1,4 @@
-//! Keys for a mute (ADR-0207): the small key button beside a Mute button in the mixer.
+//! Keys for a mute: the small key button beside a Mute button in the mixer.
 //! It lists the chords bound to that source's or bus's `source.mute` or `bus.mute`, with
 //! how each mutes, and binds a new one: a **toggle**, **push to talk** (unmuted while the
 //! key is held) or **push to mute** (muted while it is held, for a cough). A key that ran
@@ -119,7 +119,7 @@ pub fn MuteKeys(
             studio.apply(&s, edits);
         }
     };
-    // Only this mute's action: the chord may run others too (ADR-0208).
+    // Only this mute's action: the chord may run others too.
     let unbind = move |chord: Chord, to: MuteTo| {
         close();
         if let Some(s) = session.0.get_value() {

@@ -1,4 +1,4 @@
-//! `WindowsPluginHosts`: starts `jstream-plugin-host.exe` processes (ADR-0035). Each run
+//! `WindowsPluginHosts`: starts `jstream-plugin-host.exe` processes. Each run
 //! gets a new, unnamed `PluginBlock`, whose handle is duplicated into the host and sent
 //! as its first control message (`ToHost::Block`), and its stdin and stdout as the
 //! control channel. Every host is put in one job object that kills its processes

@@ -121,7 +121,7 @@ fn the_state_holds_keys_controllers_bend_and_pressure_by_channel() {
     assert_eq!(state.held(9, 36), 90, "another channel keeps its keys");
 }
 
-/// ADR-0168: a `midi` motion modifier on any channel follows the latest value sent on
+/// A `midi` motion modifier on any channel follows the latest value sent on
 /// any of them.
 #[test]
 fn the_state_keeps_each_controls_latest_value_on_any_channel() {
@@ -502,7 +502,7 @@ fn the_piano_roll_draws_a_held_key_the_log_has_lost() {
     assert_eq!(pixel(&frame, 99, 5), RED);
 }
 
-/// Review #1374 B1: a settled source redraws for any message, even one that moves no
+/// A settled source redraws for any message, even one that moves no
 /// clock and logs no note, such as a second controller change in the same millisecond.
 #[test]
 fn a_settled_source_redraws_for_a_controller_change_in_the_same_millisecond() {
@@ -526,7 +526,7 @@ fn a_settled_source_redraws_for_a_controller_change_in_the_same_millisecond() {
     assert_eq!(pixel(&draw(&mut cc, ms(234)), 5, 0), RED);
 }
 
-/// Review #1374 N6: a live channel change drops the old channel's fading hits.
+/// A live channel change drops the old channel's fading hits.
 #[test]
 fn a_live_channel_change_drops_the_old_channels_hits() {
     let inputs = Arc::new(MidiInputs::new());
@@ -607,7 +607,7 @@ fn play(feed: &mut MidiFeed, bpm: f64, from_ms: u64, beats: u64) -> u64 {
     last / MS
 }
 
-/// ADR-0142 §3: a feed's clock gives its input a tempo, beat and transport, published
+/// A feed's clock gives its input a tempo, beat and transport, published
 /// to its own state and the every-input one.
 #[test]
 fn a_feeds_clock_gives_its_input_a_tempo() {
@@ -820,7 +820,7 @@ fn a_soft_note_s_particles_are_smaller_and_dimmer() {
 
 #[test]
 fn only_a_bindable_input_reaches_the_bound_state() {
-    // ADR-0123 §3: what a binding with no input reads holds only what inputs the person
+    // What a binding with no input reads holds only what inputs the person
     // let in sent while they were let in; every input still reaches what is drawn.
     let inputs = MidiInputs::new();
     let mut kept = inputs.feed("Kept");
@@ -858,7 +858,7 @@ fn only_a_bindable_input_reaches_the_bound_state() {
 
 #[test]
 fn an_input_dropped_mid_hold_leaves_nothing_held_in_the_bound_state() {
-    // ADR-0123 §3: switched off while holding a key and a controller, a sender leaves
+    // Switched off while holding a key and a controller, a sender leaves
     // nothing in what a binding with no input reads; what an input still let in holds
     // stays.
     let inputs = MidiInputs::new();

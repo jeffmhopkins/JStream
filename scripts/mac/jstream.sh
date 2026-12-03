@@ -3,12 +3,12 @@
 # Terminal: starts the daemon beside it with the built UI, waits until it serves, puts
 # the control token on the clipboard for two minutes (clipboard.js), opens the UI in the
 # default browser, and runs until Ctrl-C or the window closes, which stop the daemon.
-# Running from Terminal, the daemon's permission prompts are Terminal's (ADR-0063 §11).
+# Running from Terminal, the daemon's permission prompts are Terminal's (D-004).
 #
 # JSTREAM_NO_BROWSER=1 skips the clipboard and the browser, and prints the UI's URL
 # (the mac-install workflow uses it).
 #
-# Docs: docs/runbooks/mac-testing.md#script
+# Docs: docs/guide/build-from-source.md#installers
 
 set -euo pipefail
 

@@ -1,6 +1,6 @@
 //! `GET /camera/<source id>` ([`CAMERA_PAGE_PREFIX`]): the page a phone or tablet sends
 //! its camera from, into one `remote_camera` source
-//! ([ADR-0283](../../../docs/adr/0283-a-phones-camera-reaches-a-scene-over-the-network-listener.md)).
+//! ([D-111](../../../docs/DECISIONS.md#D-111)).
 //!
 //! - **A paired device's page.** Unlike `/pair`, it is served only to a request that
 //!   presents a credential, after the same `Host`, `Origin` and `Sec-Fetch-Site` checks
@@ -23,7 +23,7 @@
 //!   version it speaks, so the page's `hello` always matches.
 //! - **The microphone tap** is `GET /camera-worklet.js` ([`WORKLET_PATH`]), an
 //!   `AudioWorklet` module the page loads from its own origin, behind the same checks.
-//! - **A home-screen shortcut** (ADR-0289): the page links a web app manifest,
+//! - **A home-screen shortcut**: the page links a web app manifest,
 //!   `GET /camera/<source id>/manifest.webmanifest` ([`MANIFEST_ROUTE`]), behind the same
 //!   checks (the page links it with `crossorigin="use-credentials"`, so the browser
 //!   sends the cookie). It names the page's own link as where the shortcut starts and

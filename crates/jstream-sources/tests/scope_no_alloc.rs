@@ -1,5 +1,5 @@
 //! The audio scope's push and read, and painting and taking a waveform or spectrum
-//! frame, of the program mix, of a bus (#362) or of another source (#459), do not
+//! frame, of the program mix, of a bus or of another source, do not
 //! allocate once the frame pool has filled (R-RT-001 for the push, which runs on the
 //! mixer thread; painting runs on the `jstream-sources` thread, but drawing 30 frames
 //! a second stays allocation-free too).

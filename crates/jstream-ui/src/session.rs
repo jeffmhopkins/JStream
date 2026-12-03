@@ -1,7 +1,19 @@
 //! The engine session the UI works through: connecting, the handshake, and the engine URL
 //! a page derives from where it was served.
 //!
-//! Docs: crates/jstream-ui/README.md#design
+//! The connect form offers the page's own host with the API path ([`engine_url_for_page`]:
+//! `ws://` for an `http:` page, `wss://` for an `https:` one), because the daemon serves
+//! the UI from the port the API is on. Its token may be left empty in two cases: the
+//! daemon served the page behind HTTP Basic with the token as the password, so the
+//! browser's cached credentials carry it on the upgrade, or the browser paired on the
+//! server's `/pair` page and holds a device cookie. In the desktop app the form is
+//! skipped: the app hands the page its engine through a global (`host.rs`), and a
+//! projector window without that global reads its same-origin opener's. A browser doesn't
+//! say why an upgrade was refused, so a wrong token, a refused origin, an unreachable
+//! engine and a URL the page's policy blocks all fail with the same reason.
+//!
+//! The session is `Rc`-shared: everything in the page runs on one thread, and on `wasm32`
+//! [`Control`] needs no `Send`.
 
 use jstream_control::protocol::{Hello, PROTOCOL_VERSION, Welcome};
 use jstream_control::{Control, ControlError, WS_PATH, WsConfig, WsControl};

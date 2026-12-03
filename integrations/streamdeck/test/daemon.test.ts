@@ -23,7 +23,7 @@ before(async () => {
 after(stopDaemon);
 
 test("the plugin finds JStream on the network by its mDNS announcement", { skip }, async () => {
-	// The daemon announces `_jstream._tcp.local` with `--lan` (ADR-0233). Several daemons
+	// The daemon announces `_jstream._tcp.local` with `--lan` (D-033). Several daemons
 	// may answer on a shared network; this one is the one on its own port.
 	const found = await discover(3000);
 	const mine = found.find((f) => f.port === lanPort);

@@ -1,9 +1,9 @@
-// The custom shader editor (FL-12, #1232, #1295): Add filter › Custom shader writes an
+// The custom shader editor (#1232, #1295): Add filter › Custom shader writes an
 // effect pack and opens the editor over the Filters window, which shows the shader in
 // colour, indents on Tab, compiles a moment after each change and marks the line the
 // engine names. Save as pack… writes it under a chosen ID and moves the filter there,
 // and an `@renamed` line raises the manifest's version with its `renames`. Add source ›
-// Shader (ADR-0135) writes a source pack, places its source and opens the same editor
+// Shader writes a source pack, places its source and opens the same editor
 // over its Properties, which open it again from Edit shader…. The mock engine loads no packs and describes no kinds, so the page's
 // socket answers `kind.list`, `kind.describe`, `pack.list`, `pack.read` and `pack.write`
 // here, from the packs the test writes, and refuses a filter of a written pack with a
@@ -16,7 +16,7 @@ const SHARPEN = {
 };
 
 /** The kind a written custom shader pack has: a source when its manifest has a
- * `[[source]]` (ADR-0135), else a video filter, with its manifest's name and version, and
+ * `[[source]]`, else a video filter, with its manifest's name and version, and
  * a setting per `// @param` line of its shader (a colour or a float). */
 function shaderKind(pack, files) {
   const manifest = files.find((f) => f.path === 'effect.toml')?.text ?? '';
@@ -44,7 +44,7 @@ async function addCustomShader(page) {
   return editor;
 }
 
-/** A shader still the template opens on the library (ADR-0302); Start from the
+/** A shader still the template opens on the library; Start from the
  * template closes it on the code. */
 async function startFromTemplate(editor) {
   await editor.getByRole('button', { name: 'Start from the template' }).click();

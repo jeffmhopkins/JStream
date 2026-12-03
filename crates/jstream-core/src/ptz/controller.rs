@@ -1,11 +1,11 @@
-//! PTZ controllers (ADR-0152, #1181): a joystick keyboard or a PTZ control app that
+//! PTZ controllers: a joystick keyboard or a PTZ control app that
 //! drives JStream's scene cameras over VISCA, as it drives a head.
 //!
 //! The host lists the endpoints and the controller addresses it accepts
-//! ([`PtzControllerSetup`]); with none, no socket is open (ADR-0123 §1). Each endpoint
+//! ([`PtzControllerSetup`]); with none, no socket is open. Each endpoint
 //! listens on one LAN interface and port, never on all of them, and answers only the
-//! allowlisted controller addresses; anything else is dropped and counted (ADR-0123
-//! §5). It is bound to one target, a scene or whatever is on program or preview, and is
+//! allowlisted controller addresses; anything else is dropped and counted.
+//! It is bound to one target, a scene or whatever is on program or preview, and is
 //! an ordinary protocol client of the engine: it translates each VISCA command into
 //! `scene.drive_camera` or `scene.aim_camera` for the target's camera, answers each
 //! inquiry from `scene.camera_aim`, and runs nothing else. Its session's drives stop
@@ -15,11 +15,32 @@
 //! now, "preset recall" aims it back there. Nothing a controller sends is stored in the
 //! collection or undone.
 //!
-//! A drive stops when its controller goes quiet (ADR-0153 §1): once the endpoint has
+//! A drive stops when its controller goes quiet: once the endpoint has
 //! heard nothing from an allowed controller for [`IDLE_STOP`] while an axis it set
 //! moving still moves, it stops those axes, as a TCP endpoint does when its last
 //! connection closes. Each endpoint counts what it answered and dropped, and
-//! `profile.get` reports them (`ptz_controllers`, ADR-0153 §2).
+//! `profile.get` reports them (`ptz_controllers`).
+//!
+//! # Overview
+//!
+//! **PTZ controllers** (`ptz/controller.rs`): the other direction, a controller driving
+//! scene cameras, off until the host calls `Engine::start_ptz_controllers` with its
+//! endpoints and allowlist. Each endpoint binds one LAN address (never every interface)
+//! over VISCA over IP, raw UDP or raw TCP (up to four connections), and gets a
+//! `jstream-ptz-in` thread and its own session on the engine, named
+//! `PTZ controller <address>`. It drops and counts what comes from an address not allowed,
+//! or isn't VISCA, and turns each message into `scene.drive_camera` or `scene.aim_camera`
+//! for its target (a scene, or what `studio.get` says is on program or preview), answering
+//! inquiries from `scene.camera_aim` in its own units (16 counts a degree; zoom 0 to
+//! 16384). Its presets are aims it holds in memory. It notes which axes its own drives left
+//! moving, on every scene's camera it drove (a cut on a program or preview target leaves
+//! the earlier scene's on the list), and stops them once no allowed controller has been
+//! heard for `IDLE_STOP` (5 s), or when a TCP endpoint's last connection closes. It counts
+//! what it answered, what it dropped (an address not allowed, not VISCA, a connection past
+//! the four) and those stops; the engine holds each endpoint weakly and reports them in
+//! `profile.get`'s `ptz_controllers` while they run. The host keeps the returned
+//! `PtzControllers`; dropping it stops the threads and ends their sessions, so their drives
+//! stop.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -66,7 +87,7 @@ const MAX_ZOOM_COUNT: f64 = 16384.0;
 /// The zoom step a standard-speed zoom (`8x 01 04 07 02 FF`) drives at, of 1 to 8.
 const STANDARD_ZOOM_STEP: i8 = 4;
 /// How long an endpoint waits, hearing nothing from an allowed controller, before it
-/// stops the drives that controller left moving (ADR-0153 §1). Any message keeps a drive
+/// stops the drives that controller left moving. Any message keeps a drive
 /// going, an inquiry included, and a controller that holds its joystick still sends the
 /// next one well inside this.
 pub const IDLE_STOP: Duration = Duration::from_secs(5);
@@ -93,7 +114,7 @@ impl fmt::Display for PtzControllerTarget {
     }
 }
 
-/// One endpoint a controller drives (ADR-0152): where it listens, over which
+/// One endpoint a controller drives: where it listens, over which
 /// transport, as which VISCA address, and what it drives.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PtzController {
@@ -119,14 +140,14 @@ impl PtzController {
         if bind.ip().is_unspecified() {
             return Err(
                 "a PTZ controller listens on one interface: give its address, not every \
-                 interface (ADR-0123 §5)"
+                 interface"
                     .into(),
             );
         }
         if !is_lan(bind.ip()) {
             return Err(format!(
                 "{} is not a LAN address: loopback, 10/8, 172.16/12, 192.168/16, \
-                 169.254/16 or ::1 (ADR-0123 §2)",
+                 169.254/16 or ::1",
                 bind.ip()
             ));
         }
@@ -226,8 +247,8 @@ impl fmt::Display for PtzController {
     }
 }
 
-/// The controller endpoints this machine opens and the controller addresses it accepts
-/// (ADR-0152, ADR-0123 §5), for [`Engine::start_ptz_controllers`].
+/// The controller endpoints this machine opens and the controller addresses it accepts,
+/// for [`Engine::start_ptz_controllers`].
 ///
 /// [`Engine::start_ptz_controllers`]: crate::Engine::start_ptz_controllers
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -247,14 +268,14 @@ impl PtzControllerSetup {
         if !controllers.is_empty() && allow.is_empty() {
             return Err(
                 "a PTZ controller endpoint answers only the controller addresses allowed: \
-                 allow at least one (ADR-0123 §5)"
+                 allow at least one"
                     .into(),
             );
         }
         if let Some(ip) = allow.iter().find(|ip| !is_lan(**ip)) {
             return Err(format!(
                 "{ip} is not a LAN address: loopback, 10/8, 172.16/12, 192.168/16, \
-                 169.254/16 or ::1 (ADR-0123 §2)"
+                 169.254/16 or ::1"
             ));
         }
         let tcp = |c: &PtzController| c.transport == PtzTransport::Tcp;
@@ -281,7 +302,7 @@ impl PtzControllerSetup {
     }
 }
 
-/// What an endpoint counts from when it opened (ADR-0153 §2): the messages it
+/// What an endpoint counts from when it opened: the messages it
 /// answered, what it dropped and why, and the drives it stopped for quiet.
 #[derive(Debug, Default)]
 struct Counters {
@@ -614,7 +635,7 @@ impl Endpoint {
                 .answered
                 .fetch_add(answered, Ordering::Relaxed);
             // The last connection closing is the controller going away: its drives stop
-            // now rather than after the quiet (ADR-0153 §1).
+            // now rather than after the quiet.
             if before > 0 && streams.is_empty() && self.translator.stop_drives() {
                 self.count(|c| &c.idle_stops);
             }

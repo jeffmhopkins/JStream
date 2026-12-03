@@ -1,5 +1,5 @@
 //! The store itself: the Secret Service client, the fallback file and the moves between
-//! them (ADR-0071 §1-§3). Linux only.
+//! them. Linux only.
 
 use std::fs;
 use std::io::{Read, Write};
@@ -27,7 +27,7 @@ const CALL: Duration = Duration::from_secs(25);
 const PROMPT_WAIT: Duration = Duration::from_secs(300);
 
 /// The secrets of one place: the desktop's keyring through the Secret Service, or the
-/// fallback file where no Secret Service is reachable (ADR-0071).
+/// fallback file where no Secret Service is reachable.
 ///
 /// Every call opens the session bus and a Secret Service session, so a keyring that
 /// starts later is used from the next call on, and the file's secrets move into it then.
@@ -97,7 +97,7 @@ impl LinuxSecrets {
         &self.file
     }
 
-    /// The warning to show and log while the fallback holds a secret (ADR-0071 §4), or
+    /// The warning to show and log while the fallback holds a secret, or
     /// `None` when it holds none. Where a Secret Service is reachable, the file's
     /// secrets move into the keyring first, so the answer is `None` once they have. A
     /// host calls it at startup and logs the warning once; it names the file, never a
@@ -266,7 +266,7 @@ fn file_error(call: &'static str, path: &Path, e: &std::io::Error) -> PlatformEr
 
 /// The file's entries; none when there is no file. The file must be a regular file (not
 /// a symlink) that this user owns and nobody else can read or write: anything else is
-/// refused, never repaired (ADR-0071 §2).
+/// refused, never repaired.
 fn load(path: &Path) -> Result<Contents, PlatformError> {
     const CALL: &str = "reading the secrets file";
     let mut f = match fs::OpenOptions::new()
@@ -584,7 +584,7 @@ impl Vault for Keyring {
     }
 }
 
-/// Whether opening the session bus failed because there is none (ADR-0071 §2): no
+/// Whether opening the session bus failed because there is none: no
 /// address to connect to, or a socket that isn't there or refuses connections. A bus
 /// that is there but fails (authentication, `Hello`, a timeout) is an error, never a
 /// reason to use the file.

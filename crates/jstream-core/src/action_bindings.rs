@@ -1,18 +1,15 @@
-//! Action bindings as the engine runs them
-//! ([ADR-0122](../../../docs/adr/0122-controller-input-midi-and-one-binding-system.md)
-//! decision 1, [ADR-0207](../../../docs/adr/0207-mute-actions-and-held-triggers.md)):
-//! a `binding.set` trigger heard on a MIDI input runs its action, and its release runs
+//! Action bindings as the engine runs them: a `binding.set`
+//! trigger heard on a MIDI input runs its action, and its release runs
 //! the action's [`Action::on_release`].
 //!
 //! The `jstream-values` thread ticks the runner about 30 times a second (60 while a
-//! value moves, ADR-0190) while the collection holds a binding. Each tick reads, from each input a binding listens to
+//! value moves) while the collection holds a binding. Each tick reads, from each input a binding listens to
 //! (each input, for a binding with no `input`), the notes and the control and program
 //! changes logged since the last tick, in the order they arrived, so a pad pressed and
 //! let go between two ticks still fires both. Nothing heard before the first tick that
 //! follows the input fires. Only an input [`MidiInputs::bindable`] names is read: a
 //! JTunnel sender's MIDI runs bindings only once the person turns on "Use this
-//! sender's MIDI" ([ADR-0123](../../../docs/adr/0123-lan-inputs-jtunnel-and-visca.md)
-//! §3).
+//! sender's MIDI".
 //!
 //! - A note binding fires on its note-on and releases on its note-off (or a note-on
 //!   at velocity 0).
@@ -26,8 +23,6 @@
 //! run bindings, its binding is changed or removed, the MIDI inputs go, or its JTunnel
 //! sender has not been heard from for [`SILENT_MS`]. So a push-to-talk never stays open
 //! because its note-off was lost.
-//!
-//! Docs: docs/adr/0207-mute-actions-and-held-triggers.md
 
 use std::collections::BTreeMap;
 
@@ -162,7 +157,7 @@ impl ActionBindings {
         };
         // Each input that may run bindings, with the bindings listening to it: those
         // naming it and those listening to every input. Only an input whose MIDI the
-        // person let run bindings is read (ADR-0123 §3).
+        // person let run bindings is read.
         let mut inputs: BTreeMap<String, Vec<(&Trigger, &Action)>> = BTreeMap::new();
         let bindable = midi.bindable();
         for (trigger, action) in graph.state().bindings() {
@@ -246,7 +241,7 @@ impl ActionBindings {
                         Some(Fired::Press) => {
                             run.push(action.clone());
                             if let Some(release) = action.on_release() {
-                                // A trigger may run several actions (ADR-0208): each
+                                // A trigger may run several actions: each
                                 // is held on its own.
                                 self.held.retain(|held| {
                                     held.input != input

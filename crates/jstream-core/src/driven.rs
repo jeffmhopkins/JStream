@@ -1,20 +1,19 @@
-//! Effect settings that motion modifiers drive
-//! ([ADR-0138](../../../docs/adr/0138-motion-drives-effect-settings.md)).
+//! Effect settings that motion modifiers drive.
 //!
 //! A modifier with `property` `effect` names one of its item's own effects and a number
 //! or colour parameter of it. Planning resolves each such modifier against the item's chain once
 //! ([`Driven::of`]): the filter's place in the chain and the parameter's range, from the
 //! kind's descriptor. Each frame the render thread evaluates the modifiers on the
 //! item's clocks, as it evaluates the ones that move the box, adds their values to the
-//! settings the chain would draw otherwise (the plan's, or a Move's blend of them,
-//! ADR-0127), keeps each within its range, rounds a whole-number one, and hands the
+//! settings the chain would draw otherwise (the plan's, or a Move's blend of them), keeps
+//! each within its range, rounds a whole-number one, and hands the
 //! chain the result before it runs ([`Driven::settings`]). The collection never
 //! changes. Planning also widens the item's layer for the most and the least each
-//! setting reaches ([`Driven::extremes`]), as ADR-0136 pads for a Move's two looks.
+//! setting reaches ([`Driven::extremes`]), as a Move's layer is padded for its two looks.
 //!
 //! # Behaviour
 //!
-//! **Driven effect settings** (`driven.rs`, ADR-0138): an `effect` modifier adds its
+//! **Driven effect settings** (`driven.rs`): an `effect` modifier adds its
 //! value to one number or colour setting of one of its item's effects, each frame, as the item
 //! draws them (a keyframe's overridden effects in that keyframe), on the item's
 //! clocks and with an `audio` modifier's envelope, so a border's `width` or a glow's
@@ -29,15 +28,13 @@
 //! padded for the most and the least the settings reach, so a pulsing outer stroke or
 //! glow is never cut.
 //!
-//! A `data` modifier that paints (`color_from`, ADR-0171 decision 5) sets a colour
+//! A `data` modifier that paints (`color_from`) sets a colour
 //! setting to its field's colour instead, while it has one, before the others on it add
 //! theirs; on a number setting it adds nothing.
 //!
 //! A setting that a filter saved before its kind had it lacks moves from the kind's
 //! default. A shot whose driven settings changed is a new shot, so an edit to an effect
 //! modifier alone reaches the renderer.
-//!
-//! Docs: docs/adr/0138-motion-drives-effect-settings.md
 
 use jstream_anim::{Kind, Modifier};
 use jstream_protocol::{ItemId, MotionModifier, Settings};
@@ -118,13 +115,13 @@ impl Driven {
     /// from `base` in place, so nothing is cloned on a frame where nothing moves. A
     /// setting `base` lacks (saved before its kind had it) moves from its default.
     ///
-    /// `tint` says which modifiers paint (ADR-0171 decision 5): `Some` for one, with the
+    /// `tint` says which modifiers paint: `Some` for one, with the
     /// colour it sets now, if any. A colour setting takes the last one's colour before
     /// the others add to it, and a painting modifier adds nothing.
     ///
     /// `value` gives what a modifier makes of a setting's own value: the value plus its
     /// own for an `add` modifier, the value it sets (pulled toward the own one by its
-    /// amount) for a `replace` one (ADR-0203). A number's last `replace` modifier sets it
+    /// amount) for a `replace` one. A number's last `replace` modifier sets it
     /// before the `add` ones add to it; on a colour, a `replace` modifier does nothing.
     pub(crate) fn settings<T>(
         &self,

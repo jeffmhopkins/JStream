@@ -1,4 +1,4 @@
-//! Warm scenes (ADR-0117 §7): the captures of the Preview scene and of the scenes most
+//! Warm scenes: the captures of the Preview scene and of the scenes most
 //! recently on program are published for the render thread to keep running beside the
 //! program's, and their other sources never rest, so showing one of them starts nothing.
 //! `studio.set_warm` bounds how many there are, and the host's file keeps the number.
@@ -454,7 +454,7 @@ fn a_kept_warm_scene_is_warm_before_it_is_shown() {
     batch(&control, edits(vec![keep_warm(true)])).expect("kept warm");
     assert_eq!(hub.load_warm().len(), 1, "b is kept warm");
     // A display capture has no frame size yet, so it counts at the canvas's 1920x1080,
-    // about 8 MiB (ADR-0150).
+    // about 8 MiB.
     act(
         &control,
         Action::StudioSetWarm {
@@ -536,7 +536,7 @@ fn warm_profile(control: &dyn Control) -> Vec<(String, u64, bool)> {
     }
 }
 
-/// The GPU-byte limit (ADR-0150) leaves cold the first scene past it and every one
+/// The GPU-byte limit leaves cold the first scene past it and every one
 /// after, never the Preview scene, and a source an earlier warm scene holds counts once.
 #[test]
 fn the_gpu_limit_evicts_from_the_bottom_but_keeps_preview() {
@@ -652,7 +652,7 @@ fn the_gpu_limit_evicts_from_the_bottom_but_keeps_preview() {
     );
 }
 
-/// A reflection probe (ADR-0170 decision 3) counts its capture toward the warm scenes'
+/// A reflection probe counts its capture toward the warm scenes'
 /// GPU memory, its panorama and six faces at the face size it is set to, in a scene
 /// whose surfaces reflect, and only there.
 #[test]
@@ -716,7 +716,7 @@ fn a_reflection_probe_counts_its_capture() {
     assert!(reflective >= plain + capture, "{reflective} after {plain}");
 }
 
-/// ADR-0177 decision 5: the 3D model a warm scene's source shows is published for the
+/// The 3D model a warm scene's source shows is published for the
 /// program stage to keep uploaded, and no longer once its scene isn't warm.
 #[test]
 fn a_warm_scenes_model_is_published_for_the_program_stage() {
@@ -779,7 +779,7 @@ fn the_upcoming_scene_is_warm_past_the_budget_and_the_gpu_limit() {
     ];
     batch(&control, edits(scenes)).expect("scenes");
     assert!(engine.settle_sources(), "the capture sources were built");
-    // A display capture counts at the canvas's 1920x1080, about 8 MiB (ADR-0150).
+    // A display capture counts at the canvas's 1920x1080, about 8 MiB.
     act(
         &control,
         Action::StudioSetWarm {
@@ -813,7 +813,7 @@ fn the_upcoming_scene_is_warm_past_the_budget_and_the_gpu_limit() {
     );
 }
 
-/// The warm scenes `studio.get` reports (ADR-0288), as (scene, why, ready).
+/// The warm scenes `studio.get` reports, as (scene, why, ready).
 fn warm_report(control: &dyn Control) -> Vec<(String, jstream_protocol::WarmBy, bool)> {
     match super::query(control, Query::StudioGet) {
         Ok(QueryResult::StudioGet { warm, .. }) => warm
@@ -824,7 +824,7 @@ fn warm_report(control: &dyn Control) -> Vec<(String, jstream_protocol::WarmBy, 
     }
 }
 
-/// `scene.warm` (ADR-0288) keeps a scene warm past the count and the GPU limit until it
+/// `scene.warm` keeps a scene warm past the count and the GPU limit until it
 /// goes on program or `scene.cool` lets it go, reports it with why and once it is ready,
 /// and sends `studio.warm_changed` for each change. Without a GPU context to share
 /// there is nothing to draw ahead, so a scene is ready once its sources have settled.

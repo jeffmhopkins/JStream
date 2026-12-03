@@ -1,4 +1,4 @@
-// The mip chain of a source placed in 3D or drawn small (ADR-0050 decision 5, #1217),
+// The mip chain of a source placed in 3D or drawn small,
 // premultiplied linear: in `Rgba16Float` like an upload, or encoded as sRGB in
 // `Rgba8UnormSrgb` for a compact chain, which the target encodes as it is written and
 // `textureLoad` decodes as the next level reads it.

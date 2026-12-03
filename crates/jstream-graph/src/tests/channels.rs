@@ -1,5 +1,5 @@
-//! Channels (ADR-0183): `channel.set` and `channel.delete`, their checks and inverses,
-//! cycles through `channel` inputs, and the collection file.
+//! Channels: `channel.set` and `channel.delete`, their checks and inverses, cycles through
+//! `channel` inputs, and the collection file.
 
 use super::{apply_err, apply_ok, fixture, invalid_reason};
 use jstream_protocol::{
@@ -110,7 +110,7 @@ fn channels_survive_the_file() {
     assert_eq!(loaded.state(), g.state());
 }
 
-/// ADR-0183 decision 6: a key binds to a channel's actions once the channel exists.
+/// A key binds to a channel's actions once the channel exists.
 #[test]
 fn a_key_binds_to_a_channel_that_exists() {
     let mut g = fixture();

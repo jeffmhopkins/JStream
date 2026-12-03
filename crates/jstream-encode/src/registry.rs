@@ -1,5 +1,5 @@
-//! Sharing sessions between outputs (docs/ARCHITECTURE.md#data-model: outputs with the
-//! same video mix and encoder profile share one encoder session).
+//! Sharing sessions between outputs (outputs with the same video mix
+//! and encoder profile share one encoder session).
 
 use std::sync::{Arc, Weak};
 

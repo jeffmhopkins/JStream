@@ -1,9 +1,9 @@
 // One textured polygon. Positions are clip-space (y up). `fs` outputs premultiplied
-// linear colour, which the pipeline's blend state composites (ADR-0082): One,
+// linear colour, which the pipeline's blend state composites: One,
 // OneMinusSrcAlpha for `normal`. The `fs_<mode>` entry points read the backdrop, a copy of
 // the target's texels under the item, and write the composited result in place.
 //
-// `w` is ADR-0050's homogeneous coordinate, 1 for a 2D item. The vertex writes
+// `w` is the drawn polygon's homogeneous coordinate, 1 for a 2D item. The vertex writes
 // clip = (pos * w, 0, w): the GPU divides by w, giving back the projected point, and
 // interpolates uv / w and 1 / w linearly on screen, which is perspective-correct for a
 // plane. With w = 1 it is the plain affine 2D path.
@@ -11,7 +11,7 @@
 // `e0` to `e4` are the item's edge lines, the same at every vertex: (nx, ny, c), where
 // nx * x + ny * y + c is the signed distance in framebuffer pixels, positive inside. The
 // fragment multiplies by its coverage, clamp(d + 0.5, 0, 1) for the distance d to the
-// nearest edge (ADR-0050 decision 6); a 3D item's polygon is drawn pushed out by a pixel so
+// nearest edge; a 3D item's polygon is drawn pushed out by a pixel so
 // those fringe pixels rasterize. A 2D item's lines are never crossed, so its coverage is 1.
 // `uv_bounds` (u_min, v_min, u_max, v_max) clamps a fringe pixel's texture coordinate to
 // the content, so it never samples a cropped-away texel or one `fill` clips. A 2D item's
@@ -30,7 +30,7 @@
 // browser page), read raw: divided by alpha, decoded, and multiplied by alpha again.
 // 3: an opaque import (a captured frame), decoded by the sampler, its alpha read as 1.
 //
-// `dof` is the scene camera's depth of field (ADR-0108): x the focus distance as a `w`,
+// `dof` is the scene camera's depth of field: x the focus distance as a `w`,
 // y the far blur in pixels, 0 without one, and z the shape's largest blur, which its
 // corners take. A fragment at `w` is blurred over a disc of radius
 // blur * |w - focus| / w, at most z and MAX_BLUR: under half a pixel it takes the one
@@ -40,7 +40,7 @@
 // pushed out by z so the soft edge rasterizes. Past the polygon's edge `w` runs on
 // beyond its corners', so without the cap at z the blur there would outgrow the push.
 
-// ADR-0050's near plane, as `jstream-protocol`'s `NEAR_W`.
+// The near plane, as `jstream-protocol`'s `NEAR_W`.
 const NEAR_W: f32 = 1.0 / 256.0;
 
 struct VsOut {
@@ -74,7 +74,7 @@ fn vs(
     @location(11) dof: vec3<f32>,
 ) -> VsOut {
     var out: VsOut;
-    // z / w is NEAR_W / w, the reversed depth a model writes (ADR-0107 decision 7), so a
+    // z / w is NEAR_W / w, the reversed depth a model writes, so a
     // scene pass with a depth target tests a card against the models drawn before it;
     // without one, depth is unused. Capped at w, so it stays inside the clip volume.
     out.clip = vec4<f32>(pos * w, min(NEAR_W, w), w);
@@ -93,7 +93,7 @@ fn vs(
 }
 
 // IEC 61966-2-1 decode. The upper segment is written so that 1 decodes to exactly 1,
-// and white survives any number of encode and decode round trips (ADR-0126 §3).
+// and white survives any number of encode and decode round trips.
 fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
     let low = c / 12.92;
     let high = pow(vec3<f32>(1.0) + (c - vec3<f32>(1.0)) / 1.055, vec3<f32>(2.4));
@@ -114,7 +114,7 @@ const TAPS: u32 = 16u;
 const GOLDEN: f32 = 2.39996323;
 
 // The item's premultiplied linear colour at this fragment, coverage and opacity applied.
-// Opacity above 1 is a gain on the item's light (#1101): it multiplies the colour, and
+// Opacity above 1 is a gain on the item's light: it multiplies the colour, and
 // the alpha by at most 1, so the backdrop is never covered more than fully.
 fn source(in: VsOut) -> vec4<f32> {
     // Uniform control flow: the derivatives and the one-sample read come first.
@@ -149,7 +149,7 @@ fn source(in: VsOut) -> vec4<f32> {
     );
     let coverage = clamp(d / (2.0 * max(r, 0.5)) + 0.5, 0.0, 1.0);
     // Coverage scales both; only the opacity's own alpha is held to 1, so an edge's
-    // fringe stays as soft at any gain (ADR-0050 decision 6).
+    // fringe stays as soft at any gain.
     return vec4<f32>(
         colour.rgb * in.opacity * coverage,
         colour.a * min(in.opacity, 1.0) * coverage,
@@ -173,7 +173,7 @@ fn decode(c: vec4<f32>, mode: f32) -> vec4<f32> {
 }
 
 // Whether the target holds premultiplied sRGB-encoded colour rather than premultiplied
-// linear light: the project's browser-style blending (ADR-0126 §3). Each pipeline is
+// linear light: the project's browser-style blending. Each pipeline is
 // built with it set one way.
 override ENCODED: bool = false;
 
@@ -209,7 +209,7 @@ fn fs(in: VsOut) -> @location(0) vec4<f32> {
     return item(in);
 }
 
-// A scene's view depth (ADR-0143 decision 4): red holds 1 / w, which is f / D for a
+// A scene's view depth: red holds 1 / w, which is f / D for a
 // fragment D along the viewing axis, where the item's alpha with its opacity and its
 // sharp edge coverage is at least one half, and nothing elsewhere. The pipeline keeps the
 // larger value, so the nearest item wins in any order. Depth of field doesn't blur it.
@@ -234,7 +234,7 @@ struct DepthOut {
     @builtin(frag_depth) depth: f32,
 }
 
-// A model's view depth into a scene pass's depth target (ADR-0107 decision 7): the item's
+// A model's view depth into a scene pass's depth target: the item's
 // image is the model's view depth, red `1 / w` where the model covers the texel and 0
 // elsewhere, written as NEAR_W / w where it covers, read texel for texel so its edge
 // isn't blended with what it doesn't cover. Its colour isn't written.
@@ -256,7 +256,7 @@ fn fs_write_depth(in: VsOut) -> DepthOut {
     return out;
 }
 
-// A model's view depth into a scene's view depth (ADR-0143 decision 4): the item's image
+// A model's view depth into a scene's view depth: the item's image
 // is the model's view depth, as `fs_write_depth` reads it, and its red is written where
 // the model covers the texel. The pipeline keeps the larger value, as `fs_depth`'s does.
 @fragment
@@ -316,7 +316,7 @@ fn mix_colour(mode: u32, cs: vec3<f32>, cb: vec3<f32>) -> vec3<f32> {
 // The W3C source-over composite of a separable mode, premultiplied:
 // s·(1 − αb) + b·(1 − αs) + αs·αb·B(cs, cb), alpha αs + αb − αs·αb. In the encoded
 // space both are already encoded, so every mode mixes them as they are, as a browser
-// does (ADR-0126 §3).
+// does.
 fn blended(in: VsOut, mode: u32) -> vec4<f32> {
     let s = item(in);
     let b = textureLoad(backdrop, vec2<i32>(in.clip.xy), 0);

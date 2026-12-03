@@ -1,5 +1,5 @@
 //! What the PipeWire registry says about the audio graph, and what it means for
-//! `AudioIo` (ADR-0060 §4): the devices, the applications playing audio, and which node
+//! `AudioIo`: the devices, the applications playing audio, and which node
 //! a stream for each target connects to. Platform-independent, so it is tested
 //! everywhere; the registry itself is read in `audio`.
 //!

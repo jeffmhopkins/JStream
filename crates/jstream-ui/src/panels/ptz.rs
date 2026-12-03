@@ -1,4 +1,4 @@
-//! The PTZ panel (ADR-0146, [ADR-0209](../../../../docs/adr/0209-value-bindings-aim-ptz-cameras.md)):
+//! The PTZ panel:
 //! live control of the machine's PTZ camera heads, one at a time.
 //!
 //! - **The camera** is picked from `ptz.list`, which the panel reads about twice a second
@@ -31,8 +31,6 @@
 //!   (the head's pose now), and Clear, sent as `scene.set_ptz_shots`.
 //!
 //! Nothing here but the shot is an edit: control is runtime actions, never undone.
-//!
-//! Docs: crates/jstream-ui/README.md#design, docs/UI-FEATURES.md#ptz
 
 use crate::app::SessionContext;
 use crate::icons::Icon;
@@ -646,7 +644,7 @@ pub fn Ptz() -> impl IntoView {
             session.get(),
             camera.get_untracked(),
         ) {
-            // Only this preset's recall: the chord may run other actions too (ADR-0208).
+            // Only this preset's recall: the chord may run other actions too.
             let action = Some(Action::PtzRecall { camera, preset });
             studio.apply(&s, vec![Edit::HotkeyClear { chord, action }]);
         }

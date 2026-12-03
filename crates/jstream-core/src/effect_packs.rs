@@ -1,4 +1,4 @@
-//! WGSL effect packs in the engine (ADR-0035, ADR-0025 › Effect packs): the packs
+//! WGSL effect packs in the engine: the packs
 //! folder watched with `jstream-effects`' [`PackWatcher`], each loaded effect a
 //! `video_filter` kind in `kind.list`, and drawn by the chains like a built-in kind
 //! ([`crate::chain`]).
@@ -10,7 +10,71 @@
 //! its pack loaded. A reloaded effect is a new [`PackEffect`], so each compositor makes
 //! its filter again with the new WGSL and uniform layout.
 //!
-//! Docs: crates/jstream-core/README.md#design, crates/jstream-effects/README.md#purpose
+//! # Effect packs
+//!
+//! **Effect packs** (`effect_packs.rs`, X1). `Engine::watch_effect_packs(root)` watches a
+//! folder of pack folders with `jstream-effects`' `PackWatcher`: it loads them before it
+//! returns, then a `jstream-effect-packs` thread polls every 500 ms while the engine lives.
+//! It is called once; a second call is logged and ignored. A pack whose load panics (naga
+//! parsing or validating untrusted WGSL) is one that failed to load: the watcher catches
+//! the panic around that pack, so the other packs keep loading and hot-reloading. The load
+//! runs on `jstream_effects::LOAD_THREAD`, which `HANDLED_PANIC_THREADS` lists, so the
+//! apps' crash hook writes no report for it, unless its load thread can't start: the load
+//! then runs on the poll thread, still caught, and its panic writes a report. Each effect
+//! is a `video_filter` kind, `<pack>/<effect>`, added to the graph's kinds, so `kind.list`
+//! and `kind.describe` report it and a video chain, a scene's or an item's effects take it.
+//! A poll that changes kinds applies them under the collection lock (`Graph::without_kinds`
+//! for the ones gone, `with_kinds` for the added and changed ones), hands the effects to
+//! the live sources' `FilterAssets`, which every plan reads, and re-plans. Every pack
+//! update, a poll's, a blame's or an `effect.enable`'s, is installed with the packs' lock
+//! still held (then the collection's; nothing takes them the other way round), so an older
+//! update can't land after a newer one and undo it. An update that adds, changes or removes
+//! a kind, or changes the quarantine, sends every client `kinds.changed` (`effect_packs`).
+//! A chain's filter of a pack kind carries its `PackEffect`, so each compositor draws it
+//! through `Effect::video_filter` like a built-in kind. A reload is a new `PackEffect`, so
+//! the running filter is made again with the new WGSL and uniform layout; an effect that
+//! didn't change keeps its filter. A pack that fails to load is logged and adds nothing;
+//! one that fails a reload keeps its last good version. A filter of a kind no loaded pack
+//! has stays in the collection and is bypassed, as before its pack loaded. The daemon
+//! watches `--effects-dir` (default `effects` in the data folder, `paths::EFFECTS_DIR`) and
+//! the desktop app the data folder's `effects`. When a load or reload describes a kind,
+//! every filter of it, on any chain or keyframe override, and every shader source of it, is
+//! upgraded to it (`Graph::upgrade_kinds` › Versioning a kind): settings stored by an older
+//! version (the one the filter or source records, loaded before its pack or kept while its
+//! pack was gone, else the one the engine described before a reload) move through the
+//! effect's or shader source's renames (`Migration`, `Effect::migrate`,
+//! `ShaderSource::migrate`), and a setting they lack takes its default. Every other value
+//! stays, one the kind doesn't declare included, and settings of the kind's own version
+//! aren't touched at all, so a `pack.write` that drops a setting and puts it back loses
+//! nothing. Settings from a newer version than the pack's stay as they are, and keep that
+//! version through a save. The upgrade is a revision of its own, sent as `state.changed`
+//! from the client `engine` and saved, but no undo step: it is logged in the undo history,
+//! so a client's earlier step on those settings fails with `undo_conflict` instead of
+//! writing the old IDs back. A changed shader source's live source is synced, as after a
+//! batch. A kind's new version is that revision even when no source or filter of it is in
+//! the collection (sent as `state.changed` and saved like any other), so undoing a delete
+//! of one from before it is an `undo_conflict` too. A GPU device loss on the program stage
+//! (Runtime) is blamed on the pack kinds the frames before it drew (`Packs::blame`): each
+//! is quarantined, and a pack one of whose effects is blamed a second time in a run is
+//! quarantined whole. A quarantined kind stays in `kind.list`, marked `quarantined`, and is
+//! left out of the effects plans read, so its filters are bypassed. The quarantine is kept
+//! in `quarantine.json` in the packs folder (`QUARANTINE_FILE`; the watcher reads only
+//! sub-folders), not in the collection, so it isn't undoable and survives restarts; editing
+//! the pack doesn't lift it, and a file that can't be read quarantines nothing. It follows
+//! the shader too: a blamed kind's entry keeps the BLAKE3 digest of each WGSL module it
+//! drew (the prelude, header and shader of an effect; each pass of a shader source), and
+//! any loaded kind that draws one of them is quarantined, under whatever pack or kind ID. A
+//! kind quarantined in a file from before that gains its digests when its pack loads. Only
+//! blamed kinds keep digests: the other kinds of a pack quarantined whole after a second
+//! blame are held by its pack ID alone, so a copy of that pack under another ID draws them
+//! (only the blamed one stays off). Only `effect.enable` lifts it, for the kind and its
+//! pack and for every entry whose digests the kind draws, run before the collection lock is
+//! taken. The engine then sends `gpu.device_lost` with the cause, the blamed and
+//! quarantined kinds, and whether it is recovering. A kind whose pass runs too long on the
+//! GPU (the guard in Runtime) is blamed and quarantined the same way, alone (`blame_slow`),
+//! and the engine sends `gpu.effect_slow` with the kind, its time, the limit and the kinds
+//! quarantined. A report of a kind already quarantined, drawn again before the quarantine
+//! reached the render thread, is dropped: it is no second blame, so it can't take the pack.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -59,7 +123,7 @@ impl std::fmt::Debug for PackEffect {
 /// The loaded effects, by kind ID (`<pack>/<effect>`), as plans read them.
 pub(crate) type PackEffects = Arc<BTreeMap<String, PackEffect>>;
 
-/// One loaded shader source (ADR-0093), as a source's chain draws it: its program is
+/// One loaded shader source, as a source's chain draws it: its program is
 /// the chain's first filter. Two are equal only when they are the same load, as
 /// [`PackEffect`]s are.
 #[derive(Clone)]
@@ -87,7 +151,7 @@ impl PackSource {
         self.0.scene_params()
     }
 
-    /// Whether its program reads the DAW data image (ADR-0304).
+    /// Whether its program reads the DAW data image.
     pub(crate) fn reads_daw(&self) -> bool {
         self.0.reads_daw()
     }
@@ -123,7 +187,7 @@ pub(crate) struct Update {
     /// Kinds added or changed, with their new descriptors.
     pub(crate) described: Vec<KindDescriptor>,
     /// The effect or shader source of each `described` kind, whose renames move stored
-    /// settings to the new version (#1353, #1412, ADR-0025 › Versioning a kind).
+    /// settings to the new version (*Versioning a kind*).
     pub(crate) migrations: BTreeMap<String, Migration>,
     /// Every loaded effect that draws from now on: the quarantined ones left out.
     pub(crate) effects: PackEffects,
@@ -143,7 +207,7 @@ pub(crate) struct Update {
 pub(crate) enum Migration {
     /// A video filter kind.
     Effect(Effect),
-    /// A shader source kind (ADR-0093).
+    /// A shader source kind.
     Source(ShaderSource),
 }
 
@@ -173,7 +237,7 @@ pub(crate) struct Blame {
 /// was blamed on, and a pack one of whose effects was blamed twice in one run. Kept in
 /// [`QUARANTINE_FILE`], not in the collection, so it isn't undoable and survives a
 /// collection change. A pack's files changing doesn't lift it: a pack author's loop bug
-/// survives most edits. It follows the shader too (ADR-0097): the digests of what a
+/// survives most edits. It follows the shader too: the digests of what a
 /// blamed kind drew quarantine any kind that draws one of them, under whatever pack or
 /// kind ID.
 #[derive(Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -185,7 +249,7 @@ struct Quarantine {
     #[serde(default)]
     packs: BTreeSet<String>,
     /// The digests ([`digests`]) of the WGSL modules each quarantined kind drew, by kind.
-    /// A file from before ADR-0097 has none; a kind gains them when its pack loads.
+    /// A file from before digests were kept has none; a kind gains them when its pack loads.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     digests: BTreeMap<String, BTreeSet<String>>,
 }
@@ -204,7 +268,7 @@ impl Quarantine {
 
 /// The hex BLAKE3 digest of each WGSL module `kind_id` draws, as validated: for an
 /// effect, the filter prelude and its header and shader; for a shader source, each pass's
-/// program prelude, header, `common` and pass text (ADR-0097 decision 6).
+/// program prelude, header, `common` and pass text.
 fn digests(effect: Option<&Effect>, source: Option<&ShaderSource>) -> Vec<String> {
     let module = |prelude: &str, wgsl: &str| {
         let mut hasher = blake3::Hasher::new();
@@ -247,7 +311,7 @@ pub(crate) struct Packs {
     blamed: BTreeMap<String, u32>,
     /// The last [`Update::seq`] made.
     seq: u64,
-    /// The client name of each pack's last `pack.write` (ADR-0097 decision 5), by pack ID.
+    /// The client name of each pack's last `pack.write`, by pack ID.
     writers: BTreeMap<String, String>,
 }
 
@@ -354,7 +418,7 @@ impl Packs {
                 (id.clone(), digests(effect, source))
             })
             .collect();
-        // A kind quarantined before ADR-0097 has no digests: it gains them the first
+        // A kind quarantined before digests were kept has none: it gains them the first
         // time its pack loads, so renaming it can't put it back on air.
         let unrecorded: Vec<String> = self
             .quarantine
@@ -481,7 +545,7 @@ impl Packs {
         Ok(Some(self.update(Vec::new(), Vec::new())))
     }
 
-    /// `pack.write` (ADR-0097): replaces pack `pack` whole with `files`, written by the
+    /// `pack.write`: replaces pack `pack` whole with `files`, written by the
     /// client named `writer`, and loads it at once. The caller holds the packs' lock, so
     /// the watcher too: no poll sees the pack half written. Returns the pack as
     /// `pack.list` shows it, and the update its new kinds make.
@@ -521,7 +585,7 @@ impl Packs {
         Ok((info, update))
     }
 
-    /// `pack.delete` (ADR-0097): removes each folder whose `effect.toml` names pack ID
+    /// `pack.delete`: removes each folder whose `effect.toml` names pack ID
     /// `pack`, loaded or not, and drops its kinds at once.
     pub(crate) fn delete(&mut self, pack: &str) -> Result<Option<Update>, ProtocolError> {
         crate::pack_store::check_pack_id(pack)?;
@@ -534,7 +598,7 @@ impl Packs {
         Ok(self.poll())
     }
 
-    /// `pack.list` (ADR-0097): every folder in the packs folder whose `effect.toml`
+    /// `pack.list`: every folder in the packs folder whose `effect.toml`
     /// names a pack ID, ordered by pack ID, then folder. A folder whose `effect.toml`
     /// can't be read for its ID is listed by its folder name, so its error is never hidden.
     pub(crate) fn list(&self) -> Vec<PackInfo> {
@@ -572,7 +636,7 @@ impl Packs {
         packs
     }
 
-    /// `pack.read` (ADR-0097): the files of pack `pack`, from the folder that loads it,
+    /// `pack.read`: the files of pack `pack`, from the folder that loads it,
     /// else the first whose `effect.toml` names it; with `path`, that one file.
     pub(crate) fn read(
         &self,
@@ -751,7 +815,7 @@ default = "#00ff00"
         super::PackEffect::new(pack.effect(KIND).expect("tint/mul").clone())
     }
 
-    /// A shader source kind, `glow/ramp` (ADR-0093): 16 by 9, each frame a quarter
+    /// A shader source kind, `glow/ramp`: 16 by 9, each frame a quarter
     /// brighter than the one before (its feedback), and showing the top-left texel of its
     /// `sky` scene where that has any alpha.
     pub(crate) const SOURCE_KIND: &str = "glow/ramp";
@@ -819,7 +883,7 @@ inputs = ["audio"]
         super::PackSource::new(pack.source(EAR_KIND).expect("glow/ear").clone())
     }
 
-    /// A shader source that reads the DAW data image (ADR-0304), `glow/pad`: white while
+    /// A shader source that reads the DAW data image, `glow/pad`: white while
     /// Mod 3 is past half and MIDI note 36 was just struck, black otherwise.
     pub(crate) const PAD_KIND: &str = "glow/pad";
 
@@ -1015,7 +1079,7 @@ mod tests {
         .expect("rename the pack");
     }
 
-    /// A quarantine follows the shader (ADR-0097): the same WGSL under another pack ID
+    /// A quarantine follows the shader: the same WGSL under another pack ID
     /// loads quarantined, another shader there doesn't, and re-enabling the copy lifts
     /// the original.
     #[test]
@@ -1051,7 +1115,7 @@ mod tests {
         assert!(lifted.quarantined.is_empty() && packs.quarantine.digests.is_empty());
     }
 
-    /// A quarantine file from before ADR-0097, which names kinds only, gains the digests
+    /// A quarantine file from before digests were kept, which names kinds only, gains the digests
     /// of what they draw when their pack loads, and keeps them in the file.
     #[test]
     fn an_old_quarantine_gains_digests_when_its_pack_loads() {

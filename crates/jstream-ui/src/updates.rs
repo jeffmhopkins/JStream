@@ -1,5 +1,5 @@
-//! Help › Check for updates, and the Settings checkbox that runs it at launch
-//! (docs/UI-FEATURES.md#header), on the Settings dialog's General page (`settings.rs`).
+//! Help › Check for updates, and the Settings checkbox that runs it at launch,
+//! on the Settings dialog's General page (`settings.rs`).
 //!
 //! The desktop app serves GitHub's public releases list at [`CHECK_PATH`] (its
 //! `updates.rs`). This page reads that list and compares it with the version it was
@@ -10,8 +10,6 @@
 //! user turns it on. When it is on, the desktop app's main window checks once each time
 //! it opens and shows a notice only when a newer release exists. A failure stays quiet
 //! there; the menu item is what reports it.
-//!
-//! Docs: crates/jstream-ui/README.md#design, docs/UI-FEATURES.md#header
 
 use crate::about::{REPOSITORY, VERSION};
 use crate::dialog::{Info, Modal};
@@ -82,6 +80,11 @@ pub fn launch_notice(allowed: bool, report: &Report) -> Option<Release> {
 
 /// Reads `body`, GitHub's releases list or `{"error": "…"}` from the desktop app, against
 /// `running` (the version this UI was built as).
+///
+/// Only a release whose tag reads as a version (`v0.1.0-beta.2`, or the same without the
+/// `v`) is a candidate for the answer: drafts are skipped, and so is any tag that is not
+/// a version. The release workflow publishes test builds under such tags
+/// (`candidate-beta.2-1`), so nobody is offered a build that is still being tested.
 pub fn report(running: &str, body: &str) -> Report {
     let Ok(value) = serde_json::from_str::<Value>(body) else {
         return Report::Failed("GitHub's reply couldn't be read.".into());
@@ -448,7 +451,7 @@ pub fn UpdateDialog(
 pub fn LaunchCheckSetting() -> impl IntoView {
     let on = RwSignal::new(kept_launch_check());
     // Global hotkeys, in the desktop app only: the server keeps the switch, which the
-    // desktop app reads (ADR-0112 §6).
+    // desktop app reads.
     let session = host::desktop().and_then(|_| {
         use_context::<crate::app::SessionContext>().and_then(|context| context.get())
     });
@@ -565,7 +568,11 @@ mod tests {
     use super::*;
 
     fn available(body: &str) -> (String, String) {
-        match report("0.1.0-alpha.4", body) {
+        available_from("0.1.0-alpha.4", body)
+    }
+
+    fn available_from(running: &str, body: &str) -> (String, String) {
+        match report(running, body) {
             Report::Available { version, url } => (version, url),
             other => panic!("expected a newer release, got {other:?}"),
         }
@@ -613,6 +620,35 @@ mod tests {
         );
         let (version, _) = available(&body);
         assert_eq!(version, "0.1.0", "the draft 0.2.0 is not offered");
+    }
+
+    #[test]
+    fn a_tag_that_is_not_a_version_is_never_offered() {
+        // The release workflow's candidate builds: published pre-releases, not drafts,
+        // under tags that are not versions. A user on the beta before is not offered one,
+        // and a real release beside them still is.
+        let candidates = format!(
+            "[{},{},{}]",
+            release("candidate-beta.2-1", false),
+            release("candidate-beta.2-12", false),
+            release("candidate-1.0.0-1", false)
+        );
+        assert_eq!(report("0.1.0-beta.1", &candidates), Report::Current);
+        let with_a_release = format!(
+            "[{},{}]",
+            release("candidate-beta.3-1", false),
+            release("v0.1.0-beta.2", false)
+        );
+        assert_eq!(
+            available_from("0.1.0-beta.1", &with_a_release).0,
+            "0.1.0-beta.2"
+        );
+        assert_eq!(Semver::parse("candidate-beta.2-1"), None);
+        // Why a candidate's tag must not be a version: an `-rc` form of the next beta
+        // sorts above that beta, so users would be held on the candidate after it ships.
+        assert!(
+            Semver::parse("0.1.0-beta.2-rc.1").unwrap() > Semver::parse("0.1.0-beta.2").unwrap()
+        );
     }
 
     #[test]

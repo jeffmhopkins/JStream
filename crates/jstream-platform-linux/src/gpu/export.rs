@@ -1,6 +1,6 @@
 //! Encode targets: NV12 Vulkan images exported as DMA-BUFs, so the VA-API encoder
-//! (`vaapi::session`) reads what render wrote without a CPU copy (ADR-0060 §6,
-//! `jstream-platform` README › GPU frames).
+//! (`vaapi::session`) reads what render wrote without a CPU copy (see
+//! `jstream_platform::GpuFrame`).
 //!
 //! - A device can export when [`exportable`] says so at open: Vulkan 1.2 on both the
 //!   instance and the device (for timeline semaphores, core there), wgpu's NV12 and

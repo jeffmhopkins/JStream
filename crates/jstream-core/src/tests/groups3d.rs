@@ -1,4 +1,4 @@
-//! 3D groups (ADR-0164): a group that shares its 3D scene's space draws its children in
+//! 3D groups: a group that shares its 3D scene's space draws its children in
 //! that space, each sorting on its own; the group item's geometry and opacity move and
 //! fade them all; and a camera anchored to the group rides with it. Each test draws the
 //! program with `video.snapshot`; a missing software adapter skips it, and fails it
@@ -265,7 +265,7 @@ fn an_anchored_camera_rides_with_its_group() {
 }
 
 /// A Move between two views of a 3D scene with a video chain moves item by item through
-/// the moving camera (ADR-0180), and keeps a shared group's children in the scene's
+/// the moving camera, and keeps a shared group's children in the scene's
 /// space while it runs: the red child, 200 px nearer than the wall, stays in front of
 /// it half-way through, as it is at either end.
 #[test]
@@ -295,7 +295,7 @@ fn a_3d_groups_children_stay_in_its_space_during_a_move() {
                 geometry: boxed(960.0, 540.0, (1920.0, 1080.0), 100.0),
             },
             // The scene has a chain, as a 3D set with depth effects has: the Move still
-            // moves by item (ADR-0180).
+            // moves by item.
             Edit::FilterAdd {
                 owner: jstream_protocol::FilterOwner::Scene {
                     scene_id: SceneId::new("main"),
@@ -367,8 +367,8 @@ fn a_3d_groups_children_stay_in_its_space_during_a_move() {
 
 /// A Move between two views of a 3D scene with a video chain that differ only in their
 /// camera draws the scene as it is, chain and all, through a camera that glides from one
-/// view to the other (ADR-0226), rather than track by track with its chain paused
-/// (ADR-0180), an item that can't glide included. Once the Move ends, the keyframe's own
+/// view to the other, rather than track by track with its chain paused,
+/// an item that can't glide included. Once the Move ends, the keyframe's own
 /// camera is drawn.
 #[test]
 fn a_camera_only_move_in_a_3d_family_keeps_its_chain() {
@@ -406,7 +406,7 @@ fn a_camera_only_move_in_a_3d_family_keeps_its_chain() {
                 index: None,
             },
             // The wall's effect runs over the canvas, as a model's layer does, so it
-            // can't glide (ADR-0106): it goes and comes back the same.
+            // can't glide: it goes and comes back the same.
             Edit::FilterAdd {
                 owner: jstream_protocol::FilterOwner::Item {
                     item_id: ItemId::new("wall"),
@@ -480,7 +480,7 @@ fn a_camera_only_move_in_a_3d_family_keeps_its_chain() {
     assert!(shot.scene_chain(&k).is_some(), "the chain stays");
 }
 
-/// #1801 (ADR-0244): while a camera-only Move glides program from `main` to its keyframe
+/// #1801: while a camera-only Move glides program from `main` to its keyframe
 /// `k`, only `k` glides. A mix showing `k` shares its gliding camera, but a mix showing
 /// `main` itself, or the sibling keyframe `k2`, keeps that scene's own camera.
 #[test]
@@ -731,7 +731,7 @@ fn a_camera_only_glide_keeps_its_cameras_controller() {
 /// An item with an effect shown with a Fade on a keyframe scene of a 3D scene is drawn
 /// through the keyframe's camera while it appears: the red card, 400 px square, fades in
 /// at its place, and the wall around it stays as it is. The scene has a chain, which
-/// keeps running while the card appears (ADR-0237): the keyframe is drawn as it is, the
+/// keeps running while the card appears: the keyframe is drawn as it is, the
 /// card fading in its pass, rather than track by track with the chain paused.
 #[test]
 fn an_item_shown_on_a_3d_keyframe_is_drawn_through_its_camera() {
@@ -888,7 +888,7 @@ fn an_item_shown_on_a_3d_keyframe_is_drawn_through_its_camera() {
 
 /// An effect's setting changed after its first frame reaches the card in a 3D scene:
 /// the chain draws into the same layer, which is marked changed so the card's mips are
-/// made again (ADR-0050 decision 5). The hologram pop-up drives `reveal` this way.
+/// made again. The hologram pop-up drives `reveal` this way.
 #[test]
 fn an_effect_setting_changed_later_reaches_a_3d_card() {
     use jstream_protocol::{FilterChain, FilterId, FilterOwner};
@@ -956,7 +956,7 @@ fn an_effect_setting_changed_later_reaches_a_3d_card() {
 
 /// #1632: a Move between two views of a 3D scene drawn as one picture through its chain,
 /// started once the Fade onto it from a 2D scene has ended but before a plan let that
-/// go, moves as from the scene at rest (here, its camera alone glides, ADR-0226), so the group's red child, 200 px
+/// go, moves as from the scene at rest (here, its camera alone glides), so the group's red child, 200 px
 /// nearer than the wall, stays in front of it half-way; it is not the Fade's flat
 /// picture of the scene leaving under the keyframe's items.
 #[test]
@@ -998,7 +998,7 @@ fn a_3d_groups_children_stay_in_its_space_in_a_move_after_a_fade() {
                 }),
             },
             // The scene has a chain, as a 3D set with depth effects has: a Fade onto it
-            // from another scene shows it as one picture (ADR-0065 §6).
+            // from another scene shows it as one picture.
             Edit::FilterAdd {
                 owner: jstream_protocol::FilterOwner::Scene {
                     scene_id: SceneId::new("main"),
@@ -1031,7 +1031,7 @@ fn a_3d_groups_children_stay_in_its_space_in_a_move_after_a_fade() {
     clock.advance(200_000);
     engine.replan();
     // The views differ only in their camera, so the Move runs as the scene gliding its
-    // camera (ADR-0226).
+    // camera.
     assert!(
         engine
             .render_hub()
@@ -1133,7 +1133,7 @@ fn tracks_at(engine: &Engine, elapsed_ms: f32, at: f64) -> Vec<(f32, f32, f32)> 
 }
 
 /// A 3D group item's motion moves its children while a transition runs, as it does in
-/// the scene's pass (#1596 N1, ADR-0164 §4): two seconds into its 100 px a second drift,
+/// the scene's pass (#1596 N1): two seconds into its 100 px a second drift,
 /// half-way through a Move, the red child is 200 px right of where it is planned.
 #[test]
 fn a_3d_groups_motion_moves_its_children_during_a_transition() {
@@ -1285,7 +1285,7 @@ fn a_transition_nests_3d_groups_as_deep_as_the_pass() {
 }
 
 /// A 3D group's child with a legacy transform is placed through the group as any child
-/// is, as the box its transform draws (#1596 N3, ADR-0164 §1 and §2): here a fifth of
+/// is, as the box its transform draws (#1596 N3): here a fifth of
 /// the red source's size at the group's centre, in a group moved 600 px right.
 #[test]
 fn a_3d_groups_legacy_transform_child_is_placed_through_it() {
@@ -1336,7 +1336,7 @@ fn a_3d_groups_legacy_transform_child_is_placed_through_it() {
 }
 
 /// Two items hidden one after the other on a filtered 3D keyframe, the second while the
-/// first still fades, keep the scene's chain running throughout (ADR-0237): the second
+/// first still fades, keep the scene's chain running throughout: the second
 /// Move starts from what is on screen, the first card part way gone, and is drawn as
 /// the scene too. Another item that a sequence's lane moves meanwhile, here by an edit,
 /// differs at its ends only by that, so the Moves still draw the scene as it is.
@@ -1445,7 +1445,7 @@ fn items_hidden_one_after_another_on_a_3d_keyframe_keep_its_chain() {
 }
 
 /// Items shown one after another on a 3D scene keep its chain running while an item that
-/// can't glide stays on it (ADR-0237 decision 2): the second show starts while the first
+/// can't glide stays on it: the second show starts while the first
 /// is still running, from what is on screen, where that item is both going and coming
 /// back. On a streaming PC, a hologram's second cue showed its cards beside a cockpit
 /// model and dropped the chain.
@@ -1499,7 +1499,7 @@ fn items_shown_one_after_another_beside_an_item_that_cant_glide_keep_the_chain()
                 index: None,
             },
             // The wall's effect runs over the canvas, as a model's layer does, so it
-            // can't glide (ADR-0106): it goes and comes back the same.
+            // can't glide: it goes and comes back the same.
             Edit::FilterAdd {
                 owner: jstream_protocol::FilterOwner::Item {
                     item_id: ItemId::new("wall"),
@@ -1575,7 +1575,7 @@ fn items_shown_one_after_another_beside_an_item_that_cant_glide_keep_the_chain()
 }
 
 /// A second show or hide on a 3D scene, partway through the first, carries the first
-/// item's fade on from where it is (ADR-0237 decision 2): the card, half gone or half
+/// item's fade on from where it is: the card, half gone or half
 /// come, neither jumps back nor starts its fade again, whether the second cue is another
 /// item's or the card's own turned back.
 #[test]
@@ -1694,7 +1694,7 @@ fn a_second_show_or_hide_carries_a_fade_on_from_where_it_is() {
 /// switched, each cutting the last short at any point), an item whose effects cover
 /// the canvas, as a model's layer does, never shows what is behind it: the wall stays
 /// solid blue at every step. Between views that move only the camera, the scene is drawn
-/// as itself, chain and all, throughout (ADR-0237); a view that moves an item is drawn
+/// as itself, chain and all, throughout; a view that moves an item is drawn
 /// track by track, where the wall swaps at once rather than crossfading with itself.
 #[test]
 fn no_overlap_of_cues_shows_through_what_covers_the_canvas() {

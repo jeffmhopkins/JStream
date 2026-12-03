@@ -58,7 +58,7 @@ impl Sound {
     /// its first frame falls. A decoder may hand over a long block at once, and the
     /// feeder hands on a whole block once its start is due: a block longer than a
     /// mixer input's ring then overwrote its own start there before it was heard, so
-    /// most of each block was silence (#446, an MP3 file on Windows).
+    /// most of each block was silence (an MP3 file on Windows).
     fn pieces(self, format: AudioFormat) -> Vec<Sound> {
         let rate = i64::from(format.sample_rate()).max(1);
         let channels = format.channels().max(1);
@@ -336,7 +336,7 @@ struct Decode {
     audio_done: bool,
     /// Where each stream's first frame or block sits in the file, once a play from the
     /// start has read it. A stream need not start at zero: Media Foundation leaves an
-    /// MP4's edit list unapplied, so its H.264 frames start a B-frame delay late (#445).
+    /// MP4's edit list unapplied, so its H.264 frames start a B-frame delay late.
     /// A play lasts from a stream's first frame to the end of its last, so the next play
     /// follows straight on rather than that delay late.
     video_start: Option<i64>,
@@ -738,7 +738,7 @@ mod tests {
         /// Told when a seek starts, then waited on before it finishes.
         gate: Option<(Sender<()>, Receiver<()>)>,
         /// When set, the clip waits on it once before saying it has ended, so a test
-        /// can look at the player before the decode thread reaches the end (#1746).
+        /// can look at the player before the decode thread reaches the end.
         end_gate: Option<Receiver<()>>,
     }
 
@@ -825,7 +825,7 @@ mod tests {
         }
     }
 
-    /// B3 of #245's review: the decode thread seeks with the lock released, so the
+    /// The decode thread seeks with the lock released, so the
     /// source can take frames while the platform seeks.
     #[test]
     fn a_seek_runs_without_the_lock() {
@@ -897,7 +897,7 @@ mod tests {
         let mut clip = Clip::new(5, false, |_| 2);
         clip.next = 1;
         // Held at the end until the first look, so a quick decode thread can't learn
-        // the length before it (#1746).
+        // the length before it.
         let (go, go_rx) = channel();
         clip.end_gate = Some(go_rx);
         let player = start(clip, 8, false);
@@ -907,7 +907,7 @@ mod tests {
         assert_eq!(player.state().length, Some(5 * PERIOD_US));
     }
 
-    /// #445: a stream whose first frame comes late in the file (an MP4's B-frame delay,
+    /// A stream whose first frame comes late in the file (an MP4's B-frame delay,
     /// which Media Foundation leaves in) still loops one frame period apart, not that
     /// delay more.
     #[test]

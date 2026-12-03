@@ -1,6 +1,6 @@
-//! Camera motion and follow cameras (ADR-0113): the shot redraws every frame while a
+//! Camera motion and follow cameras: the shot redraws every frame while a
 //! camera moves on its own, and `scene.zoom_camera` reaches the render thread on the
-//! parameter channel; a Follow pointer filter supplies a 2D scene its camera (ADR-0120).
+//! parameter channel; a Follow pointer filter supplies a 2D scene its camera.
 
 use super::{batch, block_on, code, connected, create, edits};
 use crate::Engine;
@@ -201,7 +201,7 @@ fn a_scenes_models_share_its_camera_moves() {
     assert!(std::sync::Arc::ptr_eq(moves("left"), moves("right")));
 }
 
-/// ADR-0176: a camera's `midi` modifier is followed by the shot's follower, by scene
+/// A camera's `midi` modifier is followed by the shot's follower, by scene
 /// family, from a named JTunnel sender on one channel.
 #[test]
 fn a_controller_drives_a_scene_camera() {
@@ -246,7 +246,7 @@ fn a_controller_drives_a_scene_camera() {
         "nothing sent yet"
     );
     let midi = engine.midi_inputs();
-    // Its MIDI may move things (ADR-0123 §3).
+    // Its MIDI may move things.
     midi.set_bindable(["Bitwig", "Other"].map(String::from));
     let cc = |channel: u8, value| {
         jstream_midi::Message::parse(&[0xB0 | channel, 25, value]).expect("a CC")
@@ -271,7 +271,7 @@ fn a_controller_drives_a_scene_camera() {
     assert_eq!(shot.audio().camera_level(&family, "zoom"), Some(1.0));
 }
 
-/// ADR-0176 decision 5: autofocus measures the item at the frame's centre, through the
+/// Autofocus measures the item at the frame's centre, through the
 /// camera as it is, and nothing when the camera looks away from it.
 #[test]
 fn autofocus_measures_the_item_at_the_centre() {
@@ -468,7 +468,7 @@ fn autofocus_sees_through_blended_and_faded_items() {
     );
 }
 
-/// ADR-0218: autofocus meets a model at the surface it draws, not at its item's flat box:
+/// Autofocus meets a model at the surface it draws, not at its item's flat box:
 /// a cube 300 px deep is met at its front face, 150 px before its item's plane, from in
 /// front and from behind; and from inside it, where only the backs of its faces are
 /// seen, it isn't met.
@@ -578,7 +578,7 @@ fn autofocus_meets_a_model_at_its_surface() {
     assert!((met - (distance - 150.0)).abs() < 0.5, "flipped: {met}");
 }
 
-/// ADR-0120: a Follow pointer filter on a capture in a 2D scene supplies the scene's
+/// A Follow pointer filter on a capture in a 2D scene supplies the scene's
 /// camera and moves it every frame; turned off, the scene is still and 2D again.
 #[test]
 fn a_follow_filter_moves_a_2d_scenes_camera_until_it_is_off() {
@@ -661,7 +661,7 @@ fn camera_aim(control: &dyn Control, scene: &str) -> jstream_protocol::CameraAim
     }
 }
 
-/// ADR-0152: `scene.drive_camera` and `scene.aim_camera` move a scene family's live aim,
+/// `scene.drive_camera` and `scene.aim_camera` move a scene family's live aim,
 /// which reaches the render thread on the parameter channel and `scene.camera_aim`
 /// reads; a refused call moves nothing, and a drive stops when its session ends.
 #[test]

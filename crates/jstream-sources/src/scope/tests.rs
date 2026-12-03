@@ -343,7 +343,7 @@ fn drawing(kind: &str, scopes: &Arc<AudioScopes>, overrides: Value) -> Box<dyn S
         .expect("a scope source")
 }
 
-/// #362: both kinds describe an `audio` bus reference, `null` (the program mix) by
+/// Both kinds describe an `audio` bus reference, `null` (the program mix) by
 /// default, that says what it draws, and restarts the source when it changes.
 #[test]
 fn the_audio_setting_names_a_bus_and_defaults_to_the_program_mix() {
@@ -378,7 +378,7 @@ fn the_audio_setting_names_a_bus_and_defaults_to_the_program_mix() {
     }
 }
 
-/// #362: a source draws the scope its `audio` setting names: the program mix's by
+/// A source draws the scope its `audio` setting names: the program mix's by
 /// default, or a bus's, and not the other.
 #[test]
 fn a_scope_source_draws_the_mix_its_audio_setting_names() {
@@ -434,7 +434,7 @@ fn a_scope_source_draws_the_mix_its_audio_setting_names() {
     ));
 }
 
-/// #362: the lookup keeps a scope for each drawn bus, hands every source of a bus the
+/// The lookup keeps a scope for each drawn bus, hands every source of a bus the
 /// same one, and drops the scope of a bus no source draws any more.
 #[test]
 fn the_lookup_keeps_one_scope_per_drawn_bus() {
@@ -455,7 +455,7 @@ fn the_lookup_keeps_one_scope_per_drawn_bus() {
     assert!(Arc::ptr_eq(&kept, &scopes.bus(&vod)), "kept, not remade");
     scopes.retain(&BTreeSet::new());
     assert!(ids(&scopes).is_empty());
-    // #701: asked for once it isn't drawn (a source built from settings an edit has
+    // Asked for once it isn't drawn (a source built from settings an edit has
     // since changed), it gets a scope of its own, which brings back no listed scope.
     let stale = scopes.bus(&vod);
     assert!(!Arc::ptr_eq(&kept, &stale), "dropped");
@@ -469,7 +469,7 @@ fn the_lookup_keeps_one_scope_per_drawn_bus() {
     assert_eq!(ids(&scopes), ["vod"]);
 }
 
-/// #459: both kinds describe an `audio_source` audio source reference, `null` by
+/// Both kinds describe an `audio_source` audio source reference, `null` by
 /// default (so a source keeps drawing what its `audio` names), that says what it draws,
 /// and restarts the source when it changes.
 #[test]
@@ -512,7 +512,7 @@ fn the_audio_source_setting_names_an_audio_source_and_defaults_to_none() {
     }
 }
 
-/// #459: a source whose `audio_source` names a source draws that source's scope, not
+/// A source whose `audio_source` names a source draws that source's scope, not
 /// the program mix's nor the bus its `audio` names; a value that isn't a source
 /// reference is refused.
 #[test]
@@ -557,7 +557,7 @@ fn a_scope_source_draws_the_source_its_audio_source_setting_names() {
     ));
 }
 
-/// #459: the lookup keeps a scope for each drawn source as it does for buses, and
+/// The lookup keeps a scope for each drawn source as it does for buses, and
 /// `drawn_source` names the source a scope kind's settings draw, for the engine.
 #[test]
 fn the_lookup_keeps_one_scope_per_drawn_source() {
@@ -658,7 +658,7 @@ fn a_silent_scope_settles_on_one_frame_and_polls_slowly() {
     assert_eq!(pixel(&restyled, 0, 2), RED);
 }
 
-/// Issue #1081: a bus or source reference the scope can't read is refused with the
+/// A bus or source reference the scope can't read is refused with the
 /// reference's shape, the reason the graph gives for the same value.
 #[test]
 fn a_bare_id_for_a_scope_reference_names_the_shape() {

@@ -1,6 +1,6 @@
 //! Global hotkeys on Wayland through the xdg-desktop-portal
 //! [GlobalShortcuts](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.GlobalShortcuts.html)
-//! interface ([ADR-0112](../../../../docs/adr/0112-assignable-camera-zoom-bindings.md) §5).
+//! interface.
 //!
 //! Wayland lets no client grab keys, so the desktop app asks the compositor instead: it
 //! opens a GlobalShortcuts session and binds one shortcut per chord, whose id is the

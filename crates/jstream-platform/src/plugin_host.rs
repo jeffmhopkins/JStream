@@ -1,4 +1,4 @@
-//! Out-of-process CLAP plugin hosts (ADR-0035): the engine starts one
+//! Out-of-process CLAP plugin hosts: the engine starts one
 //! `jstream-plugin-host` process per CLAP filter instance and talks to it through a
 //! shared block (`jstream-plugin-proto`) and framed control messages on its stdio. This
 //! is the seam: a platform crate creates the block, starts and contains the process,

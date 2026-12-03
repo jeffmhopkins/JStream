@@ -3,32 +3,29 @@
 //! feature.
 //!
 //! [`MockEngine`] holds a tiny collection (scenes, items, sources, configured outputs,
-//! encoder profiles, the audio buses and sends, and the folders, labels and
-//! organisation metadata),
-//! the outputs' runtime state and an in-memory stand-in for the stream-key store, and
-//! follows the protocol's rules for them: the handshake, atomic batches that bump `rev`
-//! by one, `expected_rev` conflicts, idempotency keys, every query, the output and
-//! stream-key actions, `scene.switch`, `studio.set_preview` and the program and preview
-//! scenes they set (`studio.get`),
-//! `capture.targets` (one made-up primary display, [`MOCK_DISPLAY`], one window,
-//! [`MOCK_WINDOW`], and one webcam with two formats, [`MOCK_DEVICE`]),
-//! `font.list` (two made-up fonts of one family, [`MOCK_FONTS`], whose files don't exist),
-//! `source.sizes` (every source without a size, since the mock makes no frames),
-//! `activity.list` (always empty: the mock keeps no activity log),
-//! `plugin.list` (always empty: the mock runs no plugins),
-//! `profile.get` (always empty: the mock draws nothing),
-//! `state.changed`, `studio.changed` and `output.state_changed` events, per-client undo
-//! and redo, and live-value gestures (`live.set`, `live.cancel`, `live.list`,
-//! `ends_gesture`, takeover and expiry). Each [`MockEngine::connect`] opens one client
-//! session. It does no persistence or real output work, and knows no transition preset
-//! but the initial `cut` (ADR-0029): every switch cuts, and the `transition.*` edits are
-//! not mocked. Timelines (ADR-0115) are stored and checked (`timeline.set`,
-//! `timeline.delete`), and `timeline.play`, `timeline.seek` and `timeline.stop` send
-//! their `timeline.changed` and list the timeline in `studio.get`, but the mock keeps no
-//! clock: a timeline it plays stays where it started until stopped or deleted, never
-//! ending, looping or firing a cue, and a play's delay or a trigger is ignored.
-//! `source.restart` and `source.seek` are not mocked, nor keyframe tracks (ADR-0116):
-//! `scene.set_keyframe`, so `studio.get` lists no placed keyframe.
+//! encoder profiles, the audio buses and sends, and the folders, labels and organisation
+//! metadata), the outputs' runtime state and an in-memory stand-in for the stream-key
+//! store, and follows the protocol's rules for them: the handshake, atomic batches that
+//! bump `rev` by one, `expected_rev` conflicts, idempotency keys, every query, the output
+//! and stream-key actions, `scene.switch`, `studio.set_preview` and the program and preview
+//! scenes they set (`studio.get`), `capture.targets` (one made-up primary display,
+//! [`MOCK_DISPLAY`], one window, [`MOCK_WINDOW`], and one webcam with two formats,
+//! [`MOCK_DEVICE`]), `font.list` (two made-up fonts of one family, [`MOCK_FONTS`], whose
+//! files don't exist), `source.sizes` (every source without a size, since the mock makes no
+//! frames), `activity.list` (always empty: the mock keeps no activity log), `plugin.list`
+//! (always empty: the mock runs no plugins), `profile.get` (always empty: the mock draws
+//! nothing), `state.changed`, `studio.changed` and `output.state_changed` events,
+//! per-client undo and redo, and live-value gestures (`live.set`, `live.cancel`,
+//! `live.list`, `ends_gesture`, takeover and expiry). Each [`MockEngine::connect`] opens
+//! one client session. It does no persistence or real output work, and knows no transition
+//! preset but the initial `cut`: every switch cuts, and the `transition.*` edits are not
+//! mocked. Timelines are stored and checked (`timeline.set`, `timeline.delete`), and
+//! `timeline.play`, `timeline.seek` and `timeline.stop` send their `timeline.changed` and
+//! list the timeline in `studio.get`, but the mock keeps no clock: a timeline it plays
+//! stays where it started until stopped or deleted, never ending, looping or firing a cue,
+//! and a play's delay or a trigger is ignored. `source.restart` and `source.seek` are not
+//! mocked, nor keyframe tracks: `scene.set_keyframe`, so `studio.get` lists no placed
+//! keyframe.
 //!
 //! The mock has no render thread, so a gesture's values are released the moment it ends,
 //! and it sends one `live.changed` per `live.set` instead of coalescing them: the engine
@@ -39,6 +36,16 @@
 //! a step was last applied or undone, undoing or redoing it fails with `undo_conflict`
 //! naming the first such change, even where the engine would find the two independent.
 //! A client test that gets an undo through the mock gets it through the engine too.
+//!
+//! The mock re-implements `jstream-graph`'s checks and reads instead of calling
+//! `Graph::apply` and `Graph::query`: the graph is layer 2 too, and R-ARCH-002 allows only
+//! strictly lower layers, dev-dependencies included. Both crates' tests run the shared
+//! fixture `jstream_protocol::parity` (the `fixtures` feature): a batch that builds a
+//! collection, the exact answer to every read of it, and the exact error for batches
+//! rejected against it. The mock's undo test tears that collection down in one batch and
+//! checks that undo gives back exactly the fixture's state. If the mock and the graph drift
+//! apart on any of those, one of the two tests fails; the mock's own tests pin the
+//! remaining shared error paths.
 
 use crate::control::{BoxFuture, Control, EventStream};
 use crate::error::ControlError;
@@ -92,7 +99,7 @@ impl MockEngine {
     }
 
     /// Has MIDI input `input` send control change `controller` at `value` on `channel`
-    /// (1 to 16), as `midi.last_controls` then reports it (ADR-0178).
+    /// (1 to 16), as `midi.last_controls` then reports it.
     pub fn move_control(&self, input: &str, channel: u8, controller: u8, value: u8) {
         let mut state = lock(&self.shared);
         let controls = &mut state.midi_controls;
@@ -134,7 +141,7 @@ impl MockEngine {
         self
     }
 
-    /// Offers `downloads` as an engine whose platform downloads codecs does (ADR-0061):
+    /// Offers `downloads` as an engine whose platform downloads codecs does:
     /// `codec.downloads` lists them, `codec.download` marks one installed and
     /// `codec.delete` not installed, with nothing fetched. Without it the mock offers
     /// none, as an engine with no codec backend.
@@ -153,9 +160,9 @@ impl MockEngine {
     }
 
     /// Describes builtin source kinds by their descriptors, so their sources get audio
-    /// settings when the kind produces audio, following `always` when it has no video
-    /// and `when_shown` when it has (ADR-0028), as the engine does. The mock checks no
-    /// settings against them. A kind it wasn't told about has no audio.
+    /// settings when the kind produces audio, following `always` when it has no video and
+    /// `when_shown` when it has, as the engine does. The mock checks no settings against
+    /// them. A kind it wasn't told about has no audio.
     #[must_use]
     pub fn with_kinds(self, kinds: impl IntoIterator<Item = KindDescriptor>) -> Self {
         let mut state = lock(&self.shared);
@@ -173,11 +180,10 @@ impl MockEngine {
         self
     }
 
-    /// Lists PTZ cameras `names`, each reachable at home, as a host's camera list does
-    /// (ADR-0146 §1): `ptz.list` reports them, and a `ptz.*` action naming one succeeds
-    /// and moves its reported pose (an aim to where it says, Home to 0, 0; a drive, a
-    /// recall or a store moves nothing, since the mock has no head). Without it the mock
-    /// controls no camera.
+    /// Lists PTZ cameras `names`, each reachable at home, as a host's camera list does:
+    /// `ptz.list` reports them, and a `ptz.*` action naming one succeeds and moves its
+    /// reported pose (an aim to where it says, Home to 0, 0; a drive, a recall or a store
+    /// moves nothing, since the mock has no head). Without it the mock controls no camera.
     #[must_use]
     pub fn with_ptz_cameras<'a>(self, names: impl IntoIterator<Item = &'a str>) -> Self {
         let mut state = lock(&self.shared);
@@ -371,7 +377,7 @@ impl Drop for MockControl {
 }
 
 /// Everything the mock engine knows.
-/// The hotkey and controller bindings a batch's deletes removed (ADR-0040 §3).
+/// The hotkey and controller bindings a batch's deletes removed.
 #[derive(Default)]
 struct Removed {
     hotkeys: Vec<HotkeyBinding>,
@@ -388,11 +394,11 @@ struct State {
     /// reports.
     filter_assets: Vec<jstream_protocol::FilterAsset>,
     /// The PTZ cameras [`MockEngine::with_ptz_cameras`] lists, which `ptz.list` reports
-    /// and `ptz.*` actions move, and the actions they took, in order (ADR-0146).
+    /// and `ptz.*` actions move, and the actions they took, in order.
     ptz_cameras: Vec<jstream_protocol::PtzCameraInfo>,
     ptz_actions: Vec<Action>,
     /// Each MIDI input's latest control change, which `midi.last_controls` reports and
-    /// [`MockEngine::move_control`] sets (ADR-0178).
+    /// [`MockEngine::move_control`] sets.
     midi_controls: Vec<jstream_protocol::MidiControlInfo>,
     /// Every output the engine knows (configured or declared), with its runtime state.
     outputs: BTreeMap<OutputId, OutputState>,
@@ -413,26 +419,26 @@ struct State {
     clients: u64,
     subscribers: Vec<Weak<Mutex<Queue>>>,
     /// The scene on program: runtime state, not counted by `rev`. Follows the engine's
-    /// rules (ADR-0030): the first scene created goes on program, and a deleted program
-    /// scene gives way to the first scene left.
+    /// rules: the first scene created goes on program, and a deleted program scene gives
+    /// way to the first scene left.
     program: Option<SceneId>,
     /// The scene on preview, which follows the same rules.
     preview: Option<SceneId>,
     /// The warm budget `studio.set_warm` set, or `None` for the default. The mock runs
     /// no sources, so it only reports it.
     warm_scenes: Option<u32>,
-    /// The GPU-byte limit in MiB `studio.set_warm` set (ADR-0150), 0 for none.
+    /// The GPU-byte limit in MiB `studio.set_warm` set, 0 for none.
     warm_gpu_mib: u32,
-    /// The scenes `scene.warm` warmed (ADR-0288), the longest warmed first. The mock runs
-    /// no sources and draws nothing, so each is ready at once.
+    /// The scenes `scene.warm` warmed, the longest warmed first. The mock runs no sources
+    /// and draws nothing, so each is ready at once.
     warmed: Vec<SceneId>,
     /// What `studio.warm_changed` last reported.
     warm_sent: Vec<jstream_protocol::WarmScene>,
-    /// The 3D rendering switches `studio.set_rendering` set (ADR-0170 decision 1). The
-    /// mock draws nothing, so it only reports them.
+    /// The 3D rendering switches `studio.set_rendering` set. The mock draws nothing, so it
+    /// only reports them.
     rendering: jstream_protocol::RenderFeatures,
-    /// The shared values `values.set` set (ADR-0102 decision 7), by name: runtime state,
-    /// like the studio, and checked by the engine's rules.
+    /// The shared values `values.set` set, by name: runtime state, like the studio, and
+    /// checked by the engine's rules.
     values: BTreeMap<String, SharedValue>,
     /// Every client's open gestures, with the value of each parameter each holds.
     gestures: BTreeMap<(ClientId, GestureId), BTreeMap<Param, Edit>>,
@@ -447,10 +453,9 @@ struct State {
 }
 
 /// A parameter a live value overrides: an item's placement, crop or opacity, as the item
-/// has it (`None`) or as a keyframe scene overrides it (#846), one setting of a source
-/// (ADR-0091) or of a filter, or a source's, a bus's or a send's gain (ADR-0213). Ordered
-/// as the engine orders them, placements first, so `live.changed` and `live.list` list
-/// values in the same order.
+/// has it (`None`) or as a keyframe scene overrides it (#846), one setting of a source or
+/// of a filter, or a source's, a bus's or a send's gain. Ordered as the engine orders them,
+/// placements first, so `live.changed` and `live.list` list values in the same order.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Param {
     Placement(Option<SceneId>, ItemId),
@@ -641,8 +646,8 @@ impl History {
         self.prune();
     }
 
-    /// A change by a client that is no step of its history (an item action, ADR-0101):
-    /// logged, so another client's undo over it conflicts, with its stacks kept.
+    /// A change by a client that is no step of its history (an item action): logged, so
+    /// another client's undo over it conflicts, with its stacks kept.
     fn log_only(&mut self, client_id: &ClientId, rev: Rev) {
         self.log.push_back((rev, client_id.clone()));
         self.prune();
@@ -734,7 +739,7 @@ struct Collection {
     rev: Rev,
     canvas: Canvas,
     base_fps: u32,
-    /// The space blend modes mix in (ADR-0126). The mock draws nothing, so it only keeps it.
+    /// The space blend modes mix in. The mock draws nothing, so it only keeps it.
     blending: jstream_protocol::Blending,
     /// In display order.
     scenes: Vec<Scene>,
@@ -747,7 +752,7 @@ struct Collection {
     output_encoders: BTreeMap<OutputId, EncoderProfileId>,
     /// The encoder profiles, ordered by ID: name and encoding.
     encoders: BTreeMap<EncoderProfileId, (String, EncoderProfile)>,
-    /// Each output's own filter chains, for those that have had a filter (ADR-0080).
+    /// Each output's own filter chains, for those that have had a filter.
     output_filters: BTreeMap<OutputId, jstream_protocol::FilterChains>,
     /// The master stage's filter chains.
     master: jstream_protocol::FilterChains,
@@ -758,23 +763,22 @@ struct Collection {
     /// The video mixes, ordered by ID: name and mix.
     video_mixes: BTreeMap<VideoMixId, (String, VideoMix)>,
     /// The hotkey bindings, ordered by chord: each chord's actions in the order they
-    /// were bound (ADR-0208), never an empty list.
+    /// were bound, never an empty list.
     hotkeys: BTreeMap<Chord, Vec<Action>>,
-    /// The labels each binding carries, ordered by ID (ADR-0133); no entry for none.
+    /// The labels each binding carries, ordered by ID; no entry for none.
     hotkey_labels: BTreeMap<Chord, Vec<LabelId>>,
-    /// The controller bindings (ADR-0122), ordered by trigger: each trigger's actions in
-    /// the order they were bound (ADR-0208), never an empty list.
+    /// The controller bindings, ordered by trigger: each trigger's actions in the order
+    /// they were bound, never an empty list.
     bindings: BTreeMap<Trigger, Vec<Action>>,
-    /// The value bindings (ADR-0178), by ID. The mock checks their shape, not their
-    /// targets.
+    /// The value bindings, by ID. The mock checks their shape, not their targets.
     value_bindings: BTreeMap<String, jstream_protocol::ValueBinding>,
-    /// The channels (ADR-0183), by ID.
+    /// The channels, by ID.
     channels: BTreeMap<String, jstream_protocol::ChannelInfo>,
-    /// The shows (ADR-0210), by ID.
+    /// The shows, by ID.
     shows: BTreeMap<jstream_protocol::ShowId, jstream_protocol::ShowInfo>,
-    /// The scene list's folders, in folder order (ADR-0024 §3).
+    /// The scene list's folders, in folder order.
     folders: Vec<jstream_protocol::FolderInfo>,
-    /// The labels, in label order (ADR-0024 §4).
+    /// The labels, in label order.
     labels: Vec<jstream_protocol::LabelInfo>,
     /// The buses, ordered by ID, the master among them.
     buses: BTreeMap<BusId, audio::Bus>,
@@ -827,11 +831,11 @@ struct Source {
     settings: Settings,
     /// A plain link, which may name a deleted source; reported only while it exists.
     duplicated_from: Option<SourceId>,
-    /// Its filter chains, settings as given (ADR-0026).
+    /// Its filter chains, settings as given.
     filters: jstream_protocol::FilterChains,
     /// Set exactly for an audio source.
     audio: Option<SourceAudio>,
-    /// Its labels, ordered by ID, and favourite flag (ADR-0024 §4).
+    /// Its labels, ordered by ID, and favourite flag.
     meta: jstream_protocol::SourceMeta,
 }
 
@@ -845,25 +849,25 @@ struct Scene {
     /// The folder it is filed in, if any.
     folder: Option<jstream_protocol::FolderId>,
     meta: jstream_protocol::SceneMeta,
-    /// Its options (ADR-0089).
+    /// Its options.
     options: jstream_protocol::SceneOptions,
-    /// Its camera (ADR-0094), or a keyframe scene's override of its parent's.
+    /// Its camera, or a keyframe scene's override of its parent's.
     camera: Option<jstream_protocol::SceneCamera>,
-    /// The group item its camera rides with (ADR-0164 §5); `None` for a keyframe scene.
+    /// The group item its camera rides with; `None` for a keyframe scene.
     camera_anchor: Option<jstream_protocol::ItemId>,
-    /// Its camera motion (ADR-0113); empty for a keyframe scene.
+    /// Its camera motion; empty for a keyframe scene.
     camera_motion: Vec<jstream_protocol::CameraMotionModifier>,
-    /// Its own PTZ shots (ADR-0146), a keyframe scene's included.
+    /// Its own PTZ shots, a keyframe scene's included.
     ptz_shots: Vec<jstream_protocol::PtzShot>,
-    /// Its follow camera (ADR-0113); `None` for a keyframe scene.
+    /// Its follow camera; `None` for a keyframe scene.
     camera_follow: Option<jstream_protocol::CameraFollow>,
-    /// Its filters (ADR-0065), settings as given: a video chain only.
+    /// Its filters, settings as given: a video chain only.
     filters: jstream_protocol::FilterChains,
-    /// The scene it is a keyframe scene of (ADR-0024 §2), whose items it shows.
+    /// The scene it is a keyframe scene of, whose items it shows.
     variant_of: Option<SceneId>,
     /// A keyframe scene's overrides of its parent's items; empty for any other scene.
     overrides: keyframe::Overrides,
-    /// Its timelines (ADR-0115), as `timeline.set` gave them.
+    /// Its timelines, as `timeline.set` gave them.
     timelines: Vec<jstream_protocol::TimelineInfo>,
 }
 
@@ -880,13 +884,13 @@ struct Item {
     visible: bool,
     opacity: Finite32,
     blend: BlendMode,
-    /// Its effects (ADR-0065), settings as given: only the video chain holds any.
+    /// Its effects, settings as given: only the video chain holds any.
     effects: jstream_protocol::FilterChains,
-    /// Whether its canvas box is locked (ADR-0096).
+    /// Whether its canvas box is locked.
     locked: bool,
-    /// Its motion modifiers (ADR-0099).
+    /// Its motion modifiers.
     motion: Vec<jstream_protocol::MotionModifier>,
-    /// Where its effects run (ADR-0106).
+    /// Where its effects run.
     effects_space: jstream_protocol::EffectsSpace,
 }
 
@@ -1023,8 +1027,7 @@ impl State {
     }
 
     /// Applies `edits` atomically as one `rev` bump, and returns that `rev`, the edits
-    /// that undo them, and the hotkey and controller bindings their deletes removed
-    /// (ADR-0040 §3).
+    /// that undo them, and the hotkey and controller bindings their deletes removed.
     fn apply(&mut self, edits: Vec<Edit>) -> Result<(Rev, Vec<Edit>, Removed), ProtocolError> {
         let running = self.running();
         let mut next = self.collection.clone();
@@ -1048,12 +1051,12 @@ impl State {
             };
             let mut inverse = next.apply(edit, at, &running)?;
             // Overrides whose item left its keyframe scene's tree go with the edit, as
-            // in the graph (ADR-0040 §1).
+            // in the graph.
             inverse.extend(next.drop_orphans());
             if let Some((entity, id)) = deleted {
                 inverse.extend(next.remove_hotkeys_naming(entity, &id, &mut removed));
             }
-            // So does any edit that takes an item away (ADR-0101).
+            // So does any edit that takes an item away.
             inverse.extend(next.remove_hotkeys_of_missing_items(&mut removed));
             undo.push(inverse);
         }
@@ -1108,7 +1111,7 @@ impl State {
             cause,
         });
         // Edits that deleted the program or preview scene, or created the first scene,
-        // move them; that event follows their `state.changed` (ADR-0030).
+        // move them; that event follows their `state.changed`.
         let first = self.collection.scenes.first().map(|scene| scene.id.clone());
         let mut moved = false;
         for slot in [&mut self.program, &mut self.preview] {
@@ -1260,9 +1263,9 @@ impl State {
         });
     }
 
-    /// Checks that `scene_id` draws through a camera, as the engine's live aim does
-    /// (ADR-0152): `not_found` for a scene that doesn't exist, `action_failed` for one
-    /// with no camera of its own, its parent's or a follow camera's.
+    /// Checks that `scene_id` draws through a camera, as the engine's live aim does:
+    /// `not_found` for a scene that doesn't exist, `action_failed` for one with no camera
+    /// of its own, its parent's or a follow camera's.
     fn camera_family(&self, scene_id: &SceneId) -> Result<(), ProtocolError> {
         let si = self.collection.existing_scene(scene_id)?;
         let scenes = &self.collection.scenes;
@@ -1280,10 +1283,9 @@ impl State {
         Ok(())
     }
 
-    /// `item.show`, `item.hide` and `item.toggle` (ADR-0101), as the engine runs them:
-    /// the placement's `item.set_visible`, one `rev` and a `state.changed`, logged for
-    /// undo conflicts but no step of the sender's history. The mock draws nothing, so it
-    /// plays no effect.
+    /// `item.show`, `item.hide` and `item.toggle`, as the engine runs them: the placement's
+    /// `item.set_visible`, one `rev` and a `state.changed`, logged for undo conflicts but
+    /// no step of the sender's history. The mock draws nothing, so it plays no effect.
     fn set_shown(
         &mut self,
         client_id: &ClientId,
@@ -1317,8 +1319,8 @@ impl State {
         Ok(CallResult::action())
     }
 
-    /// Applies `source.mute` or `bus.mute`'s edit as the engine does (ADR-0207): checked
-    /// but not applied when it changes nothing, and never an undo step.
+    /// Applies `source.mute` or `bus.mute`'s edit as the engine does: checked but not
+    /// applied when it changes nothing, and never an undo step.
     fn set_muted(
         &mut self,
         client_id: &ClientId,
@@ -1354,7 +1356,7 @@ impl State {
             } => {
                 self.collection.existing_scene(&scene_id)?;
                 // The mock only cuts, so a path's stops are only checked as the engine
-                // checks them (ADR-0166 decision 2), but for family membership.
+                // checks them, but for family membership.
                 if via.len() > jstream_protocol::MAX_VIA {
                     return Err(ProtocolError::invalid_argument(
                         "via",
@@ -1382,7 +1384,7 @@ impl State {
                     return Err(not_found(EntityKind::Transition, id.as_str()));
                 }
                 if self.program.as_ref() != Some(&scene_id) {
-                    // A warmed scene's request ends when it goes on program (ADR-0288).
+                    // A warmed scene's request ends when it goes on program.
                     self.warmed.retain(|id| *id != scene_id);
                     self.program = Some(scene_id);
                     let started = TransitionStarted {
@@ -1431,7 +1433,7 @@ impl State {
                 return self.set_muted(client_id, request_id, edit, to.muted(now) == now);
             }
             // The engine zooms its render thread's follow camera; the mock has none, so it
-            // only checks the call as the engine does (ADR-0113 §4).
+            // only checks the call as the engine does.
             Action::SceneZoomCamera { scene_id, steps } => {
                 let si = self.collection.existing_scene(&scene_id)?;
                 if !(-16..=16).contains(&steps) {
@@ -1451,7 +1453,7 @@ impl State {
                 return Ok(CallResult::action());
             }
             // The mock draws no camera, so it checks a live aim's call as the engine
-            // does and keeps nothing (ADR-0152).
+            // does and keeps nothing.
             Action::SceneDriveCamera { .. } | Action::SceneAimCamera { .. } => {
                 if let Some((field, reason)) = jstream_protocol::camera_aim_check(&action) {
                     return Err(invalid(0, field, reason));
@@ -1461,8 +1463,8 @@ impl State {
                 }
                 return Ok(CallResult::action());
             }
-            // The mock controls no PTZ camera (ADR-0146): it checks the call as the
-            // engine does, then refuses it as an engine with none listed does.
+            // The mock controls no PTZ camera: it checks the call as the engine does, then
+            // refuses it as an engine with none listed does.
             Action::PtzDrive { .. }
             | Action::PtzAim { .. }
             | Action::PtzHome { .. }
@@ -1665,7 +1667,7 @@ impl State {
                 });
                 return self.values_set(client_id, request_id, name, set);
             }
-            // Deprecated: JStream has no privacy screen (ADR-0080 §4).
+            // Deprecated: JStream has no privacy screen.
             Action::PrivacySet { .. } => {
                 return Err(ProtocolError::Unsupported {
                     call: "privacy.set".into(),
@@ -1673,8 +1675,7 @@ impl State {
             }
             Action::OutputStart { output_id } => (output_id, true),
             Action::OutputStop { output_id } => (output_id, false),
-            // As the engine: a start when the output is stopped or failed, else a stop
-            // (ADR-0208).
+            // As the engine: a start when the output is stopped or failed, else a stop.
             Action::OutputToggle { output_id } => {
                 let start = self.outputs.get(&output_id).is_none_or(|&s| is_idle(s));
                 (output_id, start)
@@ -1700,11 +1701,10 @@ impl State {
                 self.keys.remove(&output_id);
                 return Ok(CallResult::action());
             }
-            // As the engine: the server in front answers the pairing calls (ADR-0044) and
-            // keeps the UI settings (ADR-0084).
-            // The mock runs no plugins (ADR-0069), so it installs none: it can't load a
-            // module, and none is ever installed to grant, enable or remove. It hosts no CLAP
-            // plugins either, so it has nothing to rescan.
+            // As the engine: the server in front answers the pairing calls and keeps the UI
+            // settings. The mock runs no plugins, so it installs none: it can't load a
+            // module, and none is ever installed to grant, enable or remove. It hosts no
+            // CLAP plugins either, so it has nothing to rescan.
             other @ (Action::PairingStart
             | Action::PairingAnswer { .. }
             | Action::DeviceRevoke { .. }
@@ -1739,8 +1739,8 @@ impl State {
             }
             // The mock runs no mixer, so there is no loudness to reset.
             Action::AudioResetLoudness {} => return Ok(CallResult::action()),
-            // The mock watches no packs folder (ADR-0097), as an engine without one, and
-            // keeps no collection file (ADR-0121), as an engine whose host named none.
+            // The mock watches no packs folder, as an engine without one, and keeps no
+            // collection file, as an engine whose host named none.
             action @ (Action::PackWrite { .. }
             | Action::PackDelete { .. }
             | Action::CollectionOpen { .. }
@@ -2026,7 +2026,7 @@ impl State {
                 warm_gpu_mib: Some(self.warm_gpu_mib),
                 warm: self.warm_report(),
                 rendering: Some(self.rendering),
-                // The mock runs no show (ADR-0210).
+                // The mock runs no show.
                 show: None,
                 overlays: Vec::new(),
             },
@@ -2038,13 +2038,13 @@ impl State {
                 rev: self.collection.rev,
                 video_mixes: self.collection.video_mix_infos(),
             },
-            // The mock runs no JTunnel receiver (ADR-0123 §1: off by default).
+            // The mock runs no JTunnel receiver (off by default).
             Query::JtunnelSenders => QueryResult::JtunnelSenders {
                 on: false,
                 senders: Vec::new(),
             },
             // One made-up Cast device, so a client's device picker has something to
-            // show; the mock sends no mDNS query (ADR-0281).
+            // show; the mock sends no mDNS query.
             Query::CastDevices => QueryResult::CastDevices {
                 scanning: false,
                 devices: vec![jstream_protocol::CastDeviceInfo {
@@ -2054,14 +2054,14 @@ impl State {
                     address: "192.168.1.40:8009".into(),
                 }],
             },
-            // No live data either, which only the JTunnel receiver fills (ADR-0171).
+            // No live data either, which only the JTunnel receiver fills.
             Query::DataList => QueryResult::DataList { inputs: Vec::new() },
             Query::MidiLastControls => QueryResult::MidiLastControls {
                 controls: self.midi_controls.clone(),
             },
             // No MIDI input plays a note here.
             Query::MidiLastNotes => QueryResult::MidiLastNotes { notes: Vec::new() },
-            // No control moves a channel here: each reads as it starts (ADR-0183).
+            // No control moves a channel here: each reads as it starts.
             Query::ChannelValues => QueryResult::ChannelValues {
                 channels: self
                     .collection
@@ -2083,7 +2083,7 @@ impl State {
             Query::PtzList => QueryResult::PtzList {
                 cameras: self.ptz_cameras.clone(),
             },
-            // No aim is kept, so every camera is at its home (ADR-0152).
+            // No aim is kept, so every camera is at its home.
             Query::SceneCameraAim { scene_id } => {
                 self.camera_family(&scene_id)?;
                 QueryResult::SceneCameraAim {
@@ -2197,7 +2197,7 @@ impl State {
             },
             // The mock describes no kinds, so it lists none.
             Query::KindList => QueryResult::KindList { kinds: Vec::new() },
-            // It loads no packs either (ADR-0097), as an engine without a packs folder.
+            // It loads no packs either, as an engine without a packs folder.
             query @ (Query::PackList | Query::PackRead { .. }) => {
                 return Err(ProtocolError::Unsupported {
                     call: query.name().into(),
@@ -2211,21 +2211,21 @@ impl State {
                     call: query.name().into(),
                 });
             }
-            // The mock runs no plugins (ADR-0069), so none is installed.
+            // The mock runs no plugins, so none is installed.
             Query::PluginList => QueryResult::PluginList {
                 plugins: Vec::new(),
             },
             Query::CodecDownloads => QueryResult::CodecDownloads {
                 downloads: self.codec_downloads.clone(),
             },
-            // The mock hosts no CLAP plugins (ADR-0035), as the engine on a platform
-            // without a plugin host.
+            // The mock hosts no CLAP plugins, as the engine on a platform without a plugin
+            // host.
             Query::PluginClapScan => QueryResult::PluginClapScan {
                 scan: jstream_protocol::ClapScanInfo::unavailable(Some(
                     "the mock engine hosts no CLAP plugins".into(),
                 )),
             },
-            // The mock keeps no activity log (ADR-0083), so it lists none.
+            // The mock keeps no activity log, so it lists none.
             Query::ActivityList { .. } => QueryResult::ActivityList {
                 now_ms: std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
@@ -2234,7 +2234,7 @@ impl State {
                     }),
                 entries: Vec::new(),
             },
-            // The mock draws nothing and reads no threads (ADR-0103): an empty profile.
+            // The mock draws nothing and reads no threads: an empty profile.
             Query::ProfileGet { .. } => QueryResult::ProfileGet {
                 profile: Box::default(),
             },
@@ -2277,7 +2277,7 @@ impl State {
         if !self.gestures.contains_key(&key) && open >= MAX_GESTURES_PER_CLIENT {
             return Err(invalid("gesture_id".into(), "16 gestures are open"));
         }
-        // A live value changes a send's gain; it never adds a send (ADR-0213).
+        // A live value changes a send's gain; it never adds a send.
         if let Some(at) = values.iter().position(|value| {
             matches!(value, Edit::SendSet { source_id, bus_id, .. }
                 if !self.collection.sends.contains_key(&(bus_id.clone(), source_id.clone())))
@@ -2531,7 +2531,7 @@ impl Collection {
                     });
                 }
                 let scene = self.scenes.remove(index);
-                // Its folders go with it (ADR-0222), and come back before its timelines.
+                // Its folders go with it, and come back before its timelines.
                 let folders = self.remove_scene_folders(&scene.id)?;
                 let mut inverse = vec![match &scene.variant_of {
                     Some(parent) => Edit::SceneCreateVariant {
@@ -2931,8 +2931,7 @@ impl Collection {
                     settings,
                     Some(source_id.clone()),
                 )?;
-                // A duplicate keeps its original's filter IDs (ADR-0026 §2), labels and
-                // favourite flag (ADR-0024 §4).
+                // A duplicate keeps its original's filter IDs, labels and favourite flag.
                 if let Some(copy) = self.sources.get_mut(&new_source_id) {
                     copy.filters = filters;
                     copy.meta = meta;
@@ -3335,7 +3334,7 @@ impl Collection {
                     action: Some(action),
                 }]
             }
-            // The graph's checks: the binding, then the labels (ADR-0133).
+            // The graph's checks: the binding, then the labels.
             Edit::HotkeySetLabels { chord, labels } => {
                 if !self.hotkeys.contains_key(&chord) {
                     return Err(not_found(EntityKind::Hotkey, chord.as_str()));
@@ -3406,7 +3405,7 @@ impl Collection {
                 };
                 vec![Edit::BindingSetValue { binding }]
             }
-            // The graph's shape check; the mock doesn't look for cycles (ADR-0183).
+            // The graph's shape check; the mock doesn't look for cycles.
             Edit::ChannelSet { channel } => {
                 if let Some((field, reason)) = channel.problem() {
                     return Err(invalid(at, &format!("channel.{field}"), &reason));
@@ -3472,7 +3471,7 @@ impl Collection {
                 at,
                 "action.type",
                 "a wheel chord runs once per notch, so it can only be bound to an action \
-                 that takes one step, such as `scene.zoom_camera` (ADR-0112)",
+                 that takes one step, such as `scene.zoom_camera`",
             ));
         }
         for (entity, id) in action.named_objects() {
@@ -3609,9 +3608,8 @@ impl Collection {
         Some((removed, restore))
     }
 
-    /// Removes the hotkey and controller bindings whose action names an item the
-    /// collection no longer has (ADR-0101), as [`Self::remove_hotkeys_naming`] does for a
-    /// deleted object.
+    /// Removes the hotkey and controller bindings whose action names an item the collection
+    /// no longer has, as [`Self::remove_hotkeys_naming`] does for a deleted object.
     fn remove_hotkeys_of_missing_items(&mut self, removed: &mut Removed) -> Vec<Edit> {
         let items = &self.items;
         let gone = |action: &Action| {
@@ -3646,9 +3644,8 @@ impl Collection {
         )
     }
 
-    /// Removes every bound action `matches` picks, from every chord and trigger (each
-    /// keeps its other actions, ADR-0208), records them, and returns the edits that
-    /// restore them.
+    /// Removes every bound action `matches` picks, from every chord and trigger (each keeps
+    /// its other actions), records them, and returns the edits that restore them.
     fn remove_bound(
         &mut self,
         matches: impl Fn(&Action) -> bool,
@@ -3777,8 +3774,8 @@ impl Collection {
                 .chain(filters.map(|f| &f.settings))
                 .any(refers)
         });
-        // A scene's filters and an item's effects refer too (ADR-0065 §3), and so do a
-        // keyframe scene's overridden effects (ADR-0088).
+        // A scene's filters and an item's effects refer too, and so do a keyframe scene's
+        // overridden effects.
         let scenes = self.scenes.iter().map(|s| &s.filters);
         let items = self.items.values().map(|i| &i.effects);
         let overridden = self
@@ -3993,7 +3990,7 @@ impl Collection {
         if let Some((field, reason)) = timeline.problem() {
             return Err(invalid(at, &format!("timeline.{field}"), reason));
         }
-        // Its folder is one of its scene's family's (ADR-0222).
+        // Its folder is one of its scene's family's.
         if let Some(folder) = &timeline.folder {
             let family = self.scenes[index]
                 .variant_of
@@ -4250,7 +4247,7 @@ fn restore_item(
     Ok(edits)
 }
 
-/// Rejects a motion list the wire's check refuses, as `jstream-graph` does (ADR-0099).
+/// Rejects a motion list the wire's check refuses, as `jstream-graph` does.
 fn check_motion_list(
     motion: &[jstream_protocol::MotionModifier],
     at: usize,
@@ -4342,7 +4339,7 @@ fn check_record(
 }
 
 /// Why `path` is not acceptable for a recording output, as in `jstream-graph`: a
-/// folder's rules when `folder` (ADR-0262), else a file's.
+/// folder's rules when `folder`, else a file's.
 fn record_target_problem(path: &str, folder: bool) -> Option<&'static str> {
     if folder {
         record_folder_problem(path)
@@ -4696,7 +4693,7 @@ mod tests {
     }
 
     /// The deprecated `privacy.set` is refused as unsupported, `privacy.get` reads off,
-    /// and no event is sent (ADR-0080 §4).
+    /// and no event is sent.
     #[test]
     fn the_deprecated_privacy_calls_do_nothing() {
         let engine = MockEngine::new();
@@ -4720,9 +4717,9 @@ mod tests {
         assert!(drain(&mut events).is_empty());
     }
 
-    /// Timelines (ADR-0115) are stored, checked, undone and played as far as the mock
-    /// goes: `timeline.changed` on play, seek and stop, `studio.get` listing what plays,
-    /// and a deleted playing one stops with `removed`.
+    /// Timelines are stored, checked, undone and played as far as the mock goes:
+    /// `timeline.changed` on play, seek and stop, `studio.get` listing what plays, and a
+    /// deleted playing one stops with `removed`.
     #[test]
     fn timelines_are_stored_and_played() {
         use jstream_protocol::{TimelineChange, TimelineId, TimelineInfo, TimelineLoop};
@@ -4863,9 +4860,8 @@ mod tests {
         assert_eq!(held(&*control), [("intro".to_owned(), 1000)]);
     }
 
-    /// Shared values (ADR-0102 decision 7) as the engine runs them: change-only
-    /// `values.changed`, the prefix filter, the 256-name cap with replace and remove, and
-    /// refusals that change nothing.
+    /// Shared values as the engine runs them: change-only `values.changed`, the prefix
+    /// filter, the 256-name cap with replace and remove, and refusals that change nothing.
     #[test]
     fn shared_values_follow_the_engine() {
         use jstream_protocol::{MAX_VALUE_BYTES, MAX_VALUES, SharedValue};
@@ -5634,7 +5630,7 @@ mod tests {
                 Edit::OutputDelete {
                     output_id: OutputId::new("yt"),
                 },
-                // Its inverse re-adds its own filter (ADR-0080).
+                // Its inverse re-adds its own filter.
                 Edit::OutputDelete {
                     output_id: OutputId::new("rec"),
                 },
@@ -5719,7 +5715,7 @@ mod tests {
             .into_iter()
             .filter_map(|event| match event {
                 Event::StateChanged { rev, cause, .. } => Some((rev, cause)),
-                // Program follows undo and redo too (ADR-0030).
+                // Program follows undo and redo too.
                 Event::StudioChanged { program_scene, .. } => {
                     programs.push(program_scene);
                     None
@@ -6169,9 +6165,9 @@ mod tests {
         }
     }
 
-    /// A keyframe scene's override of an item's effects, as `jstream-graph` keeps it
-    /// (ADR-0088): `item.set_effects` writes the whole list, the parent's item keeps its
-    /// own, only a keyframe scene takes it, and undo restores what each edit changed.
+    /// A keyframe scene's override of an item's effects, as `jstream-graph` keeps it:
+    /// `item.set_effects` writes the whole list, the parent's item keeps its own, only a
+    /// keyframe scene takes it, and undo restores what each edit changed.
     #[test]
     fn a_keyframe_scene_overrides_an_items_effects() {
         use jstream_protocol::{FilterId, FilterInfo, OverrideField};
@@ -6286,10 +6282,10 @@ mod tests {
         assert_eq!(field(add(not_keyframe, "x")), "edits.0.owner");
     }
 
-    /// Keyframe scenes as `jstream-graph` keeps them (ADR-0049): a variant shows its
-    /// parent's items, placement edits addressed to it write its overrides,
-    /// `item.clear_override` removes one, the parent can't be deleted while it has one,
-    /// and undo restores what each edit changed.
+    /// Keyframe scenes as `jstream-graph` keeps them: a variant shows its parent's items,
+    /// placement edits addressed to it write its overrides, `item.clear_override` removes
+    /// one, the parent can't be deleted while it has one, and undo restores what each edit
+    /// changed.
     #[test]
     fn keyframe_scenes_override_their_parents_items() {
         use jstream_protocol::OverrideField;
@@ -6432,9 +6428,9 @@ mod tests {
         assert_eq!(state(&*control), before);
     }
 
-    /// ADR-0213, as the engine does it: a filter's settings, an item's opacity and the
-    /// gains are live values, one parameter each; a fader value that sets more than its
-    /// gain is refused; removing a filter or a send drops its values.
+    /// As the engine does it: a filter's settings, an item's opacity and the gains are live
+    /// values, one parameter each; a fader value that sets more than its gain is refused;
+    /// removing a filter or a send drops its values.
     #[test]
     fn filter_settings_opacity_and_gains_are_live_values() {
         let engine = MockEngine::new().with_kinds(parity::kinds());
@@ -6514,7 +6510,7 @@ mod tests {
         .expect("removed");
         assert_eq!(after.0, rev.0 + 1, "live values never moved the revision");
         assert_eq!(held(), 3, "the opacity and the two faders are left");
-        // A live value adds no send (ADR-0213 decision 1).
+        // A live value adds no send.
         let new_send: Edit = serde_json::from_value(serde_json::json!(
             {"type": "send.set", "source_id": "mic", "bus_id": "vod", "gain_db": -6.0}
         ))
@@ -6531,8 +6527,8 @@ mod tests {
         assert_eq!(held(), 3, "the refused value changed nothing");
     }
 
-    /// ADR-0040 §3, as `jstream-graph` does it: deleting what a binding names removes the
-    /// binding, the batch result lists it, and undo brings it back.
+    /// As `jstream-graph` does it: deleting what a binding names removes the binding, the
+    /// batch result lists it, and undo brings it back.
     #[test]
     fn deletes_remove_the_hotkeys_naming_their_target() {
         let (_engine, control) = parity_engine();
@@ -6585,8 +6581,8 @@ mod tests {
         assert_eq!(chords, ["F1", "F9"]);
     }
 
-    /// A wheel chord binds only an action that takes steps, as the graph checks it
-    /// (ADR-0112 §3), before the objects the action names.
+    /// A wheel chord binds only an action that takes steps, as the graph checks it, before
+    /// the objects the action names.
     #[test]
     fn a_wheel_chord_binds_only_an_action_that_takes_steps() {
         let (_engine, control) = parity_engine();
@@ -7039,10 +7035,9 @@ mod tests {
         assert_eq!(engine.rev(), Rev(1));
     }
 
-    /// A keyframe scene can't turn its own reflections on (ADR-0170 decision 2), and
-    /// `studio.set_rendering` takes only a probe size of `PROBE_RESOLUTIONS`, steps of
-    /// `SCREEN_SPACE_STEPS` and a model size of 0 or `MODEL_RESOLUTION_RANGE`, as the
-    /// engine does.
+    /// A keyframe scene can't turn its own reflections on, and `studio.set_rendering` takes
+    /// only a probe size of `PROBE_RESOLUTIONS`, steps of `SCREEN_SPACE_STEPS` and a model
+    /// size of 0 or `MODEL_RESOLUTION_RANGE`, as the engine does.
     #[test]
     fn reflections_and_the_probe_cap_are_refused_as_the_engine_does() {
         let engine = MockEngine::new();
@@ -7307,7 +7302,7 @@ mod tests {
     }
 
     /// A cast reports `cleartext` too, as the engine does: its media crosses the LAN in
-    /// the clear (ADR-0281).
+    /// the clear.
     #[test]
     fn output_status_reports_a_cast_as_cleartext() {
         let engine = MockEngine::new();
@@ -7568,11 +7563,10 @@ mod tests {
         assert_eq!(poll_event(&mut events, &waker), Poll::Ready(None));
     }
 
-    /// The folder, label and metadata edits (ADR-0024 §3 and §4) with `jstream-graph`'s
-    /// checks: missing parents and labels, a folder inside itself, colours and icons,
-    /// a label listed twice, and the in-use refusals with their blockers. Reads report
-    /// what they set, `source.duplicate` copies the metadata, and undo restores it
-    /// through a scene's and a source's delete.
+    /// The folder, label and metadata edits with `jstream-graph`'s checks: missing parents
+    /// and labels, a folder inside itself, colours and icons, a label listed twice, and the
+    /// in-use refusals with their blockers. Reads report what they set, `source.duplicate`
+    /// copies the metadata, and undo restores it through a scene's and a source's delete.
     #[test]
     fn folders_labels_and_metadata_follow_the_graph() {
         use jstream_protocol::{Blocker, FolderId, LabelId, SceneMeta, SourceMeta};
@@ -7784,7 +7778,7 @@ mod tests {
     }
 
     /// A listed PTZ camera takes the actions and reports the pose an aim set
-    /// (ADR-0146, `with_ptz_cameras`); an unlisted one is `invalid_argument`.
+    /// (`with_ptz_cameras`); an unlisted one is `invalid_argument`.
     #[test]
     fn listed_ptz_cameras_take_actions() {
         use jstream_protocol::PtzPose;

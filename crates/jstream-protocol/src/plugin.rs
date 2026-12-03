@@ -1,13 +1,13 @@
-//! WASM automation plugins on the wire (ADR-0069): the capability classes a person
+//! WASM automation plugins on the wire: the capability classes a person
 //! grants a plugin, the grant itself, a plugin's state, and the table that places every
 //! protocol command in one class or under "never".
 //!
 //! A plugin calls the API through a scoped `Control` that checks each call with
 //! [`PluginGrant::check`] (its classes, from [`plugin_classes`], and the hosts and files
 //! its settings name, from [`settings_reach`]) before it reaches the engine, and a call
-//! outside the plugin's grant fails with `forbidden`. The table lives here, beside the commands, so a new command
-//! can't ship unplaced: `every_command_has_a_plugin_scope` fails until a PR places it, and
-//! until then it is "never".
+//! outside the plugin's grant fails with `forbidden`. The table lives here, beside the commands, so
+//! a new command can't ship unplaced: `every_command_has_a_plugin_scope` fails until a PR places
+//! it, and until then it is "never".
 
 use crate::command::{Action, Edit};
 use crate::envelope::Call;
@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::fmt;
 
-/// A capability class: a set of commands a person grants a plugin as one (ADR-0069 S2).
+/// A capability class: a set of commands a person grants a plugin as one.
 /// `read` is always granted.
 #[derive(
     Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
@@ -63,8 +63,8 @@ pub enum PluginScope {
 use PluginClass::{Edit as E, Live as L, Outputs as O, Read as R};
 use PluginScope::{Class, Never as N};
 
-/// Every protocol command a client can send, by name, and where it sits for plugins
-/// (ADR-0069 S2). A name missing from this table is [`PluginScope::Never`], and the
+/// Every protocol command a client can send, by name, and where it sits for plugins.
+/// A name missing from this table is [`PluginScope::Never`], and the
 /// test `every_command_has_a_plugin_scope` fails until a PR places it.
 pub const PLUGIN_SCOPES: &[(&str, PluginScope)] = &[
     // Queries.
@@ -86,34 +86,34 @@ pub const PLUGIN_SCOPES: &[(&str, PluginScope)] = &[
     ("bus.list", Class(R)),
     ("delete.plan", Class(R)),
     ("capture.targets", Class(R)),
-    // LAN addresses of the machine's PTZ heads (ADR-0146) are the person's.
+    // LAN addresses of the machine's PTZ heads are the person's.
     ("ptz.list", N),
-    // A scene camera's live aim (ADR-0152) holds no address: it's the scene's.
+    // A scene camera's live aim holds no address: it's the scene's.
     ("scene.camera_aim", Class(R)),
     // The camera a scene was drawn through moves with its camera motion, which MIDI,
     // live data and channels drive: it would tell what the person plays, as
-    // `channel.values` would (ADR-0183).
+    // `channel.values` would.
     ("scene.drawn_camera", N),
-    // LAN addresses of the senders on the person's network (ADR-0123).
+    // LAN addresses of the senders on the person's network.
     ("jtunnel.senders", N),
     // The Cast devices on the person's network, with their addresses and names, and
-    // reading it sends an mDNS query (ADR-0281).
+    // reading it sends an mDNS query.
     ("cast.devices", N),
-    // What a device feeding a camera source offers (ADR-0289): a person's own device.
+    // What a device feeding a camera source offers: a person's own device.
     ("camera.controls", N),
-    // A DAW's state from the person's network (ADR-0171) is theirs: a page reads it only
-    // once they grant it (decision 10), and a plugin never does.
+    // A DAW's state from the person's network is theirs: a page reads it only
+    // once they grant it, and a plugin never does.
     ("data.list", N),
     ("data.get", N),
-    // What the person plays on their controllers (ADR-0178), as their DAW's state is.
+    // What the person plays on their controllers, as their DAW's state is.
     ("midi.last_controls", N),
     ("midi.last_notes", N),
-    // A channel's value follows the person's controllers (ADR-0183), as they are.
+    // A channel's value follows the person's controllers, as they are.
     ("channel.values", N),
-    // Font paths, so a `read` plugin learns the user's home folder (ADR-0096 §4).
+    // Font paths, so a `read` plugin learns the user's home folder.
     ("font.list", Class(R)),
     ("profile.get", Class(R)),
-    // Only numbers about a stream's pictures, never the pictures (ADR-0145).
+    // Only numbers about a stream's pictures, never the pictures.
     ("quality.probe", Class(R)),
     ("privacy.get", Class(R)),
     // The pixels of a user's capture could leak through any granted host; with no
@@ -127,7 +127,7 @@ pub const PLUGIN_SCOPES: &[(&str, PluginScope)] = &[
     ("youtube.stats", N),
     ("device.list", N),
     ("agent.approved", N),
-    // What other clients did, by name, is the user's to read, not a plugin's (ADR-0083).
+    // What other clients did, by name, is the user's to read, not a plugin's.
     ("activity.list", N),
     // The server answers it, and a UI's settings are the person's.
     ("ui_settings.get", N),
@@ -194,10 +194,10 @@ pub const PLUGIN_SCOPES: &[(&str, PluginScope)] = &[
     ("hotkey.set_labels", Class(E)),
     ("binding.set", Class(E)),
     ("binding.clear", Class(E)),
-    // A value binding drives a setting live and stores only itself (ADR-0178).
+    // A value binding drives a setting live and stores only itself.
     ("binding.set_value", Class(E)),
     ("binding.clear_value", Class(E)),
-    // A channel is a collection object that stores only itself (ADR-0183).
+    // A channel is a collection object that stores only itself.
     ("channel.set", Class(E)),
     ("channel.delete", Class(E)),
     ("timeline.set", N),
@@ -210,7 +210,7 @@ pub const PLUGIN_SCOPES: &[(&str, PluginScope)] = &[
     ("encoder.create", N),
     ("encoder.update", N),
     ("encoder.delete", N),
-    // Not named in any class by ADR-0069, so "never" until a PR places them: a video
+    // Not named in any class, so "never" until a PR places them: a video
     // mix decides what an output shows.
     ("video_mix.create", N),
     ("video_mix.update", N),
@@ -218,13 +218,13 @@ pub const PLUGIN_SCOPES: &[(&str, PluginScope)] = &[
     ("output.set_video_mix", N),
     // Like the other output edits: what an output sends is never a plugin's to change.
     ("output.set_audio_buses", N),
-    // Transition edits are in `edit` (ADR-0069 S2 names them); their settings are
+    // Transition edits are in `edit` (the capability table names them); their settings are
     // checked for reach like a source's.
     ("transition.create", Class(E)),
     ("transition.update", Class(E)),
     ("transition.delete", Class(E)),
     ("transition.set_default", Class(E)),
-    // Not named in any class by ADR-0069 either, so "never" until a PR places them.
+    // Not named in any class either, so "never" until a PR places them.
     ("folder.create", N),
     ("folder.rename", N),
     ("folder.set_parent", N),
@@ -244,7 +244,7 @@ pub const PLUGIN_SCOPES: &[(&str, PluginScope)] = &[
     ("scene.zoom_camera", Class(L)),
     ("scene.drive_camera", Class(L)),
     ("scene.aim_camera", Class(L)),
-    // They move a physical head on the LAN (ADR-0146), which no plugin scope covers.
+    // They move a physical head on the LAN, which no plugin scope covers.
     ("ptz.drive", N),
     ("ptz.aim", N),
     ("ptz.home", N),
@@ -272,47 +272,47 @@ pub const PLUGIN_SCOPES: &[(&str, PluginScope)] = &[
     ("preview.subscribe", N),
     // Not named in any class, so "never" until a PR places them.
     ("preview.unsubscribe", N),
-    // A session's own views (ADR-0132): a plugin shows no preview streams.
+    // A session's own views: a plugin shows no preview streams.
     ("preview.report", N),
     ("preview.show", N),
     ("preview.request_keyframe", N),
     ("preview.set_view", N),
-    // A device's own camera feed (ADR-0283): a plugin sends no pictures.
+    // A device's own camera feed: a plugin sends no pictures.
     ("camera.attach", N),
     ("camera.detach", N),
     ("camera.report_controls", N),
     ("audio.reset_loudness", N),
-    // A studio edit (ADR-0069 S2): it puts a scene on preview, not on air.
+    // A studio edit: it puts a scene on preview, not on air.
     ("studio.set_preview", Class(E)),
-    // Studio edits too (ADR-0288): they ready a scene off air, as Preview does.
+    // Studio edits too: they ready a scene off air, as Preview does.
     ("scene.warm", Class(E)),
     ("scene.cool", Class(E)),
     // An application setting a person changes in Settings.
     ("studio.set_warm", N),
     ("studio.set_rendering", N),
-    // An item's visibility, as `item.set_visible` changes it (ADR-0101).
+    // An item's visibility, as `item.set_visible` changes it.
     ("item.show", Class(E)),
     ("item.hide", Class(E)),
     ("item.toggle", Class(E)),
-    // Moves an item for a moment, as `item.set_motion` sets how it moves (#1107).
+    // Moves an item for a moment, as `item.set_motion` sets how it moves.
     ("item.trigger_motion", Class(E)),
     // A timeline's cues run actions, `scene.switch` and `values.set` among them, that
-    // the edit class alone can't (ADR-0115), so writing or playing one is "never" until a
+    // the edit class alone can't, so writing or playing one is "never" until a
     // PR decides which class may. Restarting a source changes what is on air, as a
     // switch does.
     ("timeline.play", N),
     ("timeline.stop", N),
     ("timeline.seek", N),
-    // A channel's value moves what follows it as a live value does, never stored
-    // (ADR-0183), so setting one is the live class's.
+    // A channel's value moves what follows it as a live value does, never stored,
+    // so setting one is the live class's.
     ("channel.set_value", Class(L)),
     ("channel.switch", Class(L)),
     ("channel.nudge", Class(L)),
     ("source.restart", Class(L)),
-    // A mute, as `source.set_audio` and `bus.set_fader` set it (ADR-0207).
+    // A mute, as `source.set_audio` and `bus.set_fader` set it.
     ("source.mute", Class(E)),
     ("bus.mute", Class(E)),
-    // A show switches program and runs cues, as a timeline does (ADR-0210), so writing
+    // A show switches program and runs cues, as a timeline does, so writing
     // or running one is "never" until a PR decides which class may.
     ("show.set", N),
     ("show.delete", N),
@@ -331,25 +331,25 @@ pub const PLUGIN_SCOPES: &[(&str, PluginScope)] = &[
     ("overlay.hide", Class(L)),
     ("overlay.toggle", Class(L)),
     ("source.seek", Class(L)),
-    // Holding the media clock stops every animation for every client (ADR-0172); a
+    // Holding the media clock stops every animation for every client; a
     // plugin never does.
     ("clock.hold", N),
     ("clock.step", N),
     ("clock.release", N),
-    // Deprecated (ADR-0080): the engine refuses it anyway.
+    // Deprecated: the engine refuses it anyway.
     ("privacy.set", N),
-    // A person installs, grants, re-enables and removes plugins; a plugin never does (G1).
+    // A person installs, grants, re-enables and removes plugins; a plugin never does.
     ("plugin.install", N),
     ("plugin.grant", N),
     ("plugin.enable", N),
     ("plugin.uninstall", N),
     // A person rescans the CLAP plugins and reads the scan, which names files on the
-    // machine (ADR-0035); a plugin never does.
+    // machine; a plugin never does.
     ("plugin.clap_rescan", N),
     ("plugin.clap_scan", N),
-    // A person re-enables a quarantined effect (#349); a plugin never does.
+    // A person re-enables a quarantined effect; a plugin never does.
     ("effect.enable", N),
-    // A person downloads or deletes a codec after reading its licence (ADR-0061); a
+    // A person downloads or deletes a codec after reading its licence; a
     // plugin never does, nor lists them.
     ("codec.download", N),
     ("codec.delete", N),
@@ -358,12 +358,12 @@ pub const PLUGIN_SCOPES: &[(&str, PluginScope)] = &[
     ("pack.delete", N),
     ("pack.list", Class(R)),
     ("pack.read", Class(R)),
-    // Not named in any class by ADR-0069, so "never" until a PR places it; reading the
+    // Not named in any class, so "never" until a PR places it; reading the
     // values is a read.
     ("values.set", N),
     ("values.list", Class(R)),
     // A project switch stops outputs and clears every client's undo, and its path is a
-    // file a folder grant was never asked about (ADR-0121): never a plugin's.
+    // file a folder grant was never asked about: never a plugin's.
     ("collection.open", N),
     ("collection.new", N),
     ("collection.save_as", N),
@@ -440,7 +440,7 @@ pub fn plugin_classes(call: &Call) -> Result<BTreeSet<PluginClass>, PluginDenial
     Ok(classes)
 }
 
-/// What a person grants one plugin (ADR-0069): its capability classes, and the network
+/// What a person grants one plugin: its capability classes, and the network
 /// hosts and folders it may reach. A class never widens network or filesystem reach:
 /// a call's URLs and files must be within `hosts` and `folders`.
 ///
@@ -634,16 +634,16 @@ pub enum Reach {
 }
 
 /// What a settings map (a create's settings or a patch) makes the engine reach, read
-/// without its kind's descriptor (ADR-0069 S2: a `browser` source's URL, and the file
+/// without its kind's descriptor (a `browser` source's URL, and the file
 /// settings of media, image and other kinds, need the matching grant beside `edit`):
 /// - every asset reference (`{"type":"asset",…}`) is a [`Reach::File`] under the
 ///   `absolute` root, and [`Reach::Unchecked`] under `collection` or `app`;
 /// - every string value that starts as an absolute URL does, `scheme://` after
 ///   the clean-up a URL parser or the engine applies (outer spaces, control characters
-///   and white space trimmed, tabs and newlines removed), is a [`Reach::Host`] when it parses as an `http`, `https`,
-///   `ws` or `wss` URL with a host and no credentials, and [`Reach::Unchecked`] otherwise.
-///   Text with a `://` later in it ("Follow me at https://…") is no URL a parser or
-///   the engine would load, so it reaches nothing.
+///   and white space trimmed, tabs and newlines removed), is a [`Reach::Host`] when it parses as an
+///   `http`, `https`, `ws` or `wss` URL with a host and no credentials, and [`Reach::Unchecked`]
+///   otherwise. Text with a `://` later in it ("Follow me at https://…") is no URL a parser or the
+///   engine would load, so it reaches nothing.
 ///
 /// Values nested in arrays and objects count too. A value without `://` that the engine
 /// would still resolve to a host (a `youtube_chat` video ID) is not found here.
@@ -692,7 +692,7 @@ fn value_reach(value: &serde_json::Value, found: &mut Vec<Reach>) {
 /// browser source's page location, the last), and tabs and newlines removed anywhere,
 /// with a scheme of an ASCII letter then letters, digits, `+`, `-` or `.`. Trimming the
 /// union of what every consumer trims keeps a string the engine would load from slipping
-/// past the check (#642 review B2). `None` for text that doesn't start so, which no
+/// past the check. `None` for text that doesn't start so, which no
 /// consumer takes for an absolute URL.
 fn url_text(text: &str) -> Option<String> {
     let cleaned: String = text
@@ -792,7 +792,7 @@ pub enum PluginDisabledReason {
     Unknown,
 }
 
-/// What a plugin's manifest asks for (ADR-0076): the classes, hosts and folders a
+/// What a plugin's manifest asks for: the classes, hosts and folders a
 /// person may grant it. A grant may give less, never more. `read` is every plugin's,
 /// asked for or not.
 ///
@@ -825,7 +825,7 @@ pub struct PluginInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<PluginDisabledReason>,
     /// The name the plugin's manifest gives itself: the plugin's own text, never an
-    /// instruction (ADR-0059). Omitted when it gives none.
+    /// instruction. Omitted when it gives none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remote_name: Option<String>,
     /// Its package directory on the engine's machine, as `plugin.install` named it.
@@ -1020,7 +1020,7 @@ mod tests {
         matches!(grant.check(call), Err(ProtocolError::Forbidden { .. }))
     }
 
-    /// ADR-0069 S2: `edit` never widens network or filesystem reach.
+    /// `edit` never widens network or filesystem reach.
     #[test]
     fn edit_alone_cant_reach_a_host_or_a_file() {
         let edit = grant(&[PluginClass::Edit]);
@@ -1139,7 +1139,7 @@ mod tests {
     }
 
     /// Text with an address in it is no URL; what a parser would still take for one,
-    /// after trimming and dropping tabs and newlines, is checked (#642 review N4).
+    /// after trimming and dropping tabs and newlines, is checked.
     #[test]
     fn only_text_that_starts_as_a_url_reaches_a_host() {
         let reach = |text: &str| {

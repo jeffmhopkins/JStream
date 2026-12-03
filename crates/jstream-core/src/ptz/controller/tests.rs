@@ -1,4 +1,4 @@
-//! A VISCA controller emulator on loopback (ADR-0152): it sends what a joystick
+//! A VISCA controller emulator on loopback: it sends what a joystick
 //! keyboard or a PTZ control app sends, over each transport, and reads the replies a
 //! camera would give, while the scene camera's live aim moves as the commands say.
 
@@ -596,7 +596,7 @@ fn ptz_profile(engine: &Engine) -> Vec<PtzControllerProfile> {
     }
 }
 
-/// ADR-0153 §1: a drive stops once its controller has been quiet for `IDLE_STOP`, and
+/// A drive stops once its controller has been quiet for `IDLE_STOP`, and
 /// only the axes its own drive left moving stop.
 #[test]
 fn a_quiet_controllers_drive_stops() {
@@ -716,7 +716,7 @@ fn a_drive_left_moving_before_a_cut_still_stops() {
     assert!(!aim_of(&engine, "c").moving);
 }
 
-/// ADR-0153 §1 and §2: a TCP controller's drive stops when its last connection closes,
+/// A TCP controller's drive stops when its last connection closes,
 /// and `profile.get` counts each endpoint while it runs.
 #[test]
 fn a_tcp_controllers_drive_stops_when_it_hangs_up_and_profile_get_counts_it() {

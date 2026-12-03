@@ -1,4 +1,4 @@
-//! The page API's browser side (ADR-0102, docs/adr/0102-page-api-for-browser-sources.md):
+//! The page API's browser side (docs/DECISIONS.md#D-124):
 //! what a page is granted ([`PageApi`]), the one update the engine sends it
 //! ([`PageData`]), which of its documents get `window.jstream` ([`ApiHome`]), and the
 //! JavaScript that defines it ([`shim`]). Data only flows one way: nothing here, nor in
@@ -35,7 +35,7 @@ use crate::request::same_web_origin;
 pub const MAX_PAGE_DATA_BYTES: usize = 192 * 1024;
 
 /// What a page's `window.jstream` has, beyond the clock and the page's own visibility,
-/// which every granted page gets (ADR-0102 decision 1). Fixed while the page is open.
+/// which every granted page gets. Fixed while the page is open.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PageApi {
     /// `jstream.scenes`: the program and preview scenes.
@@ -45,10 +45,9 @@ pub struct PageApi {
     /// `jstream.levels()`: one bus's levels and bands, sent each page frame.
     pub levels: bool,
     /// `jstream.midi()`: one MIDI input's tempo, held notes, controllers and latest
-    /// notes (ADR-0147).
+    /// notes.
     pub midi: bool,
-    /// `jstream.data()`: one JTunnel sender's live state, every key's newest message
-    /// (ADR-0171 decision 10).
+    /// `jstream.data()`: one JTunnel sender's live state, every key's newest message.
     pub data: bool,
 }
 
@@ -73,7 +72,7 @@ pub struct PageData {
     pub midi: Option<String>,
     /// Shared values by name: each value's JSON text, or `None` for one removed.
     pub values: Vec<(String, Option<String>)>,
-    /// The granted sender's live data by key (ADR-0171 decision 10): each changed key's
+    /// The granted sender's live data by key: each changed key's
     /// message as JSON text, or `None` for a key that went. A key is 1 to 63 of letters,
     /// digits, `/`, `_`, `.` and `-`, as JTunnel's state allows.
     pub data: Vec<(String, Option<String>)>,
@@ -155,7 +154,7 @@ impl PageData {
     }
 }
 
-/// Which documents of a page get `window.jstream` (ADR-0102 decision 2): only its main
+/// Which documents of a page get `window.jstream`: only its main
 /// frame, and only while that shows the source's own document.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg(any(

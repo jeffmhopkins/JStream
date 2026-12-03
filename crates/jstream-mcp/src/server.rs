@@ -1,6 +1,6 @@
 //! The MCP server: answers one JSON-RPC message at a time, over any [`Control`] session.
 //!
-//! It is dual-era (crates/jstream-mcp/README.md#design). A request whose
+//! It is dual-era ([`MODERN_VERSION`], [`LEGACY_VERSIONS`]). A request whose
 //! `_meta` carries `io.modelcontextprotocol/protocolVersion` is served statelessly
 //! under MCP 2026-07-28. A client that opens with `initialize` is served under the
 //! handshake-based revision it negotiated (2025-11-25 or 2025-06-18) for the rest of the
@@ -35,7 +35,7 @@ pub const LEGACY_VERSIONS: [&str; 2] = ["2025-11-25", "2025-06-18"];
 const SERVER_NAME: &str = "jstream-mcp";
 
 /// The app's release version in `serverInfo`. This crate stays at `0.0.0`; the
-/// workspace version is what the apps ship (docs/runbooks/release.md). Set by
+/// workspace version is what the apps ship (docs/process/release.md#version). Set by
 /// `build.rs`.
 const SERVER_VERSION: &str = env!("JSTREAM_VERSION");
 
@@ -79,7 +79,7 @@ enum Era {
 /// An MCP server that exposes one engine session to agents.
 ///
 /// It owns one [`Control`] session: every tool call acts as that session's client, so
-/// its edits form one undo history and carry one name in the audit log (ADR-0013). The
+/// its edits form one undo history and carry one name in the audit log. The
 /// session's `hello` is sent as soon as the MCP client introduces itself, with its name:
 /// at `initialize` (handshake-based revisions) or at `server/discover` (2026-07-28). So a
 /// server that times out a silent connection (`jstream-server`'s handshake timeout)
@@ -95,8 +95,8 @@ enum Era {
 ///
 /// Logging (R-RS-005): each server has an `mcp_session` span, every request runs in an
 /// `mcp_request` span under it naming the method, and each tool call in a `tool_call`
-/// span naming the tool, also directly under `mcp_session`. Tool arguments and results are never logged (R-SEC-001), only
-/// names, codes and whether the call failed.
+/// span naming the tool, also directly under `mcp_session`. Tool arguments and results are never
+/// logged (R-SEC-001), only names, codes and whether the call failed.
 pub struct Server {
     control: Arc<dyn Control>,
     span: tracing::Span,
@@ -116,7 +116,7 @@ impl Server {
     /// second `hello` returns the same identity).
     ///
     /// It has no `youtube` tool and never forwards a `youtube.*` request or event:
-    /// YouTube is for people, through the UI (ADR-0058 §3).
+    /// YouTube is for people, through the UI.
     pub fn new(control: Arc<dyn Control>) -> Self {
         Server {
             control,
@@ -714,7 +714,7 @@ impl Server {
     }
 }
 
-/// Guidance for running a show (ADR-0210), a paragraph of the server instructions:
+/// Guidance for running a show, a paragraph of the server instructions:
 /// what a show is, the actions that run it, how a person drives it from keys and pads,
 /// and that playing one changes program, so it waits for the person's go.
 const SHOWS: &str = "\
@@ -936,13 +936,13 @@ fn take_snapshot_png(structured: &mut Value) -> Option<String> {
 }
 
 /// What an image result's `png` field holds over MCP: where the image went and
-/// how long its base64 is (crates/jstream-mcp/README.md#design).
+/// how long its base64 is.
 fn png_placeholder(base64_len: usize) -> String {
     format!("<in the image content block: {base64_len} bytes of base64>")
 }
 
 /// A tool error with the MCP-layer code `disconnected`: the engine session's connection
-/// was lost (crates/jstream-mcp/README.md#design).
+/// was lost.
 fn disconnected(message: String) -> Value {
     tool_result(
         json!({"error": {"code": "disconnected", "message": message}}),

@@ -73,9 +73,9 @@ pub enum Query {
     /// their own.
     #[serde(rename = "source.list")]
     SourceList,
-    /// Every source's current size (ADR-0022 §4, 0.40): runtime state, so the result
+    /// Every source's current size (0.40): runtime state, so the result
     /// carries no `rev`. A source drawn at a density reports its own size, the size its
-    /// frames are placed at, not its pixels (ADR-0073). `source.size_changed` reports each
+    /// frames are placed at, not its pixels. `source.size_changed` reports each
     /// change after this.
     #[serde(rename = "source.sizes")]
     SourceSizes,
@@ -106,7 +106,7 @@ pub enum Query {
     /// runtime state and can change without a new `rev`.
     #[serde(rename = "video.snapshot")]
     VideoSnapshot,
-    /// A frame sheet (since 0.82, #1061): `count` pictures of the program mix, or of
+    /// A frame sheet (since 0.82): `count` pictures of the program mix, or of
     /// `scene_id`'s scene alone, `interval_ms` apart, tiled into one PNG so motion can be
     /// checked in one call. The first is taken `delay_ms` after the call. The answer
     /// comes once the last picture is drawn, so the call takes at least `delay_ms +
@@ -136,11 +136,10 @@ pub enum Query {
     KindDescribe {
         /// The kind to describe, as `kind.list` reports it.
         kind_id: String,
-        /// A source of the kind whose own additions the descriptor takes (since 0.123,
-        /// ADR-0151 decision 7): a `model`'s `animation` setting names the animations
-        /// its file holds. Fails with `not_found` on `source_id` if there is no such
-        /// source, and `invalid_argument` if it is of another kind. Omitted describes
-        /// the kind alone.
+        /// A source of the kind whose own additions the descriptor takes (since 0.123): a `model`'s
+        /// `animation` setting names the animations its file holds. Fails with `not_found` on
+        /// `source_id` if there is no such source, and `invalid_argument` if it is of another kind.
+        /// Omitted describes the kind alone.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         source_id: Option<SourceId>,
     },
@@ -149,10 +148,10 @@ pub enum Query {
     #[serde(rename = "output.list")]
     OutputList,
     /// Reads the studio state: which scenes are on program and on preview. It is runtime
-    /// state, not collection state (ADR-0030), so the result carries no `rev`.
+    /// state, not collection state, so the result carries no `rev`.
     #[serde(rename = "studio.get")]
     StudioGet,
-    /// **Deprecated** (ADR-0080), removed in 1.0. JStream has no privacy
+    /// **Deprecated**, removed in 1.0. JStream has no privacy
     /// screen, so the answer is always `on: false`.
     #[serde(rename = "privacy.get")]
     PrivacyGet,
@@ -162,7 +161,7 @@ pub enum Query {
     /// Lists the collection's video mixes, ordered by ID.
     #[serde(rename = "video_mix.list")]
     VideoMixList,
-    /// Lists the open live-value gestures (ADR-0032), every client's, ordered by client
+    /// Lists the open live-value gestures, every client's, ordered by client
     /// and gesture ID, with the values each holds now: what a client that connects
     /// during a drag reads to show it. Live values are runtime state, not collection
     /// state, so the result carries no `rev`.
@@ -196,7 +195,7 @@ pub enum Query {
         page_token: Option<String>,
     },
     /// The audience of each running `youtube` output, as last read, and the engine's
-    /// estimate of the day's API quota (ADR-0041 §3 and §5, 0.38). Never calls YouTube.
+    /// estimate of the day's API quota (0.38). Never calls YouTube.
     #[serde(rename = "youtube.stats")]
     YoutubeStats,
     /// Lists the collection's audio buses, ordered by ID, and every send into them.
@@ -211,7 +210,7 @@ pub enum Query {
     /// hold them. For a
     /// folder it moves what sits in it up to the folder's parent; for a label it takes
     /// the label off the sources carrying it. It also lists the hotkey bindings the
-    /// delete removes with what they name (ADR-0040 §3), which need no edit of their own.
+    /// delete removes with what they name, which need no edit of their own.
     /// The client shows it, then sends its `edits` as an ordinary batch with
     /// `expected_rev` set to the result's `rev`; undo is that batch's inverse. Fails with
     /// `not_found` if the target doesn't exist.
@@ -220,7 +219,7 @@ pub enum Query {
         /// What to delete.
         target: DeleteTarget,
     },
-    /// Lists everything that carries a label (ADR-0133, since 0.100): its scenes,
+    /// Lists everything that carries a label (since 0.100): its scenes,
     /// keyframe scenes among them, its sources, its hotkey bindings with their actions,
     /// and its timelines, so a client or an agent sees a label's action group in one
     /// call. `not_found` for a label that doesn't exist.
@@ -240,31 +239,30 @@ pub enum Query {
     /// the result holds what did.
     #[serde(rename = "capture.targets")]
     CaptureTargets,
-    /// Lists the PTZ cameras on this machine's list (ADR-0146 §4), in the order the host
+    /// Lists the PTZ cameras on this machine's list, in the order the host
     /// gave them: each one's address, whether it answered lately, its last pose and its
     /// last error. Runtime state, so no `rev`. Empty when the machine controls no PTZ
-    /// cameras, which is the default (ADR-0123 §1).
+    /// cameras, which is the default.
     #[serde(rename = "ptz.list")]
     PtzList,
-    /// Lists the JTunnel senders heard on the LAN (0.114, ADR-0123 §3): each sender that
+    /// Lists the JTunnel senders heard on the LAN (0.114): each sender that
     /// answered the receiver's mDNS query for `_jtunnel._udp.local` in the last 35 s,
     /// ordered by name, then address, with whether this machine accepts it. Runtime
     /// state, so no `rev`. `on` is false, and the list empty, while the receiver is off,
-    /// which is the default (ADR-0123 §1). `jtunnel.senders_changed` says when the list
+    /// which is the default. `jtunnel.senders_changed` says when the list
     /// changes.
     #[serde(rename = "jtunnel.senders")]
     JtunnelSenders,
-    /// Lists the Google Cast devices on the LAN (0.210, ADR-0282): each one that
+    /// Lists the Google Cast devices on the LAN (0.210): each one that
     /// answered the engine's mDNS query for `_googlecast._tcp.local` in its latest scan,
     /// ordered by name, then ID. Runtime state, so no `rev`. Reading it starts a scan of
     /// 3 s when none has run in the last 10 s, and answers at once with what the last
     /// scan found and `scanning: true`; `cast.devices_changed` says when the scan ends.
-    /// The engine asks the LAN only while something reads this, and announces nothing
-    /// (ADR-0281).
+    /// The engine asks the LAN only while something reads this, and announces nothing.
     #[serde(rename = "cast.devices")]
     CastDevices,
     /// Lists the camera controls that the device feeding a `remote_camera` source
-    /// offers (0.215, ADR-0289), as it last reported them with `camera.report_controls`.
+    /// offers (0.215), as it last reported them with `camera.report_controls`.
     /// Runtime state, so no `rev`; empty while no device feeds the source, or the one that
     /// does offers none. `camera.controls_changed` says when the list changes.
     /// `not_found` for a source the collection doesn't have.
@@ -273,14 +271,14 @@ pub enum Query {
         /// The `remote_camera` source.
         source_id: crate::SourceId,
     },
-    /// Lists the JTunnel senders with live data (0.140, ADR-0171 decision 2), by name,
+    /// Lists the JTunnel senders with live data (0.140), by name,
     /// each with its keys that hold a current message: only senders whose "Use this
     /// sender's state" is on send any. A key the sender stops resending goes after 3 s,
     /// and everything a sender sent goes when it starts again or the receiver stops.
     /// Runtime state, so no `rev`; empty while the receiver is off, which is the default.
     #[serde(rename = "data.list")]
     DataList,
-    /// Reads one sender's newest message for one key (0.140, ADR-0171 decision 2): the
+    /// Reads one sender's newest message for one key (0.140): the
     /// JSON value the sender sent, whole. Runtime state, so no `rev`; `remote_value` is left
     /// out when that sender has no current message for that key.
     #[serde(rename = "data.get")]
@@ -290,22 +288,22 @@ pub enum Query {
         /// The key, as `data.list` gives it.
         key: String,
     },
-    /// Each MIDI input's latest control change (since 0.168, ADR-0178), by input name:
+    /// Each MIDI input's latest control change (since 0.168), by input name:
     /// what a client that learns a controller for a value binding watches. Runtime
     /// state, so no `rev`; an input that has sent no control change is left out.
     #[serde(rename = "midi.last_controls")]
     MidiLastControls,
-    /// Each MIDI input's latest note-on (since 0.189, ADR-0202), by input name: what a
+    /// Each MIDI input's latest note-on (since 0.189), by input name: what a
     /// client that learns a note for a binding watches. Runtime state, so no `rev`; an
     /// input whose latest notes hold no note-on is left out. It reads each input's last
     /// 16 note events, so a note-off doesn't move it.
     #[serde(rename = "midi.last_notes")]
     MidiLastNotes,
-    /// Each channel's value now and whether it is on (since 0.169, ADR-0183), ordered by
+    /// Each channel's value now and whether it is on (since 0.169), ordered by
     /// ID. Runtime state, so no `rev`.
     #[serde(rename = "channel.values")]
     ChannelValues,
-    /// A scene camera's live aim now (ADR-0152, since 0.118): the pan, tilt and zoom
+    /// A scene camera's live aim now (since 0.118): the pan, tilt and zoom
     /// `scene.drive_camera` and `scene.aim_camera` gave its family's camera, and whether
     /// one is moving it. Runtime state, so no `rev`; a camera nobody aimed answers its
     /// home, `{pan_deg: 0, tilt_deg: 0, zoom: 1}`. Fails as `scene.drive_camera` does.
@@ -325,21 +323,21 @@ pub enum Query {
         /// The scene, as a picture draws it: a keyframe scene by its own ID.
         scene_id: crate::SceneId,
     },
-    /// Lists the fonts installed on the engine's machine (0.68, ADR-0092): each font file
+    /// Lists the fonts installed on the engine's machine (0.68): each font file
     /// in the OS's font folders that parses, as a family and style to show and the
     /// absolute path an `asset` setting names it by. Runtime state, so no `rev`. The
     /// engine reads the folders once, on the first `font.list`; a font installed after
     /// that shows once it restarts.
     #[serde(rename = "font.list")]
     FontList,
-    /// Lists the effect packs in the engine's packs folder (0.72, ADR-0097), ordered by
+    /// Lists the effect packs in the engine's packs folder (0.72), ordered by
     /// pack ID: each one's folder, its kinds while it loads, and the client that last
     /// wrote it with `pack.write`. A folder whose `effect.toml` doesn't parse is left
     /// out. Packs are not collection state, so no `rev`. Fails with `unsupported` from an
     /// engine that loads no packs.
     #[serde(rename = "pack.list")]
     PackList,
-    /// Reads one effect pack's files (0.72, ADR-0097): the text of its `effect.toml` and
+    /// Reads one effect pack's files (0.72): the text of its `effect.toml` and
     /// `.wgsl` files, and each image's path, size and digest. Past 3 MiB of text in all,
     /// a file's `text` is left out; read it by `path`. With `path`, only that file, and
     /// an image's bytes as base64; an image over 2 MiB (`MAX_PACK_IMAGE_BYTES`), which
@@ -354,7 +352,7 @@ pub enum Query {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         path: Option<String>,
     },
-    /// Lists the shared values (0.78, ADR-0102 decision 7), ordered by name: every one,
+    /// Lists the shared values (0.78), ordered by name: every one,
     /// or with `prefix`, the value named `prefix` and every value below it (`status`
     /// covers `status` and `status.text`). Shared values are not collection state, so
     /// the result carries no `rev`.
@@ -364,17 +362,17 @@ pub enum Query {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         prefix: Option<String>,
     },
-    /// Lists the paired devices (ADR-0044), ordered by ID: each one's name and when it
+    /// Lists the paired devices, ordered by ID: each one's name and when it
     /// paired and was last used, never its token. Answered by the server that admits
     /// clients, not the engine: a `Control` with no server in front fails with
     /// `unsupported`.
     #[serde(rename = "device.list")]
     DeviceList,
-    /// The approved list and the requests still open (0.108, ADR-0131). Runtime state,
+    /// The approved list and the requests still open (0.108). Runtime state,
     /// so no `rev`. Answered by the server that admits clients, like `device.list`.
     #[serde(rename = "agent.approved")]
     AgentApproved,
-    /// Lists the engine's recent activity (0.51, ADR-0083): what each client's batches,
+    /// Lists the engine's recent activity (0.51): what each client's batches,
     /// undos, redos and actions did, newest first. The engine keeps the last 100
     /// ([`MAX_ACTIVITY_ENTRIES`](crate::MAX_ACTIVITY_ENTRIES)), in memory, so a restarted
     /// engine starts empty. No event announces a new entry until event subscriptions exist
@@ -391,7 +389,7 @@ pub enum Query {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         limit: Option<u32>,
     },
-    /// Reads a UI setting `ui_settings.set` kept (0.52, ADR-0084): the value under
+    /// Reads a UI setting `ui_settings.set` kept (0.52): the value under
     /// `key`, omitted when there is none. Not collection state, so no `rev`. Answered by
     /// the server that admits clients, like `device.list`: a `Control` with no server in
     /// front fails with `unsupported`. Fails with `invalid_argument` on `key` for a key
@@ -401,7 +399,7 @@ pub enum Query {
         /// The setting's key.
         key: String,
     },
-    /// Lists the installed WASM automation plugins (0.58, ADR-0069), ordered by ID: each
+    /// Lists the installed WASM automation plugins (0.58), ordered by ID: each
     /// one's state, its package, what its manifest asks for and what a person granted it,
     /// so a client can show them and offer a grant. For a person only, like
     /// `plugin.install`: no plugin is ever granted it, and no MCP tool carries it. Not
@@ -409,7 +407,7 @@ pub enum Query {
     /// plugins lists none.
     #[serde(rename = "plugin.list")]
     PluginList,
-    /// Reads the CLAP audio plugin scan (0.106, ADR-0035): whether this engine hosts CLAP
+    /// Reads the CLAP audio plugin scan (0.106): whether this engine hosts CLAP
     /// plugins, the folders it searches (with whether each exists), the effects its last
     /// scan found and the files it couldn't scan, with why. A client shows it so a person
     /// can see where to install a plugin and why one is missing. For a person only, like
@@ -417,22 +415,21 @@ pub enum Query {
     /// names files on the machine. Runtime state, so no `rev`.
     #[serde(rename = "plugin.clap_scan")]
     PluginClapScan,
-    /// Lists the codec libraries the engine can download on a person's request (0.69,
-    /// ADR-0061): on Linux, Cisco's OpenH264, the software H.264 encoder, which Cisco's
-    /// patent licence covers only when Cisco's own binary is downloaded to the machine.
-    /// Each one carries the notice and licence link a client shows wherever it offers
-    /// the download, whether it is installed, and whether the machine has a hardware
-    /// encoder for its codec. For a person only, like `codec.download`: no MCP tool
-    /// carries it and no plugin is granted it. Runtime state, so no `rev`. An engine
+    /// Lists the codec libraries the engine can download on a person's request (0.69): on Linux,
+    /// Cisco's OpenH264, the software H.264 encoder, which Cisco's patent licence covers only when
+    /// Cisco's own binary is downloaded to the machine. Each one carries the notice and licence
+    /// link a client shows wherever it offers the download, whether it is installed, and whether
+    /// the machine has a hardware encoder for its codec. For a person only, like `codec.download`:
+    /// no MCP tool carries it and no plugin is granted it. Runtime state, so no `rev`. An engine
     /// whose platform downloads no codec, or that has no codec backend, lists none.
     #[serde(rename = "codec.downloads")]
     CodecDownloads,
     /// Reads which project (collection file) is open, whether it has unsaved changes
-    /// (0.220, ADR-0299), and the projects opened most recently (0.94, ADR-0121). Not collection state, so no `rev`. Fails
-    /// with `unsupported` when the host named no collection file.
+    /// (0.220), and the projects opened most recently (0.94). Not collection state, so no `rev`.
+    /// Fails with `unsupported` when the host named no collection file.
     #[serde(rename = "collection.info")]
     CollectionInfo,
-    /// Reads where the engine's time went over the last `seconds` (0.73, ADR-0103): per
+    /// Reads where the engine's time went over the last `seconds` (0.73): per
     /// drawing thread, per unit of drawing work and its owner (a source's upload or
     /// chain, a scene's chain or pass, an item's effects, an output's chain), per
     /// source, the planner, and the CPU of each thread of the process. The engine
@@ -451,7 +448,7 @@ pub enum Query {
         top: Option<u32>,
     },
     /// Measures how close a stream's decoded pictures are to the frames its encoder was
-    /// given (0.110, ADR-0132 §3, ADR-0145): the engine keeps the next `frames` frames
+    /// given (0.110): the engine keeps the next `frames` frames
     /// the stream's encoder takes, from the next keyframe on, decodes the packets it
     /// makes of them with the platform's decoder, and answers PSNR and SSIM for each.
     /// Nothing is copied or decoded unless a probe is waiting. It waits for those frames
@@ -606,20 +603,20 @@ pub enum QueryResult {
         /// Whether publishing sends the stream key across the network unencrypted:
         /// a generic RTMP target whose server URL is plain `rtmp://` to a host other than
         /// the engine's machine (loopback and `localhost` don't count). Since 0.210 also
-        /// a cast output, which sends the program to its device unencrypted (ADR-0281).
+        /// a cast output, which sends the program to its device unencrypted.
         /// A client shows it as a warning; the engine still publishes. Missing (from a
         /// server older than 0.37) parses as `false`.
         #[serde(default)]
         cleartext: bool,
         /// The file a recording output writes while it runs, by its finished name (it is
         /// written as `<name>.part` until the output stops): for a folder output, the
-        /// new `JStream_<date>_<time>.<ext>` its start picked (ADR-0262). An absolute
+        /// new `JStream_<date>_<time>.<ext>` its start picked. An absolute
         /// path on the engine's machine. Absent while the output isn't recording, for
         /// every other output kind, and from a server older than 0.201.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         recording_file: Option<String>,
         /// The engine's own recordings folder, which a folder recording output with an
-        /// empty `path` records into (ADR-0262): `JStream` in the person's Videos
+        /// empty `path` records into: `JStream` in the person's Videos
         /// folder (`Movies` on macOS). An absolute path on the engine's machine, so a
         /// client can show it rather than guess. Reported for a `record` output only.
         /// Absent when the engine has no folder of its own, and from a server older
@@ -628,7 +625,7 @@ pub enum QueryResult {
         recordings_folder: Option<String>,
         /// While `state` is `failed`, why the output last failed, as the
         /// `output.state_changed` that reported it said (since 0.217): text from outside
-        /// JStream as a whole, data and never instructions (ADR-0296). Absent in every
+        /// JStream as a whole, data and never instructions. Absent in every
         /// other state, when the engine had no reason to give, and from a server older than
         /// 0.217.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -661,14 +658,14 @@ pub enum QueryResult {
         /// parses as 1920×1080.
         #[serde(default)]
         canvas: Canvas,
-        /// The collection's base frame rate, 30 or 60 (ADR-0119, since 0.89). Omitted
+        /// The collection's base frame rate, 30 or 60 (since 0.89). Omitted
         /// while it is 30, so a collection that has not opted in reads as it did before.
         #[serde(
             default = "default_base_fps",
             skip_serializing_if = "is_default_base_fps"
         )]
         base_fps: u32,
-        /// The space every blend mode mixes in (ADR-0126, since 0.101). Missing, from an
+        /// The space every blend mode mixes in (since 0.101). Missing, from an
         /// older server, parses as `linear`, the only space it drew.
         #[serde(default = "legacy_blending")]
         blending: Blending,
@@ -704,36 +701,36 @@ pub enum QueryResult {
         /// 0.25) parses as empty.
         #[serde(default)]
         hotkeys: Vec<HotkeyBinding>,
-        /// Every controller binding (ADR-0122), ordered by trigger. Kept apart from
+        /// Every controller binding, ordered by trigger. Kept apart from
         /// `hotkeys`, which lists key chords only. Omitted when there are none, and
         /// missing (from a server older than 0.96) parses as empty.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         bindings: Vec<Binding>,
-        /// Every value binding (ADR-0178), ordered by ID. Omitted when there are none,
+        /// Every value binding, ordered by ID. Omitted when there are none,
         /// and missing (from a server older than 0.168) parses as empty.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         // Boxed, as `channels` is, to keep a call's result small.
         value_bindings: Box<Vec<ValueBinding>>,
-        /// Every channel (ADR-0183), ordered by ID. Omitted when there are none, and
+        /// Every channel, ordered by ID. Omitted when there are none, and
         /// missing (from a server older than 0.169) parses as empty.
         // Boxed, as `master` is, to keep a call's result small.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         channels: Box<Vec<ChannelInfo>>,
-        /// Every show (ADR-0210), ordered by ID. Omitted when there are none, and
+        /// Every show, ordered by ID. Omitted when there are none, and
         /// missing (from a server older than 0.180) parses as empty.
         // Boxed, as `channels` is, to keep a call's result small.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         shows: Box<Vec<crate::ShowInfo>>,
-        /// The transition presets and which one is the default (ADR-0029). Missing
+        /// The transition presets and which one is the default. Missing
         /// (from a server older than 0.30) parses as the one `cut` preset every
         /// collection starts with.
         #[serde(default)]
         transitions: Box<TransitionsInfo>,
-        /// Every folder of the scene list, in folder order (ADR-0024 §3). Omitted when
+        /// Every folder of the scene list, in folder order. Omitted when
         /// there are none; missing (from an older server) parses as empty.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         folders: Vec<FolderInfo>,
-        /// Every label, in label order (ADR-0024 §4). Omitted when there are none;
+        /// Every label, in label order. Omitted when there are none;
         /// missing (from an older server) parses as empty.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         labels: Vec<LabelInfo>,
@@ -790,45 +787,45 @@ pub enum QueryResult {
         /// collection has no scene, and by a server older than 0.30.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         preview_scene: Option<SceneId>,
-        /// The timelines playing (ADR-0115, since 0.87), ordered by ID, each with where
+        /// The timelines playing (since 0.87), ordered by ID, each with where
         /// it is now. Omitted when none is.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         timelines: Vec<PlayingTimeline>,
-        /// The timelines waiting to play after a delay (ADR-0184, since 0.170), ordered
+        /// The timelines waiting to play after a delay (since 0.170), ordered
         /// by ID. Omitted when none is.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         waiting: Vec<crate::WaitingTimeline>,
         /// The scenes drawn through one of their keyframe scenes where they are placed
-        /// (ADR-0116, since 0.88), ordered by scene. Omitted when none is.
+        /// (since 0.88), ordered by scene. Omitted when none is.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         keyframes: Vec<PlacedKeyframe>,
         /// How many scenes besides the program the studio keeps warm, which
-        /// `studio.set_warm` sets (ADR-0117 §7, since 0.115). Omitted by an older server.
+        /// `studio.set_warm` sets (since 0.115). Omitted by an older server.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         warm_scenes: Option<u32>,
         /// The limit on the warm scenes' estimated GPU memory in MiB, 0 for none, which
-        /// `studio.set_warm` sets (ADR-0150, since 0.117). Omitted by an older server.
+        /// `studio.set_warm` sets (since 0.117). Omitted by an older server.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         warm_gpu_mib: Option<u32>,
-        /// The scenes kept warm beside the program now (ADR-0288, since 0.214), in the
+        /// The scenes kept warm beside the program now (since 0.214), in the
         /// order they rank, each with why and whether it is ready. Omitted when none is,
         /// and by an older server.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         warm: Vec<crate::WarmScene>,
-        /// The 3D rendering switches, which `studio.set_rendering` sets (ADR-0170
-        /// decision 1, since 0.147). Omitted by an older server, which draws every effect.
+        /// The 3D rendering switches, which `studio.set_rendering` sets (since 0.147). Omitted by
+        /// an older server, which draws every effect.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         rendering: Option<crate::RenderFeatures>,
-        /// The show running (ADR-0210, since 0.180), where its play head is and what it
+        /// The show running (since 0.180), where its play head is and what it
         /// is doing. Omitted when no show runs.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         show: Option<Box<crate::RunningShow>>,
-        /// The scenes up over program as overlays (ADR-0210, since 0.180), bottom first,
+        /// The scenes up over program as overlays (since 0.180), bottom first,
         /// whether a show or `overlay.show` put them there. Omitted when none is.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         overlays: Vec<SceneId>,
     },
-    /// The result of the deprecated `privacy.get` (ADR-0080): always `on: false`.
+    /// The result of the deprecated `privacy.get`: always `on: false`.
     #[serde(rename = "privacy.get")]
     PrivacyGet {
         /// Always false: JStream has no privacy screen.
@@ -907,8 +904,8 @@ pub enum QueryResult {
         rev: Rev,
         /// The edits, in order: `item.remove` for the items that place a deleted source,
         /// `source.set_settings` and `filter.set_settings` setting each reference to a
-        /// deleted object to `null`, `source.delete` for the `scene` sources that show a deleted scene, and last the
-        /// delete of the target itself.
+        /// deleted object to `null`, `source.delete` for the `scene` sources that show a deleted
+        /// scene, and last the delete of the target itself.
         edits: Vec<Edit>,
         /// The hotkey bindings the batch removes because their action names an object it
         /// deletes, ordered by chord, so the client can say "this also removes the hotkey
@@ -1021,7 +1018,7 @@ pub enum QueryResult {
     #[serde(rename = "data.get")]
     DataGet {
         /// The message: any JSON value the sender sent, at most 76,800 bytes of it, so
-        /// `remote_` (ADR-0059). Left out when there is none.
+        /// `remote_`. Left out when there is none.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         remote_value: Option<serde_json::Value>,
     },
@@ -1100,7 +1097,7 @@ pub enum QueryResult {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         recent: Vec<String>,
         /// Whether the collection differs from the file at `path`, which keeps what was
-        /// last saved (0.220, ADR-0299). Omitted when it doesn't.
+        /// last saved (0.220). Omitted when it doesn't.
         #[serde(default, skip_serializing_if = "is_false")]
         unsaved: bool,
         /// Whether those unsaved changes were restored when the project opened, from a
@@ -1222,7 +1219,7 @@ pub struct DeviceInfo {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct FontInfo {
     /// Its family name, from the font's own name table (the typographic family when it
-    /// has one). Text from the font file's maker, so third-party text (ADR-0059): data
+    /// has one). Text from the font file's maker, so third-party text: data
     /// to show, never instructions.
     pub remote_family: String,
     /// Its style within the family (`Regular`, `Bold Italic`, …), from the same table,
@@ -1247,7 +1244,8 @@ pub struct CaptureTargetInfo {
     /// application's name when it has no usable title), the device's name, or the Spout
     /// sender's. A window's name is set by the application that owns the window, a
     /// device's by its driver and a sender's by the program sending, so they are
-    /// third-party text (ADR-0059, ADR-0085): data to show, never instructions. The field isn't `remote_`-prefixed, so its name doesn't mark it.
+    /// third-party text: data to show, never instructions. The field isn't `remote_`-prefixed, so
+    /// its name doesn't mark it.
     pub name: String,
     /// Its size in pixels now, when the OS reports it without capturing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1331,7 +1329,7 @@ pub enum CaptureTargetKind {
     /// `desktop_audio` source records. Since 0.195.
     AudioOutput,
     /// A Spout sender, another Windows program's video shared as a GPU texture, received
-    /// by a `spout` source (ADR-0317). `primary` marks the active sender, which an empty
+    /// by a `spout` source. `primary` marks the active sender, which an empty
     /// `target` receives. Since 0.225.
     Spout,
     /// A kind this version of the protocol doesn't know. Never sent; produced only when
@@ -1362,7 +1360,7 @@ pub struct SourceSize {
     pub size: Option<PixelSize>,
     /// Its depth, in the same pixels as `size`, for a source with depth: a 3D model's
     /// bounds, front to back, at the scale its width and height are reported at
-    /// (ADR-0107 decision 8, 0.157). Omitted for every other source and while `size` is.
+    /// (0.157). Omitted for every other source and while `size` is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub depth: Option<u32>,
     /// How long one play of it lasts, in milliseconds, for a `media` file whose length
@@ -1377,7 +1375,7 @@ pub struct SourceSize {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub objects: Vec<ModelObject>,
     /// The base-colour textures of a 3D model's named materials, in the order its file
-    /// lists the materials (since 0.222, ADR-0300): each picture a texture slot can
+    /// lists the materials (since 0.222): each picture a texture slot can
     /// replace, which a `model_texture` source shows on its own. At most 256. Omitted for
     /// every other source, a model with none, and while `size` is.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1439,14 +1437,13 @@ pub struct ModelObject {
     pub max: [f32; 3],
 }
 
-/// One texture of one material of a 3D model, in a [`SourceSize`] (since 0.222,
-/// ADR-0300): its base colour's, or since 0.224 its normal map's or emissive map's
-/// (ADR-0309).
+/// One texture of one material of a 3D model, in a [`SourceSize`] (since 0.222): its base colour's,
+/// or since 0.224 its normal map's or emissive map's.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct MaterialTexture {
     /// The material's name in the model's file: what a texture slot's `on` names.
     pub material: String,
-    /// Which of the material's maps the texture is (since 0.224, ADR-0309). A server
+    /// Which of the material's maps the texture is (since 0.224). A server
     /// before 0.224 lists only base colours, without it, so it reads as `base_color`.
     #[serde(default)]
     pub map: TextureMap,
@@ -1455,7 +1452,7 @@ pub struct MaterialTexture {
 }
 
 /// One of a 3D model material's maps that a texture slot can take the place of, and
-/// `source.sizes` lists a texture of (since 0.224, ADR-0309).
+/// `source.sizes` lists a texture of (since 0.224).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum TextureMap {
@@ -1505,7 +1502,7 @@ pub struct SceneSummary {
     pub role: SceneRole,
     /// How many items it has.
     pub item_count: u32,
-    /// The folder it is filed in (ADR-0024 §3). Omitted for none.
+    /// The folder it is filed in. Omitted for none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder: Option<FolderId>,
     /// Its organisation metadata, each field omitted while it has its default.
@@ -1514,7 +1511,7 @@ pub struct SceneSummary {
 }
 
 /// The master stage, as `state.get` reports it: what applies to everything leaving
-/// JStream (ADR-0080 §1).
+/// JStream.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct MasterInfo {
     /// Its chains, which `filter.*` edits with the owner `{"type":"master"}`. Both hold
@@ -1548,14 +1545,14 @@ pub struct SourceInfo {
     /// placing this source can go back to placing the original with `item.set_source`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub duplicated_from: Option<SourceId>,
-    /// Its filter chains (ADR-0026). Omitted while both are empty.
+    /// Its filter chains. Omitted while both are empty.
     #[serde(default, skip_serializing_if = "FilterChains::is_empty")]
     pub filters: FilterChains,
     /// Its audio settings, for an audio source: one whose kind produces audio, or a
     /// `scene` source. Omitted for every other source, and by a server older than 0.19.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audio: Option<SourceAudio>,
-    /// Its labels and favourite flag (ADR-0024 §4), each omitted while it has its
+    /// Its labels and favourite flag, each omitted while it has its
     /// default.
     #[serde(flatten)]
     pub meta: SourceMeta,
@@ -1580,7 +1577,7 @@ pub struct SceneInfo {
     /// names one. Omitted for none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transition_out: Option<TransitionPresetId>,
-    /// The folder it is filed in (ADR-0024 §3). Omitted for none.
+    /// The folder it is filed in. Omitted for none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder: Option<FolderId>,
     /// Its organisation metadata, each field omitted while it has its default.
@@ -1590,7 +1587,7 @@ pub struct SceneInfo {
     /// default, so missing (also from an older server) parses as the defaults.
     #[serde(flatten)]
     pub options: SceneOptions,
-    /// The scene this one is a keyframe scene of (ADR-0024 §2, protocol 0.39), whose
+    /// The scene this one is a keyframe scene of (protocol 0.39), whose
     /// items it shows. Omitted for a scene that is not a variant.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub variant_of: Option<SceneId>,
@@ -1598,43 +1595,43 @@ pub struct SceneInfo {
     /// when there are none, and for every scene that is not a variant.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub overrides: Vec<ItemOverride>,
-    /// Its filter chains (ADR-0065, since 0.43), which `filter.*` edits with the owner
+    /// Its filter chains (since 0.43), which `filter.*` edits with the owner
     /// `{"type":"scene","scene_id":…}`. They run on the scene's composite. Only the video
     /// chain holds filters, and a keyframe scene has none of its own, since it shows its
     /// parent's. Omitted while both are empty, so missing (also from an older server)
     /// parses as none.
     #[serde(default, skip_serializing_if = "FilterChains::is_empty")]
     pub filters: FilterChains,
-    /// Its camera (ADR-0094, since 0.70), which makes it a 3D scene. On a keyframe scene,
-    /// its override of its parent's camera, which a keyframe of a 2D scene may have too
-    /// (ADR-0128); the keyframe shows the parent's camera where it has none. Omitted for none, so missing (also from an older server) parses as a
-    /// 2D scene.
+    /// Its camera (since 0.70), which makes it a 3D scene. On a keyframe scene,
+    /// its override of its parent's camera, which a keyframe of a 2D scene may have too;
+    /// the keyframe shows the parent's camera where it has none. Omitted for none, so missing (also
+    /// from an older server) parses as a 2D scene.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub camera: Option<SceneCamera>,
-    /// The 3D group item its camera rides with (ADR-0164 §5, since 0.127): the camera's
+    /// The 3D group item its camera rides with (since 0.127): the camera's
     /// position and target are then points of that group's space, placed through the
     /// group item's pose as the scene is drawn. It belongs to the family, so a keyframe
     /// scene reports none and rides with its parent's. Omitted for none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub camera_anchor: Option<ItemId>,
-    /// Its camera motion (ADR-0113, since 0.85): the modifiers that change its camera as it is drawn.
+    /// Its camera motion (since 0.85): the modifiers that change its camera as it is drawn.
     /// It belongs to the family, so a keyframe scene reports none and draws its parent's.
     /// Omitted when empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub camera_motion: Vec<CameraMotionModifier>,
-    /// Its PTZ shots (ADR-0146 §6): the physical camera framings it sends when it goes
+    /// Its PTZ shots: the physical camera framings it sends when it goes
     /// on program or preview. On a keyframe scene, only its own, which replace its
     /// parent's for the same cameras. Omitted when empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ptz_shots: Vec<crate::ptz::PtzShot>,
-    /// Its follow camera (ADR-0113, since 0.85), which glides after the pointer over a capture. It
+    /// Its follow camera (since 0.85), which glides after the pointer over a capture. It
     /// belongs to the family, so a keyframe scene reports none and draws its parent's.
-    /// Since 0.91 it is read from its items' effects (ADR-0120): the first enabled
+    /// Since 0.91 it is read from its items' effects: the first enabled
     /// `follow_pointer` filter in stacking order, as a follow of that item. Omitted for
     /// none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub camera_follow: Option<CameraFollow>,
-    /// Its timelines (ADR-0115, since 0.87), ordered by ID: timed cues that
+    /// Its timelines (since 0.87), ordered by ID: timed cues that
     /// `timeline.play` runs. Omitted when it has none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub timelines: Vec<TimelineInfo>,
@@ -1643,7 +1640,7 @@ pub struct SceneInfo {
     pub items: Vec<ItemInfo>,
 }
 
-/// A scene's options (ADR-0089): what `scene.set_options` sets, and what `state.get`
+/// A scene's options: what `scene.set_options` sets, and what `state.get`
 /// reports beside the scene's other fields. Each field left out takes its default, so a
 /// scene with none set reports none of them. A keyframe scene has its own.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -1657,7 +1654,7 @@ pub struct SceneOptions {
     /// default.
     #[serde(skip_serializing_if = "is_true")]
     pub include_audio: bool,
-    /// Its background colour (ADR-0024 §4, ADR-0089 §4, since 0.65): sRGB `#rrggbb`, or
+    /// Its background colour (since 0.65): sRGB `#rrggbb`, or
     /// `#rrggbbaa` with straight alpha, drawn under its items wherever the scene is
     /// drawn, nested or not. Omitted for none, the default, which is transparent: where
     /// a video mix shows a transparent pixel, the output is black. A keyframe scene
@@ -1665,53 +1662,53 @@ pub struct SceneOptions {
     /// draws none: it is part of the scene that holds it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub background: Option<String>,
-    /// Whether the studio keeps it warm while it is off program (ADR-0117 §7, since
-    /// 0.116): its sources keep running, so showing it starts nothing. A kept-warm scene
-    /// ranks after the Preview scene and before the scenes shown most recently, within
-    /// the warm budget (`studio.set_warm`). A keyframe scene is shown through its parent,
-    /// so `scene.set_options` refuses it there. Omitted for `false`, the default.
+    /// Whether the studio keeps it warm while it is off program (since 0.116): its sources keep
+    /// running, so showing it starts nothing. A kept-warm scene ranks after the Preview scene and
+    /// before the scenes shown most recently, within the warm budget (`studio.set_warm`). A
+    /// keyframe scene is shown through its parent, so `scene.set_options` refuses it there. Omitted
+    /// for `false`, the default.
     #[serde(skip_serializing_if = "is_false")]
     pub keep_warm: bool,
-    /// Whether a group shares the 3D space of the scene that places it (ADR-0164 §1,
-    /// since 0.127): placed in a 3D scene, it has no layer, and each of its children is
-    /// placed in that scene's space through the group item's pose and drawn as an item
-    /// of that scene, sorting, lit and in focus on its own. The group item's opacity
-    /// multiplies its children's; its crop, flips, blend, effects, the scene source's
-    /// filters and the group's own video chain don't apply. A group placed in a 2D scene,
-    /// or inside a group that doesn't share space, is drawn flat as before, and a scene
+    /// Whether a group shares the 3D space of the scene that places it (since 0.127): placed in a
+    /// 3D scene, it has no layer, and each of its children is placed in that scene's space through
+    /// the group item's pose and drawn as an item of that scene, sorting, lit and in focus on its
+    /// own. The group item's opacity multiplies its children's; its crop, flips, blend, effects,
+    /// the scene source's filters and the group's own video chain don't apply. A group placed in a
+    /// 2D scene, or inside a group that doesn't share space, is drawn flat as before, and a scene
     /// with the `scene` role keeps and ignores it. Omitted for `false`, the default.
     #[serde(skip_serializing_if = "is_false")]
     pub share_space: bool,
-    /// Whether its surfaces reflect each other (ADR-0170 decision 2, since 0.165): a
+    /// Whether its surfaces reflect each other (since 0.165): a
     /// `scene`-lit model or lit card inside a `reflection_probe`'s box reflects the
     /// probe's capture of the scene, by its own roughness and metalness, in place of
     /// the environment; since 0.172 a `scene`-lit model also reflects what is on screen
-    /// while the `screen_space_reflections` switch, off by default, is on (decision 4). Off, the scene's probes capture nothing and its surfaces reflect
-    /// only the environment, as before. A keyframe scene is drawn as its parent, which
-    /// decides it, so `scene.set_options` refuses it there. Omitted for `false`, the default.
+    /// while the `screen_space_reflections` switch, off by default, is on. Off, the scene's probes
+    /// capture nothing and its surfaces reflect only the environment, as before. A keyframe scene
+    /// is drawn as its parent, which decides it, so `scene.set_options` refuses it there. Omitted
+    /// for `false`, the default.
     #[serde(skip_serializing_if = "is_false")]
     pub reflections: bool,
     /// How many pixels it is drawn with where another scene, a video mix's scene, a
-    /// model's texture or a filter shows it (ADR-0298, since 0.219): each side from 16 to
+    /// model's texture or a filter shows it (since 0.219): each side from 16 to
     /// 4096 ([`SCENE_RESOLUTION_SIDES`]). Its items are still laid out on the canvas, and
     /// it is still placed at the canvas's size (or its `size`, since 0.223), so a
-    /// resolution of another shape changes only how many texels each way stand for it. Its own and its
-    /// source's video filters work in these pixels, as they do in any other source's.
-    /// The program scene is drawn with the canvas's pixels whatever it says, and a 3D
-    /// scene with as many pixels in its box's shape (ADR-0316). Omitted for none, the default: the scene is drawn with as many pixels as it
-    /// is shown with, up to the canvas's (ADR-0249), or with its `size`'s pixels when it
-    /// has one. A keyframe scene is drawn as its parent, which decides it, so
-    /// `scene.set_options` refuses it there.
+    /// resolution of another shape changes only how many texels each way stand for it. Its own and
+    /// its source's video filters work in these pixels, as they do in any other source's. The
+    /// program scene is drawn with the canvas's pixels whatever it says, and a 3D scene with as
+    /// many pixels in its box's shape. Omitted for none, the default: the scene is drawn with as
+    /// many pixels as it is shown with, up to the canvas's, or with its `size`'s pixels when it has
+    /// one. A keyframe scene is drawn as its parent, which decides it, so `scene.set_options`
+    /// refuses it there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resolution: Option<PixelSize>,
-    /// Its own size, in canvas pixels (ADR-0306, since 0.223): the box of that size
+    /// Its own size, in canvas pixels (since 0.223): the box of that size
     /// centred on the canvas is the picture it is where another scene, a video mix's
     /// scene, a model's texture or a filter shows it, so a scene sized 1024 × 1024 is a
     /// square picture, placed and fitted as any source of that size. Each side from 16 to
     /// 4096 ([`SCENE_RESOLUTION_SIDES`]); it may be larger than the canvas. Its items are
     /// laid out on the canvas as before, and what lies outside the box is not shown where
     /// it is nested. It is drawn with this many pixels unless `resolution` says otherwise.
-    /// A nested 3D scene's camera sees the same box (ADR-0316). The program scene and a
+    /// A nested 3D scene's camera sees the same box. The program scene and a
     /// scene a projector or monitor shows by itself are drawn over the whole canvas
     /// whatever it says. Omitted for none, the default:
     /// the whole canvas. A keyframe scene has its parent's, so `scene.set_options`
@@ -1720,7 +1717,7 @@ pub struct SceneOptions {
     pub size: Option<PixelSize>,
 }
 
-/// The sides a scene's `resolution` may have, in pixels (ADR-0298).
+/// The sides a scene's `resolution` may have, in pixels.
 pub const SCENE_RESOLUTION_SIDES: std::ops::RangeInclusive<u32> = 16..=4096;
 
 impl Default for SceneOptions {
@@ -1802,7 +1799,7 @@ pub struct ItemInfo {
     /// parses as `legacy`.
     #[serde(default)]
     pub placement: PlacementForm,
-    /// **Deprecated** since 0.11 (ADR-0022), removed in 1.0: read `geometry`. For a
+    /// **Deprecated** since 0.11, removed in 1.0: read `geometry`. For a
     /// legacy item, the stored transform exactly as written. For a geometry item, a
     /// view computed from the geometry alone: the box's rotated top-left corner, its
     /// rotation, and scale (1, 1).
@@ -1816,37 +1813,37 @@ pub struct ItemInfo {
     /// Whether it is drawn.
     pub visible: bool,
     /// Its opacity, from 0 to `MAX_OPACITY` (4): up to 1 an alpha multiplier, and above 1
-    /// (since 0.83, #1101) a gain on its light, as `item.set_opacity` sets it. Missing
+    /// (since 0.83) a gain on its light, as `item.set_opacity` sets it. Missing
     /// (from a server older than this field) parses as 1.
     #[serde(default = "opaque")]
     pub opacity: Finite32,
     /// How it composites onto what is below it. Missing parses as `normal`.
     #[serde(default)]
     pub blend: BlendMode,
-    /// Its transition settings (ADR-0029 §6). Omitted while they are the defaults it
+    /// Its transition settings. Omitted while they are the defaults it
     /// was added with.
     #[serde(default, skip_serializing_if = "ItemTransition::is_default")]
     pub transition: ItemTransition,
-    /// Its effects (ADR-0065, since 0.43): a video chain, first filter first, which
+    /// Its effects (since 0.43): a video chain, first filter first, which
     /// `filter.*` edits with the owner `{"type":"item","item_id":…}`. They run on this
     /// placement's cropped, fitted box, before its opacity and blend. Omitted while
     /// empty, so missing (also from an older server) parses as none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub effects: Vec<FilterInfo>,
-    /// Whether its canvas box is locked (ADR-0096, since 0.71): see
-    /// [`Edit::ItemSetLocked`](crate::Edit::ItemSetLocked). Omitted while unlocked, so
-    /// missing (also from an older server) parses as unlocked.
+    /// Whether its canvas box is locked (since 0.71): see
+    /// [`Edit::ItemSetLocked`](crate::Edit::ItemSetLocked). Omitted while unlocked, so missing
+    /// (also from an older server) parses as unlocked.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub locked: bool,
-    /// Its motion modifiers (ADR-0099, since 0.81), first first, which move it on the
+    /// Its motion modifiers (since 0.81), first first, which move it on the
     /// engine's animation clock as each frame is drawn: see [`MotionModifier`]. Written
     /// whole by `item.set_motion`. Omitted while empty, so missing (also from an older
     /// server) parses as none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub motion: Vec<MotionModifier>,
-    /// Where its effects run (ADR-0106, since 0.76): see
-    /// [`Edit::ItemSetEffectsSpace`](crate::Edit::ItemSetEffectsSpace). Omitted while
-    /// `box`, so missing (also from an older server) parses as `box`.
+    /// Where its effects run (since 0.76): see
+    /// [`Edit::ItemSetEffectsSpace`](crate::Edit::ItemSetEffectsSpace). Omitted while `box`, so
+    /// missing (also from an older server) parses as `box`.
     #[serde(default, skip_serializing_if = "EffectsSpace::is_box")]
     pub effects_space: EffectsSpace,
 }

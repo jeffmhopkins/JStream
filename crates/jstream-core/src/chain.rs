@@ -1,10 +1,10 @@
-//! Video filter chains (ADR-0026, roadmap V0): a source's enabled video filters, run in
+//! Video filter chains (roadmap V0): a source's enabled video filters, run in
 //! order over its frame before it is placed, with `jstream-render`'s built-in filter
-//! kinds and the loaded effect packs' kinds ([`crate::effect_packs`]). A scene's enabled video filters (ADR-0065) run the same way, over the scene's
+//! kinds and the loaded effect packs' kinds ([`crate::effect_packs`]). A scene's enabled video filters run the same way, over the scene's
 //! composite ([`GpuKey::Composite`]), once per frame wherever the scene shows; each
 //! chain is keyed by its [`ChainOwner`]. The master stage's video chain runs over each
 //! mix an output draws, once per frame, and an output's own over what the master stage
-//! made of its mix (ADR-0080), both at the canvas size ([`GpuKey::Mixed`]).
+//! made of its mix, both at the canvas size ([`GpuKey::Mixed`]).
 //!
 //! [`plan`](crate::snapshot::plan_program) copies each reached source's chain into the
 //! [`Shot`](crate::snapshot::Shot) as a [`Chain`]: its input (the source's frame upload,
@@ -25,7 +25,7 @@
 //! once the GPU is done with it, so the render thread drops it on its collector
 //! (R-RT-003).
 //!
-//! A shader source of an effect pack (ADR-0093) draws its picture as the first filter of
+//! A shader source of an effect pack draws its picture as the first filter of
 //! its chain: its program, made from the pack's [`PackSource`] with the source's own
 //! settings, over the stand-in its live source shows ([`crate::pack_source`]). The
 //! scenes its `scene` parameters name fill the program's input slots, read from their
@@ -36,11 +36,47 @@
 //! A chain whose filter fails (its layer can't be made, past the adapter's limit, or a
 //! shader the driver refuses fails to draw) draws nothing for that frame. The failure
 //! is logged once per filter until a frame it draws, so a filter that keeps failing
-//! doesn't log every tick. Unlike an audio filter, which ADR-0026 bypasses when it
+//! doesn't log every tick. Unlike an audio filter, which is bypassed when it
 //! fails, a failed video chain doesn't show its unfiltered input: a key or a mask that
 //! fails would otherwise reveal what it hides.
 //!
-//! Docs: crates/jstream-core/README.md#design, docs/adr/0026-source-filter-chains.md
+//! # Video chains
+//!
+//! **Video chains** (`chain.rs`, roadmap V0). Planning copies each reached source's video
+//! chain into the `Shot`: its input (the source's upload or its capture) and its enabled
+//! filters of a kind the engine draws, in order: a `jstream-render` built-in, or an effect
+//! pack's kind whose pack is loaded. A disabled filter, one of a kind it doesn't draw (a
+//! pack that isn't loaded), or one a 3D rendering switch that is off names
+//! (`RenderFeatures::draws_filter` on the plan's `FilterAssets::features`:
+//! `ambient_occlusion`, `volumetric_fog`, `floor_reflection`), is bypassed, and a source
+//! with no filter left has no chain. So with a switch off nothing that filter reads is
+//! drawn for it either: no view depth, shadow maps or mirrored scene. The `Shot` keeps the
+//! switches too (`Shot::features`): with `shadows` off no light is among a scene's shadowed
+//! lights, so no shadow map is drawn and nothing receives one. Every item that places a
+//! source with a chain shows the chain's output (`GpuKey::Filtered`) instead of its input,
+//! in every mix and in a transition's tracks, at the size the chain reports. A chain over a
+//! capture keeps that capture among the shot's captures. Each compositor that draws shots
+//! (render, snapshot, preview) keeps a `Chains` (the preview thread one per stream, with a
+//! cache of its own, `preview::StreamDraws`, so drawing one stream never retires another's
+//! uploads, layers or filters, and a stream that draws nothing for 10 s lets them go): one
+//! `VideoFilter` per running filter, made when it first draws, updated in place when its
+//! settings change and kept while the shot keeps it, so a stateful kind sees its frames in
+//! order. `compose` runs every chain once per frame of the cache, after the uploads and
+//! captures, however many mixes the tick draws (`ResourceCache::frame`). The render thread
+//! first names every chain the tick's shots have (`snapshot::want_chains`), so the first
+//! shot drawn keeps the chains only a later one has; a later shot of the frame (a monitored
+//! scene, drawn after the mixes) runs just the chains, item boxes and passes no earlier
+//! shot ran (`Chains::first_step`) and reads the rest's layers. Each filter goes into a
+//! layer of the cache (`GpuKey::Chain`, the last into `GpuKey::Filtered`) through
+//! `Compositor::apply_filter_into`, so a steady chain allocates no output texture, and each
+//! multi-pass filter's `VideoFilter` keeps its scratch layers while the size holds, and
+//! each filter's draws keep their uniform buffers (their bind groups are made per draw).
+//! `claim_layers` keeps those layers for a mix that isn't due. A filter no shot runs any
+//! more is retired into the cache (`ResourceCache::retire_filter`) and dropped with the
+//! images it reclaims, on that thread's collector. A chain whose filter fails (its layer
+//! can't be made, or it fails to draw) draws nothing that frame, logged once per filter
+//! until a frame it draws. Unlike a failed audio filter, which bypasses, it doesn't show
+//! its unfiltered input, so a failing key or mask reveals nothing it hides.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock};
@@ -61,8 +97,8 @@ use crate::filter_assets::{self, FilterAsset, FilterAssets};
 use crate::snapshot::GpuKey;
 
 /// What owns a video chain the engine runs: a source, over its frame, a scene, over its
-/// composite, an item, over its box (ADR-0065), or the master stage and an output, over
-/// what leaves JStream (ADR-0080).
+/// composite, an item, over its box, or the master stage and an output, over
+/// what leaves JStream.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum ChainOwner {
     Source(SourceId),
@@ -76,12 +112,12 @@ pub(crate) enum ChainOwner {
     Master(Option<VideoMixId>),
     /// An output's own chain, after the master stage.
     Output(OutputId),
-    /// A `scene` source's chain where it places its scene (ADR-0065 §4), by the ID the
-    /// scene is planned under there: the scene, or a group's view through a keyframe
-    /// (ADR-0049 §3). Each has a chain of its own, as each draws its own picture.
+    /// A `scene` source's chain where it places its scene, by the ID the
+    /// scene is planned under there: the scene, or a group's view through a keyframe.
+    /// Each has a chain of its own, as each draws its own picture.
     Placed(SourceId, SceneId),
-    /// A model source's chain over the layer an item of a scene draws the model into
-    /// (ADR-0107 decision 6): one per item that shows it, before the item's effects.
+    /// A model source's chain over the layer an item of a scene draws the model into:
+    /// one per item that shows it, before the item's effects.
     Shown(SourceId, SceneId, ItemId),
 }
 
@@ -103,7 +139,7 @@ impl std::fmt::Display for ChainOwner {
 }
 
 /// The most `kind` draws beyond each edge of its input at any settings
-/// (`max_outset_px`, ADR-0065 §5): 0 for a kind that declares none.
+/// (`max_outset_px`): 0 for a kind that declares none.
 fn max_outset_of(kind: &str) -> u32 {
     static OUTSETS: OnceLock<BTreeMap<String, u32>> = OnceLock::new();
     OUTSETS
@@ -120,11 +156,11 @@ fn max_outset_of(kind: &str) -> u32 {
 }
 
 /// The step an outset is rounded up to, px: a Move that blends a shadow's blur or a
-/// glow's radius (ADR-0127) resizes the padded layer only when it crosses a step.
+/// glow's radius resizes the padded layer only when it crosses a step.
 const OUTSET_STEP: u32 = 16;
 
-/// How far a filter of `kind` draws beyond each edge of its input at `settings`
-/// (ADR-0136), rounded up to [`OUTSET_STEP`] and never more than the kind's
+/// How far a filter of `kind` draws beyond each edge of its input at `settings`,
+/// rounded up to [`OUTSET_STEP`] and never more than the kind's
 /// `max_outset_px`: a kind render doesn't measure takes that whole.
 fn outset_of(kind: &str, settings: &Settings) -> u32 {
     let most = max_outset_of(kind);
@@ -137,7 +173,7 @@ fn outset_of(kind: &str, settings: &Settings) -> u32 {
     }
 }
 
-/// The `int` parameters of `descriptor`, which a Move's blend keeps whole (ADR-0127).
+/// The `int` parameters of `descriptor`, which a Move's blend keeps whole.
 fn whole_params(descriptor: &jstream_protocol::KindDescriptor) -> Vec<String> {
     descriptor
         .params
@@ -165,7 +201,7 @@ pub(crate) struct ChainFilter {
     /// kind.
     pub(crate) effect: Option<PackEffect>,
     /// The shader source whose program it is, for the first filter of a pack source's
-    /// chain (ADR-0093); `None` for any other filter.
+    /// chain; `None` for any other filter.
     pub(crate) program: Option<Program>,
 }
 
@@ -181,8 +217,8 @@ pub(crate) struct Program {
     /// The scope it hears, for a shader source that hears audio: measured each frame
     /// it draws.
     pub(crate) heard: Option<Heard>,
-    /// What it reads the DAW data image from, for a shader source that reads one
-    /// (ADR-0304): read each frame it draws.
+    /// What it reads the DAW data image from, for a shader source that reads one:
+    /// read each frame it draws.
     pub(crate) daw: Option<crate::daw::DawFeed>,
 }
 
@@ -207,15 +243,15 @@ impl std::fmt::Debug for Heard {
 const PROGRAM_FILTER: &str = "program";
 
 /// What a scene's composite drew beside its view depth for its filters: the scene
-/// mirrored in its floor with that picture's depth and the floor's height (ADR-0151
-/// decision 4), and its surface buffer (ADR-0170 decision 4), each when drawn.
+/// mirrored in its floor with that picture's depth and the floor's height,
+/// and its surface buffer, each when drawn.
 pub(crate) type DrawnBeside<'k> = (
     Option<(&'k GpuKey, &'k GpuKey, f32)>,
     Option<&'k [GpuKey; 3]>,
 );
 
-/// The ID of the screen-space reflection pass a reflective scene's chain starts with
-/// (ADR-0170 decision 4). Its kind is no collection filter's, so it can't match one.
+/// The ID of the screen-space reflection pass a reflective scene's chain starts with.
+/// Its kind is no collection filter's, so it can't match one.
 const SCREEN_REFLECTIONS_FILTER: &str = "screen_space_reflections";
 
 impl ChainFilter {
@@ -246,12 +282,11 @@ pub(crate) struct Chain {
     pub(crate) input: GpuKey,
     pub(crate) filters: Vec<ChainFilter>,
     /// For an item's effects: the filter whose input is padded, and by how many layer
-    /// pixels on every side (ADR-0065 §5, [`Self::pad_at_also`]). `None` for any other chain.
+    /// pixels on every side ([`Self::pad_at_also`]). `None` for any other chain.
     pub(crate) pad: Option<(usize, u32)>,
 }
 
-/// The scene drawn mirrored in a floor, as what reads it asks for it (ADR-0151 decision
-/// 4, ADR-0310, ADR-0312).
+/// The scene drawn mirrored in a floor, as what reads it asks for it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct FloorMirror {
     /// The floor's height, `y` in the scene's pixels.
@@ -347,9 +382,9 @@ impl Chain {
         let filters: Vec<ChainFilter> = filters
             .iter()
             .filter(|filter| filter.enabled())
-            // A follow camera drives its scene's camera and draws nothing (ADR-0120).
+            // A follow camera drives its scene's camera and draws nothing.
             .filter(|filter| filter.kind() != jstream_protocol::FOLLOW_POINTER_KIND)
-            // A 3D rendering switch that is off leaves its filter out (ADR-0170 decision 1),
+            // A 3D rendering switch that is off leaves its filter out,
             // so it passes its input through and nothing it reads is drawn for it.
             .filter(|filter| assets.features().draws_filter(filter.kind()))
             .filter_map(|filter| {
@@ -386,7 +421,7 @@ impl Chain {
     }
 
     /// `chain`, a scene's chain over `input`, started with the screen-space reflection
-    /// pass (ADR-0170 decision 4) at `steps`, so it runs before every filter of the
+    /// pass at `steps`, so it runs before every filter of the
     /// scene's own: the chain of a scene with none.
     pub(crate) fn with_screen_reflections(chain: Option<Self>, input: GpuKey, steps: u32) -> Self {
         let mut settings = Settings::default();
@@ -409,8 +444,8 @@ impl Chain {
         chain
     }
 
-    /// Whether one of its filters reads its scene's surface buffer (ADR-0170 decision
-    /// 4), so a 3D scene's composite draws one with its view depth.
+    /// Whether one of its filters reads its scene's surface buffer,
+    /// so a 3D scene's composite draws one with its view depth.
     pub(crate) fn reads_surface(&self) -> bool {
         self.filters.iter().any(|filter| {
             filter.effect.is_none()
@@ -419,7 +454,7 @@ impl Chain {
         })
     }
 
-    /// Whether one of its filters reads its scene's view depth (ADR-0143 decision 5), so
+    /// Whether one of its filters reads its scene's view depth, so
     /// a 3D scene's composite draws one for it (decision 4).
     pub(crate) fn reads_depth(&self) -> bool {
         self.filters.iter().any(|filter| {
@@ -429,8 +464,8 @@ impl Chain {
         })
     }
 
-    /// Whether one of its filters also reads its scene's shadow maps (ADR-0151 decision
-    /// 6), so the scene's composite draws them for it.
+    /// Whether one of its filters also reads its scene's shadow maps,
+    /// so the scene's composite draws them for it.
     pub(crate) fn reads_shadows(&self) -> bool {
         self.filters.iter().any(|filter| {
             filter.effect.is_none()
@@ -439,10 +474,10 @@ impl Chain {
         })
     }
 
-    /// The floor mirror the first of its filters that mirrors its scene asks for
-    /// (ADR-0151 decision 4), so the scene's composite draws the scene mirrored there
+    /// The floor mirror the first of its filters that mirrors its scene asks for,
+    /// so the scene's composite draws the scene mirrored there
     /// for it: the floor, how many times smaller than the canvas the mirror is drawn and
-    /// how far from a floor pixel the filter reads it (ADR-0310).
+    /// how far from a floor pixel the filter reads it.
     pub(crate) fn reflection(&self) -> Option<FloorMirror> {
         self.filters.iter().find_map(|filter| {
             (filter.effect.is_none() && filter.program.is_none())
@@ -465,13 +500,12 @@ impl Chain {
     }
 
     /// The room its filters need beyond each edge of the input, in canvas pixels: the
-    /// sum of what each draws past its input at its settings (ADR-0136), each filter
+    /// sum of what each draws past its input at its settings, each filter
     /// taking the largest of its own settings' outset and that of each of `also`'s
-    /// settings at its place: the look a Move blends from (ADR-0127), or the least and
-    /// the most the settings that motion drives reach (ADR-0138), so the layer holds
+    /// settings at its place: the look a Move blends from, or the least and
+    /// the most the settings that motion drives reach, so the layer holds
     /// what the filters draw at any point between. Only an item's effects layer is
-    /// padded by it; a source's or a scene's chain draws at its input's size
-    /// (ADR-0065 §5).
+    /// padded by it; a source's or a scene's chain draws at its input's size.
     pub(crate) fn outset_also(&self, also: &[&[Settings]]) -> u32 {
         self.outsets(also).into_iter().fold(0, u32::saturating_add)
     }
@@ -491,7 +525,7 @@ impl Chain {
     }
 
     /// Where an item's effects layer grows, for a layer of `scale` pixels per canvas
-    /// pixel (ADR-0065 §5): at the first filter that draws past its input, by the
+    /// pixel: at the first filter that draws past its input, by the
     /// outset of it and every filter after it, with the outsets of
     /// [`Self::outset_also`]. The filters before it see the item's box itself, so
     /// rounded corners or a vignette frame the box, not the room a later drop shadow
@@ -523,7 +557,7 @@ impl Chain {
     }
 
     /// Each filter's `int` parameters, in order, which a Move keeps whole as it blends
-    /// their settings (ADR-0127): from a pack effect's descriptor, or the built-in
+    /// their settings: from a pack effect's descriptor, or the built-in
     /// kind's.
     pub(crate) fn whole_params(&self) -> Vec<Vec<String>> {
         static BUILTIN: OnceLock<BTreeMap<String, Vec<String>>> = OnceLock::new();
@@ -548,8 +582,8 @@ impl Chain {
         self.filters.iter().map(|f| f.settings.clone()).collect()
     }
 
-    /// What filter `index`'s parameter `param` is, when a motion modifier can drive it
-    /// (ADR-0138): a number, with its smallest and largest value (unbounded ends
+    /// What filter `index`'s parameter `param` is, when a motion modifier can drive it:
+    /// a number, with its smallest and largest value (unbounded ends
     /// infinite) and whether it is whole (`int`), or a colour; with its default, which
     /// a filter saved before its kind gained the parameter draws. `None` for another
     /// type, or a parameter or filter it doesn't have.
@@ -595,7 +629,7 @@ impl Chain {
     }
 
     /// The enabled filters' kinds and settings, in order: what makes two items' effects
-    /// look the same, so a transition may pair them (ADR-0065 §6, as ADR-0081 amends it).
+    /// look the same, so a transition may pair them.
     pub(crate) fn look(&self) -> Vec<(String, Settings)> {
         self.filters
             .iter()
@@ -605,7 +639,7 @@ impl Chain {
 
     /// Every image it reads as texels: its input and what its filters read
     /// (`scene_mask`, a pack effect's slots). A layer among them is drawn at the canvas
-    /// size, as filters work in its pixels (ADR-0249).
+    /// size, as filters work in its pixels.
     pub(crate) fn reads(&self) -> impl Iterator<Item = &GpuKey> {
         std::iter::once(&self.input).chain(self.filters.iter().flat_map(|filter| {
             let slots = filter.program.iter().flat_map(|p| p.slots.iter().flatten());
@@ -628,7 +662,7 @@ impl Chain {
             })
     }
 
-    /// The scene a `scene` source's chain runs over (ADR-0065 §4): the layer it draws
+    /// The scene a `scene` source's chain runs over: the layer it draws
     /// into for the chain, or its own chain's output. `None` for a chain over a frame,
     /// a capture, a composite or an item's box.
     pub(crate) fn input_scene(&self) -> Option<&SceneId> {
@@ -672,7 +706,7 @@ impl Chain {
             .collect()
     }
 
-    /// The scratch layer the padded filter copies its input into (ADR-0125), for an
+    /// The scratch layer the padded filter copies its input into, for an
     /// input of `width` by `height`: that filter's input grown by the padding on every
     /// side. `None` for a chain with no padding.
     pub(crate) fn pad_layer(&self, width: u32, height: u32) -> Option<(u32, u32)> {
@@ -687,7 +721,7 @@ impl Chain {
 
     /// The size the chain draws for an input of `width` by `height`: the source's
     /// reported size once filtered (only aspect ratio changes it; a drop shadow, an
-    /// outline or a glow draws within the frame, ADR-0065 §5).
+    /// outline or a glow draws within the frame).
     pub(crate) fn output_size(&self, width: u32, height: u32) -> (u32, u32) {
         self.filters
             .iter()
@@ -712,7 +746,7 @@ struct Running {
     /// What measures a program's audio: made with the filter, or when it starts to hear
     /// some, so on a chain or settings change and never while a steady frame draws.
     meter: Option<Box<AudioMeter>>,
-    /// What reads a program's DAW data (ADR-0304): made with the filter, or when its
+    /// What reads a program's DAW data: made with the filter, or when its
     /// feed changes, so on a chain change and never while a steady frame draws.
     daw: Option<Box<crate::daw::DawReader>>,
     filter: VideoFilter,
@@ -734,7 +768,7 @@ struct Running {
 /// its [`crate::snapshot::GpuKey::SkyLeaving`] layer.
 pub(crate) type SkyDrawn = (Option<u64>, Option<u64>);
 
-/// A scene family's sky backdrop from frame to frame (ADR-0167, ADR-0238).
+/// A scene family's sky backdrop from frame to frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct SkyState {
     /// The cache frame its travel last advanced in, and the media time then.
@@ -746,14 +780,14 @@ pub(crate) struct SkyState {
     pub(crate) travel: f64,
     /// Whether its warp is heading down toward a lower setting.
     pub(crate) dropping: f32,
-    /// With its warp aimed ahead (ADR-0187), the rotation that lays its sky out from
+    /// With its warp aimed ahead, the rotation that lays its sky out from
     /// its item's: the sky is drawn turned by its item's rotation after this one. `None`
     /// lays it out as its item turns it.
     pub(crate) aim: Option<crate::warp_aim::Rotation>,
     /// The sky it cross-fades from since its warp last started aimed ahead, while it
     /// does.
     pub(crate) leaving: Option<LeavingSky>,
-    /// The arrival picture it shows (ADR-0188), if any.
+    /// The arrival picture it shows, if any.
     pub(crate) arrival: Option<Arrival>,
     /// How many arrival pictures it has picked, which seeds the next pick.
     pub(crate) arrivals: u32,
@@ -761,7 +795,7 @@ pub(crate) struct SkyState {
     pub(crate) last_arrival: Option<u32>,
 }
 
-/// The arrival picture a backdrop shows (ADR-0188): which of its scene's pictures, and
+/// The arrival picture a backdrop shows: which of its scene's pictures, and
 /// where it is pinned in the sky's layout.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Arrival {
@@ -771,7 +805,7 @@ pub(crate) struct Arrival {
     /// unit length: near straight ahead.
     pub(crate) direction: [f64; 3],
     /// The rotation from the layout it was pinned in to the sky's layout now, once a
-    /// warp aimed ahead has laid the sky out anew while it showed (ADR-0224), so it stays
+    /// warp aimed ahead has laid the sky out anew while it showed, so it stays
     /// where it is seen; `None` while it is in the layout it was pinned in.
     pub(crate) relaid: Option<crate::warp_aim::Rotation>,
 }
@@ -788,11 +822,11 @@ impl Arrival {
 }
 
 /// How far from the sky's straight ahead an arrival picture is pinned, at most, in
-/// degrees across and up (ADR-0188): off centre, but in view as a warp ends.
+/// degrees across and up: off centre, but in view as a warp ends.
 const ARRIVAL_SPREAD_DEG: [f64; 2] = [9.0, 6.0];
 
-/// The warp at and above which the deep sky, and an arrival picture, is gone (ADR-0167
-/// decision 5, `sky.wgsl`'s `deep`).
+/// The warp at and above which the deep sky, and an arrival picture, is gone (`sky.wgsl`'s
+/// `deep`).
 const DEEP_GONE_AT: f32 = 0.25;
 
 /// A hash of `a` and `b`, spread over 32 bits.
@@ -818,12 +852,12 @@ pub(crate) fn deep_shown(warp: f32, dropping: f32) -> f32 {
     rising + (falling - rising) * dropping
 }
 
-/// The warp at and above which an arrival picture is gone going into warp (ADR-0239):
+/// The warp at and above which an arrival picture is gone going into warp:
 /// its first touch, as the stars start to move, well before the deep sky goes.
 const PICTURE_GONE_AT: f32 = 0.05;
 
-/// How much an arrival picture shows at `warp` while dropping by `dropping`, 0 to 1
-/// (ADR-0239): gone by [`PICTURE_GONE_AT`] going into warp, back as the deep sky comes
+/// How much an arrival picture shows at `warp` while dropping by `dropping`, 0 to 1:
+/// gone by [`PICTURE_GONE_AT`] going into warp, back as the deep sky comes
 /// back dropping out. Never more than [`deep_shown`].
 pub(crate) fn picture_shown(warp: f32, dropping: f32) -> f32 {
     let smooth = |a: f32, b: f32, x: f32| {
@@ -847,7 +881,7 @@ pub(crate) fn picture_opacity(warp: f32, dropping: f32) -> f32 {
     }
 }
 
-/// The sky a backdrop cross-fades from as a warp aimed ahead starts (ADR-0187): as it
+/// The sky a backdrop cross-fades from as a warp aimed ahead starts: as it
 /// was drawn the frame before, still.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct LeavingSky {
@@ -858,15 +892,15 @@ pub(crate) struct LeavingSky {
     pub(crate) travel: f64,
     /// The media time the cross-fade began, in seconds.
     pub(crate) since: f64,
-    /// The arrival picture it showed (ADR-0188).
+    /// The arrival picture it showed.
     pub(crate) arrival: Option<Arrival>,
 }
 
 /// How long a backdrop takes to cross-fade to the sky a warp aimed ahead lays out, in
-/// seconds of media time (ADR-0187).
+/// seconds of media time.
 pub(crate) const AIM_FADE_S: f64 = 0.5;
 
-/// How a backdrop's warp is aimed this frame (ADR-0187): its item's turn, tilt and
+/// How a backdrop's warp is aimed this frame: its item's turn, tilt and
 /// rotation, and with the warp aimed ahead, how far its travel may turn, in degrees.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct WarpAiming {
@@ -885,7 +919,7 @@ impl SkyState {
     /// still drawing, keeps it as it is. It is dropping while its warp is still above
     /// `target`, easing out as it nears it.
     ///
-    /// With its warp aimed ahead (ADR-0187), a warp that starts from still, or a first
+    /// With its warp aimed ahead, a warp that starts from still, or a first
     /// step or a jump that lands at warp, lays the sky out around the scene's straight
     /// ahead as the item turns it now; one that starts from still after a frame drew
     /// cross-fades from that frame's sky over [`AIM_FADE_S`]. At warp, a turn of the
@@ -925,7 +959,7 @@ impl SkyState {
             _ => self.warp = target,
         }
         // Dropping in full while above the setting, easing out over the last 0.15 toward
-        // any setting, 0 included (ADR-0186), so a setting that moves, as a modifier
+        // any setting, 0 included, so a setting that moves, as a modifier
         // makes it, moves this with it rather than snapping it.
         self.dropping = if target >= self.warp {
             0.0
@@ -934,7 +968,7 @@ impl SkyState {
         };
         self.aim_at(at_s, aiming, (still, first), shown);
         // Falling, as a setting that follows a channel or a sequence down out of warp
-        // makes it, though never above its setting (ADR-0224).
+        // makes it, though never above its setting.
         let falling = !first && self.warp < was;
         self.arrive(pictures, seed, falling);
         self.stepped = Some((frame, at_s));
@@ -947,10 +981,10 @@ impl SkyState {
         }
     }
 
-    /// Picks the arrival picture after a step (ADR-0188): of `pictures`, none while the
+    /// Picks the arrival picture after a step: of `pictures`, none while the
     /// deep sky is gone ([`deep_shown`]), and a new one at random by `seed` once none is
-    /// picked, the deep sky shows and the warp is still, dropping or `falling` this step
-    /// (ADR-0224), pinned near straight ahead.
+    /// picked, the deep sky shows and the warp is still, dropping or `falling` this step,
+    /// pinned near straight ahead.
     fn arrive(&mut self, pictures: usize, seed: u32, falling: bool) {
         if pictures == 0 {
             self.drop_arrival();
@@ -1019,7 +1053,7 @@ impl SkyState {
                 arrival: self.arrival,
             });
             // The picture it showed stays where it is seen, turned into the sky laid out
-            // anew, so it fades as the warp rises as the deep sky does (ADR-0224); the
+            // anew, so it fades as the warp rises as the deep sky does; the
             // sky it cross-fades from shows it there too.
             let now = from_angles(self.angles(aiming));
             if let Some(arrival) = &mut self.arrival {
@@ -1043,7 +1077,7 @@ impl SkyState {
     }
 
     /// The turn, tilt and rotation the sky is drawn at, in degrees, for its item's
-    /// `aiming`: the item's own, or with its warp aimed ahead (ADR-0187), the item's
+    /// `aiming`: the item's own, or with its warp aimed ahead, the item's
     /// after the sky's layout, the travel held within its limit while at warp.
     pub(crate) fn angles(&self, aiming: WarpAiming) -> [f32; 3] {
         use crate::warp_aim::{from_angles, held_ahead, multiply, to_angles};
@@ -1071,7 +1105,7 @@ impl SkyState {
 #[derive(Default)]
 pub(crate) struct Chains {
     running: BTreeMap<ChainOwner, Vec<Running>>,
-    /// The follow cameras the scenes it draws glide through (ADR-0113 §3): state the
+    /// The follow cameras the scenes it draws glide through: state the
     /// frames carry, like a stateful filter's.
     cameras: std::cell::RefCell<crate::follow::Cameras>,
     /// What the shot being composed looks like now, worked out once a composition
@@ -1083,10 +1117,10 @@ pub(crate) struct Chains {
     /// The owners whose chain failed to draw this frame, which draw nothing.
     failed: BTreeSet<ChainOwner>,
     /// The model items whose surface was drawn with their layer since the chains last
-    /// began a frame (ADR-0170 decision 4): the surface buffer merges theirs.
+    /// began a frame: the surface buffer merges theirs.
     pub(crate) surfaced: BTreeSet<(jstream_protocol::SceneId, jstream_protocol::ItemId)>,
     /// The model items whose surface a shared scene pass wrote straight into their
-    /// scene's surface buffer this frame, as it shaded them (ADR-0263), by scene: the
+    /// scene's surface buffer this frame, as it shaded them, by scene: the
     /// buffer already holds them, so they are neither merged nor drawn again. A scene
     /// named here had its buffer written, and cleared, by that pass.
     pub(crate) shared_surface:
@@ -1120,18 +1154,18 @@ pub(crate) struct Chains {
     /// that nests the same scene at the same depth reads instead of drawing it again
     /// (#1070).
     drawn: BTreeSet<GpuKey>,
-    /// The nested scenes placed as their one picture this frame (ADR-0249, ADR-0255) whose
+    /// The nested scenes placed as their one picture this frame whose
     /// picture they show mirrored, across and down: an item that places one mirrors
     /// it so.
     pub(crate) mirrored: BTreeMap<GpuKey, (bool, bool)>,
-    /// The 3D models this compositor draws (ADR-0107), uploaded once per version, by
+    /// The 3D models this compositor draws, uploaded once per version, by
     /// the source that shows them.
     models: BTreeMap<SourceId, (u64, jstream_render::GpuModel)>,
     /// The models drawn since the chains last began a frame: one no frame drew is let
     /// go when the next begins.
     models_used: BTreeSet<SourceId>,
     /// How many pixels a 3D model's layer is drawn with, as a percentage of its
-    /// canvas's width and of its height (ADR-0197): 100 unless the program stage's
+    /// canvas's width and of its height: 100 unless the program stage's
     /// render thread lowered it to keep its frames in time.
     pub(crate) model_percent: crate::resolution::Percent,
     /// Whether this frame's 3D extras are drawn cheaper while the GPU is short of time
@@ -1141,45 +1175,44 @@ pub(crate) struct Chains {
     pub(crate) economy: bool,
     /// Whether a model was drawn into a layer of its own since this was last cleared:
     /// the render thread lowers [`Self::model_percent`] only while there is one to gain
-    /// from it. A model the shared scene pass draws (ADR-0263) is drawn at its scene's
+    /// from it. A model the shared scene pass draws is drawn at its scene's
     /// size, so it doesn't count (#1866).
     pub(crate) model_drawn: bool,
     /// The thread that uploads the models, for the program stage's render thread
     /// ([`Self::upload_models_aside`]). `None` uploads them where they are drawn.
     models_aside: Option<crate::model_uploads::ModelUploads>,
-    /// The lights of the scene a model is drawn in this frame (ADR-0143 decision 3),
+    /// The lights of the scene a model is drawn in this frame,
     /// kept to reuse its allocation.
     pub(crate) lights: Vec<jstream_render::SceneLight>,
     /// The scenes whose lights past the limit have been logged, so each logs once.
     pub(crate) lights_warned: BTreeSet<jstream_protocol::SceneId>,
-    /// The scenes whose extra environment lights were logged, once each (ADR-0151
-    /// decision 9).
+    /// The scenes whose extra environment lights were logged, once each.
     pub(crate) environments_warned: BTreeSet<jstream_protocol::SceneId>,
-    /// Each 3D scene family's sky backdrop (ADR-0167): how far its stars have travelled
+    /// Each 3D scene family's sky backdrop: how far its stars have travelled
     /// at warp, and the arrival it shows. One per family, so every view of a scene
-    /// shows the same sky (ADR-0238).
+    /// shows the same sky.
     pub(crate) skies: std::cell::RefCell<BTreeMap<jstream_protocol::SceneId, SkyState>>,
     /// Each drawn scene's sky layers: the cache frame that last drew its
     /// [`GpuKey::Sky`] layer and the one that last drew its
     /// [`GpuKey::SkyLeaving`] layer, as a scene places each only in the frame that drew it.
     pub(crate) skies_drawn: std::cell::RefCell<BTreeMap<jstream_protocol::SceneId, SkyDrawn>>,
-    /// The cache frame that last drew each scene's [`GpuKey::Ground`] layer (ADR-0308),
+    /// The cache frame that last drew each scene's [`GpuKey::Ground`] layer,
     /// as a scene places it only in the frame that drew it.
     pub(crate) grounds_drawn: BTreeMap<jstream_protocol::SceneId, u64>,
     /// The cache frame that last drew each scene mirrored in its ground's plane
-    /// (ADR-0312) into its [`GpuKey::Reflection`], with that plane's height: a
+    /// into its [`GpuKey::Reflection`], with that plane's height: a
     /// `floor_reflection` mirroring in the same plane that frame reads it as it is.
     pub(crate) ground_mirrors: BTreeMap<jstream_protocol::SceneId, (u64, f32)>,
-    /// The average colour of each arrival picture a backdrop shows now (ADR-0188),
+    /// The average colour of each arrival picture a backdrop shows now,
     /// straight sRGB, with the version of the frame it was taken from: the colour its
     /// light shines in. A picture no longer shown is let go.
     pub(crate) picture_means: BTreeMap<SourceId, (u64, [f32; 3])>,
-    /// Each 3D scene's view depth (ADR-0143 decision 4), as its composite last drew it,
+    /// Each 3D scene's view depth, as its composite last drew it,
     /// with the frame of the chains' run that drew it: a scene's depth-reading filters
     /// read it only in that run. Kept, like a scene layer a filter reads, to tell when
     /// the layer is remade.
     depths: BTreeMap<jstream_protocol::SceneId, (u64, jstream_render::ViewDepth)>,
-    /// Each 3D scene's shadow maps (ADR-0151 decision 3) with the frame of the chains'
+    /// Each 3D scene's shadow maps with the frame of the chains'
     /// run that drew them: drawn once a run, by the first `scene`-lit model there that
     /// receives shadows.
     shadows: BTreeMap<jstream_protocol::SceneId, (u64, Vec<crate::snapshot::DrawnShadow>)>,
@@ -1211,7 +1244,7 @@ pub(crate) struct Chains {
     pub(crate) shadowed: Vec<(usize, f32)>,
     /// The scenes whose shadowed lights past the limit have been logged.
     pub(crate) shadows_warned: BTreeSet<jstream_protocol::SceneId>,
-    /// Each reflection probe this compositor has captured (ADR-0170 decision 3), by
+    /// Each reflection probe this compositor has captured, by
     /// scene and item: what it was captured with and when, to tell when it is due.
     pub(crate) probes: BTreeMap<
         (jstream_protocol::SceneId, jstream_protocol::ItemId),
@@ -1250,9 +1283,9 @@ impl Chains {
     /// chains of this shot that no earlier shot of the frame had are synced then too, so
     /// the caller runs those ([`Self::first_step`]) and reads the others' output. Each
     /// chain runs with [`Self::run_one`].
-    /// `stages` are the output stage's chains (ADR-0080), kept the same way, which
+    /// `stages` are the output stage's chains, kept the same way, which
     /// [`Self::stage`] runs once each per frame. `blended` holds, for a chain whose item
-    /// a Move blends between two looks (ADR-0127), the settings each of its filters
+    /// a Move blends between two looks, the settings each of its filters
     /// draws with this frame, in place of the plan's.
     pub(crate) fn begin(
         &mut self,
@@ -1363,7 +1396,7 @@ impl Chains {
     /// any shot of that frame is drawn: the frame's first [`Self::begin`] keeps their
     /// filters for it. The program stage calls this for every picture of a tick, since
     /// a monitored scene's shot is drawn after the mixes' in the same frame and has
-    /// chains of its own (ADR-0117 §6).
+    /// chains of its own.
     pub(crate) fn want<'o>(
         &mut self,
         frame: u64,
@@ -1405,7 +1438,7 @@ impl Chains {
         };
         // Every output layer first, so the draws below read and write the cache
         // without borrowing it mutably. Each is placed at what its input is placed at,
-        // carried through the filters' sizes (ADR-0073), as the input's own size is.
+        // carried through the filters' sizes, as the input's own size is.
         let mut size = (input.width(), input.height());
         let mut placed = input.extent();
         for (index, filter) in running.iter_mut().enumerate() {
@@ -1457,7 +1490,7 @@ impl Chains {
                 r.filter.set_daw(reader.read(at));
             }
             // A depth-aware filter reads its scene's view depth drawn this run, and
-            // anywhere else has none, so it passes its input through (ADR-0143).
+            // anywhere else has none, so it passes its input through.
             if r.filter.reads_depth() {
                 let depth = match source {
                     ChainOwner::Scene(scene) => self
@@ -1529,7 +1562,7 @@ impl Chains {
     }
 
     /// Records that the output stage's `key` is drawn in this frame, and returns whether
-    /// it was not yet: the caller draws it only then (ADR-0080 §1, once per tick for
+    /// it was not yet: the caller draws it only then (once per tick for
     /// each mix).
     pub(crate) fn stage(&mut self, key: &GpuKey) -> bool {
         if self.staged.contains(key) {
@@ -1558,8 +1591,8 @@ impl Chains {
     }
 
     /// Records that scene `scene`'s view depth was drawn into `key` in this run, seen
-    /// through `view` and lit by `lights`, for its chain's depth-aware filters to read
-    /// (ADR-0143 decision 5, ADR-0151 decision 1), with this run's shadow maps of the
+    /// through `view` and lit by `lights`, for its chain's depth-aware filters to read,
+    /// with this run's shadow maps of the
     /// scene when `shadows` (decision 6). The lights and maps are copied only when they
     /// change. A layer remade since the last frame (the first, or one at
     /// another size) retires the one it replaces into `cache` (R-RT-003); a steady frame
@@ -1721,7 +1754,7 @@ impl Chains {
         self.box_warned.remove(owner);
     }
 
-    /// The follow cameras of the scenes this context draws (ADR-0113 §3).
+    /// The follow cameras of the scenes this context draws.
     pub(crate) fn cameras(&self) -> std::cell::RefMut<'_, crate::follow::Cameras> {
         self.cameras.borrow_mut()
     }
@@ -1737,7 +1770,7 @@ impl Chains {
                         .contains(&ChainOwner::Item(scene.clone(), item.clone()))
             }
             GpuKey::Filtered(owner) => self.failed.contains(owner),
-            // A model's layer, shown as drawn when it has no effects (ADR-0107).
+            // A model's layer, shown as drawn when it has no effects.
             GpuKey::ItemBox(scene, item) => self
                 .failed
                 .contains(&ChainOwner::Item(scene.clone(), item.clone())),
@@ -1745,8 +1778,8 @@ impl Chains {
         }
     }
 
-    /// Has the models `compositor` draws uploaded by a thread of their own from now on
-    /// (ADR-0177): for the program stage's render thread, which must not stop for an
+    /// Has the models `compositor` draws uploaded by a thread of their own from now on:
+    /// for the program stage's render thread, which must not stop for an
     /// upload.
     pub(crate) fn upload_models_aside(&mut self, compositor: &Compositor) {
         let uploader = compositor.model_uploader();
@@ -1764,7 +1797,7 @@ impl Chains {
     }
 
     /// Uploads the model `source` shows, unless the upload kept for it is of the same
-    /// version (ADR-0107): drawing it again then allocates nothing. With a thread for
+    /// version: drawing it again then allocates nothing. With a thread for
     /// the uploads ([`Self::upload_models_aside`]) it only asks for the upload, which a
     /// later frame's [`Self::begin`] takes: [`Self::model`] is the version before
     /// until then, or none.
@@ -1816,7 +1849,7 @@ impl Chains {
     }
 
     /// Keeps `models`, which the warm scenes' sources show, uploaded though no frame
-    /// draws them (ADR-0177 decision 5): each is uploaded as a drawn one is
+    /// draws them: each is uploaded as a drawn one is
     /// ([`Self::upload_model`]) and not let go of when the next frame begins. One whose
     /// upload is refused is left for the draw that shows it to report.
     pub(crate) fn keep_models(
@@ -1930,7 +1963,7 @@ fn sync(
     retired.extend(old.into_iter().map(|r| r.filter));
 }
 
-/// Gives `running` `settings` (`filter`'s, or a Move's blend of them, ADR-0127) and the
+/// Gives `running` `settings` (`filter`'s, or a Move's blend of them) and the
 /// rest of `filter`, the same filter as the plan has it now: in
 /// place, or, when its pack effect was reloaded, by making it again with the new effect
 /// and retiring the old one. A pack effect keeps no state between frames, so nothing is
@@ -1989,8 +2022,7 @@ fn update(
     }
 }
 
-/// A reader of the DAW data `filter` reads, when it is a program that reads some
-/// (ADR-0304).
+/// A reader of the DAW data `filter` reads, when it is a program that reads some.
 fn daw_for(filter: &ChainFilter) -> Option<Box<crate::daw::DawReader>> {
     filter
         .program
@@ -2172,7 +2204,7 @@ fn see(
 }
 
 /// The extent of a filter's output, from `grown`, its input's extent `placed` grown as
-/// its texels are: the pad counts in texels (ADR-0219), so over an input with fewer
+/// its texels are: the pad counts in texels, so over an input with fewer
 /// texels than its extent (an item's layer scaled down to fit, #1720) it grows the
 /// extent by as many of its own pixels as it stands for, keeping the texels per extent
 /// pixel the filters after it scale by. A filter that sizes its output otherwise keeps
@@ -2480,8 +2512,8 @@ mod tests {
         assert_eq!(chains.len(), 1, "the filter was made again, not added");
     }
 
-    /// A 3D rendering switch that is off leaves its filter out of the plan (ADR-0170
-    /// decision 1), and on again puts it back; a filter no switch names stays.
+    /// A 3D rendering switch that is off leaves its filter out of the plan,
+    /// and on again puts it back; a filter no switch names stays.
     #[test]
     fn a_rendering_switch_that_is_off_leaves_its_filter_out() {
         let graph = graph_with(&[
@@ -2501,7 +2533,7 @@ mod tests {
         );
     }
 
-    /// A shader source (ADR-0093) draws its program as its picture, keeping its
+    /// A shader source draws its program as its picture, keeping its
     /// feedback from frame to frame; a new frame from its stand-in (it was shown again)
     /// restarts it, and a scene its `scene` parameter names fills its input.
     #[test]
@@ -2730,7 +2762,7 @@ mod tests {
         assert_eq!(pixel, WHITE, "the tone");
     }
 
-    /// A shader source that reads the DAW data image (ADR-0304) reads the Mods from the
+    /// A shader source that reads the DAW data image reads the Mods from the
     /// live data and the notes from the bindable MIDI each frame it draws.
     #[test]
     fn a_shader_source_reads_the_daw_data() {
@@ -2841,7 +2873,7 @@ mod tests {
         .shot
     }
 
-    /// A scene's chain (ADR-0065) runs over its composite, once per frame however many
+    /// A scene's chain runs over its composite, once per frame however many
     /// mixes draw it, and the program shows its output; a disabled one is bypassed.
     #[test]
     fn a_scene_chain_runs_over_its_composite_once_per_frame() {
@@ -2882,7 +2914,7 @@ mod tests {
     }
 
     /// A scene source shows its scene with the scene's filters, and so does a keyframe
-    /// scene, which shows its parent's (ADR-0024 §2).
+    /// scene, which shows its parent's.
     #[test]
     fn a_nested_or_keyframe_scene_shows_the_filtered_picture() {
         let mut graded = graph(&[]);
@@ -3216,7 +3248,7 @@ mod tests {
         }
     }
 
-    /// An item's effects (ADR-0065) run over its box, once per frame however many mixes
+    /// An item's effects run over its box, once per frame however many mixes
     /// draw it, into a layer the size of the box; the program shows their output.
     #[test]
     fn an_item_effect_runs_over_its_box_once_per_frame() {
@@ -3247,7 +3279,7 @@ mod tests {
         assert_eq!(layer, Some((16, 9)), "the box of an unscaled 16x9 frame");
     }
 
-    /// A keyframe scene's overridden effects (ADR-0088) run over the item's box where
+    /// A keyframe scene's overridden effects run over the item's box where
     /// the keyframe draws it: its parent, and a keyframe that follows the item's own
     /// effects, draw the item without them, and an empty override draws none.
     #[test]
@@ -3326,7 +3358,7 @@ mod tests {
         }
     }
 
-    /// `stats.tick`'s chain cost (ADR-0065 §7) counts a scene's chain as its composite
+    /// `stats.tick`'s chain cost counts a scene's chain as its composite
     /// and one layer and pass per filter, an item's effects as its box and one per
     /// effect, at the sizes they draw at; a source's chain and a bypassed filter add
     /// nothing.
@@ -3433,7 +3465,7 @@ mod tests {
     }
 
     /// A box with a geometry gets a layer of that box's size in canvas pixels, however
-    /// small the frame it shows (ADR-0065 §5).
+    /// small the frame it shows.
     #[test]
     fn an_item_effect_belongs_to_its_placement() {
         let mut tinted = graph(&[]);
@@ -3470,7 +3502,7 @@ mod tests {
             [RED, RED, BLACK],
             "the tinted box covers the top-left quarter, and nothing past it"
         );
-        // A live resize (ADR-0032) draws the same layer over the live box.
+        // A live resize draws the same layer over the live box.
         let half = jstream_protocol::ItemGeometry::try_new(
             jstream_protocol::Vec2::new(240.0, 135.0).expect("finite"),
             jstream_protocol::Size::try_new(480.0, 270.0).expect("positive"),
@@ -3534,7 +3566,7 @@ mod tests {
         assert_eq!(pixel, RED, "cut out where the filtered matte is clear");
     }
 
-    /// Goldens of the `vignette` kind at each level (ADR-0065, #861), as the render
+    /// Goldens of the `vignette` kind at each level, as the render
     /// crate's geometry goldens are: small text grids, not images, so they hold on any
     /// conformant adapter. The canvas is 64x36 and black, every source a white 16x9
     /// frame, and the vignette a hard blue edge, so each grid shows where the ellipse
@@ -3572,7 +3604,7 @@ mod tests {
     fn placed(boxes: &[Placed]) -> Graph {
         let mut graph = graph(&[]);
         // The grids were drawn in linear light, where a glow's faint edge still clears the
-        // black class; browser-style blending (ADR-0126) mixes it dimmer, so these pin
+        // black class; browser-style blending mixes it dimmer, so these pin
         // the space they test the effects' reach in.
         let mut edits = vec![
             Edit::CanvasSetSize {
@@ -3621,7 +3653,7 @@ mod tests {
     type LayerSize = [(u32, u32); 2];
 
     /// [`golden`], with 3D models drawn at `percent` of the canvas's width and of its
-    /// height (ADR-0197), and the size in pixels and the extent of `cam`'s layer.
+    /// height, and the size in pixels and the extent of `cam`'s layer.
     fn golden_at(shot: &Shot, percent: u32) -> Option<(String, Option<LayerSize>)> {
         const PALETTE: [(char, [u8; 3]); 3] =
             [('.', [0, 0, 0]), ('W', [255, 255, 255]), ('B', [0, 0, 255])];
@@ -3672,7 +3704,7 @@ mod tests {
         assert_eq!(actual, expected, "{what}\nactual:\n{actual}");
     }
 
-    /// [`shot`], with `cam` showing an unlit white model of `shape` (ADR-0107) in place
+    /// [`shot`], with `cam` showing an unlit white model of `shape` in place
     /// of its frame, a transparent stand-in.
     fn model_shot(graph: &Graph, shape: &str) -> Shot {
         model_shot_with(graph, shape, |shown| shown)
@@ -3723,7 +3755,7 @@ mod tests {
         .shot
     }
 
-    /// A rigged model is drawn as its pose places it (ADR-0151 decision 7), in a box
+    /// A rigged model is drawn as its pose places it, in a box
     /// fitted to its rest pose: a pose half its width to the right moves it there, in
     /// its layer, without rescaling it.
     #[test]
@@ -3803,7 +3835,7 @@ mod tests {
         );
     }
 
-    /// ADR-0177 decisions 1 and 2: with a thread for the uploads, a draw asks for a
+    /// With a thread for the uploads, a draw asks for a
     /// model's upload and doesn't make it. The item draws nothing until the upload is
     /// back, and a model that changed is drawn as it was until the new one is.
     #[test]
@@ -3895,7 +3927,7 @@ mod tests {
         );
     }
 
-    /// ADR-0177 decision 5: a model a warm scene's source shows is uploaded and kept
+    /// A model a warm scene's source shows is uploaded and kept
     /// though no frame draws it, and let go of once it is no longer kept.
     #[test]
     fn a_kept_model_stays_uploaded_though_no_frame_draws_it() {
@@ -3934,7 +3966,7 @@ mod tests {
     }
 
     /// A model item draws its model where its box is, posed by its geometry and moved by
-    /// its motion (ADR-0107 decision 6), with or without effects over its layer.
+    /// its motion, with or without effects over its layer.
     #[test]
     fn golden_a_model_draws_in_its_box_and_moves_with_its_motion() {
         let mut graph = placed(&[("cam", (16.0, 18.0), (32.0, 36.0), 0.0)]);
@@ -4011,7 +4043,7 @@ mod tests {
         );
     }
 
-    /// A model's `texture` (ADR-0107 decision 5) shows another source's picture on its
+    /// A model's `texture` shows another source's picture on its
     /// surfaces, after that source's own filters, though no item shows the source; a
     /// texture for another material leaves it as it was, and one naming a source that
     /// shows nothing reads transparent.
@@ -4147,7 +4179,7 @@ mod tests {
         );
     }
 
-    /// ADR-0107 decision 7: in a 3D scene a card drawn after a model but behind it is
+    /// In a 3D scene a card drawn after a model but behind it is
     /// hidden where the model is nearer; without a camera there is no depth, and the
     /// card is drawn over the model as stacking says.
     #[test]
@@ -4237,7 +4269,7 @@ mod tests {
         );
     }
 
-    /// ADR-0107 decision 5: a model whose `texture` or `reflection` reaches a scene that
+    /// A model whose `texture` or `reflection` reaches a scene that
     /// shows the model is a cycle, refused as a scene source's is; another scene is not.
     #[test]
     fn a_models_texture_reaching_its_own_scene_is_a_cycle() {
@@ -4315,8 +4347,8 @@ mod tests {
         }
     }
 
-    /// The centre pixel of `graph` with `cam` a white `scene`-lit plane (ADR-0143
-    /// decision 3) and `logo` the light `light`, or `None` without an adapter.
+    /// The centre pixel of `graph` with `cam` a white `scene`-lit plane
+    /// and `logo` the light `light`, or `None` without an adapter.
     fn lit_centre(graph: &Graph, light: jstream_sources::ShownLight) -> Option<[u8; 4]> {
         lit_centre_in(graph, light, None)
     }
@@ -4377,7 +4409,7 @@ mod tests {
         Some(pixels[0])
     }
 
-    /// ADR-0170 decisions 2 and 3: a mirror plane in a scene whose `reflections` is on,
+    /// A mirror plane in a scene whose `reflections` is on,
     /// inside a reflection probe's box, reflects a red card behind the camera, which the
     /// camera can't see but the probe does, from the frame after the probe first
     /// captures. With the scene's reflections off, or the switch off, it doesn't.
@@ -4524,7 +4556,7 @@ mod tests {
         );
     }
 
-    /// ADR-0263 in a probe's capture: the mirror plane of
+    /// A mirror's reflection of other models, in a probe's capture: the mirror plane of
     /// [`a_mirror_inside_a_probe_reflects_what_is_behind_the_camera`] with a red block
     /// behind the camera in place of the card. The two models share the scene pass, so
     /// neither has a layer of its own; each face draws both in one pass, and the mirror
@@ -4684,7 +4716,7 @@ mod tests {
         );
     }
 
-    /// ADR-0170 decision 3: the one capture under way goes to the due probe that has
+    /// The one capture under way goes to the due probe that has
     /// waited longest, so a probe due every frame, first in its scene, can't keep the
     /// probe after it from ever capturing.
     #[test]
@@ -4785,7 +4817,7 @@ mod tests {
         assert_eq!(captured[17], ["cam", "logo"], "both stay captured");
     }
 
-    /// ADR-0151 decision 9: an environment light lights a `scene`-lit model with its sky
+    /// An environment light lights a `scene`-lit model with its sky
     /// on its own: a blue horizon tints a plane facing the camera blue, and a source
     /// named as its picture, which no item shows, lights it from that picture instead.
     #[test]
@@ -4897,7 +4929,7 @@ mod tests {
         );
     }
 
-    /// ADR-0167: a backdrop's travel advances by its rate times the media time between
+    /// A backdrop's travel advances by its rate times the media time between
     /// frames, once per cache frame, and a seek or a long pause moves nothing.
     #[test]
     fn a_sky_travels_at_its_rate_once_a_frame() {
@@ -4951,7 +4983,7 @@ mod tests {
         );
         sky.step(7, 30.5, (0.0, 2.0), SKY_AIM, (0, 0));
         assert!((sky.warp - 0.25).abs() < 1e-6 && sky.dropping == 1.0);
-        // Toward 0 too it eases out over the last 0.15 (ADR-0186).
+        // Toward 0 too it eases out over the last 0.15.
         sky.step(70, 30.7, (0.0, 2.0), SKY_AIM, (0, 0));
         assert!(
             (sky.warp - 0.15).abs() < 1e-5 && (sky.dropping - 1.0).abs() < 1e-4,
@@ -4963,7 +4995,7 @@ mod tests {
         sky.step(8, 31.0, (0.0, 2.0), SKY_AIM, (0, 0));
         assert!(sky.warp == 0.0 && sky.dropping == 0.0, "it arrives");
         // A setting that falls to 0 under the warp moves it a little, never in a jump:
-        // a modifier's envelope decaying to nothing (ADR-0186).
+        // a modifier's envelope decaying to nothing.
         sky.step(80, 40.0, (0.12, 2.0), SKY_AIM, (0, 0));
         sky.step(81, 40.01, (0.01, 2.0), SKY_AIM, (0, 0));
         let before = sky.dropping;
@@ -4994,7 +5026,7 @@ mod tests {
         ahead: None,
     };
 
-    /// ADR-0187: a warp aimed ahead lays the sky out around straight ahead as it starts,
+    /// A warp aimed ahead lays the sky out around straight ahead as it starts,
     /// cross-fading from the sky before; at warp a turn swings the travel up to its
     /// limit and no further, and turning back moves it at once; after the warp the sky
     /// stays where it was left, and a turn turns it from there.
@@ -5066,7 +5098,7 @@ mod tests {
         assert!((ahead.acos().to_degrees() - 10.0).abs() < 1e-4, "{ahead}");
     }
 
-    /// ADR-0167: an environment light drawn as a backdrop fills a 3D scene's background
+    /// An environment light drawn as a backdrop fills a 3D scene's background
     /// with its sky, under its cards; turned off, or in a scene without a camera, the
     /// background shows; and it stays while a transition runs.
     #[test]
@@ -5193,7 +5225,7 @@ mod tests {
         assert_eq!(switching[1], [255, 255, 255, 255], "{switching:?}");
     }
 
-    /// ADR-0188: a backdrop with arrival pictures shows one from its first frame, near
+    /// A backdrop with arrival pictures shows one from its first frame, near
     /// straight ahead; none once the warp is past where the deep sky is gone; and another
     /// as the warp drops out. A warp aimed ahead leaves the one it showed with the sky it
     /// cross-fades from.
@@ -5239,7 +5271,7 @@ mod tests {
         // Without pictures, none.
         sky.step(200, 14.0, (0.0, 1.0), SKY_AIM, (0, 7));
         assert!(sky.arrival.is_none());
-        // Aimed ahead (ADR-0224), the picture stays where it is seen: the sky it
+        // Aimed ahead, the picture stays where it is seen: the sky it
         // cross-fades from shows it, and the sky laid out anew shows it in the same
         // place, until the deep sky is gone.
         let aimed = crate::chain::WarpAiming {
@@ -5271,21 +5303,21 @@ mod tests {
         assert!(crate::chain::deep_shown(0.3, 1.0) > 0.0);
     }
 
-    /// ADR-0224: a warp setting that follows a channel or a sequence down out of warp,
+    /// A warp setting that follows a channel or a sequence down out of warp,
     /// with no ramp of its own, so it is never above its setting, picks the next
     /// picture as the deep sky starts to show again, not only once the warp is still,
     /// so it fades in with the deep sky rather than popping in at rest.
     #[test]
     fn an_arrival_picture_is_gone_as_the_stars_start_to_move() {
         use crate::chain::{deep_shown, picture_opacity, picture_shown};
-        // Going in (ADR-0239): full at rest, gone by the first touch of warp, while the
+        // Going in: full at rest, gone by the first touch of warp, while the
         // deep sky still shows.
         assert!((picture_shown(0.0, 0.0) - 1.0).abs() < 1e-6);
         assert!(picture_shown(0.03, 0.0) < 0.5);
         assert_eq!(picture_shown(0.05, 0.0), 0.0);
         assert_eq!(picture_shown(0.33, 0.0), 0.0);
         assert!(deep_shown(0.05, 0.0) > 0.85);
-        // Dropping out, it comes back with the deep sky (ADR-0188 decision 5).
+        // Dropping out, it comes back with the deep sky.
         for warp in [0.1_f32, 0.2, 0.3, 0.4, 0.5] {
             assert!((picture_shown(warp, 1.0) - deep_shown(warp, 1.0)).abs() < 1e-6);
         }
@@ -5350,14 +5382,14 @@ mod tests {
         );
     }
 
-    /// ADR-0188: an environment backdrop shows its arrival picture ahead, over the sky,
+    /// An environment backdrop shows its arrival picture ahead, over the sky,
     /// and lights the scene from there in the picture's colour.
     #[test]
     fn an_arrival_picture_shows_ahead_and_lights_the_scene() {
         arrives_at(false);
     }
 
-    /// ADR-0198: an arrival of several pictures, a nested scene's, shows its first ahead
+    /// An arrival of several pictures, a nested scene's, shows its first ahead
     /// and the others turned from it, and lights the scene from its last: a sun turned
     /// a quarter to the right of a planet lights it from the right in the sun's colour.
     #[test]
@@ -5608,7 +5640,7 @@ mod tests {
             // It shines from ahead, back toward the viewer.
             assert!(light.aim[2] > 0.9, "{:?}", light.aim);
         }
-        // ADR-0238: a keyframe of the scene, another view of it, shows the same sky:
+        // A keyframe of the scene, another view of it, shows the same sky:
         // one sky state for the family, the arrival it picked unchanged, and the
         // picture lighting the view too.
         let arrived = chains.skies.borrow().get(&main).and_then(|sky| sky.arrival);
@@ -5668,7 +5700,7 @@ mod tests {
         );
     }
 
-    /// ADR-0187: as a warp aimed ahead starts, the backdrop cross-fades from the sky its
+    /// As a warp aimed ahead starts, the backdrop cross-fades from the sky its
     /// item turned to one laid out around straight ahead: an item tilted to show the
     /// sky's zenith ahead shows its horizon ahead once the fade is over, and a mix of
     /// the two halfway.
@@ -5799,7 +5831,7 @@ mod tests {
         assert!(over[1] > 200 && over[0] < 40, "the horizon ahead: {over:?}");
     }
 
-    /// ADR-0143 decisions 2 and 3: a `scene`-lit model in a 3D scene is lit by the light
+    /// A `scene`-lit model in a 3D scene is lit by the light
     /// items placed there, where their items put them and as bright as their opacity
     /// lets them be; with none it is dark, and in a 2D scene it is studio-lit.
     #[test]
@@ -5884,7 +5916,7 @@ mod tests {
         assert!(luma(ambient) > 30, "ambient light: {ambient:?}");
     }
 
-    /// ADR-0171 decision 4: a light item's `source` modifiers change how it lights the
+    /// A light item's `source` modifiers change how it lights the
     /// scene, and a model item's change how it draws its materials, each frame, with
     /// nothing stored.
     #[test]
@@ -6034,7 +6066,7 @@ mod tests {
         ))
     }
 
-    /// ADR-0143 decisions 4 to 6: `depth_fog` on a 3D scene's chain fogs each card and
+    /// `depth_fog` on a 3D scene's chain fogs each card and
     /// model by its own distance from the camera, read from the view depth the chains
     /// draw for it; on a 2D scene it has no depth and passes the picture through.
     #[test]
@@ -6149,7 +6181,7 @@ mod tests {
         }
     }
 
-    /// ADR-0151 decisions 1 and 6: a 3D scene's depth-aware filters get its camera and
+    /// A 3D scene's depth-aware filters get its camera and
     /// lights with its view depth, so black volumetric fog on its chain glows where a
     /// light item of the scene reaches it, and stays black without one; a 2D scene
     /// passes the picture through.
@@ -6262,7 +6294,7 @@ mod tests {
         assert!(luma(dark) < 6, "no light, no glow: {dark:?}");
     }
 
-    /// ADR-0151 decision 4: a scene whose chain holds a floor reflection hands it the
+    /// A scene whose chain holds a floor reflection hands it the
     /// scene drawn mirrored in the filter's floor, with that picture's depth; a 2D scene
     /// hands it none.
     #[test]
@@ -6329,7 +6361,7 @@ mod tests {
             mirrored(&graph).expect("an adapter"),
             Some((30.0, CANVAS.0, CANVAS.1)),
             "the scene mirrored in the floor reaches the filter"
-        ); // ADR-0310 decision 3: a blurred floor gets its mirror at half the canvas each way.
+        ); // A blurred floor gets its mirror at half the canvas each way.
         apply(
             &mut graph,
             vec![Edit::FilterSetSettings {
@@ -6347,7 +6379,7 @@ mod tests {
         );
     }
 
-    /// ADR-0151 decision 10: a `lit` card in a 3D scene is shaded by the scene's lights,
+    /// A `lit` card in a 3D scene is shaded by the scene's lights,
     /// so a red light turns a white card red; unlit, or with no light, it draws as it
     /// is.
     #[test]
@@ -6462,7 +6494,7 @@ mod tests {
         );
     }
 
-    /// ADR-0151 decision 4, end to end: a card lying flat as the floor, and a red card
+    /// End to end: a card lying flat as the floor, and a red card
     /// standing on it, through the framing camera. The floor under the red card shows it
     /// reflected: the mirrored pass leaves out the floor itself, which would otherwise
     /// hide everything above it from the mirrored camera.
@@ -6563,7 +6595,7 @@ mod tests {
             reflected[0] > reflected[1] + 40,
             "the red card is reflected in the floor under it: {reflected:?}"
         );
-        // ADR-0310 decision 3: a blurred mirror is drawn at half the canvas each way, and
+        // A blurred mirror is drawn at half the canvas each way, and
         // the floor shows it in the same place.
         apply(&mut blurred, vec![mirror(1.0, 2.0)]);
         let reflected = under(&blurred).expect("an adapter");
@@ -6574,7 +6606,8 @@ mod tests {
         );
     }
 
-    /// ADR-0263 in a floor's mirror: two models standing on a floor card, which share
+    /// Models reflecting each other in a floor's mirror: two models standing on a floor
+    /// card, which share
     /// the scene pass, are drawn into the mirror in one mirrored shared pass, not into a
     /// layer each, and the floor under them shows them as it did when each had a layer.
     #[test]
@@ -6771,7 +6804,7 @@ mod tests {
         }
     }
 
-    /// ADR-0315 decision 2: a floor mirrors what is faint as well as what is solid. A red
+    /// A floor mirrors what is faint as well as what is solid. A red
     /// glass cube at 30% alpha, and a red solid cube faded to 30%, standing on a grey
     /// floor each tint the floor under them red. The mirror's view depth kept only what
     /// was at least half opaque, so the filter found no depth under either and left the
@@ -6912,14 +6945,14 @@ mod tests {
         }
     }
 
-    /// ADR-0170 decision 4, end to end: a mirror-smooth metal block, a model lit by its
+    /// End to end: a mirror-smooth metal block, a model lit by its
     /// scene, its top a floor under a red card standing on it, through the framing
     /// camera. With the
     /// scene's reflections on, the floor under the card shows it, which only the screen
     /// shows: no probe sees it. With the switch off, or the scene's reflections off, the
     /// floor reflects its environment only. The block carries an item filter that
     /// changes nothing, so it keeps a layer of its own as a filtered model does: alone,
-    /// it would share the scene pass (ADR-0290).
+    /// it would share the scene pass.
     #[test]
     fn a_metal_floor_reflects_a_card_on_screen() {
         use jstream_sources::SourceKind as _;
@@ -7054,7 +7087,7 @@ mod tests {
                 && u16::from(reflected[0]) > u16::from(reflected[1]) + 40,
             "the red card is reflected in the floor under it: {reflected:?} (without: {plain:?})"
         );
-        // The floor drawn with half the pixels each way (ADR-0197): its surface is still
+        // The floor drawn with half the pixels each way: its surface is still
         // drawn with its layer, spread over the scene's buffer, and reflects the card.
         let (half, surfaced) = under_at(&graph, all, 50).expect("an adapter");
         assert!(surfaced, "the smaller surface is merged, not drawn again");
@@ -7068,7 +7101,7 @@ mod tests {
         assert_eq!(unreflective, plain, "a scene without reflections");
     }
 
-    /// ADR-0263 decision 9: two mirror-smooth metal blocks
+    /// Two mirror-smooth metal blocks
     /// lit by their scene, through the framing camera, with the scene's reflections on.
     /// Both share the scene pass, which writes the surface buffer as it shades them, so
     /// neither is drawn again for it and neither keeps a layer of its own. The floor of
@@ -7258,7 +7291,7 @@ mod tests {
                 ))
             };
         let under = |small_reflects, features| under_in(&graph, small_reflects, features);
-        // The pass writes the buffer when it draws single-sampled (ADR-0286).
+        // The pass writes the buffer when it draws single-sampled.
         let all = jstream_protocol::RenderFeatures {
             model_antialiasing: 1,
             ..jstream_protocol::RenderFeatures::ALL
@@ -7358,7 +7391,7 @@ mod tests {
         ];
         // Within 6 of each channel: another adapter rounds the SSR resolve a few levels
         // apart, more so where it keeps the reflected light in the narrow Rg11b10Ufloat
-        // layer (ADR-0311), whose blue has five bits of mantissa (Windows CI drew
+        // layer, whose blue has five bits of mantissa (Windows CI drew
         // (32, 35) as [250, 9, 23] before it, [251, 9, 25] with it). Every pixel off is
         // named at once.
         let mut off_golden = Vec::new();
@@ -7407,7 +7440,7 @@ mod tests {
             ((6, 6), [159, 168, 200, 255]),
         ] {
             // Within 6, as the golden above: WARP keeps the reflected light in the
-            // narrow Rg11b10Ufloat layer (ADR-0311).
+            // narrow Rg11b10Ufloat layer.
             let got = dim[pixel(x, y)];
             if !got.iter().zip(want).all(|(a, b)| a.abs_diff(b) <= 6) {
                 off_golden.push(format!(
@@ -7425,7 +7458,7 @@ mod tests {
         }
     }
 
-    /// ADR-0151 decision 6: a scene whose chain holds volumetric fog hands it the shadow
+    /// A scene whose chain holds volumetric fog hands it the shadow
     /// map of a spot light that casts shadows, drawn by the scene's pass when no model
     /// receives it; a light that casts none hands it no map.
     #[test]
@@ -7666,7 +7699,7 @@ mod tests {
         .shot
     }
 
-    /// ADR-0151 decision 3: a card between a directional light that casts shadows and a
+    /// A card between a directional light that casts shadows and a
     /// `scene`-lit wall shadows the wall, through the shadow map the first model that
     /// receives them draws; without shadows, or for a wall that receives none, the wall
     /// is lit there.
@@ -7715,7 +7748,7 @@ mod tests {
             (1, 1),
             "one side is shadowed: {shadowed:?} against {lit:?}"
         );
-        // ADR-0179: a card that only adds light casts no shadow.
+        // A card that only adds light casts no shadow.
         for blend in [
             jstream_protocol::BlendMode::Additive,
             jstream_protocol::BlendMode::Screen,
@@ -7843,7 +7876,7 @@ mod tests {
         };
         let still = shadow_wall(0.0);
         // The light's maps: its map of the whole scene, and its near map where the
-        // camera sees a part of the scene much smaller than the casters (ADR-0295).
+        // camera sees a part of the scene much smaller than the casters.
         let (first, maps) = frame(&still, &card(4), &mut chains);
         assert_eq!(maps, 2, "the light's two maps are drawn");
         let (again, draws) = frame(&still, &card(4), &mut chains);
@@ -7948,7 +7981,7 @@ mod tests {
         assert_eq!(frame(&moved, 6, &mut chains), 2 * maps, "the card moved");
     }
 
-    /// ADR-0151 decision 3: the shadow maps a frame draws hold every model that casts,
+    /// The shadow maps a frame draws hold every model that casts,
     /// whichever model is drawn first. Here the card is a model too, a cube that casts
     /// onto the wall, in one stacking order and then the other: the first frame a
     /// compositor draws shows the cube's shadow on the wall, as every frame after it
@@ -8036,8 +8069,8 @@ mod tests {
         }
     }
 
-    /// ADR-0315 decision 1: a model faded by its item's opacity casts that much of a
-    /// shadow, as glass does (ADR-0303 decision 4). The cube of
+    /// A model faded by its item's opacity casts that much of a
+    /// shadow, as glass does. The cube of
     /// [`the_first_frame_shadows_with_every_model`] shadows one side of the wall in
     /// full; faded to 70% it casts less than that, and faded to 30% still some, where it
     /// cast a full shadow at half opaque or more and none under. The same caches draw
@@ -8244,7 +8277,7 @@ mod tests {
         let darkest = |pixels: &[[u8; 4]]| pixels.iter().map(|&p| luma(p)).min().unwrap_or(0);
         // The maps are drawn before the card's chain runs, so they show the picture
         // the filter drew the frame before: nothing yet in the first frame.
-        // As many maps a frame as the light has (ADR-0295).
+        // As many maps a frame as the light has.
         let (unshadowed, maps) = frame(&solid, &mut chains);
         assert_eq!(maps, 2, "the light's two maps are drawn");
         let (shadowed, draws) = frame(&solid, &mut chains);
@@ -8482,7 +8515,7 @@ mod tests {
         );
     }
 
-    /// A 3D scene of two white, unlit, opaque planes that share its pass (ADR-0259),
+    /// A 3D scene of two white, unlit, opaque planes that share its pass,
     /// with `more` applied: "cam" left of the centre and a focal length behind the
     /// canvas, so it covers (19, 18), and "logo" over the centre four focal lengths
     /// behind, so it covers (34, 18). Returns the shot and the focal length.
@@ -8566,7 +8599,7 @@ mod tests {
 
     /// Two opaque models that share their scene's pass are each drawn once a frame,
     /// with a scene filter that reads depth: the view depth takes them from the scene
-    /// depth the pass wrote (ADR-0259 decision 5), not from a second draw of each. The
+    /// depth the pass wrote, not from a second draw of each. The
     /// fog still sees both where they are.
     #[test]
     fn a_shared_models_view_depth_is_not_drawn_again() {
@@ -8631,7 +8664,7 @@ mod tests {
         );
     }
 
-    /// A model the shared pass draws (ADR-0259) holds no canvas-sized layer or depth
+    /// A model the shared pass draws holds no canvas-sized layer or depth
     /// image of its own: both are one texel, frame after frame, and are made again at
     /// the model's size when it is alone in its scene and draws its own layer.
     #[test]
@@ -8737,7 +8770,7 @@ mod tests {
         );
     }
 
-    /// Depth of field no longer takes a scene's models off its shared pass (ADR-0287):
+    /// Depth of field no longer takes a scene's models off its shared pass:
     /// both planes are still drawn by it, their own layers held at one texel, and the
     /// far one, out of focus, spreads past its edge where it drew nothing sharp.
     #[test]
@@ -8804,7 +8837,7 @@ mod tests {
         );
     }
 
-    /// ADR-0290: a model alone in its scene keeps a layer of its own, but under depth of
+    /// A model alone in its scene keeps a layer of its own, but under depth of
     /// field, where that layer would hold the whole canvas, it shares the scene pass
     /// and its own layer and depth are held at one texel.
     #[test]
@@ -9204,7 +9237,7 @@ mod tests {
         );
     }
 
-    /// ADR-0143: a scene-lit model is lit by its scene's lights while a transition
+    /// A scene-lit model is lit by its scene's lights while a transition
     /// switches to that scene too, not only once it has landed.
     #[test]
     fn a_scene_lit_model_stays_lit_through_a_transition() {
@@ -9318,11 +9351,11 @@ mod tests {
         };
         assert_eq!(samples(&mut chains), 1);
         chains.economy = false;
-        // The default (ADR-0242).
+        // The default.
         assert_eq!(samples(&mut chains), 4);
     }
 
-    /// In a 3D scene a model is seen through the scene's camera (ADR-0107 decision 6): a
+    /// In a 3D scene a model is seen through the scene's camera: a
     /// plane turned 60° about its vertical axis is half as wide, about its own centre.
     #[test]
     fn golden_a_model_is_seen_through_the_scene_camera() {
@@ -9366,14 +9399,14 @@ mod tests {
             .....WWW?.......
             ";
         // One model keeps its layer, so the last row's `?` is the plane's slanted near
-        // corner, which the layer's 4x multisampling (ADR-0242) blends with the black
+        // corner, which the layer's 4x multisampling blends with the black
         // around it. Two models in one scene take the shared pass, which is one sample.
         assert_golden(
             &model_shot(&graph, "plane"),
             expected,
             "turned 60°, the plane is about half as wide, its near edge the longer",
         );
-        // Drawn with half the pixels each way (ADR-0197), its layer is half the canvas's
+        // Drawn with half the pixels each way, its layer is half the canvas's
         // size, stands for the whole canvas, and shows the plane in the same place: only
         // the cells its edge crosses (`?`) differ, softened by the enlarging.
         if let Some((half, layer)) = golden_at(&model_shot(&graph, "plane"), 50) {
@@ -9437,7 +9470,7 @@ mod tests {
         }
     }
 
-    /// ADR-0107 decision 6: a model's source's video filters run over the layer each
+    /// A model's source's video filters run over the layer each
     /// item draws the model into, before the item's effects, so a filtered model is
     /// drawn and filtered where it used to draw nothing (#1661). Each item that shows
     /// it has a chain of its own.
@@ -9709,7 +9742,7 @@ mod tests {
     /// blue glow or a hard blue drop shadow on the item. The glow's samples 2 px past
     /// the box are a partly lit blue over black, so they read `?`; cut at the box, as
     /// before, they read `.`. The effects layer has room past
-    /// the box (the kinds' `max_outset_px`, ADR-0065 §5), so the light and the shadow of
+    /// the box (the kinds' `max_outset_px`), so the light and the shadow of
     /// an opaque picture show around it instead of being cut at its edge (#1226).
     #[test]
     fn golden_a_glow_and_a_shadow_show_past_an_opaque_items_box() {
@@ -9795,7 +9828,7 @@ mod tests {
     }
 
     /// An item wider than the largest layer side is drawn into a layer scaled down to
-    /// fit, placed at the box's size in canvas pixels (ADR-0219, #1720): its drop
+    /// fit, placed at the box's size in canvas pixels: its drop
     /// shadow falls as far across the canvas as a small item's, and isn't cut by the
     /// pad. Before, the layer was placed at its own size, so the shadow's 8 px counted
     /// in layer pixels and fell 16 canvas px away; and the box and pad, each rounded up,
@@ -9861,7 +9894,7 @@ mod tests {
     }
 
     /// An item's layer grows by what its effects draw at their settings, not the most
-    /// their kinds could (ADR-0136): a drop shadow and an outline at their
+    /// their kinds could: a drop shadow and an outline at their
     /// defaults (8 px offset and blur, a 4 px stroke) pad it by 16 px each, not 300 and
     /// 65.
     #[test]
@@ -9966,7 +9999,7 @@ mod tests {
         let shot = shot(&graph);
         let chain = shot.item_chain(&SceneId::new("main"), &ItemId::new("cam"));
         let chain = chain.expect("cam's effects");
-        // The glow's radius, 50, rounded up to the 16 px step (ADR-0136).
+        // The glow's radius, 50, rounded up to the 16 px step.
         assert_eq!(chain.pad, Some((1, 64)));
         // The pad copy is one more layer and pass, the glow's input grown by the pad
         // on every side (#1285).
@@ -10003,7 +10036,7 @@ mod tests {
 
     /// `cam` in the left half of the canvas, flipped upside down, with a vignette on the
     /// item. In box space the vignette is the box's ellipse; with its effects in canvas
-    /// space (ADR-0106) it is drawn over the placed item, so it is the canvas's ellipse,
+    /// space it is drawn over the placed item, so it is the canvas's ellipse,
     /// whatever the item's place and flip, and the right half stays clear.
     #[test]
     fn golden_a_vignette_in_canvas_space_is_the_canvas() {
@@ -10102,7 +10135,7 @@ mod tests {
 
     /// The master stage's video chain is planned over the program and each video mix,
     /// and an output's own over what the master stage makes of the mix it shows, or
-    /// over the mix itself without one (ADR-0080). A disabled filter plans nothing.
+    /// over the mix itself without one. A disabled filter plans nothing.
     #[test]
     fn the_output_stage_chains_are_planned_per_mix_and_output() {
         let mut g = graph(&[]);
@@ -10310,8 +10343,8 @@ mod tests {
         );
     }
 
-    /// `stats.tick`'s chain cost counts the output stage for the running outputs only
-    /// (ADR-0080): each staged mix's canvas-sized layer and its master chain once,
+    /// `stats.tick`'s chain cost counts the output stage for the running outputs only:
+    /// each staged mix's canvas-sized layer and its master chain once,
     /// however many outputs get it, and each output's own chain; an output with neither
     /// chain adds nothing.
     #[test]
@@ -10404,7 +10437,7 @@ mod tests {
     }
 
     /// A pack filter drawn only on the master stage or only on an output's is still in
-    /// `Shot::pack_kinds`, so a device loss while it draws blames it (#349, ADR-0080); a
+    /// `Shot::pack_kinds`, so a device loss while it draws blames it; a
     /// disabled one on either stage isn't.
     #[test]
     fn pack_kinds_count_the_master_and_output_stages() {
@@ -10494,8 +10527,8 @@ mod tests {
         pixels
     }
 
-    /// The program scene's background is in the mix the output stage filters (ADR-0089
-    /// §4): an output with a master chain draws the background through it, where nothing
+    /// The program scene's background is in the mix the output stage filters:
+    /// an output with a master chain draws the background through it, where nothing
     /// covers it, and one with none draws it as it is.
     #[test]
     fn the_output_stage_filters_the_programs_background() {
@@ -10612,8 +10645,8 @@ mod tests {
         assert_eq!(chains.len(), 0);
     }
 
-    /// #1834: a model drawn into a layer that holds only its part of the canvas
-    /// (ADR-0251), as the program and the preview draw it, looks as it does drawn into
+    /// #1834: a model drawn into a layer that holds only its part of the canvas,
+    /// as the program and the preview draw it, looks as it does drawn into
     /// a layer of the whole canvas, as a snapshot draws it, from every side and far off.
     #[test]
     fn a_small_model_draws_live_as_a_snapshot_does_from_every_side() {
@@ -10736,7 +10769,7 @@ mod tests {
 
     /// #1847: a model whose draw fails this frame (its source shows no model) leaves no
     /// window on its layer or its depth from the frame before, when it held a part of the
-    /// canvas (ADR-0251).
+    /// canvas.
     #[test]
     fn a_model_that_fails_keeps_no_window_on_its_layer() {
         use jstream_sources::SourceKind as _;

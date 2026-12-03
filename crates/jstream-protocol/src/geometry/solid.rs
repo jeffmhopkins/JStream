@@ -1,4 +1,4 @@
-//! Solids: a 3D model placed by an item (ADR-0107 decision 3), in `f64` until the last
+//! Solids: a 3D model placed by an item, in `f64` until the last
 //! step, so a far camera or a large scene doesn't jitter.
 //!
 //! An item's geometry is the model's pose: the model's bounds are centred on the item's
@@ -25,7 +25,7 @@ const FLAT: f64 = 1e-9;
 
 impl SolidBounds {
     /// The bounds of a source `width` by `height` by `depth` pixels, centred on its
-    /// origin: what an editor knows of a model from `source.sizes` (ADR-0107 decision 8),
+    /// origin: what an editor knows of a model from `source.sizes`,
     /// which places it as its own bounds do, since a fit only reads their proportions.
     pub fn of_size(width: f32, height: f32, depth: f32) -> Self {
         let half = [width, height, depth].map(|v| v.max(0.0) * 0.5);
@@ -69,7 +69,7 @@ impl SolidBounds {
 /// A model placed by an item: the map from the model's space to the viewing frame, and
 /// how that frame lands on the canvas. Built by [`ItemGeometry::solid`].
 ///
-/// The viewing frame is the one ADR-0050's drawn polygon uses: x right and y down off the
+/// The viewing frame is the one the drawn polygon uses: x right and y down off the
 /// point that lands on `center`, z toward the viewer, with the viewer at `z = p` and
 /// `w = (p − z) / p`; without perspective, `w = 1`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -80,7 +80,7 @@ pub struct Solid {
     center: [f64; 2],
 }
 
-/// ADR-0022's rotations, in `f64`: about z by `rotation_deg`, then y by `turn_deg`, then
+/// The placement's rotations, in `f64`: about z by `rotation_deg`, then y by `turn_deg`, then
 /// x by `tilt_deg` (CSS `rotateZ`, `rotateY`, `rotateX` in a y-down frame).
 fn rotate(geometry: ItemGeometry, [x, y, z]: [f64; 3]) -> [f64; 3] {
     let (sin, cos) = f64::from(geometry.rotation_deg.get())
@@ -95,22 +95,22 @@ fn rotate(geometry: ItemGeometry, [x, y, z]: [f64; 3]) -> [f64; 3] {
 }
 
 impl ItemGeometry {
-    /// Where a light this item places is, and where it shines, in the scene's space
-    /// (ADR-0143 decision 2): the centre of its box at its `depth_px`, and its back
-    /// normal, out of the back of the box into the scene, turned by its rotations. An
-    /// unturned item's light shines away from the viewer (`[0, 0, -1]`).
+    /// Where a light this item places is, and where it shines, in the scene's space: the centre
+    /// of its box at its `depth_px`, and its back normal, out of the back of the box into the
+    /// scene, turned by its rotations. An unturned item's light shines away from the viewer
+    /// (`[0, 0, -1]`).
     pub fn light_pose(self) -> ([f64; 3], [f64; 3]) {
         (item_origin(self), rotate(self, [0.0, 0.0, -1.0]))
     }
 
     /// [`Self::light_pose`] as `view` sees it: a billboard light's aim turned with its
-    /// box to face the camera (ADR-0151 decision 2), so it shines away from it.
+    /// box to face the camera, so it shines away from it.
     pub fn light_pose_seen(self, view: &CameraView) -> ([f64; 3], [f64; 3]) {
         self.facing(view).light_pose()
     }
 
     /// The model with `bounds` placed by this item and seen through `view` (a 3D scene),
-    /// or by the item's own viewer without one (ADR-0107 decision 3).
+    /// or by the item's own viewer without one.
     ///
     /// # Errors
     /// The same as [`Self::validate`], and [`GeometryError::NotFinite`] when the map is
@@ -192,7 +192,7 @@ impl ItemGeometry {
 
 impl ItemGeometry {
     /// The outline of a model's bounds as this item places them and `view` (or the item's
-    /// own viewer) sees them (ADR-0107 decision 8): the convex hull of the eight projected
+    /// own viewer) sees them: the convex hull of the eight projected
     /// corners, clockwise on the canvas (y down), what an editor outlines and hits a
     /// model's item by. `None` when a corner is behind the viewer, the placement isn't
     /// valid, or the hull has no area (a flat model seen edge-on).
@@ -291,7 +291,7 @@ impl Solid {
     }
 
     /// Where a model point lands on the canvas, or [`Placed::BehindViewer`] when it is
-    /// behind ADR-0050's near plane, `w <` [`NEAR_W`].
+    /// behind the near plane, `w <` [`NEAR_W`].
     pub fn place(&self, point: [f32; 3]) -> Placed {
         let seen = self.in_view(point);
         let w = self.w(seen);
@@ -334,7 +334,7 @@ impl Solid {
     ///
     /// Depth is reversed, larger nearer. With perspective, `z = NEAR_W`, so `z / w` is
     /// `NEAR_W / w`: 1 on the near plane, falling to 0 at infinity, and the GPU's own clip
-    /// at `z ≤ w` is ADR-0050's near plane. Without, depth is `0.5 + z · ortho_depth`,
+    /// at `z ≤ w` is the near plane. Without, depth is `0.5 + z · ortho_depth`,
     /// which the caller picks so the model's depth stays inside `0..1`.
     pub fn clip_matrix(&self, canvas: Canvas, ortho_depth: f64) -> [[f32; 4]; 4] {
         let (cw, ch) = (f64::from(canvas.width), f64::from(canvas.height));

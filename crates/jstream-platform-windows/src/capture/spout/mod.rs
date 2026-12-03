@@ -1,4 +1,4 @@
-//! Spout2 receiving (ADR-0317): another program's video, shared as a D3D11 texture.
+//! Spout2 receiving: another program's video, shared as a D3D11 texture.
 //!
 //! Spout is a protocol, not a library a receiver must link: a sender publishes its name
 //! in a shared-memory list, its texture's legacy DXGI share handle and size in a small

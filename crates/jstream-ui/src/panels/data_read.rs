@@ -1,6 +1,6 @@
-//! Which live data a `data` reader reads (ADR-0171), for the channel card's data input
+//! Which live data a `data` reader reads, for the channel card's data input
 //! and the camera motion dialog: the sender, then one of a JTunnel sender's 32
-//! modulation params (Mod 1 to Mod 32, key `params`, field `values.<n - 1>`, ADR-0181)
+//! modulation params (Mod 1 to Mod 32, key `params`, field `values.<n - 1>`)
 //! or any other key and field. The engine names a sender's Mod after what reads it, so
 //! the DAW shows "Camera Fov" on the Mod a camera's field of view reads.
 

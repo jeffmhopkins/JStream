@@ -1,8 +1,6 @@
 //! Embeds the workspace release version so `serverInfo.version` is the app's
-//! version. This crate stays at `0.0.0` (docs/runbooks/release.md); `CARGO_PKG_VERSION`
+//! version. This crate stays at `0.0.0` (docs/process/release.md#version); `CARGO_PKG_VERSION`
 //! would report that.
-//!
-//! Docs: crates/jstream-mcp/README.md#design
 
 use std::env;
 use std::fs;

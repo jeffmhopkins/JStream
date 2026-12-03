@@ -1,5 +1,4 @@
-//! Timelines ([ADR-0099](../../../docs/adr/0099-native-motion-modifiers-and-timelines.md)
-//! decision 4): timed cues inside a scene, and when each one fires on the animation clock.
+//! Timelines: timed cues inside a scene, and when each one fires on the animation clock.
 //!
 //! Times on the animation clock are nanoseconds (`i64`), so a schedule is exact: a cue's
 //! fire time is fixed when the timeline starts, and the caller gives anything it starts
@@ -8,7 +7,7 @@
 use std::collections::HashSet;
 use std::hash::Hash;
 
-/// The most cues one timeline holds (ADR-0099 decision 5).
+/// The most cues one timeline holds.
 pub const MAX_CUES: usize = 256;
 /// The longest timeline, in milliseconds: one hour.
 pub const MAX_DURATION_MS: u32 = 3_600_000;

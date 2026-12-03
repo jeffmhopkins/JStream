@@ -1,0 +1,33 @@
+# close-fork-prs: closes every pull request opened from a fork, with a fixed comment that
+# points to CONTRIBUTING.md. Outside code contributions are closed through the beta series;
+# issues are welcome.
+#
+# Security: runs on pull_request_target, so it uses the workflow file from the default branch
+# and a PR cannot change it to keep itself open. It never checks out or runs PR code, and
+# no text from the PR (title, body, branch name) reaches a shell: the comment is fixed and
+# the PR number comes in through the environment. Editing this file is a governance change
+# (R-GOV-001).
+
+name: close-fork-prs
+
+on:
+  pull_request_target:
+    types: [opened, reopened]
+
+permissions: {}
+
+jobs:
+  close:
+    if: github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write   # comment on and close the PR
+    steps:
+      - name: Comment and close
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          gh pr close "$PR" --comment "Thanks for the pull request. JStream does not take outside code contributions during the beta, so it has been closed automatically. Bug reports, test passes and ideas are very welcome as issues; CONTRIBUTING.md says how."

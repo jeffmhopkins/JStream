@@ -1,8 +1,8 @@
-//! WASM automation plugins through the engine (WA1, ADR-0069, ADR-0075): installing a
+//! WASM automation plugins through the engine (WA1): installing a
 //! package, a plugin's calls held to its grant, events handed to `on_event`, a plugin
 //! that traps or runs past its limit disabled with `plugin.state_changed`, and re-enabled
 //! only by `plugin.enable`; grants held to what the manifest asks for, and the installed
-//! plugins saved in the plugin folder and loaded again (ADR-0076); and a plugin a person
+//! plugins saved in the plugin folder and loaded again; and a plugin a person
 //! removes with `plugin.uninstall` stopped and forgotten.
 
 use super::{block_on, connected, create, edits};

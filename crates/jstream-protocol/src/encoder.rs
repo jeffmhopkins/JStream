@@ -1,6 +1,6 @@
 //! Encoder profiles: how an output's video and audio are encoded, as the collection
 //! stores them (docs/ARCHITECTURE.md#data-model), and how the running outputs share
-//! encoder sessions ([ADR-0080](../../../docs/adr/0080-program-master-and-output-chains-v2.md)).
+//! encoder sessions.
 //!
 //! A profile is collection state, changed by edits (`encoder.create`, `encoder.update`,
 //! `encoder.delete`), and an output names the one it uses with `output.set_encoder`.
@@ -17,8 +17,8 @@ use serde::{Deserialize, Serialize};
 /// H.264 at a constant 8000 kbit/s with a keyframe every 2 s on a hardware encoder when
 /// there is one (else the software one), and AAC at 160 kbit/s. 8000 kbit/s is
 /// YouTube's recommended rate for 1080p at 30 fps, the default base rate. A collection
-/// that opts into 60 fps (ADR-0119) spreads that same budget over twice the frames.
-/// 2500 kbit/s, the default before, looked poor at 1080p (#1191).
+/// that opts into 60 fps spreads that same budget over twice the frames.
+/// 2500 kbit/s, the default before, looked poor at 1080p.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 pub struct EncoderProfile {
     /// The video encoding.
@@ -185,7 +185,7 @@ pub enum RateControl {
 #[non_exhaustive]
 pub enum HardwarePreference {
     /// Hardware if there is one, else software. What [`EncoderProfile::DEFAULT`] uses
-    /// (ADR-0061: hardware first).
+    /// (hardware first).
     Prefer,
     /// Hardware only: `output.start` fails when there is none.
     Require,
@@ -248,7 +248,7 @@ pub struct EncoderSessionInfo {
     /// Whether the session's video encoder is a hardware one.
     pub hardware: bool,
     /// Whether the output has the session to itself by rule: an output with its own
-    /// video chain never shares (ADR-0080 §2), so its picture costs one more GPU pass
+    /// video chain never shares, so its picture costs one more GPU pass
     /// and one more encoder session. Omitted when false: an output whose video chain
     /// was empty when it started.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -256,7 +256,7 @@ pub struct EncoderSessionInfo {
 }
 
 /// A codec library the engine downloads on a person's request, as `codec.downloads`
-/// lists it (0.69, ADR-0061). On Linux it is Cisco's OpenH264: JStream never ships it,
+/// lists it (0.69). On Linux it is Cisco's OpenH264: JStream never ships it,
 /// and downloads Cisco's own binary from Cisco's server only when a person asks, since
 /// Cisco's patent licence covers that copy alone. A client offering the download shows
 /// `notice` with a link to `license_url`, and sends `codec.download` only when the

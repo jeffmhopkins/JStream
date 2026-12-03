@@ -1,14 +1,12 @@
-//! Scene cameras (ADR-0094, docs/adr/0094-scene-cameras.md): one 3D space per scene,
-//! seen through one camera.
+//! Scene cameras: one 3D space per scene, seen through one camera.
 //!
-//! The space is the canvas extended toward the viewer: canvas pixels, x right, y down,
-//! z toward the viewer, with the canvas at `z = 0`. An item's [`ItemGeometry`] is its pose
+//! The space is the canvas extended toward the viewer: canvas pixels, x right, y down, z
+//! toward the viewer, with the canvas at `z = 0`. An item's [`ItemGeometry`] is its pose
 //! there: `(center.x, center.y, depth_px)` and its three angles. A [`CameraView`] turns
-//! that pose into ADR-0050's homogeneous plane map with `w = D / f`, so the drawn
+//! that pose into the drawn polygon's homogeneous plane map with `w = D / f`, so the drawn
 //! polygon, the near plane, `unplace` and edge coverage work unchanged
-//! ([`ItemGeometry::drawn_polygon_seen`]). A camera may also have a depth of field
-//! (ADR-0108, docs/adr/0108-camera-depth-of-field.md): [`CameraView::blur_at`] is the
-//! blur at a distance along its view.
+//! ([`ItemGeometry::drawn_polygon_seen`]). A camera may also have a depth of field:
+//! [`CameraView::blur_at`] is the blur at a distance along its view.
 
 use super::drawn::MAX_DRAWN_PX;
 use super::{Canvas, CanvasPoint, GeometryError, ItemGeometry, Placed, ProjectedQuad};
@@ -25,13 +23,13 @@ pub const DEFAULT_FOV_DEG: f32 = 45.0;
 /// How close a camera's position may come to its target, in scene pixels.
 pub const MIN_CAMERA_DISTANCE: f32 = 0.001;
 /// The largest `blur_px` a camera may have, and the largest blur radius anything is
-/// drawn with, in canvas pixels (ADR-0108).
+/// drawn with, in canvas pixels.
 pub const MAX_BLUR_PX: f32 = 64.0;
 
 /// Within this angle of straight up or down, a camera's picture takes world `−z` as up
 /// looking down and `+z` looking up: the up a camera facing `−z` has as it tilts to that
-/// pole, so such a camera's picture doesn't turn over there (ADR-0111, amending ADR-0094
-/// decision 3; #1047). A camera facing another way still turns over at a pole.
+/// pole, so such a camera's picture doesn't turn over there. A camera facing another way still
+/// turns over at a pole.
 const UP_FALLBACK_DEG: f64 = 0.01;
 
 /// A point or a direction in a scene's 3D space, in scene pixels: x right, y down, z
@@ -80,7 +78,7 @@ fn is_zero(value: &Finite32) -> bool {
     value.get() == 0.0
 }
 
-/// A scene's camera (ADR-0094): where it is, what it looks at, and how wide it sees.
+/// A scene's camera: where it is, what it looks at, and how wide it sees.
 ///
 /// A scene with a camera is a **3D scene**: every item in it is placed in the scene's
 /// space by its geometry and seen through the camera, and its own `perspective_px` is
@@ -106,29 +104,27 @@ pub struct SceneCamera {
     pub depth_sort: bool,
     /// The distance along the viewing axis, from the camera, of the plane in focus, in
     /// scene pixels: above 0 and at most the drawable distance. Absent, everything is in
-    /// focus (ADR-0108).
+    /// focus.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub focus_px: Option<Finite32>,
     /// How soft focus gets: the blur radius, in canvas pixels, of a point infinitely far
     /// behind the focus plane, from 0 to 64. With `focus_px`, the camera has a depth of
-    /// field when this is above 0. Default 0 (ADR-0108).
+    /// field when this is above 0. Default 0.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub blur_px: Finite32,
-    /// Whether the focus follows whatever is at the centre of the frame (since 0.167,
-    /// ADR-0176 decision 5): with a depth of field, each frame the engine measures the
-    /// nearest item the viewing axis meets that hides what is behind it (a `normal`
-    /// item at least half opaque, a model at its opaque surface) and glides `focus_px` there, holding the last
-    /// distance (at first `focus_px`) while nothing is there. Off, `focus_px` is where it
-    /// focuses. Default `false`, which isn't written.
+    /// Whether the focus follows whatever is at the centre of the frame (since 0.167): with a depth
+    /// of field, each frame the engine measures the nearest item the viewing axis meets that hides
+    /// what is behind it (a `normal` item at least half opaque, a model at its opaque surface) and
+    /// glides `focus_px` there, holding the last distance (at first `focus_px`) while nothing is
+    /// there. Off, `focus_px` is where it focuses. Default `false`, which isn't written.
     #[serde(default, skip_serializing_if = "is_false")]
     pub autofocus: bool,
-    /// Whether the depth of field behaves like a real lens with a fixed aperture (since
-    /// 0.191, ADR-0223): `blur_px` is then the blur far behind the
-    /// focus of the framing camera (45°, focused at its framing distance), and the blur a
-    /// view draws with grows with the square of its focal length and shrinks as its focus
-    /// moves away, [`lens_blur`]: zooming in or focusing closer softens the background, so
-    /// a dolly zoom changes it. Off, `blur_px` is the blur whatever the zoom and focus.
-    /// Default `false`, which isn't written.
+    /// Whether the depth of field behaves like a real lens with a fixed aperture (since 0.191):
+    /// `blur_px` is then the blur far behind the focus of the framing camera (45°, focused at its
+    /// framing distance), and the blur a view draws with grows with the square of its focal length
+    /// and shrinks as its focus moves away, [`lens_blur`]: zooming in or focusing closer softens
+    /// the background, so a dolly zoom changes it. Off, `blur_px` is the blur whatever the zoom and
+    /// focus. Default `false`, which isn't written.
     #[serde(default, skip_serializing_if = "is_false")]
     pub fixed_aperture: bool,
 }
@@ -138,7 +134,7 @@ fn is_false(value: &bool) -> bool {
 }
 
 impl SceneCamera {
-    /// The framing camera for `canvas` (ADR-0094 decision 3): 45°, looking at the canvas
+    /// The framing camera for `canvas`: 45°, looking at the canvas
     /// centre on `z = 0` from straight in front, at the distance where an item with
     /// neutral 3D lands exactly on its 2D box.
     pub fn framing(canvas: Canvas) -> Self {
@@ -279,7 +275,7 @@ pub struct CameraView {
     focus: Option<Focus>,
 }
 
-/// A camera's depth of field (ADR-0108): the distance in focus and the blur far away.
+/// A camera's depth of field: the distance in focus and the blur far away.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Focus {
     /// The focus plane's distance along the viewing axis, in scene pixels.
@@ -294,7 +290,7 @@ impl CameraView {
         self.focal as f32
     }
 
-    /// Where the camera is, in the scene's space (ADR-0151 decision 1).
+    /// Where the camera is, in the scene's space.
     pub fn position(&self) -> [f64; 3] {
         self.position
     }
@@ -322,8 +318,8 @@ impl CameraView {
         self.focus
     }
 
-    /// The blur radius, in canvas pixels, of a point `distance` along the viewing axis
-    /// (ADR-0108 decision 2): `blur · |distance − focus| / distance`, at most
+    /// The blur radius, in canvas pixels, of a point `distance` along the viewing axis:
+    /// `blur · |distance − focus| / distance`, at most
     /// [`MAX_BLUR_PX`]; 0 with no depth of field, and [`MAX_BLUR_PX`] at or behind the
     /// camera.
     pub fn blur_at(&self, distance: f64) -> f32 {
@@ -338,7 +334,7 @@ impl CameraView {
     }
 
     /// How far in front of the camera an item's box centre is, along the viewing axis,
-    /// in scene pixels: what a 3D scene sorts by (ADR-0094 decision 4). Negative behind
+    /// in scene pixels: what a 3D scene sorts by. Negative behind
     /// the camera.
     pub fn depth_of(&self, geometry: ItemGeometry) -> f64 {
         dot(sub(item_origin(geometry), self.position), self.forward)
@@ -375,8 +371,7 @@ impl CameraView {
     /// A point of the scene's space in the viewing frame a [`super::Solid`] seen through
     /// this camera uses: x right and y down on the canvas, z toward the viewer, with the
     /// viewer at `z =` [`Self::focal_px`]. Composed in `f64` relative to the camera, so a
-    /// far camera loses no precision near itself; what scene lights are placed by
-    /// (ADR-0143 decision 3).
+    /// far camera loses no precision near itself; what scene lights are placed by.
     pub fn in_view(&self, point: [f64; 3]) -> [f64; 3] {
         let rel = sub(point, self.position);
         [
@@ -423,7 +418,7 @@ pub(super) fn item_origin(geometry: ItemGeometry) -> [f64; 3] {
 }
 
 impl ItemGeometry {
-    /// This geometry as `view` sees it (ADR-0151 decision 2): for a [`Self::billboard`],
+    /// This geometry as `view` sees it: for a [`Self::billboard`],
     /// its `turn_deg` and `tilt_deg` replaced by the ones that point its front, `+z` in
     /// its own frame, at the camera's position; any other geometry as it is. A billboard
     /// whose centre is at the camera keeps its own angles.
@@ -438,7 +433,7 @@ impl ItemGeometry {
             return self;
         }
         let [x, y, z] = to_camera.map(|c| c / len);
-        // The front normal after ADR-0022's rotations is
+        // The front normal after the placement's rotations is
         // `(sin turn, −cos turn · sin tilt, cos turn · cos tilt)`.
         let turn = x.atan2(y.hypot(z)).to_degrees();
         let tilt = (-y).atan2(z).to_degrees();

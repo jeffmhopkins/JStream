@@ -1,4 +1,8 @@
 //! The `waveform` source: the latest audio as an oscilloscope trace.
+//!
+//! It draws the latest 2048 samples (43 ms at 48 kHz), 640 × 160 by default, each pixel
+//! column from its lowest to its highest sample, on a `linear` scale or a `db` one from
+//! -60 dBFS so quiet audio shows.
 
 use super::{Scope, bad, color, create, ease, smoothing, string};
 use crate::describe::{kind, param, size};
@@ -76,7 +80,7 @@ impl SourceKind for WaveformKind {
     }
 }
 
-/// The `audio` parameter both kinds share: which mix they draw (#362). Changing it
+/// The `audio` parameter both kinds share: which mix they draw. Changing it
 /// makes a new source, which reads the other scope.
 pub(super) fn audio_param() -> ParamDescriptor {
     ParamDescriptor {
@@ -90,7 +94,7 @@ pub(super) fn audio_param() -> ParamDescriptor {
     }
 }
 
-/// The `audio_source` parameter both kinds share: a source to draw instead (#459), as
+/// The `audio_source` parameter both kinds share: a source to draw instead, as
 /// the audience hears it from that source. It overrides `audio`, so a source added to
 /// an old collection keeps drawing what it drew. Changing it makes a new source.
 pub(super) fn audio_source_param() -> ParamDescriptor {

@@ -1,5 +1,5 @@
 // Mapping a setting from its right-click menu: the Map control dialog and the Learn
-// popover (docs/UI-FEATURES.md, VC-03). The mock engine hears no DAW and no MIDI, so the
+// popover. The mock engine hears no DAW and no MIDI, so the
 // `liveSources` fixture says what is arriving.
 import { test, expect, connect, rev, liveSources, showPanel } from '../fixtures.js';
 

@@ -1,5 +1,5 @@
 //! The JStream web UI: a Leptos app, rendered client-side and compiled to `wasm32`, that
-//! drives the engine through `jstream-control`'s WebSocket client (ADR-0045). The daemon
+//! drives the engine through `jstream-control`'s WebSocket client. The daemon
 //! serves it over HTTP and the desktop app shows it in a Tauri webview. Like every client
 //! it never links the engine (R-ARCH-003).
 //!
@@ -10,9 +10,7 @@
 //! panels (`panels`), the Browse buttons on path fields (`browse`), the pairing panel
 //! (`pairing`), the Plugins section (`plugins`), the preview canvas (`canvas`), the right-click menu (`menu`) and the
 //! selected items' entries in it (`item_menu`), copy and paste (`clipboard`), screenshots (`screenshot`), the modal dialog frame (`dialog`), the PTZ camera list (`ptz_cameras`), the UI scale (`ui_scale`) and
-//! the prototype's icons (`icons`).
-//!
-//! Docs: docs/ARCHITECTURE.md#crate-map, crates/jstream-ui/README.md#purpose, crates/jstream-ui/README.md#design, crates/jstream-ui/README.md#canvas, crates/jstream-ui/README.md#views, crates/jstream-ui/README.md#build, crates/jstream-ui/tests/e2e/README.md#harness, crates/jstream-ui/tests/e2e/README.md#tests, crates/jstream-ui/tests/e2e/README.md#running, docs/UI-FEATURES.md#theme, docs/UI-FEATURES.md#header, docs/UI-FEATURES.md#docking, docs/UI-FEATURES.md#canvas, docs/UI-FEATURES.md#menus, docs/UI-FEATURES.md#dialogs, docs/UI-FEATURES.md#scenes, docs/UI-FEATURES.md#objects, docs/UI-FEATURES.md#inspector, docs/UI-FEATURES.md#transform, docs/UI-FEATURES.md#filters, docs/UI-FEATURES.md#mixer, docs/UI-FEATURES.md#outputs, docs/UI-FEATURES.md#transitions, docs/UI-FEATURES.md#keyboard, docs/UI-FEATURES.md#automation, docs/UI-FEATURES.md#mappings, docs/UI-FEATURES.md#ptz, docs/UI-FEATURES.md#show, docs/UI-FEATURES.md#beyond, docs/UI-DESIGN.md#colour, docs/UI-DESIGN.md#buttons, docs/UI-DESIGN.md#menus, docs/UI-DESIGN.md#type, docs/UI-DESIGN.md#controls, docs/UI-DESIGN.md#tabs, docs/UI-DESIGN.md#dialogs, docs/UI-DESIGN.md#forms, docs/UI-DESIGN.md#copy, docs/adr/0045-leptos-web-ui.md
+//! the stroke icons (`icons`).
 
 #![forbid(unsafe_code)]
 

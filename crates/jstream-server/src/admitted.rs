@@ -1,6 +1,6 @@
 //! One admitted client's `Control` session, as the server hands it out: the connector's
 //! session, wrapped so the server answers the calls about its own credentials
-//! (ADR-0044) and so a paired device's sessions are named after it.
+//! and so a paired device's sessions are named after it.
 //!
 //! - **Calls the server answers.** `pairing.start`, `device.list` and `device.revoke`
 //!   concern who the listener admits, not the engine, so they never reach the session
@@ -9,7 +9,7 @@
 //!   sessions through it, the same calls work from the UI, the CLI and MCP agents (an
 //!   MCP agent sees them as the `pairing` and `device` tools). Like every call, they need
 //!   the handshake first (`handshake_required`).
-//! - **UI settings** (ADR-0084). `ui_settings.get` and `ui_settings.set` read and keep
+//! - **UI settings**. `ui_settings.get` and `ui_settings.set` read and keep
 //!   the settings [`UiSettings`] holds for every client of this server, so they are
 //!   answered here too, with pairing off as well: the desktop app's webview keeps its
 //!   dock this way.
@@ -21,7 +21,7 @@
 //!   but a loopback address, unless the listener has TLS (`ServerConfig::tls`), which
 //!   it has no way to serve yet.
 //!
-//! - **Agent approval** (ADR-0131). A session the control token admits may be held at
+//! - **Agent approval**. A session the control token admits may be held at
 //!   `hello` until the person approves its client ([`Approvals`]); its request is the
 //!   session's, so a `hello` sent again waits on the same one. `agent.approve`,
 //!   `agent.forget` and `agent.approved` are answered here, for any greeted session,
@@ -60,18 +60,18 @@ pub(crate) struct Admitted {
     pairing: bool,
     /// The network listener's state, read per call: while it is open the server pairs
     /// devices, and `pairing.start` answers with where a device on the network reaches
-    /// it (ADR-0104, 0.97).
+    /// it (0.97).
     network: Arc<NetworkState>,
     /// The UI settings the server keeps.
     ui_settings: Arc<UiSettings>,
     /// Whether `hello` succeeded, which the calls answered here need too, and which
-    /// [`Control::events`] waits for: a held agent gets no events (ADR-0131).
+    /// [`Control::events`] waits for: a held agent gets no events.
     greeted: Arc<AtomicBool>,
     /// Numbers the requests answered here (`server_1`, ...).
     answered: AtomicU64,
-    /// The agent approvals (ADR-0131).
+    /// The agent approvals.
     approvals: Arc<Approvals>,
-    /// The devices asking to pair (ADR-0235).
+    /// The devices asking to pair.
     asks: Arc<Asks>,
     /// How this session reaches the server, for its approval.
     transport: AgentTransport,
@@ -93,9 +93,9 @@ pub(crate) struct Served {
     pub(crate) network: Arc<NetworkState>,
     /// The UI settings the server keeps.
     pub(crate) ui_settings: Arc<UiSettings>,
-    /// The agent approvals (ADR-0131).
+    /// The agent approvals.
     pub(crate) approvals: Arc<Approvals>,
-    /// The devices asking to pair (ADR-0235).
+    /// The devices asking to pair.
     pub(crate) asks: Arc<Asks>,
 }
 
@@ -243,9 +243,7 @@ impl Admitted {
     fn start_pairing(&self) -> Result<CallResult, ProtocolError> {
         if !self.pairing_offered {
             return Err(ProtocolError::ActionFailed {
-                reason: "pairing is offered only on a loopback address or a TLS listener \
-                         (ADR-0044)"
-                    .into(),
+                reason: "pairing is offered only on a loopback address or a TLS listener".into(),
             });
         }
         let code = self
@@ -377,7 +375,7 @@ impl Control for Admitted {
         );
         // Nothing reaches a session before its `hello` succeeds: a client held for the
         // person's answer, which MCP's HTTP transport subscribes for at `initialize`,
-        // sees no state, no activity and no other agent's request (ADR-0131).
+        // sees no state, no activity and no other agent's request.
         let greeted = Arc::clone(&self.greeted);
         Box::pin(
             futures_util::stream::select(engine, approvals)
@@ -533,7 +531,7 @@ mod tests {
 
     /// A session gets no events until its `hello` succeeds, so a held agent, whose
     /// transport may subscribe first (MCP over HTTP at `initialize`), sees nothing of
-    /// the studio before the person lets it in (ADR-0131, #1334 review B1).
+    /// the studio before the person lets it in (#1334 review B1).
     #[test]
     fn no_event_reaches_a_session_before_its_hello() {
         use futures_util::StreamExt;

@@ -90,12 +90,12 @@ opaque_id!(
     SceneId
 );
 opaque_id!(
-    /// A timeline a scene holds (ADR-0115). Unique across the collection, so an action
+    /// A timeline a scene holds. Unique across the collection, so an action
     /// names it alone.
     TimelineId
 );
 opaque_id!(
-    /// A show in the collection (ADR-0210): 1 to 64 bytes of ASCII letters, digits, `_`
+    /// A show in the collection: 1 to 64 bytes of ASCII letters, digits, `_`
     /// and `-`.
     ShowId
 );
@@ -113,7 +113,7 @@ opaque_id!(
 );
 opaque_id!(
     /// A filter in one of a source's chains. Unique within its source, not across
-    /// sources, so a duplicated source keeps its filters' IDs (ADR-0026).
+    /// sources, so a duplicated source keeps its filters' IDs.
     FilterId
 );
 opaque_id!(
@@ -125,29 +125,29 @@ opaque_id!(
     VideoMixId
 );
 opaque_id!(
-    /// An installed WASM automation plugin (ADR-0069), chosen by the person who installs
+    /// An installed WASM automation plugin, chosen by the person who installs
     /// it.
     PluginId
 );
 opaque_id!(
-    /// A folder of the scene list (ADR-0024 §3). Folders organise only.
+    /// A folder of the scene list. Folders organise only.
     FolderId
 );
 opaque_id!(
-    /// A label that sources carry (ADR-0024 §4).
+    /// A label that sources carry.
     LabelId
 );
 opaque_id!(
-    /// A paired device: one browser or other client admitted with its own device token
-    /// (ADR-0044). Assigned by the server when the device pairs.
+    /// A paired device: one browser or other client admitted with its own device token.
+    /// Assigned by the server when the device pairs.
     DeviceId
 );
 opaque_id!(
-    /// A transition preset in the collection (ADR-0029).
+    /// A transition preset in the collection.
     TransitionPresetId
 );
 opaque_id!(
-    /// An audio bus in the collection (ADR-0028). [`BusId::master`] names the master
+    /// An audio bus in the collection. [`BusId::master`] names the master
     /// bus, which every collection has.
     BusId
 );
@@ -161,7 +161,7 @@ opaque_id!(
     RequestId
 );
 opaque_id!(
-    /// A live-value gesture (ADR-0032): a drag, a fader move or a live dialog. Chosen by
+    /// A live-value gesture: a drag, a fader move or a live dialog. Chosen by
     /// the client that opens it, and unique among that client's open gestures.
     GestureId
 );

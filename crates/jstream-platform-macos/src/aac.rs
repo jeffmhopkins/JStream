@@ -1,4 +1,4 @@
-//! The platform-independent half of the AudioToolbox AAC-LC encoder (ADR-0063 §7).
+//! The platform-independent half of the AudioToolbox AAC-LC encoder.
 //!
 //! - An `AudioConverter` pulls PCM through an input callback and hands back one raw AAC
 //!   access unit (1024 frames, no ADTS) per output packet. [`AacFramer`] holds the input

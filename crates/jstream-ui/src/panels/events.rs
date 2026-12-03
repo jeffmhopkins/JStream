@@ -1,4 +1,4 @@
-//! The Sequence panel's Events lane (ADR-0184, UI-FEATURES SQ-04): a sequence's cues,
+//! The Sequence panel's Events lane: a sequence's cues,
 //! one-off actions at a time, as chips on the lanes' ruler. A double-click on the lane
 //! adds one there through a small editor (what happens, and to what); a click or a
 //! right-click on a chip edits it, a drag moves it (snapped to a tenth of a second, Shift for free), and the
@@ -14,8 +14,6 @@
 //! cue by time and action, not by where it was drawn, and sends nothing if another
 //! client changed it meanwhile. From the keyboard, a chip opens its editor with Enter,
 //! Space, the Menu key or Shift+F10, and Delete removes it.
-//!
-//! Docs: crates/jstream-ui/README.md#design, docs/UI-FEATURES.md#automation
 
 use crate::panels::sequence::{seconds, snap, timeline_name};
 use crate::store::{Collection, Studio};

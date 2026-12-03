@@ -1,4 +1,4 @@
-// Scanlines: the CRT and monitor-screen look (#1406). Horizontal dark lines every
+// Scanlines: the CRT and monitor-screen look. Horizontal dark lines every
 // `spacing` output pixels, each `thickness` of its period, rolling down by `roll`
 // pixels, darken the picture by up to `strength` in linear light. `rgb_offset` reads red
 // that many pixels to the left and blue to the right, a CRT's colour fringe. `grain`

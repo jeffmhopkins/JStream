@@ -507,8 +507,8 @@ struct Seen {
 }
 
 /// The top-left pixel of the frame `frame` read back, as RGBA8: decoded from BT.709
-/// limited range when the mix was read back as NV12 (only encoders take it, ADR-0117
-/// §4), whose Y is the first byte and whose CbCr pair starts the second plane.
+/// limited range when the mix was read back as NV12 (only encoders take it), whose Y is the
+/// first byte and whose CbCr pair starts the second plane.
 fn first_pixel(frame: &MixFrame) -> Option<[u8; 4]> {
     if !frame.out_planar {
         return frame.out.first_chunk::<4>().copied();
@@ -712,9 +712,9 @@ impl jstream_browser::BrowserPage for PaintedPage {
 }
 
 /// On the GPU path a browser page paints on the engine's GPU context, which the program
-/// stage draws on (ADR-0117 §5), and the render thread samples its texture there as
+/// stage draws on, and the render thread samples its texture there as
 /// premultiplied sRGB: half-transparent red over the black canvas reads back, in a new
-/// collection's browser-style blending (ADR-0126), as red 128, half the encoded value,
+/// collection's browser-style blending, as red 128, half the encoded value,
 /// not the darker red reading it as straight alpha would give (64). The browser gets
 /// the context once, when it is set, and keeps it when the stage stops.
 #[test]
@@ -790,7 +790,7 @@ fn a_browser_page_is_composited_from_its_gpu_frames() {
 /// #1194: with no output running, `video.snapshot` draws a browser page's GPU frames,
 /// because the snapshot compositor opens on the engine's GPU context, the one the page
 /// paints on. It drew the page as nothing on a device of its own. A new collection
-/// blends browser-style (ADR-0126), so half-transparent red over black reads back as
+/// blends browser-style, so half-transparent red over black reads back as
 /// red 128, half the encoded value.
 #[test]
 fn a_snapshot_draws_a_browser_pages_gpu_frames() {
@@ -1037,7 +1037,7 @@ fn an_output_falls_back_from_the_gpu_path_mid_run() {
 
 /// A fallback from the GPU path, on a context that isn't lost, leaves the browser pages
 /// on the engine's context, while the output runs on: the preview and snapshots still
-/// draw them there (ADR-0117 §5). Before one shared context the pages lost their device
+/// draw them there. Before one shared context the pages lost their device
 /// (#451).
 #[test]
 fn a_gpu_fallback_leaves_browser_pages_on_the_engines_context() {
@@ -1114,8 +1114,8 @@ fn an_output_fails_when_the_gpu_fallback_fails() {
 /// open is recorded in `opens`.
 ///
 /// A driver's loss is reported at once, but wgpu reports `destroy` only once the work
-/// already submitted has finished. The render thread no longer waits for that work
-/// (ADR-0117 §4), and on a slow software adapter the frames on their way could outlast
+/// already submitted has finished. The render thread no longer waits for that work,
+/// and on a slow software adapter the frames on their way could outlast
 /// the run of failed draws that fails the output. So the hook waits for them, as the
 /// loss it stands in for would not.
 fn losing_draw(lose: usize, after: u32, opens: Arc<Mutex<Vec<bool>>>) -> OpenDraw {
@@ -1833,7 +1833,7 @@ fn a_gpu_encoder_gets_nv12_encode_targets_and_no_readback() {
 }
 
 /// The fake codecs, whose encoders on any context take GPU frames and say they are
-/// hardware ones, as AMF and NVENC are (ADR-0217); off a context they are the fake
+/// hardware ones, as AMF and NVENC are; off a context they are the fake
 /// software encoder.
 struct HardwareGpuCodecs;
 
@@ -2249,7 +2249,7 @@ fn a_gpu_encoder_gets_planar_encode_targets_written() {
 }
 
 /// A GPU that has not finished the conversions of two earlier ticks gets no more of
-/// them (ADR-0117 §1): the render thread stages no encode target while it is behind,
+/// them: the render thread stages no encode target while it is behind,
 /// counts each tick's frame as dropped for the session, and converts again once the
 /// GPU has caught up. Before, it went on submitting a frame a tick, so on a GPU slower
 /// than the frame rate the queue grew without end and the encoder's frames came later
@@ -2773,7 +2773,7 @@ fn a_snapshot_draws_a_display_capture() {
 
 /// With a GPU context the snapshot thread shares with the program stage, a scene
 /// `scene.warm` warms is drawn ahead there, and `studio.get` reports it ready once that
-/// prime is drawn (ADR-0288); `studio.warm_changed` says so.
+/// prime is drawn; `studio.warm_changed` says so.
 #[test]
 fn a_warmed_scene_is_ready_once_it_is_drawn_ahead_on_the_shared_device() {
     use jstream_protocol::{

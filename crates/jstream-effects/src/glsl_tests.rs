@@ -1,4 +1,4 @@
-//! Shadertoy GLSL passes (ADR-0301): manifests, translation errors, and drawing on the
+//! Shadertoy GLSL passes: manifests, translation errors, and drawing on the
 //! test adapter the right way up and in the right colours.
 
 use std::sync::Arc;

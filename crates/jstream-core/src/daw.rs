@@ -1,9 +1,8 @@
-//! What a DAW or MIDI controller is doing, as a shader source's DAW data image holds it
-//! (ADR-0304).
+//! What a DAW or MIDI controller is doing, as a shader source's DAW data image holds it.
 //!
 //! Planning gives a program that reads the `daw` input a [`DawFeed`]: a watch on each of
 //! a JTunnel sender's 32 Mods (the `params` key's `values`, from whichever sender sent
-//! it last, ADR-0181) and the MIDI state every bindable input feeds (ADR-0123 §3), so a
+//! it last) and the MIDI state every bindable input feeds, so a
 //! sender whose MIDI the person didn't let in moves nothing here either. The render
 //! thread keeps a [`DawReader`] per running program, made when its chain changes, which
 //! reads them each frame with atomic loads into a [`ProgramDaw`]: no lock and no
@@ -180,7 +179,7 @@ mod tests {
         assert_eq!(hit(1.0, 2_000), 0.0);
     }
 
-    /// ADR-0304: the Mods come from the `params` key whichever sender sent it, and
+    /// The Mods come from the `params` key whichever sender sent it, and
     /// notes, hits, controllers, bend and pressure from the bindable inputs' MIDI.
     #[test]
     fn the_reader_reads_mods_notes_and_controllers() {

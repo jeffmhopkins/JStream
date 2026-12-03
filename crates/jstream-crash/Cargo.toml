@@ -9,7 +9,7 @@ publish.workspace = true
 
 [package.metadata.jstream]
 layer = 2
-summary = "Local crash reports for the apps (ADR-0067): the panic hook, redaction of registered secrets by BLAKE3 digest, the report format and pruning, and `Redacting`, a key and token store wrapper that registers what passes through it. No global state: the apps hold the `Secrets` handle"
+summary = "Local crash reports for the apps: the panic hook, redaction of registered secrets by BLAKE3 digest, the report format and pruning, and `Redacting`, a key and token store wrapper that registers what passes through it. No global state: the apps hold the `Secrets` handle"
 unsafe_allowed = false
 
 [lints]

@@ -1,15 +1,15 @@
-//! `cargo xtask dist-linux`: builds the Linux desktop app's `.deb` (ADR-0141 decision 5).
+//! `cargo xtask dist-linux`: builds the Linux desktop app's `.deb` (D-007).
 //! It builds the web UI (or takes a built one) and the release binaries, the desktop app
 //! with its `webkitgtk` window and both hosts with their `cef` browser sources, and lays
 //! them out as a Debian package: the programs and the UI in `/usr/lib/jstream`, the
 //! browser helper's `browser` folder beside them (`cargo xtask browser-linux`'s, with
-//! `chrome-sandbox` setuid root, ADR-0095), links in `/usr/bin`, an application-menu entry
+//! `chrome-sandbox` setuid root, D-014), links in `/usr/bin`, an application-menu entry
 //! and its icon, then `dpkg-deb` packs it. The package depends on the distribution's
 //! WebKitGTK 4.1 and the libraries CEF's runtime needs, so it installs on the Ubuntu and
 //! Debian releases that ship them. CI builds it after review, and `release.yml` publishes
 //! it with each release (ROADMAP.md#beta), unsigned.
 //!
-//! Docs: docs/ARCHITECTURE.md#packaging, docs/adr/0095-browser-helper-on-linux.md
+//! Docs: docs/ARCHITECTURE.md#packaging, docs/DECISIONS.md#D-014
 
 use std::fmt::Write as _;
 use std::fs;
@@ -53,7 +53,7 @@ const DEPENDS: &str = "libwebkit2gtk-4.1-0, libgtk-3-0, libnss3, libatk1.0-0t64 
 
 /// The mode `chrome-sandbox` is packed with: setuid, and root's through `dpkg-deb
 /// --root-owner-group`, so Chromium's sandbox works where unprivileged user namespaces
-/// are off (ADR-0095).
+/// are off (D-014).
 const SANDBOX_MODE: u32 = 0o4755;
 
 /// Repository files copied into the package's doc folder.
@@ -61,8 +61,8 @@ pub(crate) const LICENSES: &[&str] = &["LICENSE-MIT", "LICENSE-APACHE"];
 
 /// The licence notice beside them, `NOTICE.txt`, in the `.deb` and the AppImage alike.
 /// The packages ship JStream's own AAC-LC encoder and symphonia's AAC-LC decoder, so it
-/// says that JStream holds no AAC patent licence and names Via LA, as ADR-0062 and
-/// ADR-0160 require (the install script writes the same notice). OpenH264 isn't shipped: the app downloads
+/// says that JStream holds no AAC patent licence and names Via LA, as D-023 and
+/// D-024 require (the install script writes the same notice). OpenH264 isn't shipped: the app downloads
 /// Cisco's binary when the user asks, and shows Cisco's notice and licence then.
 pub(crate) const NOTICE: &str = "\
 JStream is licensed under the MIT or Apache-2.0 licence, at your option (LICENSE-MIT,

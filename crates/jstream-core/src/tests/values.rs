@@ -1,4 +1,4 @@
-//! Shared values (ADR-0102 decision 7): `values.set`, `values.list` and `values.changed`
+//! Shared values: `values.set`, `values.list` and `values.changed`
 //! through `InProcessControl`. Not collection state, so no `rev`, no undo step and no
 //! activity-log entry.
 

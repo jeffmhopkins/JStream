@@ -1,4 +1,4 @@
-//! ADR-0082's blend modes in both of ADR-0126's spaces, against a CPU reference of the
+//! The blend modes in both blending spaces, against a CPU reference of the
 //! W3C compositing formulas: in premultiplied linear light (sRGB-encoded for overlay,
 //! difference and exclusion) for `linear`, and in premultiplied sRGB-encoded values, as
 //! a browser composites, for `srgb`; on opaque and translucent backdrops and sources.
@@ -23,7 +23,7 @@ fn encode(c: f64) -> f64 {
 }
 
 /// The encode with the curve continued above 1 and values below 0 clamped, as the
-/// encoded space stores a gain past white (ADR-0126 §3).
+/// encoded space stores a gain past white.
 fn encode_extended(c: f64) -> f64 {
     let c = c.max(0.0);
     if c <= 0.003_130_8 {
@@ -37,7 +37,7 @@ fn decode(c: f64) -> f64 {
     f64::from(srgb_channel_to_linear(c as f32))
 }
 
-/// Whether `mode` mixes sRGB-encoded values (ADR-0082 decision 2).
+/// Whether `mode` mixes sRGB-encoded values.
 fn in_srgb(mode: BlendMode) -> bool {
     matches!(
         mode,
@@ -62,7 +62,7 @@ fn mixed(mode: BlendMode, cs: f64, cb: f64) -> f64 {
 
 /// The resolved straight sRGB pixel of `source` (straight sRGB 8-bit, times `opacity`)
 /// composited with `mode` over `backdrop` (straight sRGB in [0, 1], alpha linear), in
-/// linear light. Opacity above 1 is a gain (#1101): the linear colour times the excess,
+/// linear light. Opacity above 1 is a gain: the linear colour times the excess,
 /// the alpha times at most 1.
 fn reference(mode: BlendMode, source: [u8; 4], opacity: f32, backdrop: Color) -> [u8; 4] {
     reference_in(Blending::Linear, mode, source, opacity, backdrop)
@@ -84,7 +84,7 @@ fn reference_in(
         [source[0], source[1], source[2]].map(|c| decode(f64::from(c) / 255.0) * opacity.max(1.0));
     let encoded = blending == Blending::Srgb;
     if encoded {
-        // ADR-0126 §3: every colour is encoded first, and the formulas run on those.
+        // Every colour is encoded first, and the formulas run on those.
         src = src.map(encode_extended);
         back = back.map(encode_extended);
     }
@@ -218,7 +218,7 @@ fn every_mode_matches_the_reference() {
     }
 }
 
-/// #1101 review B1: a gain keeps an item's anti-aliased edge. At a fringe pixel the
+/// A gain keeps an item's anti-aliased edge. At a fringe pixel the
 /// alpha is the opacity's (at most 1) times the coverage, as at opacity 1, not clamped
 /// back to opaque.
 #[test]
@@ -228,7 +228,7 @@ fn a_gain_keeps_the_edge_coverage() {
     };
     let compositor = &mut opened.compositor;
     let white = solid(compositor, 16, 16, [255, 255, 255, 255]);
-    // A 3D item: its polygon's edges cross pixels part way (ADR-0050 decision 6).
+    // A 3D item: its polygon's edges cross pixels part way.
     let finite = |v: f32| Finite32::new(v).expect("finite");
     let turned = Placement::Geometry(ItemGeometry {
         turn_deg: finite(40.0),
@@ -274,7 +274,7 @@ fn a_gain_keeps_the_edge_coverage() {
     }
 }
 
-/// #1101: opacity above 1 is a gain on the item's light. An additive item adds that
+/// Opacity above 1 is a gain on the item's light. An additive item adds that
 /// many times its light; a normal one is drawn brighter and covers the backdrop no more
 /// than fully.
 #[test]
@@ -509,7 +509,7 @@ fn a_3d_item_reads_the_backdrop_under_its_polygon() {
 }
 
 /// A faint veil over a dark backdrop keeps the strength a browser gives it in the
-/// browser-style space (#1096, ADR-0126): white at 10% over sRGB 30 is about 53 mixed
+/// browser-style space: white at 10% over sRGB 30 is about 53 mixed
 /// encoded, as a browser composites, where linear light lifts it to about 94.
 #[test]
 fn a_faint_veil_keeps_its_browser_strength_in_srgb() {

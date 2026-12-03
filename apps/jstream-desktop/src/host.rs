@@ -8,11 +8,11 @@
 //! it lets agents in as the daemon does: it listens on a fixed port, takes its token from
 //! a user-only token file that MCP clients read, and serves MCP at `/mcp`. The webview
 //! then gets a second token, made at each start and kept only in memory, and the server
-//! asks the person before a new agent with the file's token connects (ADR-0131). With
+//! asks the person before a new agent with the file's token connects. With
 //! [`Network`] ("Allow devices on my network", `network.rs`) it also opens the TLS
-//! network listener and pairs devices (ADR-0104, ADR-0044).
+//! network listener and pairs devices.
 //!
-//! Docs: apps/jstream-desktop/README.md#design
+//! Docs: apps/jstream-desktop/README.md#map
 
 use anyhow::Context;
 use jstream_core::{AuditSink, Engine};
@@ -59,7 +59,7 @@ pub const MCP_PORT: u16 = 4455;
 /// keeping one too.
 pub const TOKEN_FILE: &str = "token";
 
-/// `--mcp`: the app lets outside clients in, agents among them (ADR-0006).
+/// `--mcp`: the app lets outside clients in, agents among them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Agents {
     /// The port on `127.0.0.1`.
@@ -69,7 +69,7 @@ pub struct Agents {
     pub token_file: PathBuf,
 }
 
-/// "Allow devices on my network" (ADR-0104, ADR-0234): the file that keeps the devices
+/// "Allow devices on my network": the file that keeps the devices
 /// paired through the network listener, and the listener to open at start when the
 /// setting is on. The app opens and closes it later through [`Host::network_switch`].
 #[derive(Clone)]
@@ -112,9 +112,9 @@ pub struct Host {
     token: String,
     mcp_url: Option<String>,
     /// The network listener's addresses and certificate fingerprint, with [`Network`].
-    /// Opens and closes the network listener while the host runs (ADR-0234).
+    /// Opens and closes the network listener while the host runs.
     switch: jstream_server::NetworkSwitch,
-    /// The global hotkeys' listener (ADR-0112 §5 and §6), on Windows, macOS, X11 and Wayland.
+    /// The global hotkeys' listener, on Windows, macOS, X11 and Wayland.
     hotkeys: Option<JoinHandle<()>>,
     /// Whether that listener hears wheel chords while another app has the focus.
     global_wheel: bool,
@@ -126,7 +126,7 @@ pub struct Host {
 
 impl Host {
     /// Serves `engine` on `127.0.0.1`, accepting pages from `origin`, and keeps the UI
-    /// settings in `ui_settings` (ADR-0084; in memory without one). Without `agents` it
+    /// settings in `ui_settings` (in memory without one). Without `agents` it
     /// listens on a port the OS picks with a new token kept in memory, and serves no
     /// MCP. With them it listens on their port, takes the token from their token file
     /// (`jstream_server::token_file`), and serves MCP. With `network` it keeps devices
@@ -166,7 +166,7 @@ impl Host {
         let mut config = ServerConfig::new(server_token);
         // With agents, the webview gets a token of its own, made now and kept only in
         // memory, so the server can tell it from the agents that read the token file and
-        // ask the person before a new one connects (ADR-0131).
+        // ask the person before a new one connects.
         let token = match agents {
             None => token,
             Some(agents) => {
@@ -184,9 +184,9 @@ impl Host {
         };
         config.extra_origins = vec![origin.to_owned()];
         // The window needs no pairing, so while the network listener is closed the host
-        // pairs no device (ADR-0047), with or without agents. While it is open, devices on
+        // pairs no device, with or without agents. While it is open, devices on
         // the network pair over it, and the window's pairing panel opens their codes
-        // (ADR-0234: the server pairs while it is open).
+        // (the server pairs while it is open).
         config.pairing = false;
         if let Some(network) = network {
             config.device_file = Some(network.device_file.clone());
@@ -256,7 +256,7 @@ impl Host {
     }
 
     /// The switch for the network listener, and the runtime it switches on, for "Allow
-    /// devices on my network" to apply while the app runs (ADR-0234).
+    /// devices on my network" to apply while the app runs.
     pub fn network_switch(&self) -> (jstream_server::NetworkSwitch, tokio::runtime::Handle) {
         (self.switch.clone(), self.runtime.handle().clone())
     }
@@ -286,8 +286,7 @@ impl Host {
 
     /// The webview's token, handed only to it and never logged: the control token, kept
     /// only in memory, or with `--mcp` a second token kept only in memory, so the token
-    /// file's never reaches the webview and the server asks about the agents that use it
-    /// (ADR-0131).
+    /// file's never reaches the webview and the server asks about the agents that use it.
     pub fn token(&self) -> &str {
         &self.token
     }
@@ -431,7 +430,7 @@ fn millis(start: Instant) -> u64 {
     u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX)
 }
 
-/// Starts the global hotkeys (ADR-0112 §5 and §6, `crate::hotkeys`) on `runtime`: the
+/// Starts the global hotkeys (`crate::hotkeys`) on `runtime`: the
 /// OS listener ([`hotkey_listener`]) and a session on `engine` that keeps it in step with
 /// the bindings and the `hotkeys.global` UI setting, and whether the listener hears
 /// wheel chords. `None`, logged, when the listener can't start: the page still hears
@@ -550,7 +549,7 @@ fn hotkey_listener(on_press: OnPress) -> Result<Arc<dyn crate::hotkeys::Registra
 
 /// Wayland's listener: the GlobalShortcuts portal, which shows the desktop's own
 /// confirmation when chords are bound. It takes keys only: wheel chords are heard only
-/// while JStream has the focus (ADR-0112 §5).
+/// while JStream has the focus.
 #[cfg(target_os = "linux")]
 fn wayland_listener(on_press: OnPress) -> Result<Arc<dyn crate::hotkeys::Registrar>, String> {
     use jstream_platform_linux::{PortalHotkeyEvent, PortalHotkeys};
@@ -595,7 +594,7 @@ fn new_token() -> anyhow::Result<String> {
     }))
 }
 
-/// The engine the app runs: the project opened most recently (ADR-0121 §6), or else the
+/// The engine the app runs: the project opened most recently, or else the
 /// collection in `collection` (created the first time, holding only the four sample
 /// labels), saved on every change, with `audit` recording every batch and action, and the
 /// recent list kept in `data`.
@@ -605,13 +604,13 @@ fn new_token() -> anyhow::Result<String> {
 /// camera (`WindowsVcam`) unless `vcam` is false (`--no-vcam`). With the `cef` feature
 /// it also opens browser sources' pages, keeping CEF's cache and log under `data`
 /// (`browser::backend`). On 64-bit Linux it is live the same way on the Linux backends
-/// (`linux_backends`), with stream keys in the Secret Service, else its `0600` file
-/// (ADR-0071), the virtual camera on a v4l2loopback device (`LoopbackVcam`, ADR-0156)
-/// unless `vcam` is false, and browser sources with the `cef` feature as on Windows
-/// (ADR-0158). On macOS it is live the same way on the backends the
+/// (`linux_backends`), with stream keys in the Secret Service, else its `0600` file,
+/// the virtual camera on a v4l2loopback device (`LoopbackVcam`)
+/// unless `vcam` is false, and browser sources with the `cef` feature as on Windows.
+/// On macOS it is live the same way on the backends the
 /// daemon uses there (`macos_backends`), with stream keys in the Keychain and no virtual
-/// camera, and with the `cef` feature browser sources from the helper in the app bundle
-/// (ADR-0157). Elsewhere there are no backends yet. Either way it
+/// camera, and with the `cef` feature browser sources from the helper in the app bundle.
+/// Elsewhere there are no backends yet. Either way it
 /// watches the effect packs in `data`'s `effects` folder (`Engine::watch_effect_packs`)
 /// and starts the engine's stats heartbeat, and where it is live each `stats.tick`
 /// carries the process's CPU time.
@@ -645,12 +644,12 @@ pub fn engine(
     };
     #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
     let engine = {
-        // The v4l2loopback camera (ADR-0156), unless `--no-vcam` turned it off.
+        // The v4l2loopback camera, unless `--no-vcam` turned it off.
         let mut backends = linux_backends(data)?;
         if !vcam {
             backends.vcam = None;
         }
-        // Browser sources through the helper beside the app (ADR-0095, ADR-0158).
+        // Browser sources through the helper beside the app.
         #[cfg(feature = "cef")]
         let browser = crate::browser::backend(data, Arc::clone(&backends.clock));
         let engine = live(engine, backends, linux_keys()?, secrets);
@@ -663,11 +662,11 @@ pub fn engine(
     };
     #[cfg(target_os = "macos")]
     let engine = {
-        // No virtual camera on macOS yet (ADR-0063 §13), so `--no-vcam` changes nothing.
+        // No virtual camera on macOS yet, so `--no-vcam` changes nothing.
         let _ = vcam;
         let keys: Arc<dyn StreamKeyStore> = Arc::new(jstream_platform_macos::MacosKeychain);
         let backends = macos_backends()?;
-        // Browser sources from the helper in the app bundle (ADR-0157); pages paint in
+        // Browser sources from the helper in the app bundle; pages paint in
         // software and hand the engine CPU frames, so they need no device.
         #[cfg(feature = "cef")]
         let browser = crate::browser::backend(data, Arc::clone(&backends.clock));
@@ -689,7 +688,7 @@ pub fn engine(
         Arc::new(engine)
     };
     engine.watch_effect_packs(data.join(jstream_platform::paths::EFFECTS_DIR));
-    // CLAP audio plugins, as the daemon hosts them (ADR-0035): without this the app's
+    // CLAP audio plugins, as the daemon hosts them: without this the app's
     // Settings › Audio plugins said "This engine doesn't host CLAP plugins".
     #[cfg(windows)]
     scan_clap_plugins(&engine);
@@ -708,14 +707,14 @@ pub fn engine(
     engine.set_process_cpu(Arc::new(jstream_platform_linux::LinuxProcessCpu));
     #[cfg(target_os = "macos")]
     engine.set_process_cpu(Arc::new(jstream_platform_macos::MacosProcessCpu));
-    // `profile.get`'s threads (ADR-0103).
+    // `profile.get`'s threads.
     #[cfg(windows)]
     engine.set_thread_cpu(Arc::new(jstream_platform_windows::WindowsThreadCpu));
     #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
     engine.set_thread_cpu(Arc::new(jstream_platform_linux::LinuxThreadCpu));
     #[cfg(target_os = "macos")]
     engine.set_thread_cpu(Arc::new(jstream_platform_macos::MacosThreadCpu));
-    // The render and mixer threads' MMCSS tasks (ADR-0117 §8).
+    // The render and mixer threads' MMCSS tasks.
     #[cfg(windows)]
     engine.set_thread_priority(Arc::new(jstream_platform_windows::WindowsThreadPriority));
     engine.start_stats_heartbeat();
@@ -723,7 +722,7 @@ pub fn engine(
 }
 
 /// Scans the CLAP plugins on a worker thread, so they appear in `kind.list` as audio
-/// filter kinds once found (ADR-0035), as `jstream-daemon` does. Each plugin file gets
+/// filter kinds once found, as `jstream-daemon` does. Each plugin file gets
 /// its own short-lived `jstream-plugin-host.exe` from beside the app; the engine keeps
 /// the hosts for `plugin.clap_rescan`.
 #[cfg(windows)]
@@ -756,7 +755,7 @@ pub enum VcamStatus {
     /// `jstream-daemon --register-vcam` registers it.
     NotRegistered,
     /// Registered, but not for a current copy of the DLL beside the exe: an update
-    /// changed it, or an older JStream registered its own folder (ADR-0066).
+    /// changed it, or an older JStream registered its own folder.
     /// Registering again is optional.
     Outdated,
     /// Turned off with `--no-vcam`: the engine has no camera.
@@ -782,7 +781,7 @@ impl VcamStatus {
 
 /// The virtual camera's status: off when `enabled` is false, else on Windows whether
 /// the registered copy has the content of the DLL beside the exe (`exe_dir`), read
-/// with no elevation. It only reports: it never registers or prompts (ADR-0066).
+/// with no elevation. It only reports: it never registers or prompts.
 pub fn vcam_status(exe_dir: Option<&Path>, enabled: bool) -> VcamStatus {
     if !enabled {
         return VcamStatus::Off;
@@ -940,11 +939,11 @@ fn macos_backends() -> anyhow::Result<Backends> {
     })
 }
 
-/// The Linux backends (ADR-0060), as the daemon builds them (its `serve.rs`): ScreenCast
+/// The Linux backends, as the daemon builds them (its `serve.rs`): ScreenCast
 /// portal capture with its restore tokens in `data`'s `capture-tokens` folder, V4L2
 /// webcams, PipeWire audio (else ALSA, logged), VA-API and OpenH264 encoding, and the
-/// Vulkan GPU interop. Media files play as far as ADR-0072's decoders are built
-/// (`LinuxMediaDecoders`), and the virtual camera is `LoopbackVcam` (ADR-0156), which
+/// Vulkan GPU interop. Media files play as far as the platform's decoders are built
+/// (`LinuxMediaDecoders`), and the virtual camera is `LoopbackVcam`, which
 /// looks for its v4l2loopback device only when it starts. Creating them opens no device.
 ///
 /// # Errors
@@ -979,8 +978,8 @@ fn linux_backends(data: &Path) -> anyhow::Result<Backends> {
 #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
 const CAPTURE_TOKEN_DIR: &str = "capture-tokens";
 
-/// The stream key store on Linux (ADR-0071), the daemon's: the Secret Service, else
-/// `secrets` in the config folder, `0600`, with ADR-0071 §4's warning logged while that
+/// The stream key store on Linux, the daemon's: the Secret Service, else
+/// `secrets` in the config folder, `0600`, with a warning logged while that
 /// file holds a secret.
 ///
 /// # Errors
@@ -1001,7 +1000,7 @@ fn linux_keys() -> anyhow::Result<Arc<dyn StreamKeyStore>> {
     Ok(Arc::new(keys))
 }
 
-/// The project file the app falls back on at startup (ADR-0163): `default`, in the
+/// The project file the app falls back on at startup: `default`, in the
 /// person's Documents folder, once the collection file the app used before, `legacy` in
 /// the data folder, has moved there. It moves the first time the app starts with
 /// `legacy` there and nothing at `default`: the move is a save as made by the engine
@@ -1121,7 +1120,7 @@ fn moving_keys(
 }
 
 /// The engine with the collection it starts on: the most recent project in the recent
-/// list (ADR-0121 §6) if it still loads, else `default`, which is created when missing.
+/// list if it still loads, else `default`, which is created when missing.
 /// A recent project that doesn't load is logged and skipped, so a moved or broken file
 /// never keeps the app from starting.
 fn startup_collection(
@@ -1133,9 +1132,9 @@ fn startup_collection(
     let warm = data.join(jstream_platform::paths::WARM_SCENES_FILE);
     let rendering = data.join(jstream_platform::paths::RENDERING_FILE);
     let last_recording = data.join(jstream_platform::paths::LAST_RECORDING_FILE);
-    // Unsaved changes wait here for File › Save (ADR-0299).
+    // Unsaved changes wait here for File › Save.
     let recovery = data.join(jstream_platform::paths::RECOVERY_DIR);
-    // The engine's own recordings folder (ADR-0262): `JStream` in the person's Videos.
+    // The engine's own recordings folder: `JStream` in the person's Videos.
     let recordings = crate::folders::user_folder(jstream_platform::paths::UserFolder::Videos)
         .map(|videos| videos.join(jstream_platform::paths::RECORDINGS_DIR));
     let engine = || {
@@ -1181,7 +1180,7 @@ fn opener(engine: Arc<OnceLock<Weak<Engine>>>, keys: Arc<dyn StreamKeyStore>) ->
             .and_then(Weak::upgrade)
             .ok_or_else(|| PublishError::new("the engine is shutting down"))?;
         let kind = engine.output_kind(output_id);
-        // The key's name in this project (ADR-0121 §5); no strong handle is kept while
+        // The key's name in this project; no strong handle is kept while
         // the opener connects.
         let key_name = engine.stream_key_name(output_id);
         drop(engine);
@@ -1480,7 +1479,7 @@ mod tests {
         assert_ne!(
             file_token,
             host.token(),
-            "the window has a token of its own, kept only in memory (ADR-0131)"
+            "the window has a token of its own, kept only in memory"
         );
         assert!(
             secrets.is_registered(host.token()) && secrets.is_registered(&file_token),
@@ -1508,7 +1507,7 @@ mod tests {
         let host_token = host.token().to_owned();
         assert_eq!(initialize(host.token()), "HTTP/1.1 200");
         // An agent with the file's token gets in too; its engine session waits for the
-        // person (ADR-0131), which `initialize` doesn't.
+        // person, which `initialize` doesn't.
         assert_eq!(initialize(&file_token), "HTTP/1.1 200");
         assert_eq!(initialize("wrong"), "HTTP/1.1 401");
         host.stop();
@@ -1694,7 +1693,7 @@ mod tests {
         }
     }
 
-    /// #1559 (ADR-0163 §2): the collection file in the data folder moves to the default
+    /// #1559: the collection file in the data folder moves to the default
     /// project in Documents the first time, with its stream keys and its place in the
     /// recent list, and the old file is kept renamed. After that, nothing moves.
     #[test]

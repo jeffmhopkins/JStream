@@ -6,7 +6,7 @@
 // and commits its override; a group's children list at the keyframe's overrides, whose
 // eye and box fields write them there (#846); the Inspector's Hotkey row binds F1 to
 // a scene, F1 then puts that scene on program, and the chip's × unbinds it; and a
-// keyframe's timing of an item is set and cleared from the Inspector (ADR-0129).
+// keyframe's timing of an item is set and cleared from the Inspector.
 import { test, expect, connect, openAddSource, recordCalls, rev } from '../fixtures.js';
 
 function menu(page) {

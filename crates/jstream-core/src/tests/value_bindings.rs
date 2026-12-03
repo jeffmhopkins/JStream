@@ -1,4 +1,4 @@
-//! Value bindings (ADR-0178): a controller drives a number the collection holds, as the
+//! Value bindings: a controller drives a number the collection holds, as the
 //! engine draws and hears it, without changing the collection.
 
 use super::{batch, connected, edits, query};
@@ -49,7 +49,7 @@ fn cc(value: u8) -> jstream_midi::Message {
     jstream_midi::Message::parse(&[0xB0, 7, value]).expect("a CC")
 }
 
-/// ADR-0178: a binding waits for its control to move, then its value replaces the
+/// A binding waits for its control to move, then its value replaces the
 /// fader's as the engine hears it, the collection keeps its own, and clearing the
 /// binding gives the collection's back.
 #[test]
@@ -64,7 +64,7 @@ fn a_fader_drives_the_master_until_its_binding_goes() {
         "nothing sent: the stored fader"
     );
     let midi = engine.midi_inputs();
-    // Its MIDI may move things (ADR-0123 §3).
+    // Its MIDI may move things.
     midi.set_bindable(["Bitwig"].map(String::from));
     midi.push("Bitwig", 0, &cc(127));
     std::thread::sleep(Duration::from_millis(100));
@@ -109,7 +109,7 @@ fn a_fader_drives_the_master_until_its_binding_goes() {
     );
 }
 
-/// ADR-0123 §3: a JTunnel sender whose "Use this sender's MIDI" is off moves no value
+/// A JTunnel sender whose "Use this sender's MIDI" is off moves no value
 /// binding, whether the binding listens to every input or names the sender; once it is
 /// let in, it does.
 #[test]

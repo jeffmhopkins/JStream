@@ -1,6 +1,4 @@
-//! Audio-reactive motion modifiers as the engine draws them
-//! ([ADR-0100](../../../docs/adr/0100-audio-reactive-motion-modifiers.md)), and MIDI-driven
-//! ones ([ADR-0168](../../../docs/adr/0168-midi-controllers-drive-motion.md)).
+//! Audio-reactive motion modifiers as the engine draws them, and MIDI-driven ones.
 //!
 //! An `audio` modifier hears what a `spectrum` source with the same `audio` and
 //! `audio_source` would draw ([`Hearing`]). The engine keeps a scope for every bus and
@@ -18,8 +16,7 @@
 //!
 //! # Behaviour
 //!
-//! **Audio-reactive motion** (`reactive.rs`,
-//! ADR-0100): an `audio`
+//! **Audio-reactive motion** (`reactive.rs`): an `audio`
 //! modifier hears the program mix, a bus or a source (`Hearing`), as a `spectrum` source
 //! with the same settings would. The live sources find what items' and keyframe
 //! overrides' motion hears on each sync (`audio::heard_by_motion`, so those buses and
@@ -40,7 +37,7 @@
 //! the modifier's `from`. A scene frame sheet follows those scopes itself, across its
 //! pictures, so an audio modifier there hears the mix (#1189).
 //!
-//! **MIDI-driven motion** (`reactive.rs`, ADR-0168): a `midi` modifier is recorded the
+//! **MIDI-driven motion** (`reactive.rs`): a `midi` modifier is recorded the
 //! same way, with its input's `MidiState` (the named input's, or every input's) and the
 //! control it reads (`Control`), when the engine has MIDI inputs. Once a tick the same
 //! `Follower` reads each control from atomics, maps it onto 0 to 1, follows it with a
@@ -50,7 +47,7 @@
 //! previews show the controller too. A modifier ID that turns from audio to MIDI between
 //! plans gets a fresh state of its new kind.
 //!
-//! **Data-driven motion** (`reactive.rs`, ADR-0171 decisions 3 and 5): a `data` modifier
+//! **Data-driven motion** (`reactive.rs`): a `data` modifier
 //! is recorded the same way, on a watch of its field in the engine's `LiveData`, and its
 //! reading is mapped onto 0 to 1 (`DataMap`) and smoothed as a MIDI control is. One with
 //! `color_from` paints instead (`Paint`): the field's `#rrggbb` text or its palette pick
@@ -58,8 +55,6 @@
 //! beside its level. While the field gives no colour it holds none, and the next colour
 //! lands at once. The shot lists such modifiers whether or not they are bound, so a
 //! colour setting never adds one as a number (`Bindings::tint`).
-//!
-//! Docs: docs/adr/0100-audio-reactive-motion-modifiers.md, docs/adr/0168-midi-controllers-drive-motion.md
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -94,7 +89,7 @@ pub(crate) fn hearing(modifier: &MotionModifier) -> Option<Hearing> {
 }
 
 /// What an `audio` reader of kind `kind` hears, on a motion modifier, a channel's input
-/// or a value binding (ADR-0206).
+/// or a value binding.
 pub(crate) fn hearing_of(kind: &MotionKind) -> Option<Hearing> {
     match kind {
         MotionKind::Audio {
@@ -132,7 +127,7 @@ pub(crate) fn heard_scopes(
         .collect()
 }
 
-/// What a MIDI modifier reads of its input's state (ADR-0168): one control, on one
+/// What a MIDI modifier reads of its input's state: one control, on one
 /// channel (0 to 15) or the latest of any.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Control {
@@ -142,7 +137,7 @@ pub(crate) enum Control {
     Bend { channel: Option<u8> },
     /// The channel pressure.
     Pressure { channel: Option<u8> },
-    /// A note held (ADR-0183): 1 while held, 0 otherwise.
+    /// A note held: 1 while held, 0 otherwise.
     Note { channel: Option<u8>, note: u8 },
 }
 
@@ -187,7 +182,7 @@ impl Control {
 
     /// Its value in `state` now, as `0..=1`. Reads atomics only. A state that isn't
     /// [`bindable`](MidiState::bindable), such as a JTunnel sender whose "Use this
-    /// sender's MIDI" is off, reads as one that never moved (ADR-0123 §3): every MIDI
+    /// sender's MIDI" is off, reads as one that never moved: every MIDI
     /// reader but the drawing ones reads through here.
     pub(crate) fn read(self, state: &MidiState) -> f32 {
         if !state.bindable() {
@@ -219,7 +214,7 @@ impl Control {
     }
 }
 
-/// How a `data` modifier reads its field's reading as `0..=1` (ADR-0171 decision 3).
+/// How a `data` modifier reads its field's reading as `0..=1`.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct DataMap {
     /// A number at `low` reads 0 and at `high` 1, clamped between.
@@ -227,11 +222,11 @@ pub(crate) struct DataMap {
     high: f64,
     /// Each text's value, by the text's hash, as a reading holds it.
     states: Vec<(u64, f32)>,
-    /// How it sets a colour, when it does (ADR-0171 decision 5).
+    /// How it sets a colour, when it does.
     paint: Option<Paint>,
 }
 
-/// How a `data` modifier's reading sets a colour (ADR-0171 decision 5).
+/// How a `data` modifier's reading sets a colour.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Paint {
     /// The field is a `#rrggbb` text, read as a colour.
@@ -352,24 +347,24 @@ fn paints(modifier: &MotionModifier) -> bool {
 /// What a binding follows.
 #[derive(Debug)]
 enum Input {
-    /// An audio modifier's scope (ADR-0100).
+    /// An audio modifier's scope.
     Scope {
         audio: Audio,
         scope: Arc<AudioScope>,
     },
-    /// A MIDI modifier's input state and control (ADR-0168).
+    /// A MIDI modifier's input state and control.
     Midi {
         midi: Midi,
         state: Arc<MidiState>,
         control: Control,
     },
-    /// A data modifier's watched field and how it reads (ADR-0171 decision 3).
+    /// A data modifier's watched field and how it reads.
     Data {
         midi: Midi,
         cell: Arc<DataCell>,
         map: DataMap,
     },
-    /// A channel modifier's channel (ADR-0183 decision 5).
+    /// A channel modifier's channel.
     Channel { midi: Midi, cell: Arc<ChannelCell> },
 }
 
@@ -459,7 +454,7 @@ pub(crate) struct Binding {
     /// the controller too.
     followed: AtomicBool,
     /// A painting data binding's colour, straight sRGB, each channel as `f32` bits,
-    /// stored with `level`; `painted` says whether there is one (ADR-0171 decision 5).
+    /// stored with `level`; `painted` says whether there is one.
     color: [AtomicU32; 3],
     painted: AtomicBool,
 }
@@ -530,7 +525,7 @@ impl Binding {
     }
 }
 
-/// Whose modifier a binding is: an item's, or a scene family's camera (ADR-0176), by
+/// Whose modifier a binding is: an item's, or a scene family's camera, by
 /// reference, so the follower finds it without allocating.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Owner<'a> {
@@ -544,20 +539,20 @@ enum Owner<'a> {
 pub(crate) struct Bindings {
     /// Each item's bindings, by modifier ID, in its list's order.
     by_item: BTreeMap<ItemId, Vec<(String, Binding)>>,
-    /// Each item's modifiers that paint a colour setting (ADR-0171 decision 5), bound or
+    /// Each item's modifiers that paint a colour setting, bound or
     /// not: such a modifier never adds to its setting as a number.
     painting: BTreeSet<(ItemId, String)>,
-    /// Each scene family's camera bindings (ADR-0176), by modifier ID, in its list's
+    /// Each scene family's camera bindings, by modifier ID, in its list's
     /// order.
     by_camera: BTreeMap<SceneId, Vec<(String, Binding)>>,
-    /// Each item's modifiers that take an `amount` channel (ADR-0183 decision 7), of
+    /// Each item's modifiers that take an `amount` channel, of
     /// any kind, by modifier ID.
     amounts: BTreeMap<ItemId, Vec<(String, Amount)>>,
     /// Each scene family's camera modifiers that take an `amount` channel.
     camera_amounts: BTreeMap<SceneId, Vec<(String, Amount)>>,
 }
 
-/// The channel a modifier's `amount` names (ADR-0183 decision 7).
+/// The channel a modifier's `amount` names.
 #[derive(Debug)]
 pub(crate) struct Amount(Arc<ChannelCell>);
 
@@ -595,16 +590,16 @@ fn record_amount(
 
 impl Bindings {
     /// Records `item`'s audio modifiers in `motion` that hear a scope in `heard`, and
-    /// its MIDI modifiers (ADR-0168), each on its input's state in `midi`. A modifier
+    /// its MIDI modifiers, each on its input's state in `midi`. A modifier
     /// whose scope isn't found (the collection changed since the scopes were found) is
     /// left out, so it reads as silence until the next plan, and so is a MIDI one when
     /// the engine has no MIDI inputs, which rests at its `from`. Its data modifiers
-    /// (ADR-0171 decision 3) each watch their field in `data`, the live data's lock
+    /// each watch their field in `data`, the live data's lock
     /// taken briefly as a leaf; one is left out when there is no live data.
     ///
     /// One shot can draw an item through two motion lists with the same modifier ID: a
     /// keyframe Move's two sides, or a keyframe in one mix and its parent in another.
-    /// They share one envelope (ADR-0100 decision 4 keys it by item and ID), and the
+    /// They share one envelope (keyed by item and ID), and the
     /// first list recorded decides what it hears and measures and its dB map and times;
     /// each side's own curve and range still map it. A MIDI modifier's control and
     /// smoothing are decided the same way.
@@ -639,8 +634,8 @@ impl Bindings {
         }
     }
 
-    /// Records scene family `family`'s camera MIDI and data modifiers in `motion`
-    /// (ADR-0176), as [`Bindings::record`] records an item's: the follower smooths them
+    /// Records scene family `family`'s camera MIDI and data modifiers in `motion`,
+    /// as [`Bindings::record`] records an item's: the follower smooths them
     /// by family and modifier ID, so a camera's controller carries across its family's
     /// keyframes and a Move between them. A camera hears nothing, so an audio one is
     /// left out, and rests at its `from`.
@@ -690,8 +685,8 @@ impl Bindings {
         self.by_item.is_empty() && self.by_camera.is_empty()
     }
 
-    /// For `item`'s modifier `modifier` that paints a colour setting (ADR-0171 decision
-    /// 5): the colour it sets this tick, or `None` while it has none to set. `None` for
+    /// For `item`'s modifier `modifier` that paints a colour setting:
+    /// the colour it sets this tick, or `None` while it has none to set. `None` for
     /// a modifier that adds instead. Allocates nothing.
     pub(crate) fn tint(&self, item: &ItemId, modifier: &str) -> Option<Option<[f32; 3]>> {
         let painting = self
@@ -713,7 +708,7 @@ impl Bindings {
         Self::find(self.by_item.get(item)?, modifier)
     }
 
-    /// `item`'s modifiers that take an `amount` channel (ADR-0183 decision 7), for
+    /// `item`'s modifiers that take an `amount` channel, for
     /// [`amount_of`]; empty for none. Allocates nothing.
     pub(crate) fn amounts(&self, item: &ItemId) -> &[(String, Amount)] {
         self.amounts.get(item).map_or(&[], Vec::as_slice)
@@ -725,7 +720,7 @@ impl Bindings {
     }
 
     /// The level of scene family `family`'s camera modifier `modifier` for the current
-    /// tick, if the shot has it (ADR-0176). Allocates nothing.
+    /// tick, if the shot has it. Allocates nothing.
     pub(crate) fn camera_level(&self, family: &SceneId, modifier: &str) -> Option<f32> {
         Self::find(self.by_camera.get(family)?, modifier)
     }
@@ -772,14 +767,14 @@ fn input_of(
 ) -> Option<Input> {
     let kind = jstream_graph::anim_modifiers(std::slice::from_ref(modifier))
         .pop()
-        // One that drives an effect setting (ADR-0138) follows as one that moves
+        // One that drives an effect setting follows as one that moves
         // the box does.
         .or_else(|| {
             jstream_graph::effect_anim_modifiers(std::slice::from_ref(modifier))
                 .pop()
                 .map(|(_, modifier)| modifier)
         })
-        // So does one that drives a source setting (ADR-0171 decision 4).
+        // So does one that drives a source setting.
         .or_else(|| {
             jstream_graph::source_anim_modifiers(std::slice::from_ref(modifier))
                 .pop()
@@ -794,7 +789,7 @@ fn input_of(
                 scope: Arc::clone(scope),
             }
         }
-        // A channel modifier follows as a MIDI one, on its channel's cell (ADR-0183).
+        // A channel modifier follows as a MIDI one, on its channel's cell.
         jstream_anim::Kind::Midi(params) if matches!(modifier.kind, MotionKind::Channel { .. }) => {
             let MotionKind::Channel { channel_id, .. } = &modifier.kind else {
                 return None;
@@ -824,7 +819,7 @@ fn input_of(
                     None => Arc::new(MidiState::new()),
                 },
                 // Every input the person let in, never the every-input state the
-                // sources draw, which also holds the ones left out (ADR-0123 §3).
+                // sources draw, which also holds the ones left out.
                 _ => inputs.bound(),
             };
             Input::Midi {
@@ -849,8 +844,7 @@ struct Meter {
     /// meter's ring position and onset average), never memory safety, since the
     /// address is only compared.
     scope: usize,
-    /// Whether a `band` binding hears it, so that its spectrum is worth measuring
-    /// (ADR-0100 decision 4).
+    /// Whether a `band` binding hears it, so that its spectrum is worth measuring.
     spectrum: bool,
     meter: Box<AudioMeter>,
 }
@@ -863,11 +857,11 @@ fn address(scope: &Arc<AudioScope>) -> usize {
 /// What a [`Follower`] keeps for one binding between ticks.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Follow {
-    /// An audio binding's envelope (ADR-0100).
+    /// An audio binding's envelope.
     Envelope(Envelope),
-    /// A MIDI binding's smoothing (ADR-0168).
+    /// A MIDI binding's smoothing.
     Smoothing(Smoothing),
-    /// A painting data binding's colour, a smoothing per channel (ADR-0171 decision 5).
+    /// A painting data binding's colour, a smoothing per channel.
     Paint([Smoothing; 3]),
 }
 
@@ -924,7 +918,7 @@ pub(crate) struct Follower {
     meters: Vec<Meter>,
     /// Each binding's envelope or smoothing, by item and modifier ID.
     envelopes: BTreeMap<ItemId, Vec<(String, Follow)>>,
-    /// Each camera binding's smoothing, by scene family and modifier ID (ADR-0176).
+    /// Each camera binding's smoothing, by scene family and modifier ID.
     cameras: BTreeMap<SceneId, Vec<(String, Follow)>>,
     /// The tick it last followed, so a second call for the same tick changes nothing.
     last: Option<MediaTime>,
@@ -938,7 +932,7 @@ impl Follower {
     /// A meter is made the first time a shot names its scope, and an envelope the first
     /// time a shot names its binding (so on a new plan, never while a steady shot draws);
     /// both are dropped once no binding names them. Allocates nothing otherwise. A MIDI
-    /// smoothing's first step lands on the control's value (ADR-0168).
+    /// smoothing's first step lands on the control's value.
     pub(crate) fn follow(&mut self, bindings: &Bindings, now: MediaTime) {
         if bindings.is_empty() {
             if !self.envelopes.is_empty() || !self.cameras.is_empty() || !self.meters.is_empty() {
@@ -1048,7 +1042,7 @@ impl Follower {
     }
 
     /// Stores in each of `bindings` that no follower has stored yet the level its item (or
-    /// camera's family, ADR-0176) and modifier were last followed to, when its state is of its kind and has stepped.
+    /// camera's family) and modifier were last followed to, when its state is of its kind and has stepped.
     /// Allocates nothing.
     fn carry(&self, bindings: &Bindings) {
         for (owner, id, binding) in bindings.all() {
@@ -1275,7 +1269,7 @@ mod tests {
         assert!(released < 0.05, "{released}");
     }
 
-    /// ADR-0100 decision 4: the FFT runs only for a scope a `band` binding hears.
+    /// The FFT runs only for a scope a `band` binding hears.
     #[test]
     fn a_scope_only_levels_hear_is_measured_without_its_spectrum() {
         let scopes = AudioScopes::new();
@@ -1408,12 +1402,12 @@ mod tests {
         jstream_midi::Message::parse(&[0xB0 | channel, controller, value]).expect("a CC")
     }
 
-    /// ADR-0176: a camera's MIDI modifier is followed by scene family and ID, apart from
+    /// A camera's MIDI modifier is followed by scene family and ID, apart from
     /// an item's with the same ID, and carries into a new shot of the same family.
     #[test]
     fn a_camera_binding_follows_by_family_apart_from_items() {
         let midi = MidiInputs::new();
-        // Its MIDI may move things (ADR-0123 §3).
+        // Its MIDI may move things.
         midi.set_bindable(["Bitwig"].map(String::from));
         let family = SceneId::new("cockpit");
         let item = ItemId::new("cockpit");
@@ -1476,12 +1470,12 @@ mod tests {
         );
     }
 
-    /// ADR-0168: a MIDI binding reads its control on its input and channel, lands on it
+    /// A MIDI binding reads its control on its input and channel, lands on it
     /// on the first tick, smooths after, and a 0 ms one jumps.
     #[test]
     fn a_midi_binding_follows_its_control_smoothed() {
         let midi = MidiInputs::new();
-        // Its MIDI may move things (ADR-0123 §3).
+        // Its MIDI may move things.
         midi.set_bindable(["Faders", "Pads"].map(String::from));
         let item = ItemId::new("itm_lever");
         let heard: HeardScopes = Arc::default();
@@ -1542,7 +1536,7 @@ mod tests {
         assert!(none.is_empty());
     }
 
-    /// ADR-0123 §3: a JTunnel sender whose "Use this sender's MIDI" is off moves no
+    /// A JTunnel sender whose "Use this sender's MIDI" is off moves no
     /// `midi` modifier, whether it names the sender or listens to every input; an input
     /// let in still does, and the sender's MIDI is still drawn.
     #[test]
@@ -1594,7 +1588,7 @@ mod tests {
     #[test]
     fn a_shot_planned_mid_tick_keeps_the_smoothed_level() {
         let midi = MidiInputs::new();
-        // Its MIDI may move things (ADR-0123 §3).
+        // Its MIDI may move things.
         midi.set_bindable(["Faders"].map(String::from));
         let item = ItemId::new("itm_lever");
         let heard: HeardScopes = Arc::default();
@@ -1633,7 +1627,7 @@ mod tests {
     #[test]
     fn a_binding_that_changes_kind_starts_afresh() {
         let midi = MidiInputs::new();
-        // Its MIDI may move things (ADR-0123 §3).
+        // Its MIDI may move things.
         midi.set_bindable(["Faders"].map(String::from));
         let scopes = AudioScopes::new();
         let heard: HeardScopes = Arc::new(heard_scopes(&scopes, [Hearing::Program]));
@@ -1703,7 +1697,7 @@ mod tests {
         }
     }
 
-    /// ADR-0171 decision 3: a data binding reads its field as 0 to 1 (a boolean, a
+    /// A data binding reads its field as 0 to 1 (a boolean, a
     /// number through its range, a text through its table), reads 0 while it is absent,
     /// and is smoothed as a MIDI one is.
     #[test]
@@ -1807,7 +1801,7 @@ mod tests {
         assert!(none.is_empty());
     }
 
-    /// ADR-0171 decision 5: a painting data binding holds the field's colour (a
+    /// A painting data binding holds the field's colour (a
     /// `#rrggbb` text, or a palette's pick by its text), blended per channel over its
     /// smoothing, and none while the field gives none; the shot names it as painting
     /// even when it isn't bound, and a modifier that adds isn't.

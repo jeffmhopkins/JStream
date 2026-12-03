@@ -1,5 +1,4 @@
-//! The mixer's side of a CLAP filter hosted out of process
-//! (docs/adr/0035-clap-plugins-out-of-process.md).
+//! The mixer's side of a CLAP filter hosted out of process.
 //!
 //! A [`HostFilter`] sits in a chain like any kernel. Each block it writes its dry input
 //! into the shared input ring as block `n` and reads the host's processed block
@@ -213,9 +212,9 @@ impl AudioFilter for HostFilter {
 
 /// A master-chain CLAP filter's place on every bus but the master's: the dry signal,
 /// delayed by the filter's latency. A CLAP filter has one host, which only one chain
-/// may feed (ADR-0035 › 1), so the master chain runs the plugin on the master bus's copy
-/// and this on the others' (ADR-0080 runs the master chain on each bus that feeds an
-/// output), keeping the master chain's latency the same on every bus.
+/// may feed, so the master chain runs the plugin on the master bus's copy
+/// and this on the others' (the master chain runs on each bus that feeds an output),
+/// keeping the master chain's latency the same on every bus.
 #[derive(Debug)]
 pub(crate) struct HostStandIn {
     dry: Delay,

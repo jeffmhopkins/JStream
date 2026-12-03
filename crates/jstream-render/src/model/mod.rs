@@ -1,10 +1,92 @@
-//! Drawing 3D models (ADR-0107 decisions 3, 4 and 6): a [`jstream_media::model::Model`]
+//! Drawing 3D models: a [`jstream_media::model::Model`]
 //! uploaded once per version, then drawn through a scene camera (or an item's own
 //! viewer) into a canvas-sized layer with its own depth test.
 //!
 //! The layer is premultiplied linear, like every layer, so filters run over it and a
 //! scene places it with [`crate::Placement::Layer`], which sorts it with the scene's other
 //! items at the model's centre.
+//!
+//! **Placement and depth.** `ItemGeometry::solid` gives the map from the model's space to
+//! the viewing frame, composed in `f64` relative to the camera so a far camera doesn't
+//! jitter; only the product is `f32`. Depth is reversed `Depth32Float`, cleared to 0 with
+//! `Greater`, so the GPU's own clip is the near plane. A layer with a `Window` holds only
+//! its part of the canvas and draws the whole canvas's view cut to it.
+//!
+//! **Draw order.** Opaque and masked primitives draw twice in one pass: a depth prepass
+//! that writes depth only, then the shading with an `Equal` test, so a pixel several
+//! surfaces cover is shaded once, at the nearest. Shading is the dear part (up to five
+//! textures, eight lights, shadow taps and the sky), and a model seen from inside has
+//! several surfaces behind most pixels. The clip position is `@invariant` so both draws
+//! agree. Shading draws primitives last to first, so of two in one plane the first shows.
+//! Blended primitives follow, far to near by their centres, testing without writing. A
+//! cutout (`MASK`) edge becomes coverage: alpha to coverage when multisampled, else kept
+//! above a fixed per-pixel noise. A double-sided blended primitive draws its back faces
+//! first.
+//!
+//! **The shared pass.** Models in one 3D scene share its colour and depth rather than each
+//! drawing a layer: every model's opaque primitives, then every transparent one far to
+//! near. Each model is readied once, and every run of steps of one phase is one render
+//! pass, recorded into one command buffer and submitted together (`begin_batch` and
+//! `end_batch`): a submit is a fixed cost on the drawing thread, in the driver and on the
+//! GPU, and one a step cost dozens a frame. Each model writes its frame uniform into a slot
+//! of its own ([`FRAME_SLOTS`]). A faded item is one picture faded: drawn against a copy of
+//! the scene depth so only its nearest surface shows. The cards of the scene can be drawn
+//! between the transparent steps, so a card behind glass is under it.
+//!
+//! **What is left out.** A model whose bounds' box lies wholly off the target, or behind
+//! the viewer, is left out of every step; each primitive is tested the same way (with 1 %
+//! slack for the temporal pass's jitter). A rigged or morphed primitive is always drawn,
+//! since its pose can leave its box. A primitive whose depth needs only its position (an
+//! opaque material, no rig, no morphs) draws its depth-only passes from a position-only
+//! stream, an eighth of the vertex fetch.
+//!
+//! **Culling.** A one-sided material's back faces are culled in pipeline state. A mirrored
+//! placement swaps which face is the front, so each shading pipeline comes in three
+//! (`Cull`: back, front, none); the back-culled set is made with the compositor and the
+//! others by `warm_3d` or at the first draw that needs them.
+//!
+//! **Uploads.** `upload_model` puts a model on the GPU once per version, or a
+//! `ModelUploader` does on another thread: it submits nothing, so its writes go with the
+//! queue's next submit, and each texture level is written in bands of at most 4 MiB, since
+//! wgpu holds the queue's lock while a write is copied in. Textures go up as the loader
+//! compressed them (BC1, BC3 or BC5), or are decoded to RGBA8 on a device without BC. A
+//! texture the GPU has no memory for is made again without its largest level, then the
+//! next, with a warning, so the model draws softer rather than not at all. A primitive
+//! past the adapter's buffer limit is refused (wgpu would panic). Indices are 16-bit up to
+//! 65,536 vertices.
+//!
+//! **Shading.** glTF's metallic-roughness model (GGX, Smith, Schlick) under the studio rig,
+//! the scene's lights with their shadow maps, or unlit. Roughness is widened by how far the
+//! shading normal turns across the pixel (geometric specular anti-aliasing), and the maps
+//! that shape a highlight are read a mip level softer, so fine detail doesn't sparkle.
+//! Schlick's `1 − v·h` is held to 0 or more, since a GPU's `pow` of a negative base is NaN.
+//! A rig's palette and morph deltas are storage buffers the vertex shader reads, so every
+//! draw of a posed model (its layer, a view depth, a shadow map) takes the same pose.
+//!
+//! **Lights, shadows and the sky.** With scene lights and a camera, the studio rig is
+//! replaced: lights go into the viewing frame on the CPU, so only positions relative to
+//! the camera reach the GPU as `f32`. Ambient lights sum into one colour that scales the
+//! environment. The first [`MAX_SCENE_LIGHTS`] others in the order given each take a slot,
+//! lit or not, so a light fading to 0 never lets a ninth on. Up to [`MAX_SHADOW_MAPS`]
+//! shadow maps, each a view depth drawn from its light, are read only where the light
+//! reaches the fragment at all; each reads every one of 12 turned disc samples, four map
+//! texels each, so a soft shadow narrower than its disc still darkens every pixel it
+//! crosses. A light with two maps (a sun's near map and its whole-scene map) reads the
+//! first that holds the fragment's whole disc. The environment replaces the studio
+//! gradient for ambient and reflected light; a sky picture is read through a mip chain
+//! whose blurred levels (`panorama_blur.rs`) hold the reflection at each roughness, made
+//! once per change of the picture rather than per fragment. A reflection probe's capture
+//! replaces the environment's reflection inside its box, corrected to the box so nearby
+//! walls line up, fading out toward its faces.
+//!
+//! **Kept draws.** A model layer that still holds the very draw asked for (the same model
+//! and pose, uniforms, drives, live textures, maps and pictures, each by its count of
+//! writes) is left as it is: nothing is recorded or submitted. A layer drawn behind other
+//! models, a lit card, a depth-only draw and a shadow map are always drawn.
+//!
+//! **Anti-aliasing.** Multisampling (`msaa.rs`, at the count `set_model_antialiasing` set,
+//! stepped down to what the device can draw), then optionally FXAA or a temporal pass
+//! (`smooth.rs`); depth of field is `focus.rs`.
 
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
@@ -32,16 +114,16 @@ const SOURCE: &str = concat!(
 
 /// The depth format: reversed, so `f32`'s precision near 0 is spent far away.
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
-/// The depth test of [`ModelRuntime::draw_depths`] (#1983): it only rejects a fragment
+/// The depth test of [`ModelRuntime::draw_depths`]: it only rejects a fragment
 /// behind one drawn already, while the colour target's `Max` blend still decides what is
 /// written, so a tie the 16 bits can't tell apart passes and is resolved there as before.
 const DEPTH_TEST_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth16Unorm;
-/// The motion buffer a temporal pass reads (ADR-0266): screen motion in texture
+/// The motion buffer a temporal pass reads: screen motion in texture
 /// coordinates.
 pub(crate) const VELOCITY_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Float;
 /// Bytes of one vertex: position, normal, tangent, texture coordinate and colour.
 const VERTEX_STRIDE: u64 = jstream_media::model::VERTEX_BYTES;
-/// Bytes of a vertex's position. A primitive's vertex buffer holds two streams (#1986):
+/// Bytes of a vertex's position. A primitive's vertex buffer holds two streams:
 /// every vertex's position, then the rest of every vertex, so a draw of depth alone
 /// reads only the first ([`POSITION_LAYOUT`]).
 const POSITION_BYTES: u64 = 12;
@@ -90,15 +172,15 @@ fn vertex_streams(interleaved: &[u8]) -> Vec<u8> {
     }
     out
 }
-/// The most point, spot and directional lights a `scene`-lit model is shaded with
-/// (ADR-0143 decision 3); any after them are ignored.
+/// The most point, spot and directional lights a `scene`-lit model is shaded with;
+/// any after them are ignored.
 pub const MAX_SCENE_LIGHTS: usize = 8;
 /// Bytes of one light in the frame uniform: four `vec4`.
 const LIGHT_BYTES: u64 = 64;
-/// The most lights whose shadows a model receives (ADR-0151 decision 3): the first two
+/// The most lights whose shadows a model receives: the first two
 /// of its scene's spot and directional lights that cast them.
 pub const MAX_SHADOW_MAPS: usize = 2;
-/// A shadow map's width and height, in pixels (ADR-0151 decision 3).
+/// A shadow map's width and height, in pixels.
 pub const SHADOW_MAP_PX: u32 = 2048;
 /// Where a material's bind group holds the sampler of its normal, surface, occlusion and
 /// emissive maps, after its five textures.
@@ -129,7 +211,7 @@ const FRAME_BYTES: u64 = 64
     + PROBE_BYTES
     + 16
     + MOTION_BYTES;
-/// Bytes of the motion transforms at the frame uniform's end (ADR-0266): two `mat4x4`.
+/// Bytes of the motion transforms at the frame uniform's end: two `mat4x4`.
 const MOTION_BYTES: u64 = 128;
 /// The frame uniforms one command buffer of a shared scene pass's steps holds
 /// ([`ModelRuntime::begin_batch`]): slot 0 is a draw's that submits on its own, the
@@ -139,7 +221,7 @@ const FRAME_SLOTS: u64 = 96;
 /// Bytes of the reflection probe in the frame uniform: five `vec4`.
 const PROBE_BYTES: u64 = 80;
 /// The frame's textures: the shadow maps, then the environment's picture, then the
-/// reflection probe's (ADR-0170 decision 3).
+/// reflection probe's.
 const FRAME_TEXTURES: usize = MAX_SHADOW_MAPS + 2;
 /// Where the sky uniform ([`environment_values`], [`reflection_values`]) holds how its
 /// picture is encoded.
@@ -149,7 +231,7 @@ const PROBE_MODE: usize = 17;
 /// The slot of [`FRAME_TEXTURES`] the reflection probe's picture is bound in.
 const PROBE_SLOT: usize = MAX_SHADOW_MAPS + 1;
 
-/// The mip chains a draw's blurred reflections read (ADR-0170 decision 3): of the sky
+/// The mip chains a draw's blurred reflections read: of the sky
 /// picture it reflects and of its reflection probe's capture, each with the image it
 /// was built from. A rough surface reads the level whose texels are about as wide as
 /// its blur's taps are apart, so a bright point spreads into a soft patch rather than
@@ -201,14 +283,14 @@ struct Uploaded {
     bounds: SolidBounds,
     primitives: Vec<GpuPrimitive>,
     materials: Vec<GpuMaterial>,
-    /// A rigged model's palette (ADR-0151 decision 7): its buffer, which
+    /// A rigged model's palette: its buffer, which
     /// [`crate::Compositor::pose_model`] writes, its bind group and its slot count.
     pose: Option<(wgpu::Buffer, wgpu::BindGroup, usize)>,
     /// The palette last written to `pose`, and how many times it has changed: a draw
-    /// of the same pose can leave a layer as it is (ADR-0246).
+    /// of the same pose can leave a layer as it is.
     posed: Mutex<(Vec<u8>, u64)>,
-    /// The material bind groups of its last draw with a live texture (ADR-0107
-    /// decision 5), kept while that texture and the material it replaces stay the same,
+    /// The material bind groups of its last draw with a live texture,
+    /// kept while that texture and the material it replaces stay the same,
     /// so a steady frame makes none.
     live: Mutex<Option<LiveBinds>>,
     /// Each texture's format and size as uploaded, for tests.
@@ -220,7 +302,7 @@ struct Uploaded {
 /// region.
 type KeptLive = (Option<crate::image::Seen>, Option<String>, Option<[f32; 4]>);
 
-/// What a model's layer was drawn of (ADR-0246): everything its pixels depend on, so a
+/// What a model's layer was drawn of: everything its pixels depend on, so a
 /// draw asked for again of the same is left as the layer holds it. Compared as it is,
 /// not hashed, so two different draws never compare equal.
 #[derive(Default)]
@@ -236,7 +318,7 @@ struct Kept {
     model: std::sync::Weak<Uploaded>,
     posed: u64,
     samples: u32,
-    /// The post-process pass it was smoothed with (ADR-0265).
+    /// The post-process pass it was smoothed with.
     post: PostAntialiasing,
     /// The frame's uniform: its placement, camera, lighting, shadow views, sky, floor
     /// and probe.
@@ -325,7 +407,7 @@ impl PartialEq for Kept {
     }
 }
 
-/// Material bind groups with live textures in place of their maps' (ADR-0309).
+/// Material bind groups with live textures in place of their maps'.
 struct LiveBinds {
     /// The textures they bind, by slot: a source's mip chain, or the transparent
     /// stand-in.
@@ -334,18 +416,17 @@ struct LiveBinds {
     set: Arc<LiveSet>,
 }
 
-/// Which live texture each part of a model takes, and the bind groups that bind them
-/// (ADR-0107 decision 5, ADR-0250).
+/// Which live texture each part of a model takes, and the bind groups that bind them.
 pub(crate) struct LiveSet {
     /// What each texture is on, by slot: a material's, a node's or a mesh's name, or
     /// `None` for every part no other names, and which of its maps it takes the place
-    /// of (ADR-0309).
+    /// of.
     on: Vec<OnMap>,
     /// The region of its parts' texture coordinates each spans, by slot.
     regions: Vec<Option<[f32; 4]>>,
     /// One per material and set of slots some part takes: that material's group with
     /// the slots' textures in place of its maps', and the uniform it binds, which a draw
-    /// that drives the material writes (ADR-0171).
+    /// that drives the material writes.
     binds: Vec<(usize, Taken, wgpu::BindGroup, wgpu::Buffer)>,
 }
 
@@ -372,7 +453,7 @@ impl LiveSet {
     }
 }
 
-/// Which of a material's maps a live texture takes the place of (ADR-0250, ADR-0309).
+/// Which of a material's maps a live texture takes the place of.
 pub use jstream_protocol::TextureMap;
 
 /// The index of `map`'s view among a material's ([`GpuMaterial::views`]) and of its
@@ -394,7 +475,7 @@ const NOT_TAKEN: Taken = [None; 3];
 
 /// The slots a part with `material`'s name and `names` (its node's and mesh's) takes, of
 /// textures on `on`: for each map, the first of that map's textures that names one of
-/// them, else the first of them that names nothing (ADR-0250, ADR-0309).
+/// them, else the first of them that names nothing.
 /// Each live texture's part name (`on`) and the map it takes the place of.
 type OnMap = (Option<String>, TextureMap);
 
@@ -416,12 +497,12 @@ fn taken(on: &[OnMap], material: &str, names: &[String]) -> Taken {
 
 /// A material's uniform `values` with live textures in place of its maps, the slots
 /// `taken` of textures over `regions` of the texture coordinates (`[x, y, width,
-/// height]`, ADR-0250; `None` spans all of them). Each is a picture in premultiplied
+/// height]`; `None` spans all of them). Each is a picture in premultiplied
 /// linear light, read through the first set of coordinates within its region. A live
 /// base colour is marked as such (`card.y`); a live normal map is marked too
 /// (`card.z`), since the shader reads it as a file's normal map holds it, and turns
 /// normal mapping on at full scale where the file has none; a live emissive map glows
-/// at full strength where the file's material doesn't glow (ADR-0309).
+/// at full strength where the file's material doesn't glow.
 fn live_values(
     mut values: [f32; MATERIAL_VALUES],
     taken: Taken,
@@ -466,11 +547,11 @@ struct GpuPrimitive {
     /// Its two vertex streams ([`vertex_streams`]), the second from `rest_at`.
     vertices: wgpu::Buffer,
     rest_at: u64,
-    /// Its depth is drawn from its positions alone (`vs_position`, #1986): no rig or morph
+    /// Its depth is drawn from its positions alone (`vs_position`): no rig or morph
     /// target moves it and its material is opaque, which reads no texture for depth.
     lean: bool,
     indices: wgpu::Buffer,
-    /// 16-bit for a primitive of up to 65,536 vertices, else 32-bit (#1986).
+    /// 16-bit for a primitive of up to 65,536 vertices, else 32-bit.
     index_format: wgpu::IndexFormat,
     index_count: u32,
     material: usize,
@@ -478,16 +559,15 @@ struct GpuPrimitive {
     center: [f32; 3],
     /// The most texture coordinates (in units of a whole texture's side, by area) one
     /// unit of the model's surface spans, over its triangles: how finely a live
-    /// texture is sampled where the model is drawn (ADR-0249). 0 for a primitive with
+    /// texture is sampled where the model is drawn. 0 for a primitive with
     /// no surface or no texture coordinates.
     texel_density: f32,
-    /// The names, in the file, of its node and mesh, which a live texture can be on
-    /// (ADR-0250).
+    /// The names, in the file, of its node and mesh, which a live texture can be on.
     names: Vec<String>,
     /// The box of its vertices, in the model's space.
     bounds: SolidBounds,
     /// Its own pose bind group, when its morph targets are blended in by its rig's
-    /// weights as a clip plays (ADR-0278): the model's palette and its deltas. `None`
+    /// weights as a clip plays: the model's palette and its deltas. `None`
     /// draws with the model's.
     pose: Option<wgpu::BindGroup>,
 }
@@ -517,7 +597,7 @@ struct GpuMaterial {
     driven: std::sync::atomic::AtomicBool,
     /// Whether its live texture's uniform does.
     live_driven: std::sync::atomic::AtomicBool,
-    /// Its textures' views, to bind it again with a live texture (ADR-0107 decision 5).
+    /// Its textures' views, to bind it again with a live texture.
     views: [wgpu::TextureView; 5],
     /// The samplers its textures are read with, in the order of `views`.
     samplers: [wgpu::Sampler; 5],
@@ -547,7 +627,7 @@ fn uv_values(texture: Option<TextureRef>) -> [f32; UV_VALUES] {
 }
 
 /// How one placement of a model changes some of its materials as it draws them, by
-/// motion modifiers on its source's settings (ADR-0171 decision 4). Nothing is stored:
+/// motion modifiers on its source's settings. Nothing is stored:
 /// the next draw that doesn't drive a material draws it as the file has it. Each value
 /// is added: colours as a fraction of full to each of their sRGB red, green and blue,
 /// kept within 0 and full, the rest kept within their ranges.
@@ -573,7 +653,7 @@ pub struct MaterialDrive<'a> {
     /// `emissive` adds to it.
     pub set_emissive: Option<[f32; 3]>,
     /// Replaces the glow's strength, the multiplier that is 1 at rest, before
-    /// `emissive_strength` adds to it (ADR-0260). The last drive that sets one wins.
+    /// `emissive_strength` adds to it. The last drive that sets one wins.
     pub set_emissive_strength: Option<f32>,
 }
 
@@ -657,7 +737,7 @@ fn linear_to_srgb(c: f32) -> f32 {
 /// ([`ModelRuntime::begin_batch`]): one submit for the pass rather than one a step.
 struct Batch {
     /// Made on its first step: every encoder the device makes stays in its pool, each
-    /// holding the most commands it once recorded (#1916), so a pass with no steps, or
+    /// holding the most commands it once recorded, so a pass with no steps, or
     /// a batch cut short by a draw of its own, makes none.
     encoder: Option<crate::gpu::WorkEncoder>,
     /// The frame uniform's slots its steps took, after slot 0.
@@ -726,10 +806,10 @@ fn written_materials(
     hasher.finish()
 }
 
-/// Writes a draw's material drives into `model`'s uniforms (ADR-0171 decision 4), and
+/// Writes a draw's material drives into `model`'s uniforms, and
 /// puts back the last draw's: each draw submits on its own, or in a batch where no other
 /// draw wrote this model's materials otherwise, so a write lands before its draw only.
-/// A material with a live texture binds its own uniform (ADR-0107 decision 5), driven
+/// A material with a live texture binds its own uniform, driven
 /// the same way.
 fn write_materials(
     gpu: &Gpu,
@@ -938,7 +1018,7 @@ fn behind_viewer(clip: &[[f32; 4]; 4], bounds: SolidBounds) -> bool {
 }
 
 /// Whether primitive `p` of `model` lies wholly outside the view `clip` takes the
-/// model to (#1986): every corner of its box past one side of the clip volume, or
+/// model to: every corner of its box past one side of the clip volume, or
 /// behind the viewer. Each side is a half-space of clip space, so a box whose corners
 /// are all past one holds no point inside the volume. A rigged or morphed primitive is
 /// never left out, since its pose can take it past its box; nor is any when `clip`
@@ -1032,7 +1112,7 @@ fn texel_density(primitive: &jstream_media::model::Primitive) -> f32 {
 
 /// How many texels of live texture `slot` of `texels`, of textures on `on`, one pixel of
 /// `model`, drawn through `clip` on a canvas of `canvas`, spans where it is drawn
-/// largest (ADR-0249, ADR-0250): over the parts that take it, the densest texture
+/// largest: over the parts that take it, the densest texture
 /// coordinates of each against the most pixels a unit of it covers at any corner of
 /// its bounds (the model's, for a rigged model, whose parts its pose moves). 0 when it
 /// can't be told (a corner at or behind the viewer, or no such part), so the texture is
@@ -1169,7 +1249,7 @@ impl GpuModel {
     }
 
     /// Whether any primitive is opaque or masked. Those write the shared depth even
-    /// when the model also has a blended material (ADR-0263).
+    /// when the model also has a blended material.
     pub(crate) fn has_opaque(&self) -> bool {
         self.inner.primitives.iter().any(|primitive| {
             !self
@@ -1180,7 +1260,7 @@ impl GpuModel {
         })
     }
 
-    /// Whether any primitive is blended. Those write no shared depth (ADR-0263), so a
+    /// Whether any primitive is blended. Those write no shared depth, so a
     /// view depth takes them from [`crate::Compositor::draw_model_blended_depth`].
     pub fn has_blended(&self) -> bool {
         self.inner.primitives.iter().any(|primitive| {
@@ -1214,7 +1294,7 @@ impl GpuModel {
     /// its bounds' eight corners projected, with a pixel of margin, clipped to the
     /// canvas, as `[x, y, width, height]` in canvas pixels. `None` when that can't be
     /// told: a rigged model, whose pose can take it past its bounds, a corner at or
-    /// behind the viewer, or a placement that isn't drawable (ADR-0251).
+    /// behind the viewer, or a placement that isn't drawable.
     pub fn seen_box(
         &self,
         geometry: ItemGeometry,
@@ -1250,7 +1330,7 @@ impl std::fmt::Debug for GpuModel {
     }
 }
 
-/// One model in a 3D scene's shared colour and depth pass (ADR-0263).
+/// One model in a 3D scene's shared colour and depth pass.
 #[derive(Clone, Copy, Debug)]
 pub struct SharedModel<'a> {
     /// The model, its pose and its lighting, as [`crate::Compositor::draw_model`] takes them.
@@ -1262,8 +1342,8 @@ pub struct SharedModel<'a> {
     /// is then transparent; other modes composite it source-over.
     pub blend: BlendMode,
     /// Whether the model reflects its scene (lit by it, reflections not turned off), so
-    /// a pass that writes its scene's surface buffer writes this model's surface there
-    /// (ADR-0170 decision 4, ADR-0263). One that doesn't leaves no surface where it is
+    /// a pass that writes its scene's surface buffer writes this model's surface there.
+    /// One that doesn't leaves no surface where it is
     /// nearest.
     pub reflects: bool,
 }
@@ -1281,53 +1361,53 @@ impl SharedModel<'_> {
 pub struct ModelDraw<'a> {
     /// The model. It must have been uploaded by the compositor that draws it.
     pub model: &'a GpuModel,
-    /// The item's geometry: the model's pose (ADR-0107 decision 3).
+    /// The item's geometry: the model's pose.
     pub geometry: ItemGeometry,
     /// The camera of the 3D scene the item is in, or `None` in a 2D scene.
     pub camera: Option<SceneCamera>,
     /// How it is lit.
     pub lighting: Lighting,
     /// The lights of the scene the item is in, which light the model in place of the
-    /// studio rig (ADR-0143 decision 3), or `None` for `lighting`'s own. A caller passes
+    /// studio rig, or `None` for `lighting`'s own. A caller passes
     /// `Some` only for a model whose source asks to be lit by its scene, in the scene's
     /// stacking order before any depth sort; the first [`MAX_SCENE_LIGHTS`] that aren't
     /// ambient shade it, lit or not, and the caller logs any it drops. Only a 3D scene
     /// has them: without a `camera` they are ignored and `lighting` applies. An `unlit`
     /// model, and an unlit material, ignore them too.
     pub lights: Option<&'a [SceneLight]>,
-    /// The shadow maps of `lights` that cast shadows (ADR-0151 decision 3), at most
+    /// The shadow maps of `lights` that cast shadows, at most
     /// [`MAX_SHADOW_MAPS`]: each light's visibility at a fragment scales its light. Only
     /// a model lit by its scene uses them; empty for one that receives no shadows.
     pub shadows: &'a [ShadowMap<'a>],
-    /// The scene's environment light (ADR-0151 decision 9): the sky a model lit by its
+    /// The scene's environment light: the sky a model lit by its
     /// scene takes its ambient light and reflections from, in place of the studio
     /// gradient. Ignored without `lights`.
     pub environment: Option<Environment<'a>>,
-    /// A floor the model is cut at (ADR-0151 decision 4): nothing of it at or below the
+    /// A floor the model is cut at: nothing of it at or below the
     /// plane `y = floor` of the scene's space (y down) is drawn, or written to its view
     /// depth, so a scene drawn mirrored in its floor shows only what stands above it.
     /// `None` draws all of it; ignored without a `camera`.
     pub floor: Option<f32>,
-    /// How this placement changes the model's materials as it draws them (ADR-0171
-    /// decision 4); empty draws them as the file has them.
+    /// How this placement changes the model's materials as it draws them;
+    /// empty draws them as the file has them.
     pub materials: &'a [MaterialDrive<'a>],
-    /// Other sources' pictures in place of base-colour textures (ADR-0107 decision 5,
-    /// ADR-0250), each sampled through a mip chain the compositor builds from it once
+    /// Other sources' pictures in place of base-colour textures,
+    /// each sampled through a mip chain the compositor builds from it once
     /// per change: a part takes the first that is on its material, node or mesh, else
     /// the first that is on nothing in particular. Empty keeps the model's own textures.
     pub textures: &'a [LiveTexture<'a>],
-    /// Another source's picture the model reflects (ADR-0107 decision 5), read as an
+    /// Another source's picture the model reflects, read as an
     /// equirectangular panorama as a scene's sky is: it replaces the studio
     /// environment, or for a model lit by its scene that scene's sky, for its
     /// reflections and ambient light. An unlit model ignores it.
     pub reflection: Option<&'a Image>,
-    /// The reflection probe the model reads (ADR-0170 decision 3): inside its box the
+    /// The reflection probe the model reads: inside its box the
     /// model reflects the probe's capture in place of the environment. Only a model lit
     /// by its scene reads one; `None` for none.
     pub probe: Option<ProbeLookup<'a>>,
 }
 
-/// A reflection probe's capture, as a surface reads it (ADR-0170 decision 3).
+/// A reflection probe's capture, as a surface reads it.
 #[derive(Clone, Copy, Debug)]
 pub struct ProbeLookup<'a> {
     /// The capture: an equirectangular panorama of the scene around `centre`, in the
@@ -1343,22 +1423,22 @@ pub struct ProbeLookup<'a> {
     pub fade: f32,
 }
 
-/// A source's picture on a model's surfaces (ADR-0107 decision 5).
+/// A source's picture on a model's surfaces.
 #[derive(Clone, Copy, Debug)]
 pub struct LiveTexture<'a> {
     /// The picture, made by the compositor that draws the model. `None` for a source
     /// that is missing or not drawing yet: the texture then reads transparent.
     pub image: Option<&'a Image>,
     /// What it is on, by name in the file: a material, a node or a mesh, whose parts'
-    /// map it replaces ([`LiveTexture::map`], ADR-0250). `None` is on every part no other
+    /// map it replaces ([`LiveTexture::map`]). `None` is on every part no other
     /// texture of the draw names.
     pub on: Option<&'a str>,
     /// The part of those parts' texture coordinates the whole picture spans, as
     /// `[x, y, width, height]` of the 0 to 1 square, for a file whose screens share one
-    /// texture's coordinates (an atlas); `None` spans all of them (ADR-0250).
+    /// texture's coordinates (an atlas); `None` spans all of them.
     pub region: Option<[f32; 4]>,
     /// Which of those parts' maps it takes the place of: the base colour's, the normal
-    /// map's or the emissive map's (ADR-0309).
+    /// map's or the emissive map's.
     pub map: TextureMap,
 }
 
@@ -1368,7 +1448,7 @@ const CARD_BOUNDS: SolidBounds = SolidBounds {
     max: [0.5, 0.5, 0.0],
 };
 
-/// A card lit by its 3D scene (ADR-0151 decision 10): what
+/// A card lit by its 3D scene: what
 /// [`crate::Compositor::light_card`] shades.
 #[derive(Clone, Copy, Debug)]
 pub struct CardDraw<'a> {
@@ -1392,11 +1472,11 @@ pub struct CardDraw<'a> {
     pub shadows: &'a [ShadowMap<'a>],
     /// The scene's environment light.
     pub environment: Option<Environment<'a>>,
-    /// The reflection probe it reads (ADR-0170 decision 3), as a model does.
+    /// The reflection probe it reads, as a model does.
     pub probe: Option<ProbeLookup<'a>>,
 }
 
-/// The sky around a 3D scene (ADR-0151 decision 9), from its first environment light.
+/// The sky around a 3D scene, from its first environment light.
 #[derive(Clone, Copy, Debug)]
 pub struct Environment<'a> {
     /// The sky straight up, straight sRGB. Alpha is ignored.
@@ -1409,11 +1489,9 @@ pub struct Environment<'a> {
     pub intensity: f32,
     /// How far it is spun about the vertical axis, in degrees: its item's turn.
     pub turn_deg: f32,
-    /// How far it is pitched about the scene's x axis, in degrees: its item's tilt
-    /// (ADR-0182).
+    /// How far it is pitched about the scene's x axis, in degrees: its item's tilt.
     pub tilt_deg: f32,
-    /// How far it is rolled about the scene's z axis, in degrees: its item's rotation
-    /// (ADR-0182).
+    /// How far it is rolled about the scene's z axis, in degrees: its item's rotation.
     pub roll_deg: f32,
     /// A picture that is the sky instead, as an equirectangular panorama: its centre
     /// straight ahead along -z, up at its top.
@@ -1422,11 +1500,11 @@ pub struct Environment<'a> {
 
 impl Environment<'_> {
     /// The camera's axes `[right, down, forward]` in the sky's own frame: each scene
-    /// direction taken back through the sky's orientation, as an item's (ADR-0022's
-    /// order: roll about z, then turn about y, then tilt about x, ADR-0166). The shaders
+    /// direction taken back through the sky's orientation, as an item's (the placement's
+    /// order: roll about z, then turn about y, then tilt about x). The shaders
     /// read a direction's sky along these axes with no turn of their own, so the sky is
-    /// oriented by all three of its item's angles (ADR-0182) and a turn alone spins it
-    /// as before (ADR-0167).
+    /// oriented by all three of its item's angles and a turn alone spins it
+    /// as before.
     #[must_use]
     pub fn sky_axes(&self, axes: [[f64; 3]; 3]) -> [[f32; 3]; 3] {
         let rad = |deg: f32| {
@@ -1451,7 +1529,7 @@ impl Environment<'_> {
     }
 }
 
-/// One light's shadow map (ADR-0151 decision 3): the scene's casters' view depth drawn
+/// One light's shadow map: the scene's casters' view depth drawn
 /// from the light, as [`crate::Compositor::render_view_depth`] and
 /// [`crate::Compositor::draw_model_depth`] draw it through `camera` into a square
 /// layer.
@@ -1467,7 +1545,7 @@ pub struct ShadowMap<'a> {
     pub softness: f32,
 }
 
-/// What kind of light a [`SceneLight`] is (ADR-0143 decision 1).
+/// What kind of light a [`SceneLight`] is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LightKind {
     /// From its position in every direction, fading out to its range.
@@ -1481,7 +1559,7 @@ pub enum LightKind {
     Ambient,
 }
 
-/// One light of a scene, as its item places it (ADR-0143 decisions 1 and 2), in the
+/// One light of a scene, as its item places it, in the
 /// scene's space.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SceneLight {
@@ -1513,17 +1591,16 @@ pub struct SceneLight {
 pub(crate) struct ModelRuntime {
     material_layout: wgpu::BindGroupLayout,
     frame_layout: wgpu::BindGroupLayout,
-    /// A rig's palette (ADR-0151 decision 7), read by the vertex shader.
+    /// A rig's palette, read by the vertex shader.
     pose_layout: wgpu::BindGroupLayout,
     /// The palette of a model without a rig: one identity, which no vertex weighs, and
     /// no morph targets.
     rest_pose: wgpu::BindGroup,
-    /// A morph buffer of no targets (ADR-0278), which every pose bind group of a
+    /// A morph buffer of no targets, which every pose bind group of a
     /// primitive without its own binds.
     no_morph: wgpu::Buffer,
     /// The frame bind group with the shadow maps and environment picture of the last
-    /// draw that had any, and their textures, so a steady frame makes no bind group
-    /// (ADR-0151 decisions 3 and 9).
+    /// draw that had any, and their textures, so a steady frame makes no bind group.
     /// Held with the tick it was last drawn with, since its textures stay alive while it
     /// is: [`Self::trim`] lets it go once idle.
     shadow_bind: Option<(
@@ -1531,7 +1608,7 @@ pub(crate) struct ModelRuntime {
         wgpu::BindGroup,
         u64,
     )>,
-    /// The layer's pipelines at each sample count drawn with (ADR-0242), made the
+    /// The layer's pipelines at each sample count drawn with, made the
     /// first time a count is: single-sampled first.
     /// Each count holds a set for each [`Cull`]: the back-culled one, which one-sided
     /// models drawn as placed take, is made with the count, the others the first time a
@@ -1541,7 +1618,7 @@ pub(crate) struct ModelRuntime {
     /// The model shader and its pipeline layout, which a count's pipelines are made of.
     shader: wgpu::ShaderModule,
     layout: wgpu::PipelineLayout,
-    /// The samples a model's layer is drawn with (ADR-0242), as
+    /// The samples a model's layer is drawn with, as
     /// [`Self::set_samples`] last set it and the device takes: 1 draws it aliased.
     samples: u32,
     /// The part of its target, `[x0, y0, x1, y1]` in texels, a shared scene pass draws
@@ -1551,22 +1628,21 @@ pub(crate) struct ModelRuntime {
     /// multisampled surface buffer.
     msaa: msaa::Targets,
     surface_resolve: msaa::SurfaceResolve,
-    /// What a multisampled shared scene pass draws over, copied into its samples first
-    /// (ADR-0264).
+    /// What a multisampled shared scene pass draws over, copied into its samples first.
     seed: msaa::Seed,
-    /// A shared pass's sky backdrop, drawn over its opaque models' depth (#1989).
+    /// A shared pass's sky backdrop, drawn over its opaque models' depth.
     sky_fill: sky_fill::SkyFill,
-    /// The post-process anti-aliasing models are smoothed with after they are drawn
-    /// (ADR-0265), and its passes.
+    /// The post-process anti-aliasing models are smoothed with after they are drawn,
+    /// and its passes.
     post: PostAntialiasing,
     smoothing: smooth::Smoothing,
-    /// Each temporal-pass model's clip transform now and before (ADR-0266), by
+    /// Each temporal-pass model's clip transform now and before, by
     /// [`TemporalStep::key`].
     motion: std::collections::HashMap<u64, Motion>,
     /// Counts the shared passes drawn for the temporal pass, to forget what no pass
     /// has used for a while.
     temporal_tick: u64,
-    /// Each target's own count of temporal passes drawn into it (ADR-0266), by the
+    /// Each target's own count of temporal passes drawn into it, by the
     /// target's key, with the [`Self::temporal_tick`] and the compositor tick
     /// ([`Self::trim`]'s `now`) of its last: a target's frames follow one another by
     /// this count, whatever other targets a frame draws, so its jitter steps through
@@ -1574,10 +1650,10 @@ pub(crate) struct ModelRuntime {
     /// the compositor tick before has its count skip one, so its history and its
     /// models' motion start again rather than blend across the gap.
     target_ticks: std::collections::HashMap<u64, TargetTicks>,
-    /// The model's view depth (ADR-0143 decision 4), keeping the larger value.
+    /// The model's view depth, keeping the larger value.
     depth_only: wgpu::RenderPipeline,
-    /// The depth a faded item of a shared pass draws over, a copy of its scene depth
-    /// (ADR-0303 decision 3): made again when that depth's size or samples change.
+    /// The depth a faded item of a shared pass draws over, a copy of its scene depth:
+    /// made again when that depth's size or samples change.
     /// With the tick it was last used, so [`Self::trim`] lets go of it once idle.
     faded_depth: Option<(wgpu::TextureView, u64)>,
     /// [`Self::depth_only`] with a depth test of its own ([`DEPTH_TEST_FORMAT`]), which
@@ -1591,7 +1667,7 @@ pub(crate) struct ModelRuntime {
     depth_test: Vec<(u32, u32, wgpu::TextureView, u64)>,
     /// The view depth read from a layer's own tested depth instead.
     depth_resolve: depth_resolve::DepthResolve,
-    /// What a screen-space reflection reads of each model (ADR-0170 decision 4), for a
+    /// What a screen-space reflection reads of each model, for a
     /// model whose layer was drawn without it: one for each [`Cull`].
     surface: [wgpu::RenderPipeline; Cull::COUNT],
     /// The layer's pipelines with a surface buffer beside it, and the merge of such a
@@ -1630,7 +1706,7 @@ pub(crate) struct ModelRuntime {
     /// Blended primitives in the order they draw, kept to reuse the allocation.
     order: Vec<(f64, usize)>,
     /// What each layer a model was last drawn into was drawn of, to leave it as it is
-    /// when asked for the same draw again (ADR-0246).
+    /// when asked for the same draw again.
     kept: Vec<Kept>,
     /// The draw being asked for, filled in place each draw.
     asked: Kept,
@@ -1651,7 +1727,7 @@ impl ModelRuntime {
             },
             count: None,
         };
-        // The frame's uniform, the shadow maps (ADR-0151 decision 3), then the
+        // The frame's uniform, the shadow maps, then the
         // environment's picture and its repeating sampler (decision 9).
         let frame_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("jstream-render-model-frame"),
@@ -1745,7 +1821,7 @@ impl ModelRuntime {
             },
             count: None,
         };
-        // The palette, then a primitive's morph deltas (ADR-0278).
+        // The palette, then a primitive's morph deltas.
         let pose_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("jstream-render-model-pose"),
             entries: &[storage(0, 64), storage(1, 16)],
@@ -1824,7 +1900,7 @@ impl ModelRuntime {
             }),
             ..depth_only.clone()
         };
-        // The same of a lean primitive's positions alone (#1986).
+        // The same of a lean primitive's positions alone.
         let lean = |desc: &wgpu::RenderPipelineDescriptor<'_>| {
             let desc = wgpu::RenderPipelineDescriptor {
                 vertex: wgpu::VertexState {
@@ -1839,7 +1915,7 @@ impl ModelRuntime {
         let lean_depth = [lean(&depth_only), lean(&depth_only_tested)];
         let depth_tested = gpu.built.render(device, SOURCE, &(), &depth_only_tested);
         let depth_only = gpu.built.render(device, SOURCE, &(), &depth_only);
-        // What a screen-space reflection reads (ADR-0170 decision 4): three targets, and
+        // What a screen-space reflection reads: three targets, and
         // a depth test of its own so the nearest surface of every model drawn wins.
         let plain = surface_formats(gpu).map(|format| {
             Some(wgpu::ColorTargetState {
@@ -2128,7 +2204,7 @@ pub(crate) struct UploadKit {
     white: wgpu::TextureView,
     flat_normal: wgpu::TextureView,
     /// Whether the device samples BC textures, so a model's compressed textures go up
-    /// as the loader compressed them (ADR-0269), not decoded to RGBA8.
+    /// as the loader compressed them, not decoded to RGBA8.
     bc_sampled: bool,
 }
 
@@ -2216,7 +2292,7 @@ impl UploadKit {
                 0.0,
                 0.0,
                 0.0,
-                // A live texture's region (ADR-0250): the whole picture.
+                // A live texture's region: the whole picture.
                 1.0,
                 1.0,
                 0.0,
@@ -2240,7 +2316,7 @@ impl UploadKit {
             let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("jstream-render-model-material"),
                 contents: f32_bytes(&values),
-                // Written again when a draw drives it (ADR-0171 decision 4).
+                // Written again when a draw drives it.
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             });
             let views = [
@@ -2335,7 +2411,7 @@ impl UploadKit {
                     .materials()
                     .get(p.material)
                     .is_some_and(|m| matches!(m.alpha_mode, AlphaMode::Opaque));
-            // Half the memory and fetch where every index fits in 16 bits (#1986).
+            // Half the memory and fetch where every index fits in 16 bits.
             let index_format = if p.vertices.len() <= usize::from(u16::MAX) + 1 {
                 wgpu::IndexFormat::Uint16
             } else {
@@ -2397,7 +2473,7 @@ impl UploadKit {
 
 impl UploadKit {
     /// The pose bind group of primitive `p` of `model` whose morph targets its rig's
-    /// weights blend in (ADR-0278): the model's palette `pose` and a buffer of its
+    /// weights blend in: the model's palette `pose` and a buffer of its
     /// deltas, after a header of its target count, its vertex count and where its
     /// weights start in the palette. `None` for a primitive with no such targets.
     fn morph_bind(
@@ -2449,7 +2525,7 @@ impl UploadKit {
     }
 }
 
-/// The bytes a primitive's morph buffer takes (ADR-0278): a header, then three `vec4`s
+/// The bytes a primitive's morph buffer takes: a header, then three `vec4`s
 /// for each vertex of each target.
 fn morph_bytes(morph: &jstream_media::model::Morph) -> u64 {
     16 + morph.deltas.len() as u64 * jstream_media::model::MORPH_DELTA_BYTES
@@ -2471,7 +2547,7 @@ impl Uploaded {
 }
 
 impl ModelRuntime {
-    /// Writes `palette` as `model`'s pose for its next draws (ADR-0151 decision 7). A
+    /// Writes `palette` as `model`'s pose for its next draws. A
     /// model without a rig, or a palette of another length, is left as it is.
     pub(crate) fn pose(gpu: &Gpu, model: &GpuModel, palette: &[rig::Mat4]) {
         if let Some((buffer, _, slots)) = &model.inner.pose
@@ -2483,8 +2559,7 @@ impl ModelRuntime {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner);
             let (bytes, changes) = &mut *posed;
-            // The same pose again writes nothing, so a layer drawn of it can be kept
-            // (ADR-0246).
+            // The same pose again writes nothing, so a layer drawn of it can be kept.
             let now: &[u8] = bytemuck::cast_slice(palette);
             if bytes.as_slice() != now {
                 bytes.clear();
@@ -2564,7 +2639,7 @@ impl ModelRuntime {
 
     /// Merges a model's surface, drawn with its layer into `layers`, into `targets`, its
     /// scene's surface buffer, where it is nearer than what they hold since
-    /// [`Self::clear_surface`] (ADR-0170 decision 4). Only the box the layer drew in is
+    /// [`Self::clear_surface`]. Only the box the layer drew in is
     /// read, when it said which.
     pub(crate) fn merge_surface(
         &mut self,
@@ -2577,7 +2652,7 @@ impl ModelRuntime {
         let (width, height) = (targets[0].width(), targets[0].height());
         let sources = surface_views(gpu, owner, layers)?;
         // The layers' size, which is the buffer's unless the model was drawn with fewer
-        // pixels than its canvas (ADR-0197).
+        // pixels than its canvas.
         let from = (layers[0].width(), layers[0].height());
         let depth = self.surface_depth_view(gpu, width, height);
         let (layout, pipeline) = &self.with_surface.merge;
@@ -2643,7 +2718,7 @@ impl ModelRuntime {
     }
 
     /// Sets the depth a surface buffer's models test against from `targets` themselves,
-    /// after a shared scene pass wrote them (ADR-0263): each texel's 1 / w, nothing
+    /// after a shared scene pass wrote them: each texel's 1 / w, nothing
     /// where they hold no surface. [`Self::merge_surface`] and [`Self::draw_surface_of`]
     /// then keep a model only where it is nearer than what the pass wrote.
     pub(crate) fn seed_surface(
@@ -2781,7 +2856,7 @@ impl ModelRuntime {
     }
 
     /// Lights `card.image`, a card's picture flat in its box layer, into `target`, a
-    /// layer of the same size (ADR-0151 decision 10): each texel shaded where it sits
+    /// layer of the same size: each texel shaded where it sits
     /// in the scene, as a flat glTF quad there would be, and laid back where it was.
     /// `panoramas` are the chains its blurred reflections read.
     pub(crate) fn light_card(
@@ -3006,7 +3081,7 @@ impl ModelRuntime {
     }
 
     /// Max-blends the scene depth `depth` into `target`, a depth layer of the same size,
-    /// as `1 / w` (ADR-0263). What `target` already holds that is nearer stays.
+    /// as `1 / w`. What `target` already holds that is nearer stays.
     pub(crate) fn blend_scene_depth(
         &self,
         gpu: &Gpu,
@@ -3019,8 +3094,8 @@ impl ModelRuntime {
         gpu.submit_work(encoder);
     }
 
-    /// The clip transform the model `temporal` names had on the pass's frame before
-    /// (ADR-0266), and `clip` kept as its transform now: `clip` itself on its first
+    /// The clip transform the model `temporal` names had on the pass's frame before,
+    /// and `clip` kept as its transform now: `clip` itself on its first
     /// frame. Models no pass has drawn for a while are forgotten.
     fn motion_before(&mut self, temporal: TemporalStep, clip: [[f32; 4]; 4]) -> [[f32; 4]; 4] {
         const FORGET_AFTER: u64 = 600;
@@ -3049,7 +3124,7 @@ impl ModelRuntime {
     }
 
     /// The multisampled targets a shared scene pass of `size` draws into at this
-    /// runtime's samples (ADR-0264), with a surface buffer's when `surface`: `None` when
+    /// runtime's samples, with a surface buffer's when `surface`: `None` when
     /// it draws single-sampled. When `under` is given, the layer the pass draws over, its
     /// picture is first copied into every sample of the colour.
     pub(crate) fn begin_shared_multi(
@@ -3081,7 +3156,7 @@ impl ModelRuntime {
         })
     }
 
-    /// Resolves what a multisampled shared scene pass drew (ADR-0264): its colour into
+    /// Resolves what a multisampled shared scene pass drew: its colour into
     /// `target`, its depth into `depth`, the single-sampled scene depth the cards test,
     /// and its surface buffer, when it had one, into `surface`.
     pub(crate) fn end_shared_multi(
@@ -3094,7 +3169,7 @@ impl ModelRuntime {
         let lock = gpu.submit.clone();
         let submitting = lock.lock();
         let mut encoder = gpu.work_encoder("jstream-render-model-msaa-resolve");
-        // Smoothed after (ADR-0265), the colour resolves into the pass's scratch target,
+        // Smoothed after, the colour resolves into the pass's scratch target,
         // which the pass reads into `target`.
         if self.post != PostAntialiasing::Fxaa {
             msaa::record_colour_resolve(&mut encoder, &multi.drawn.colour, target);
@@ -3147,11 +3222,11 @@ impl ModelRuntime {
         }
     }
 
-    /// Makes one model of a shared scene pass ready for every step of it (#1865): its
+    /// Makes one model of a shared scene pass ready for every step of it: its
     /// view, clip transform, lighting, frame uniform, frame textures and live textures'
     /// groups are worked out here, once, not once a step. `live` and `panoramas` are as
     /// [`Self::draw`] takes them, and `key` names the model of the pass from frame to
-    /// frame for a temporal pass's motion (ADR-0266).
+    /// frame for a temporal pass's motion.
     pub(crate) fn prepare_shared<'s>(
         &mut self,
         gpu: &Gpu,
@@ -3197,14 +3272,14 @@ impl ModelRuntime {
             (!draw.textures.is_empty()).then(|| self.live_binds(gpu, model, draw.textures, live));
         let written = written_materials(model, draw.materials, live_binds.as_deref());
         // A faded item with opaque materials is drawn as one picture, its nearest surface
-        // faded (ADR-0303 decision 3): its opaque primitives are one step of the
+        // faded: its opaque primitives are one step of the
         // transparent phase, and only its blended ones are sorted.
         let faded =
             shared.opacity < 1.0 && shared.blend == BlendMode::Normal && draw.model.has_opaque();
         // A model placed without a camera has no depth to sort by: its transparent
         // primitives are left out, as they were.
         // Each is keyed by how far in front of the camera it is, along its axis, as a
-        // card sorts (ADR-0303 decision 5): the viewer is at `z = perspective` of the
+        // card sorts: the viewer is at `z = perspective` of the
         // viewing frame.
         let ahead = |z: f64| solid.perspective_px().map_or(-z, |p| p - z);
         let transparent = if camera.is_some() {
@@ -3235,7 +3310,7 @@ impl ModelRuntime {
         })
     }
 
-    /// Draws a shared scene pass's `steps` (ADR-0263) of the `models`
+    /// Draws a shared scene pass's `steps` of the `models`
     /// [`Self::prepare_shared`] made ready: every run of steps of one phase in one render
     /// pass, the first clearing what `pass` says, into the open batch's command buffer
     /// ([`Self::begin_batch`]), or one of its own submitted after them when none is open.
@@ -3280,7 +3355,7 @@ impl ModelRuntime {
                 .pipeline(gpu, (samples, pass.surface.is_some()))
         });
         // The depth a faded item's own prepass writes, a copy of the scene depth each
-        // time (ADR-0303 decision 3).
+        // time.
         let faded_depth = steps
             .iter()
             .any(|step| step.phase() == SharePhase::Faded)
@@ -3405,13 +3480,13 @@ impl ModelRuntime {
             })
         };
         // A multisampled pass keeps its samples between render passes, resolved after
-        // the last (ADR-0264).
+        // the last.
         let colour = attachment(
             pass.multi.map_or(view, |(colour, _)| colour),
             first && pass.clear_color,
         );
-        // Drawn for a temporal pass, the compositor clears the surface buffer first
-        // (ADR-0266): its prepass draws only depth and motion.
+        // Drawn for a temporal pass, the compositor clears the surface buffer first:
+        // its prepass draws only depth and motion.
         let surface_clear = first && pass.temporal.is_none();
         let with_surface = pass.surface.is_some();
         let attachments = match pass.surface {
@@ -3468,7 +3543,7 @@ impl ModelRuntime {
         } else {
             prepass
         };
-        // A faded item draws over its own copy of the scene depth (ADR-0303 decision 3).
+        // A faded item draws over its own copy of the scene depth.
         let depth = match (phase, faded_depth) {
             (SharePhase::Faded, Some(depth)) => depth,
             _ => pass.depth,
@@ -3573,7 +3648,7 @@ impl ModelRuntime {
             };
             match *step {
                 // Every model's prepass before any model's shading, so the equal test
-                // keeps the nearest of all of them (ADR-0263).
+                // keeps the nearest of all of them.
                 SharedStep::Prepass(_) => {
                     for p in uploaded.primitives.iter().filter(is_opaque) {
                         draw_one(&mut render, p, (&prepass, false), &mut current);
@@ -3668,7 +3743,7 @@ impl ModelRuntime {
             ),
             None => None,
         };
-        // The other models' depth it goes behind (ADR-0291): a view depth this compositor
+        // The other models' depth it goes behind: a view depth this compositor
         // made, of the layer's size and part of the canvas. A lit card and a surface on its
         // own are never drawn behind one.
         let behind =
@@ -3705,7 +3780,7 @@ impl ModelRuntime {
             panoramas,
             (1.0, false, None),
         )?;
-        // A layer that still holds this very draw is left as it is (ADR-0246).
+        // A layer that still holds this very draw is left as it is.
         // One drawn behind other models is drawn again each frame: what they hide moves
         // with them.
         let keeps = behind.is_none() && matches!(how, DrawAs::Layer | DrawAs::LayerWithSurface(_));
@@ -3742,7 +3817,7 @@ impl ModelRuntime {
             }
             _ => None,
         };
-        // A lit card's quad covers its whole target, with no edge to smooth (ADR-0242).
+        // A lit card's quad covers its whole target, with no edge to smooth.
         let samples = if in_texture { 1 } else { self.samples };
         let multi = (samples > 1).then(|| {
             let resolve = beside.as_ref().map(|_| &self.surface_resolve);
@@ -3766,7 +3841,7 @@ impl ModelRuntime {
             .sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
         let lock = gpu.submit.clone();
         let submitting = lock.lock();
-        // A surface buffer's model draws are steps of an open batch (ADR-0286): it takes
+        // A surface buffer's model draws are steps of an open batch: it takes
         // the batch's next slot of the frame uniform and records into its command buffer.
         // The batch is submitted first when it is full, or when this model's materials
         // were written otherwise for an earlier step of it (another item showing the same
@@ -3815,7 +3890,7 @@ impl ModelRuntime {
             Some(open) => open.encoder(gpu),
             None => own.insert(gpu.work_encoder("jstream-render-model")),
         };
-        // Behind other models, its depth starts as theirs (ADR-0291): each sample holds
+        // Behind other models, its depth starts as theirs: each sample holds
         // the nearest of them there, so a fragment they hide fails the test below.
         // Only where the model can reach: elsewhere its depth stays cleared, which the
         // resolve reads as no depth of its own either.
@@ -3840,7 +3915,7 @@ impl ModelRuntime {
                     },
                 })
             };
-            // Multisampled (ADR-0242), the colour's samples resolve into the layer as
+            // Multisampled, the colour's samples resolve into the layer as
             // the pass ends and are not kept; the surface's are kept for its resolve.
             let colour = match &multi {
                 Some(multi) => Some(wgpu::RenderPassColorAttachment {
@@ -3994,7 +4069,7 @@ impl ModelRuntime {
         {
             self.surface_resolve.record(encoder, bind, *views);
         }
-        // A model's own layer is smoothed as the shared pass is (ADR-0265).
+        // A model's own layer is smoothed as the shared pass is.
         if !in_texture && !matches!(how, DrawAs::Surface(_)) {
             self.smoothing
                 .record_in_place(gpu, encoder, self.post, (target.texture(), view));
@@ -4014,7 +4089,7 @@ impl ModelRuntime {
         self.batch = self.batch.take().or(batch);
         target.mark_changed();
         // Outside the model's box on the target the layer is transparent: what places
-        // or filters it draws only over the rest (#1070).
+        // or filters it draws only over the rest.
         let content = (!in_texture && model.pose.is_none())
             .then(|| drawn_box(&clip, model.bounds, (width, height)))
             .flatten();
@@ -4052,8 +4127,8 @@ impl ModelRuntime {
     ) -> Result<Setup<'p>, RenderError> {
         let model = &draw.model.inner;
         // The canvas the model is placed on is the target's extent: a layer drawn with
-        // fewer pixels than its canvas (ADR-0197) holds the same picture, less sharp. A
-        // layer that holds a part of its canvas (ADR-0251) sees the whole canvas through
+        // fewer pixels than its canvas holds the same picture, less sharp. A
+        // layer that holds a part of its canvas sees the whole canvas through
         // its camera, cut to that part.
         let window = target.window().filter(|_| !in_texture);
         let canvas = match window {
@@ -4103,7 +4178,7 @@ impl ModelRuntime {
             (clip, solid.mirrored())
         };
         // How much of a live texture's resolution this draw needs, for a picture drawn
-        // only as large as it is seen (ADR-0249).
+        // only as large as it is seen.
         if !in_texture {
             let on: Vec<OnMap> = draw
                 .textures
@@ -4144,13 +4219,13 @@ impl ModelRuntime {
                 }
             }
         }
-        // What the model reflects (ADR-0107 decision 5), in place of the studio
+        // What the model reflects, in place of the studio
         // gradient or its scene's sky: a picture seen as a panorama about the viewing
         // frame, unscaled by any ambient light unless the scene has one.
         let reflection = draw
             .reflection
             .filter(|image| image.owner().is(owner) && draw.lighting != Lighting::Unlit);
-        // The scene's sky, for a model lit by its scene (ADR-0151 decision 9).
+        // The scene's sky, for a model lit by its scene.
         let mut sky = match (
             reflection,
             draw.environment,
@@ -4168,7 +4243,7 @@ impl ModelRuntime {
             }
             _ => None,
         };
-        // The reflection probe a model lit by its scene reads (ADR-0170 decision 3).
+        // The reflection probe a model lit by its scene reads.
         let mut probe = match (draw.probe, lights.as_ref(), camera.as_ref()) {
             (Some(probe), Some(_), Some(view))
                 if probe.image.owner().is(owner) && draw.lighting == Lighting::Scene =>
@@ -4206,7 +4281,7 @@ impl ModelRuntime {
             ),
             (opacity, no_surface, 0.0),
         );
-        // Drawn for a temporal pass (ADR-0266), the samples move by the frame's jitter,
+        // Drawn for a temporal pass, the samples move by the frame's jitter,
         // and the motion transforms hold where the model is now and was before.
         let mut frame = frame;
         if let Some(temporal) = temporal {
@@ -4228,7 +4303,7 @@ impl ModelRuntime {
     }
 
     /// Remembers that `target`, with its view depth and the surface layers of `how`,
-    /// now holds the draw [`Self::asked`] describes (ADR-0246).
+    /// now holds the draw [`Self::asked`] describes.
     fn keep(&mut self, target: &Image, view_depth: Option<&Image>, how: &DrawAs<'_>) {
         self.kept.retain(|kept| kept.target.strong_count() > 0);
         let mut asked = std::mem::take(&mut self.asked);
@@ -4245,7 +4320,7 @@ impl ModelRuntime {
     }
 
     /// Records the view depth of the model whose layer's pass just tested `depth` into
-    /// `target` (ADR-0143 decision 4), as [`Self::draw_depth`] would draw it: the
+    /// `target`, as [`Self::draw_depth`] would draw it: the
     /// opaque primitives' nearest depth read from the tested one, then the blended
     /// primitives at least half opaque drawn over it, the nearest kept, since the layer's
     /// pass tests them but writes no depth for them. Seen without a camera it holds
@@ -4318,7 +4393,7 @@ impl ModelRuntime {
         }
     }
 
-    /// Adds `draw`'s view depth to `target` (ADR-0143 decision 4), keeping what is there
+    /// Adds `draw`'s view depth to `target`, keeping what is there
     /// where it is nearer: [`Self::draw_depths`] of one model.
     pub(crate) fn draw_depth(
         &mut self,
@@ -4331,16 +4406,15 @@ impl ModelRuntime {
         self.draw_depths(gpu, owner, &[(draw, of)], target)
     }
 
-    /// Adds the view depth of each of `draws` to `target` (ADR-0143 decision 4), keeping
+    /// Adds the view depth of each of `draws` to `target`, keeping
     /// what is there where it is nearer. A draw without a camera adds nothing. Each draw's
     /// `DepthOf` says which of its primitives: all, or only its blended ones (its opaque
-    /// ones are in a scene depth that [`Self::blend_scene_depth`] folds into `target`,
-    /// ADR-0263 decision 5).
+    /// ones are in a scene depth that [`Self::blend_scene_depth`] folds into `target`).
     ///
     /// They are drawn together, as [`Self::draw_behind`] draws its models: one render
     /// pass of one submit, each draw with its own slot of the frame uniform, so a shadow
-    /// map or a view depth of many models costs one submit rather than one a model
-    /// (#1983). More draws than the frame uniform has slots for take a pass and a submit
+    /// map or a view depth of many models costs one submit rather than one a model.
+    /// More draws than the frame uniform has slots for take a pass and a submit
     /// for each slotful. A draw whose placement can't be drawn fails the call; the draws
     /// before it are drawn.
     pub(crate) fn draw_depths(
@@ -4357,7 +4431,7 @@ impl ModelRuntime {
             });
         };
         let canvas = canvas_of(target);
-        // Each draw's model, which primitives, frame uniform, drawn box and clip transform (which leaves out primitives off the view, #1986), until the
+        // Each draw's model, which primitives, frame uniform, drawn box and clip transform (which leaves out primitives off the view), until the
         // first that fails.
         let mut frames = Vec::with_capacity(draws.len());
         let mut failed = None;
@@ -4444,7 +4518,7 @@ impl ModelRuntime {
                         occlusion_query_set: None,
                         multiview_mask: None,
                     });
-                    // The full pipeline or the lean one (#1986), set only as it changes.
+                    // The full pipeline or the lean one, set only as it changes.
                     let mut lean = None;
                     for (slot, (model, of, _, _, clip)) in chunk.iter().enumerate() {
                         let offset =
@@ -4488,7 +4562,7 @@ impl ModelRuntime {
         failed.map_or(Ok(()), Err)
     }
 
-    /// Replaces `target`, the depth a model's own layer goes behind (ADR-0291), with the
+    /// Replaces `target`, the depth a model's own layer goes behind, with the
     /// opaque and masked view depth of `draws`, the other models of its scene, drawn
     /// through `target`'s part of the canvas as [`Self::draw_depth`] draws a model's:
     /// cleared, then all of them in one pass of one submit, each with its own slot of the
@@ -4609,8 +4683,8 @@ impl ModelRuntime {
         Ok(())
     }
 
-    /// Clears `targets`, a screen-space reflection's surface buffer (ADR-0170 decision
-    /// 4), and the depth its models test against, before [`Self::draw_surface_of`] draws
+    /// Clears `targets`, a screen-space reflection's surface buffer,
+    /// and the depth its models test against, before [`Self::draw_surface_of`] draws
     /// each model into them.
     pub(crate) fn clear_surface(
         &mut self,
@@ -4661,7 +4735,7 @@ impl ModelRuntime {
         Ok(())
     }
 
-    /// Draws `draw`'s surface into `targets` (ADR-0170 decision 4), shaded as
+    /// Draws `draw`'s surface into `targets`, shaded as
     /// [`Self::draw`] shades it, where it is nearer than what the targets hold since
     /// [`Self::clear_surface`]. Nothing without a camera.
     pub(crate) fn draw_surface_of(
@@ -4797,7 +4871,7 @@ impl ModelRuntime {
         view
     }
 
-    /// Sets the samples a model's layer is drawn with from now on (ADR-0242): the most
+    /// Sets the samples a model's layer is drawn with from now on: the most
     /// no more than `samples` this device takes, 1 drawing it without anti-aliasing.
     /// Returns the count it draws with.
     ///
@@ -4821,8 +4895,7 @@ impl ModelRuntime {
         std::mem::replace(&mut self.clip, clip)
     }
 
-    /// Sets the post-process anti-aliasing models are smoothed with from now on
-    /// (ADR-0265).
+    /// Sets the post-process anti-aliasing models are smoothed with from now on.
     ///
     /// Setting another pass keeps what the temporal pass holds (its histories, its
     /// motion buffer and the models' transforms), so a passing change, such as a
@@ -4861,7 +4934,7 @@ impl ModelRuntime {
     }
 
     /// Smooths `target`, a layer a single-sampled shared scene pass just drew, in place
-    /// with the post-process anti-aliasing set (ADR-0265). Nothing when it is off.
+    /// with the post-process anti-aliasing set. Nothing when it is off.
     pub(crate) fn smooth_shared(&mut self, gpu: &Gpu, target: &Image) {
         let Some(view) = target.target() else {
             return;
@@ -4879,8 +4952,8 @@ impl ModelRuntime {
         target.mark_changed();
     }
 
-    /// What a shared scene pass into a target of `size` drawn for the temporal pass needs
-    /// (ADR-0266): its motion buffer, cleared, this frame's jitter and the pass's frame.
+    /// What a shared scene pass into a target of `size` drawn for the temporal pass needs:
+    /// its motion buffer, cleared, this frame's jitter and the pass's frame.
     pub(crate) fn begin_temporal(
         &mut self,
         gpu: &Gpu,
@@ -4916,7 +4989,7 @@ impl ModelRuntime {
     }
 
     /// Runs the temporal pass over `target`, which a shared scene pass just drew with
-    /// `velocity` beside it (ADR-0266), with the history kept under `key`, on the
+    /// `velocity` beside it, with the history kept under `key`, on the
     /// target's pass `tick`.
     pub(crate) fn end_temporal(
         &mut self,
@@ -5019,7 +5092,7 @@ impl ModelRuntime {
     }
 
     /// Makes the layer's pipelines, and the in-pass sky's, at the sample count set and at
-    /// one sample, which a GPU short of time draws with (ADR-0245), ahead of the first
+    /// one sample, which a GPU short of time draws with, ahead of the first
     /// draw that needs them. Every [`Cull`]'s set is made here, not only the back-culled
     /// one the layer opens with: a double-sided material or a mirrored model (one the
     /// floor mirror draws) takes the others, and its first draw would otherwise compile
@@ -5052,7 +5125,7 @@ impl ModelRuntime {
                 }
             }
         });
-        // The in-pass sky's (#1989), so its first frame doesn't wait on a compile.
+        // The in-pass sky's, so its first frame doesn't wait on a compile.
         self.sky_fill.pipeline(gpu, (1, false));
         self.sky_fill.pipeline(gpu, (self.samples, false));
     }
@@ -5143,7 +5216,7 @@ impl ModelRuntime {
         // A pass's attachments must all be one size, so a layer of another size makes a
         // new one (a canvas resize, or a second canvas through the same compositor).
         // The two sizes used last are kept: a model drawn with fewer pixels than its
-        // canvas (ADR-0197) alternates, every frame, with what is drawn at the canvas's.
+        // canvas alternates, every frame, with what is drawn at the canvas's.
         let (w, h) = (width, height);
         let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("jstream-render-model-depth"),
@@ -5201,8 +5274,7 @@ fn spread(region: Region, from: (u32, u32), to: (u32, u32)) -> Region {
 }
 
 /// The canvas a model drawn into `target` is placed on: the target's extent
-/// ([`Image::extent`]), which is its size in pixels unless it stands for a larger canvas
-/// (ADR-0197).
+/// ([`Image::extent`]), which is its size in pixels unless it stands for a larger canvas.
 pub(crate) fn canvas_of(target: &Image) -> Canvas {
     let (width, height) = target.extent();
     Canvas { width, height }
@@ -5238,7 +5310,7 @@ impl Cull {
     /// The culls a primitive draws with, in order. A double-sided material drawn
     /// `in_layers` (a blended one, source-over) draws its back faces, then its front
     /// faces, so a closed glass shell shows its far side behind its near side whatever
-    /// order its triangles are in (ADR-0303 decision 3); anything else draws once, as
+    /// order its triangles are in; anything else draws once, as
     /// [`Self::of`] says.
     fn passes(double_sided: bool, mirrored: bool, in_layers: bool) -> ([Self; 2], usize) {
         if double_sided && in_layers {
@@ -5263,11 +5335,11 @@ impl Cull {
 }
 
 /// The model pipelines that draw a layer and its surface at once, and the merge of that
-/// surface into its scene's surface buffer (ADR-0170 decision 4).
+/// surface into its scene's surface buffer.
 struct WithSurface {
     merge: (wgpu::BindGroupLayout, wgpu::RenderPipeline),
     /// The buffer's depth from its own normals, after a shared scene pass wrote it
-    /// (`fs_depth`, ADR-0263).
+    /// (`fs_depth`).
     seed: wgpu::RenderPipeline,
 }
 
@@ -5277,25 +5349,25 @@ struct WithSurface {
 struct LayerPipelines {
     plain: [wgpu::RenderPipeline; 3],
     surface: [wgpu::RenderPipeline; 3],
-    /// Transparent primitives composited additively, depth tested and not written
-    /// (ADR-0263). The plain blended pipeline is source-over.
+    /// Transparent primitives composited additively, depth tested and not written.
+    /// The plain blended pipeline is source-over.
     additive: wgpu::RenderPipeline,
     /// [`Self::additive`] in a shared pass that writes a surface buffer, whose three
     /// targets it leaves as they are.
     additive_surface: wgpu::RenderPipeline,
     /// The depth prepass of a shared pass a temporal pass reads, which writes the motion
-    /// buffer (`fs_velocity`, `Rg16Float`) as its only target (ADR-0266).
+    /// buffer (`fs_velocity`, `Rg16Float`) as its only target.
     prepass_velocity: wgpu::RenderPipeline,
-    /// A faded item's shading in a shared pass, after its own prepass (ADR-0303
-    /// decision 3); and beside a surface buffer, whose targets it leaves as they are.
+    /// A faded item's shading in a shared pass, after its own prepass;
+    /// and beside a surface buffer, whose targets it leaves as they are.
     faded: wgpu::RenderPipeline,
     faded_surface: wgpu::RenderPipeline,
     /// The prepass, beside a surface buffer and writing the motion buffer, for a
-    /// [`GpuPrimitive::lean`] primitive: from its positions alone (#1986).
+    /// [`GpuPrimitive::lean`] primitive: from its positions alone.
     lean_prepass: [wgpu::RenderPipeline; 3],
 }
 
-/// The layer's pipelines drawn with `samples` (ADR-0242), of the model shader and its
+/// The layer's pipelines drawn with `samples`, of the model shader and its
 /// pipeline layout: the back-culled set made now, the other [`Cull`]s' left to
 /// [`RolePipelines::get`].
 fn layer_pipelines(
@@ -5373,16 +5445,16 @@ fn layer_pipelines_culled(
         Opaque,
         Blended,
         Additive,
-        /// A faded item's shading where its own prepass left its depth, source-over
-        /// (ADR-0303 decision 3): the opaque shading's test, the blended one's blend.
+        /// A faded item's shading where its own prepass left its depth, source-over:
+        /// the opaque shading's test, the blended one's blend.
         Faded,
     }
     // How the prepass and the shading after it draw a cutout edge (`cutout_edge` in
-    // `model.wgsl`, ADR-0303 decision 2): by coverage when multisampled, else hashed.
+    // `model.wgsl`): by coverage when multisampled, else hashed.
     let soft_cut = [("cutout_edge", if samples > 1 { 1.0 } else { 2.0 })];
     // With `surface`, the pass also has a surface buffer's three targets, which only
-    // the opaque shading writes (`fs_with_surface`, ADR-0170 decision 4).
-    // With `lean`, from a lean primitive's positions alone (`vs_position`, #1986).
+    // the opaque shading writes (`fs_with_surface`).
+    // With `lean`, from a lean primitive's positions alone (`vs_position`).
     let pipeline = |kind: Kind, surface: bool, velocity: bool, lean: bool| {
         let beside = surface_formats(gpu).map(|format| {
             Some(wgpu::ColorTargetState {
@@ -5485,8 +5557,8 @@ fn layer_pipelines_culled(
             }),
             multisample: wgpu::MultisampleState {
                 count: samples,
-                // A cutout edge's alpha becomes the samples it covers (ADR-0303 decision
-                // 2); an opaque fragment's alpha is 1, covering them all.
+                // A cutout edge's alpha becomes the samples it covers;
+                // an opaque fragment's alpha is 1, covering them all.
                 alpha_to_coverage_enabled: samples > 1 && kind == Kind::Prepass && !velocity,
                 ..Default::default()
             },
@@ -5631,7 +5703,7 @@ fn merge_pipeline(
 /// A live texture's whole picture as a model reads it: its texture and its view.
 pub(crate) type LiveView<'a> = Option<(&'a wgpu::Texture, &'a wgpu::TextureView)>;
 
-/// Which part of a model a shared scene pass draws (ADR-0263).
+/// Which part of a model a shared scene pass draws.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SharePhase {
     /// Opaque depth only, before any model is shaded.
@@ -5640,13 +5712,13 @@ pub(crate) enum SharePhase {
     Shade,
     /// Transparent primitives, depth tested and not written.
     Transparent,
-    /// The sky backdrop, where no opaque model covers a sample (#1989).
+    /// The sky backdrop, where no opaque model covers a sample.
     Sky,
-    /// A faded item drawn as one picture, a render pass each (ADR-0303 decision 3).
+    /// A faded item drawn as one picture, a render pass each.
     Faded,
 }
 
-/// What a shared scene pass draws into (ADR-0263): the scene's colour and depth, shared
+/// What a shared scene pass draws into: the scene's colour and depth, shared
 /// by its models rather than a layer each.
 #[derive(Clone, Copy)]
 pub(crate) struct SharedPass<'a> {
@@ -5657,20 +5729,20 @@ pub(crate) struct SharedPass<'a> {
     /// Whether the pass clears its colour first rather than drawing over it.
     pub(crate) clear_color: bool,
     /// Whether the pass's first render pass clears `depth`. A pass of transparent steps
-    /// drawn between cards (ADR-0303 decision 5) keeps the depth the opaque steps left.
+    /// drawn between cards keeps the depth the opaque steps left.
     pub(crate) clear_depth: bool,
     /// The scene's surface buffer, which the pass writes as it shades the opaque
-    /// primitives (ADR-0170 decision 4, ADR-0263): cleared with the depth.
+    /// primitives: cleared with the depth.
     pub(crate) surface: Option<[&'a wgpu::TextureView; 3]>,
     /// The multisampled colour the pass draws into in place of the target, resolved
-    /// into the target after it (ADR-0264), and its samples. `None` draws into the
+    /// into the target after it, and its samples. `None` draws into the
     /// target single-sampled.
     pub(crate) multi: Option<(&'a wgpu::TextureView, u32)>,
-    /// The temporal pass this shared pass is drawn for (ADR-0266): the frame's jitter,
+    /// The temporal pass this shared pass is drawn for: the frame's jitter,
     /// the motion buffer the prepass writes, and the target's own pass count.
     pub(crate) temporal: Option<([f32; 2], &'a wgpu::TextureView, u64)>,
     /// The sky backdrop's layers, bottom first, each the target's size: drawn by a
-    /// [`SharedStep::Sky`] where no opaque model covers a sample (#1989).
+    /// [`SharedStep::Sky`] where no opaque model covers a sample.
     pub(crate) sky: &'a [wgpu::TextureView],
 }
 
@@ -5689,7 +5761,7 @@ pub(crate) struct SharedPrepared<'a> {
     written: u64,
     /// Its transparent primitives draw with the additive pipeline.
     additive: bool,
-    /// Its clip transform, which leaves out the primitives it can't show (#1986).
+    /// Its clip transform, which leaves out the primitives it can't show.
     clip: [[f32; 4]; 4],
     /// Drawn mirrored: its one-sided materials cull front faces ([`Cull::of`]).
     mirrored: bool,
@@ -5712,7 +5784,7 @@ pub(crate) enum SharedStep<'a> {
     Shade(usize),
     /// These of its primitives, far to near, blended.
     Transparent(usize, &'a [usize]),
-    /// A faded item as one picture (ADR-0303 decision 3), in a render pass of its own
+    /// A faded item as one picture, in a render pass of its own
     /// over a copy of the scene depth: its opaque primitives' depth, their shading
     /// where that is nearest, faded, then these of its blended primitives, far to near.
     Faded(usize, &'a [usize]),
@@ -5749,7 +5821,7 @@ thread_local! {
     pub(crate) static SHARED_RENDER_PASSES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
-/// What a shared pass's model drawn for a temporal pass needs (ADR-0266).
+/// What a shared pass's model drawn for a temporal pass needs.
 #[derive(Clone, Copy)]
 struct TemporalStep {
     /// The offset of this frame's samples, in pixels.
@@ -5761,7 +5833,7 @@ struct TemporalStep {
     tick: u64,
 }
 
-/// A target's temporal pass counts (ADR-0266): its own, the runtime's at its last
+/// A target's temporal pass counts: its own, the runtime's at its last
 /// pass, and the compositor tick of its last pass.
 struct TargetTicks {
     count: u64,
@@ -5769,7 +5841,7 @@ struct TargetTicks {
     drawn: u64,
 }
 
-/// A model's clip transform this frame and the one before (ADR-0266).
+/// A model's clip transform this frame and the one before.
 struct Motion {
     /// The target's pass this was drawn on last ([`TemporalStep::tick`]).
     tick: u64,
@@ -5784,7 +5856,7 @@ struct Motion {
 
 /// What a model not drawn on its target's pass before gives as its transform then:
 /// `clip` moved two targets' widths to the right, so each of its texels' history lies
-/// off the picture and the temporal pass takes the texel as drawn (ADR-0284). No motion
+/// off the picture and the temporal pass takes the texel as drawn. No motion
 /// would read the history in place, which a still texel keeps most of.
 fn unseen(clip: [[f32; 4]; 4]) -> [[f32; 4]; 4] {
     clip.map(|column| [column[0] + 4.0 * column[3], column[1], column[2], column[3]])
@@ -5805,7 +5877,7 @@ fn jittered(clip: [[f32; 4]; 4], jitter: [f32; 2], (width, height): (u32, u32)) 
     })
 }
 
-/// The multisampled targets of a shared scene pass (ADR-0264), from
+/// The multisampled targets of a shared scene pass, from
 /// [`ModelRuntime::begin_shared_multi`].
 pub(crate) struct SharedMulti {
     drawn: Drawn,
@@ -5838,8 +5910,7 @@ impl SharedMulti {
 }
 
 /// One model of [`crate::Compositor::draw_models_depth`]: its draw, and whether only its
-/// blended primitives add depth (a model the shared pass wrote into the scene depth,
-/// ADR-0263 decision 5).
+/// blended primitives add depth (a model the shared pass wrote into the scene depth).
 #[derive(Clone, Copy, Debug)]
 pub struct ModelDepth<'a> {
     /// The model, placed and posed, seen through the depth's camera.
@@ -5854,20 +5925,19 @@ pub struct ModelDepth<'a> {
 /// blended material's, 1 for an opaque one and for a cutout one past its cutoff.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum DepthAlpha {
-    /// Those at half alpha or more: a view depth (ADR-0279).
+    /// Those at half alpha or more: a view depth.
     #[default]
     Half,
     /// Those whose alpha times `opacity` (held to 1), its item's, is above a fixed
     /// per-texel noise: a light's shadow map. The map's filtered lookup then shades
     /// about that fraction of a receiver, so a tinted window and a faded model cast a
-    /// partial shadow (ADR-0303 decision 4, ADR-0315 decision 1).
+    /// partial shadow.
     Hashed {
         /// The item's opacity, 0 to 4.
         opacity: f32,
     },
     /// Every one that shows at all: the view depth of a floor's mirror, so the floor
-    /// filter places faint glass in the mirror as it places what is opaque (ADR-0315
-    /// decision 2).
+    /// filter places faint glass in the mirror as it places what is opaque.
     Seen,
 }
 
@@ -5909,7 +5979,7 @@ impl DepthOf {
 pub(crate) struct DrawMode<'a> {
     pub(crate) how: DrawAs<'a>,
     /// The view depth of the other models of its scene this model's own layer goes
-    /// behind (ADR-0291), of the layer's size and part of the canvas.
+    /// behind, of the layer's size and part of the canvas.
     pub(crate) behind: Option<&'a Image>,
 }
 
@@ -5935,12 +6005,11 @@ pub(crate) enum DrawAs<'a> {
     /// The model through its camera, into a layer.
     Layer,
     /// The model through its camera, into a layer, and its surface into these three
-    /// layers of the layer's size, cleared first (ADR-0170 decision 4).
+    /// layers of the layer's size, cleared first.
     LayerWithSurface([&'a Image; 3]),
     /// A lit card's quad, laid flat over the layer in its texture coordinates.
     InTexture,
-    /// What a screen-space reflection reads of it, into these three targets
-    /// (ADR-0170 decision 4).
+    /// What a screen-space reflection reads of it, into these three targets.
     Surface([&'a Image; 3]),
 }
 
@@ -5953,7 +6022,7 @@ fn surface_views<'t>(
 ) -> Result<[&'t wgpu::TextureView; 3], RenderError> {
     let size = (targets[0].width(), targets[0].height());
     let formats = surface_formats(gpu);
-    // Each in its own layer's format (#1990), which the pipelines that write them name.
+    // Each in its own layer's format, which the pipelines that write them name.
     let view = |n: usize| {
         let target = targets[n];
         target
@@ -5984,7 +6053,7 @@ pub(crate) struct SceneLighting {
     /// For each of `lights`, its index in the lights it was made from.
     pub(crate) sources: Vec<usize>,
     /// Whether an ambient light is among them, at any intensity: it then scales the
-    /// environment, which otherwise lights a model on its own (ADR-0151 decision 9).
+    /// environment, which otherwise lights a model on its own.
     pub(crate) has_ambient: bool,
 }
 
@@ -6002,7 +6071,7 @@ impl SceneLighting {
             has_ambient |= light.kind == LightKind::Ambient;
             if light.kind != LightKind::Ambient {
                 // Every shading light takes one of the 8 in order, lit or not, so fading
-                // one of them out never switches a ninth on (ADR-0143 decision 3).
+                // one of them out never switches a ninth on.
                 slots += 1;
                 if slots > MAX_SCENE_LIGHTS {
                     continue;
@@ -6225,7 +6294,7 @@ pub(crate) fn environment_values(
     ]
 }
 
-/// The environment uniform for a model's `reflection` (ADR-0107 decision 5): no
+/// The environment uniform for a model's `reflection`: no
 /// gradient, the picture at intensity 1 and no turn, its panorama about the camera's
 /// axes in a 3D scene, about the viewing frame (x right, y down, looking along -z) in a
 /// 2D one. Ambient light scales it only for a model lit by a scene that has some.
@@ -6333,7 +6402,7 @@ fn frame_bytes(
     // Then whether its surface is left out of the shared pass's surface buffer, and which
     // see-through fragments a depth draw keeps ([`DepthAlpha::uniform`]).
     values.extend([opacity, if no_surface { 1.0 } else { 0.0 }, keep, 0.0]);
-    // No motion: the clip transform now and before (ADR-0266).
+    // No motion: the clip transform now and before.
     values.resize(((FRAME_BYTES - MOTION_BYTES) / 4) as usize, 0.0);
     values.extend(clip.iter().flatten());
     values.extend(clip.iter().flatten());
@@ -6399,7 +6468,7 @@ fn probe_values(probe: &ProbeLookup<'_>, view: &jstream_protocol::CameraView) ->
     ]
 }
 
-/// How far past its floor (ADR-0151 decision 4) a viewing-frame point `s` is, as the
+/// How far past its floor a viewing-frame point `s` is, as the
 /// shader reads it: `dot(xyz, s) + w`, at or above 0 at or below `y = floor` of the
 /// scene's space, less half a pixel so the floor itself is cut. A camera's frame is
 /// `s = (rel · right, rel · down, focal − rel · forward)` of `rel` from its position, so
@@ -6455,7 +6524,7 @@ fn pose_bind(
 }
 
 /// Uploads `texture` with its mips, and says in what format: as the loader holds it
-/// (straight RGBA8, or BC1, BC3 or BC5, ADR-0269), or decoded to RGBA8 when the device
+/// (straight RGBA8, or BC1, BC3 or BC5), or decoded to RGBA8 when the device
 /// samples no BC texture (`bc_sampled` false) or the levels it keeps don't start in whole
 /// blocks.
 fn upload_texture(
@@ -6536,7 +6605,7 @@ fn upload_texture(
     };
     // Each level is written from where it is, a band of rows at a time: the queue is
     // locked for one band's copy, not a level's, so a thread that submits meanwhile
-    // waits for little (ADR-0177). A compressed level's rows are rows of blocks, each
+    // waits for little. A compressed level's rows are rows of blocks, each
     // four texels high.
     for (level, held) in levels.iter().enumerate().skip(skip) {
         let (width, _) = texture.level_size(level);

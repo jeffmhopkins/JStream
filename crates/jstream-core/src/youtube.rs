@@ -1,7 +1,6 @@
-//! YouTube in the engine (ADR-0058): the sign-in, the account's [`LiveClient`], the
+//! YouTube in the engine: the sign-in, the account's [`LiveClient`], the
 //! broadcast actions and queries, the ingest a `youtube` output publishes to, the
-//! health and audience polls while one runs, and the estimate of the day's API quota
-//! (ADR-0041 §3 and §5).
+//! health and audience polls while one runs, and the estimate of the day's API quota.
 //!
 //! **Secrets (R-SEC-001).** The refresh token goes from the code exchange straight to
 //! the host's [`OAuthTokenStore`], and the stream key from the Live API straight to the
@@ -32,6 +31,62 @@
 //! under the engine's collection lock, and the client's lock is held across its
 //! blocking Live API calls, so YouTube calls run one at a time. `watches` is taken
 //! before `stats`. `quota` is a leaf: nothing else is taken while it is held.
+//!
+//! # YouTube
+//!
+//! **YouTube.** `with_youtube(YoutubeSetup)` gives the engine a Google OAuth client
+//! (JStream's built-in one, empty for now, or a developer's override; without one YouTube's
+//! API features are off), the HTTPS transport and an `OAuthTokenStore` (`youtube.rs`).
+//! JStream holds one account: its refresh token sits under the fixed account ID
+//! `TOKEN_ACCOUNT` (`youtube`), which names no person, so no email ends up in a
+//! credential's name. A token found there at setup signs the engine in.
+//! - `youtube.sign_in` binds `jstream-youtube`'s loopback redirect, asks
+//!   `OAuthClient::authorize` for `Scope::Manage` alone (one consent screen, kept by),
+//!   answers the consent URL and emits `signing_in`. A thread waits for the redirect (up to
+//!   `SIGN_IN_TIMEOUT`, 5 minutes), exchanges the code, stores the refresh token and emits
+//!   `signed_in`; a declined or timed-out sign-in goes back to the state before it. A
+//!   second `sign_in` while one waits answers the same URL, and a finished sign-in that
+//!   replaces an account revokes the replaced account's token (best effort).
+//!   `youtube.sign_out` waits for a Live API call in flight, clears the store (its failure
+//!   is `action_failed` and changes nothing), abandons a waiting sign-in, emits
+//!   `signed_out`, then revokes the token at Google, logging a failure. An abandoned
+//!   sign-in's thread doesn't exchange a code that arrives later, and revokes the token of
+//!   one already exchanged.
+//! - Each Live API call runs on the one `LiveClient` under its own mutex, so YouTube calls
+//!   run one at a time; a rotated refresh token is stored before the client's mutex is
+//!   released, so a sign-out or sign-in waiting for it never leaves an older token behind.
+//!   A refresh Google refuses (`SignInRequired`) drops the client and the stored token and
+//!   emits `signed_out`. `jstream-youtube` errors become `action_failed`, prefixed
+//!   "YouTube's API quota is used up" for quota reasons (kept by); none carries a token.
+//! - **Quota**. Each call is charged to the day's estimate before it is sent, at YouTube's
+//!   published unit costs: 1 for a read (a list, the ingest's two reads, a health or
+//!   audience read) and 50 for a write (`create_broadcast`, `transition_broadcast`,
+//!   `bind_broadcast`, which is 101 when it creates the stream first). The day is assumed
+//!   to have `DAILY_QUOTA` (10,000) units, or what `YoutubeSetup::with_daily_quota` says.
+//!   The estimate starts again at midnight Pacific Time, which the engine takes as UTC−8
+//!   all year, so in daylight time its day starts an hour after YouTube's. A call YouTube
+//!   refuses for quota marks the day exhausted.
+//! - An output whose target is `youtube { broadcast_id }` needs a signed-in client, which
+//!   `output.start` checks before `starting` (`action_failed` otherwise, no event). In the
+//!   start's open step, outside the locks, the engine reads the broadcast's bound stream
+//!   and that stream's `rtmps://` ingest address and key, then connects to it with
+//!   `connect_rtmp`; the host's publish target and opener are not used. A broadcast with no
+//!   bound stream fails the start with a reason naming `youtube.bind_broadcast`. The key
+//!   goes only to the connection (R-SEC-001), and to the setup's secret hook when the host
+//!   gives one, for its crash reports' redaction.
+//! - Once such an output is `active`, its own `jstream-youtube-health` thread reads the
+//!   stream's health every `HEALTH_INTERVAL` (15 s, one quota unit each) and emits
+//!   `youtube.health_changed` on the first reading and whenever the status, rating or
+//!   issues change. The same thread reads the broadcast's audience (`videos.list`, one
+//!   unit) every `STATS_INTERVAL` (60 s), every `STATS_SLOWDOWN` (5) intervals while less
+//!   than a fifth of the day's quota is left, and not at all below a tenth (or with a daily
+//!   quota of 0), and emits `youtube.stats` on the first reading and whenever the viewers,
+//!   likes or views change; the last reading is what the `youtube.stats` query lists. While
+//!   signed out, or once the day is exhausted, it skips both reads, so the actions keep
+//!   what quota is left. It ends when the output stops, fails or the engine goes away, and
+//!   its reading goes with it. Issue text is cut to 512 characters with control characters
+//!   replaced. The engine does not poll chat yet, so a chat rate, and slowing chat polling after stats,
+//!   come with that.
 
 use crate::lock;
 use crate::runtime::{LivePublish, PublishError, connect_rtmp};
@@ -105,7 +160,7 @@ pub const NO_YOUTUBE_CLIENT: &str =
 
 /// What the host gives the engine for YouTube: the Google OAuth client, the HTTPS
 /// transport, and where the refresh token is kept. The client is JStream's built-in one
-/// ([`built_in`](Self::built_in), ADR-0058), or another one a developer overrides it
+/// ([`built_in`](Self::built_in)), or another one a developer overrides it
 /// with ([`new`](Self::new)). While the built-in client is empty a host has no setup to
 /// give, and YouTube's API features stay hidden.
 pub struct YoutubeSetup {
@@ -137,7 +192,7 @@ impl fmt::Debug for YoutubeSetup {
 impl YoutubeSetup {
     /// JStream's built-in client ([`jstream_youtube::BUILT_IN_CLIENT_ID`]), with the
     /// transport and token store as in [`new`](Self::new). `None` while the built-in
-    /// client is empty, as it is until the maintainer fills it in (ADR-0058 §1).
+    /// client is empty, as it is until the maintainer fills it in.
     pub fn built_in(
         transport: Arc<dyn HttpTransport>,
         tokens: Arc<dyn OAuthTokenStore>,
@@ -1000,8 +1055,7 @@ impl Youtube {
     }
 }
 
-/// A `jstream-youtube` error as a protocol error. Quota errors say so first
-/// (ADR-0041 §5, kept by ADR-0058).
+/// A `jstream-youtube` error as a protocol error. Quota errors say so first.
 fn failed(err: YoutubeError) -> ProtocolError {
     let reason = if err.is_quota() {
         format!("YouTube's API quota is used up: {err}")

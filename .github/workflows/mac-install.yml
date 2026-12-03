@@ -1,13 +1,15 @@
-# mac-install: the one-command macOS install (scripts/mac/, docs/runbooks/mac-testing.md).
+# mac-install: the one-command macOS install (scripts/mac/). Running it:
+# docs/guide/build-from-source.md#installers and #smoke; going live from the installed
+# launcher: docs/guide/headless.md#live; what a tester checks: docs/TESTING.md.
 # `pins` checks the scripts on Linux; `install` runs the installer end to end on
 # macos-latest from this checkout, then runs the installed launcher and loads the UI.
 # Not a required check: it runs only when the installer or what it pins could change.
 # On a pull request it skips drafts and PRs into any branch but main (a wave, a train or a
-# stack): that branch's own PR into main runs it (ADR-0231).
+# stack): that branch's own PR into main runs it (D-132).
 # Editing this file is a governance change (R-GOV-001).
 
 # Third-party actions are pinned to full commit SHAs, with the release in a trailing comment.
-# Dependabot proposes updates (ADR-0056).
+# Dependabot proposes updates (D-133).
 
 name: mac-install
 

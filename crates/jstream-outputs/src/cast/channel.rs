@@ -2,8 +2,8 @@
 //! [`Session`]'s messages, on a thread of its own.
 //!
 //! Cast devices present a certificate they make for themselves, which chains to no
-//! public root and changes from time to time, so the channel accepts it without a check
-//! (ADR-0281 §5); the handshake's signature is still verified against the certificate's
+//! public root and changes from time to time, so the channel accepts it without a check;
+//! the handshake's signature is still verified against the certificate's
 //! key. The channel carries the receiver launch, the stream URL and playback commands,
 //! and nothing secret.
 //!

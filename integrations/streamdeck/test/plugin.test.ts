@@ -73,7 +73,7 @@ test("a scene key pairs from its property inspector, then switches program and l
 	await until("the key drawn offline", () => image().includes("#d93636") && image().includes('fill="#1f2329"'));
 
 	// The property inspector opens, probes JStream and asks it to pair; the person
-	// presses Allow on JStream's screen (ADR-0235).
+	// presses Allow on JStream's screen (D-031).
 	send({ event: "propertyInspectorDidAppear", ...key });
 	send({ event: "sendToPlugin", ...key, payload: { type: "hello" } });
 	await until("the connection status", () => toInspector("connection")?.payload.paired === false);
@@ -108,7 +108,7 @@ test("a scene key pairs from its property inspector, then switches program and l
 
 	// A scene key with a keyframe switches program to that keyframe scene: a keyframe
 	// scene is drawn on program as itself, and `scene.set_keyframe` only moves where
-	// other scenes place it (ADR-0116).
+	// other scenes place it (D-062).
 	await call({ kind: "action", action: { type: "scene.switch", scene_id: "scn_a" } });
 	await until("the first key unlit", () => !image().includes('fill="#d93636"'));
 	const wide = { action: `${PLUGIN}.scene`, context: "ctx2", device: "dev1" };

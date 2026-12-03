@@ -4,7 +4,7 @@
 //!
 //! Neither may panic. An audio packet that parses writes back from its frames' raw
 //! events and audio, and that parses to the same packet. A state piece that parses writes
-//! back to the same bytes, and its assembler takes it (ADR-0171).
+//! back to the same bytes, and its assembler takes it (D-103).
 
 #![no_main]
 

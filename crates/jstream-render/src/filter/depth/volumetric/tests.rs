@@ -1,4 +1,4 @@
-//! `volumetric_fog` (ADR-0151 decision 6): its settings, and its fog against depth images
+//! `volumetric_fog`: its settings, and its fog against depth images
 //! of known distances seen through the framing camera: even fog, the height falloff,
 //! the drift, and a scene light lighting it.
 
@@ -52,7 +52,7 @@ fn settings_map_to_values() {
     assert_eq!((low.steps, low.half), (24, true));
 }
 
-/// ADR-0151 decision 6: the drift is wind times time in noise features, wrapped so a
+/// The drift is wind times time in noise features, wrapped so a
 /// long run keeps its precision.
 #[test]
 fn the_drift_wraps_to_the_noise_period() {
@@ -145,7 +145,7 @@ fn grey(linear: f32) -> [u8; 4] {
     [v, v, v, 255]
 }
 
-/// ADR-0151 decision 6: with no view depth, or one without its camera, it changes
+/// With no view depth, or one without its camera, it changes
 /// nothing.
 #[test]
 fn without_a_scene_view_it_passes_through() {
@@ -163,7 +163,7 @@ fn without_a_scene_view_it_passes_through() {
     near(&shot, W / 2, H / 2, [40, 90, 200, 255], 1);
 }
 
-/// ADR-0151 decision 6: even fog lets through exp(−density · ray length / 1000), from
+/// Even fog lets through exp(−density · ray length / 1000), from
 /// its start to the depth, or to its farthest where nothing was drawn.
 #[test]
 fn even_fog_follows_the_ray_length() {
@@ -192,7 +192,7 @@ fn even_fog_follows_the_ray_length() {
     near(&shot, W / 2, H / 2, BLACK, 1);
 }
 
-/// ADR-0151 decision 6: fog thins above its base by the falloff, so a sharp falloff far
+/// Fog thins above its base by the falloff, so a sharp falloff far
 /// below the camera's rays leaves them nearly clear.
 #[test]
 fn the_falloff_thins_fog_above_its_base() {
@@ -211,7 +211,7 @@ fn the_falloff_thins_fog_above_its_base() {
     near(&shot, W / 2, H / 2, grey(1.0 - (-4.0f32).exp()), 2);
 }
 
-/// ADR-0151 decision 6: a scene light lights the fog, black on its own, that its light
+/// A scene light lights the fog, black on its own, that its light
 /// reaches; one out of reach doesn't.
 #[test]
 fn a_scene_light_lights_the_fog() {
@@ -337,7 +337,7 @@ fn a_directional_light_lights_every_step_alike() {
     near(&shot, W / 2, H / 2, grey(2.0 * phase * (1.0 - through)), 2);
 }
 
-/// ADR-0151 decisions 3 and 6: a light that casts shadows lights only the fog its map
+/// A light that casts shadows lights only the fog its map
 /// sees. A map holding a caster just past the light leaves the fog beyond it dark,
 /// where an empty map leaves it as lit as no map does.
 #[test]
@@ -499,7 +499,7 @@ fn economy_marches_at_quality_low() {
     assert_eq!(saving.rgba(), low.rgba());
 }
 
-/// #1869: the noise read from the baked lattice draws what hashing it at every step does
+/// The noise read from the baked lattice draws what hashing it at every step does
 /// (the hash it replaced, at the lattice's period of 64 features), at every quality,
 /// within a level of rounding: over a near model and the farther fog beside it, with
 /// noise strong enough to show (it differs from no noise at all).

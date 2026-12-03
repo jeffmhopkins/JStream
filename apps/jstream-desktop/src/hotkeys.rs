@@ -1,5 +1,5 @@
 //! Hotkeys heard while another application has the focus
-//! ([ADR-0112](../../../docs/adr/0112-assignable-camera-zoom-bindings.md) §5 and §6, #1188).
+//! ([D-013](../../../docs/DECISIONS.md#D-013)).
 //!
 //! The host opens its own session on the engine, reads the collection's bindings, and
 //! has the OS listen for exactly those chords ([`Registrar`]; on Windows
@@ -10,12 +10,12 @@
 //! call from that session, as a press in the page would: the host keeps nothing it hears
 //! and sends it nowhere else.
 //!
-//! The off switch is the UI setting [`GLOBAL_KEY`] (ADR-0084), on unless it holds
+//! The off switch is the UI setting [`GLOBAL_KEY`], on unless it holds
 //! `false`. Off, every chord is let go, and the page hears them only while it has the
 //! focus, as before. A chord the OS refuses (another application holds it) is logged and
 //! heard only while JStream has the focus.
 //!
-//! Wheel chords (ADR-0112 §3) are registered only with a registrar that
+//! Wheel chords are registered only with a registrar that
 //! [hears the wheel](Registrar::hears_wheel) (on Windows, a `WH_MOUSE_LL` hook; on X11,
 //! `XGrabButton`; on macOS, a Quartz event tap, behind the Accessibility permission), and
 //! only while a
@@ -25,7 +25,7 @@
 //! registered, and the wheel passes through untouched. Elsewhere the page hears wheel
 //! chords while it has the focus.
 //!
-//! Docs: apps/jstream-desktop/README.md#design
+//! Docs: apps/jstream-desktop/README.md#map
 
 use futures_util::{FutureExt, StreamExt};
 use jstream_control::{Control, ControlError};
@@ -101,7 +101,7 @@ pub async fn run<C: Control>(
                 .iter()
                 .filter(|b| wheel || !b.chord.is_wheel())
                 .map(|b| b.chord.to_string())
-                // A chord running several actions (ADR-0208) is listed once per action:
+                // A chord running several actions is listed once per action:
                 // register it once.
                 .collect::<std::collections::BTreeSet<_>>()
                 .into_iter()
@@ -186,7 +186,7 @@ struct State {
 
 impl State {
     /// Whether a follow camera is live: the scene on program or on preview, or the scene
-    /// it is a keyframe scene of, has one (ADR-0112 §5).
+    /// it is a keyframe scene of, has one.
     fn follows(&self, studio: &Studio) -> bool {
         [&studio.program, &studio.preview]
             .into_iter()
@@ -278,7 +278,7 @@ async fn read_studio<C: Control>(control: &C) -> Result<Studio, ControlError> {
     }
 }
 
-/// Runs every action bound to `chord`, in the order they were bound (ADR-0208), logging
+/// Runs every action bound to `chord`, in the order they were bound, logging
 /// why for each one it can't run. One failing doesn't stop the rest.
 async fn run_binding<C: Control>(control: &C, bindings: &[HotkeyBinding], chord: &str) {
     for binding in bindings.iter().filter(|b| b.chord.as_str() == chord) {

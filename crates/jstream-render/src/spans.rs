@@ -1,4 +1,4 @@
-//! GPU time of a frame's units of work (ADR-0103, `profile.get`'s `gpu_ms`): what the
+//! GPU time of a frame's units of work (`profile.get`'s `gpu_ms`): what the
 //! GPU spent running each, which a CPU clock on the drawing thread can't see.
 //!
 //! The drawer opens a frame ([`Compositor::begin_gpu_frame`](crate::Compositor::begin_gpu_frame))
@@ -14,7 +14,7 @@
 //! GPU running that work, without the time it sat idle waiting for the drawing thread.
 //! They ride in the work's buffer rather than in buffers of their own because each
 //! command buffer takes an encoder, and wgpu keeps every encoder it made in a pool that
-//! never shrinks, each holding the most commands it once recorded (#1916). Closing the frame
+//! never shrinks, each holding the most commands it once recorded. Closing the frame
 //! ([`Compositor::end_gpu_frame`](crate::Compositor::end_gpu_frame)) resolves its
 //! timestamps into a buffer, copies them to a mappable one in the same submit and maps
 //! it; they are read a frame or two on, without waiting
@@ -30,7 +30,7 @@
 //! One unit is named at a time and every span is one submit's, so a frame's spans never
 //! nest or overlap: its units' times add up to the GPU time of the frame's timed work.
 //! The program's render thread relies on that sum to choose the size 3D models are drawn
-//! at (ADR-0197), so a unit must never be timed inside another. A span longer than
+//! at, so a unit must never be timed inside another. A span longer than
 //! [`LONGEST`] is dropped as garbage, which makes its frame read shorter than it was.
 //!
 //! [`FRAMES`] frames may be on their way at once, each of at most [`SPANS`] spans; a
@@ -490,7 +490,7 @@ mod tests {
     }
 
     /// A device whose adapter can write a timestamp outside a pass is opened with that
-    /// feature, so a span's stamps are bare writes, not empty compute passes (#1896).
+    /// feature, so a span's stamps are bare writes, not empty compute passes.
     #[test]
     fn a_device_that_can_stamps_without_a_pass() {
         let Some(opened) = open() else {

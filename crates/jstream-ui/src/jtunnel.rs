@@ -1,7 +1,6 @@
 //! Settings › JTunnel (`settings.rs`): everything about receiving from JTunnel senders
 //! on one page. "Receive from JTunnel senders" and the accepted senders
-//! ([ADR-0123](../../../docs/adr/0123-lan-inputs-jtunnel-and-visca.md) decisions 1 and
-//! 3) are the desktop app's, so a browser shows only what the receiver is doing.
+//! are the desktop app's, so a browser shows only what the receiver is doing.
 //!
 //! - **Receiving** is the switch, which turns the JTunnel receiver on for this machine.
 //!   Off until the person turns it on. Under it, the connection: whether the receiver
@@ -11,23 +10,23 @@
 //!   **Make live**, which switches to it. A sender added or accepted becomes the live
 //!   one, replacing the one before, which stays accepted.
 //! - **Accepted senders** are listed by tunnel name and the address and port they
-//!   send from, each with **Use this sender's state** (ADR-0171 decision 1, on once
+//!   send from, each with **Use this sender's state** (on once
 //!   the sender is accepted, until the person unticks it: the DAW's transport, tracks and clips become live data that
-//!   bindings and sources may read), **Use this sender's MIDI** (ADR-0123 decision 3,
-//!   off until the person ticks it: only then do its notes and controls run the
-//!   collection's MIDI action bindings, ADR-0207) and Remove. The add row takes a name and an `address:port`; the
+//!   bindings and sources may read), **Use this sender's MIDI**
+//!   (off until the person ticks it: only then do its notes and controls run the
+//!   collection's MIDI action bindings) and Remove. The add row takes a name and an `address:port`; the
 //!   app checks the sender as the engine would (a private IPv4 address, a name no other
 //!   sender has) and the page shows why it refused one.
 //! - **Senders on this network** (protocol 0.114): while the app's receiver runs, the
 //!   senders heard on the LAN over mDNS (`jtunnel.senders`), read again on each
 //!   `jtunnel.senders_changed`. Each one not on the list has Accept…, which asks first
-//!   (ADR-0123 §3: the first use of a sender is explicit), naming the sender and its
+//!   (the first use of a sender is explicit), naming the sender and its
 //!   address and what accepting lets it do; confirming adds it and makes it live. A
 //!   sender already accepted by its name that is now heard at another address (its
 //!   DAW restarted on another port) asks the same way, and confirming moves it there.
 //!   An accepted one standing by has Make live. A name is the sender's own text, shown
 //!   as text. Listing a sender trusts it with nothing.
-//! - **In the Mixer** ([ADR-0276](../../../docs/adr/0276-audio-devices-are-sources-and-jtunnel-plays-like-a-device.md)):
+//! - **In the Mixer**:
 //!   the sender's audio is heard through a `network_audio` source, which follows the
 //!   live sender. The page names the collection's ones ([`jtunnel_sources`]), and while
 //!   there is none it offers **Add JTunnel audio to the Mixer**. Turning receiving on,
@@ -47,8 +46,6 @@
 //!   (`host::set_jtunnel`, the app's own command, which no engine client reaches). A
 //!   refused change is undone on the page. The app applies a saved change at once,
 //!   with no restart, and the senders heard are read again when receiving turns on.
-//!
-//! Docs: crates/jstream-ui/README.md#design
 
 use crate::app::SessionContext;
 use crate::host::{JtunnelSender, JtunnelSetting};
@@ -67,7 +64,7 @@ const POLL: Duration = Duration::from_secs(2);
 
 /// The input a reader learned from `input` names: none when `input` is a JTunnel sender
 /// this app accepts, since the app receives from one sender at a time and a reader
-/// naming no input reads the live one, whatever its tunnel name (ADR-0221); `input`
+/// naming no input reads the live one, whatever its tunnel name; `input`
 /// itself for anything else (a MIDI port), or outside the desktop app.
 pub fn bound_input(input: &str) -> Option<String> {
     let jtunnel = crate::host::desktop_jtunnel()
@@ -95,7 +92,7 @@ pub fn jtunnel_sources(collection: &Collection) -> Vec<String> {
 
 /// The edit that adds a JTunnel audio source with the ID `source_id`: a
 /// `network_audio` source with every setting at its default, so it records the live
-/// sender (an empty `sender`, ADR-0221) at the default latency, heard `always` on the
+/// sender (an empty `sender`) at the default latency, heard `always` on the
 /// master, as a new audio source is.
 pub fn add_source_edit(source_id: SourceId) -> Edit {
     Edit::SourceCreate {
@@ -990,7 +987,7 @@ mod tests {
         assert_eq!(JtunnelSetting::parse(&moved.to_json()), moved);
     }
 
-    /// ADR-0221: a reader learned from an accepted JTunnel sender names no input, so it
+    /// A reader learned from an accepted JTunnel sender names no input, so it
     /// follows whichever sender is live; a MIDI port keeps its name.
     #[test]
     fn a_reader_learned_from_a_jtunnel_sender_names_no_input() {

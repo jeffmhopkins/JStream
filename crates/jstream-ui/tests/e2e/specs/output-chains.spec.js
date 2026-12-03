@@ -1,4 +1,4 @@
-// The program output's and each output's filter chains (ADR-0080): the Outputs panel's
+// The program output's and each output's filter chains: the Outputs panel's
 // rows with their FX buttons and the program row's note, the Mixer's master FX button, and the Filters
 // panel and Add filter dialog on those chains: a video chain on each, and an audio chain
 // on the master and outputs that carry sound. The mock engine lists and describes no
@@ -119,7 +119,7 @@ test('filters added to the program output and to an output count on their FX but
   await filters(page).getByRole('button', { name: '+ Add filter…' }).click();
   await expect(add.locator('.modal-sub')).toHaveText('For “output-1”');
   await expect(add.locator('.add-filter-foot')).toHaveText('Applies to this output only, after the program filters.');
-  // An output's first video filter states its cost (ADR-0080 §3).
+  // An output's first video filter states its cost.
   await types.filter({ hasText: 'Sharpen' }).click();
   await expect(add.locator('.add-filter-cost')).toContainText('its own GPU pass and encoder session');
   await types.filter({ hasText: 'Gain' }).click();

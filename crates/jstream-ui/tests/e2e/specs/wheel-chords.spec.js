@@ -1,4 +1,4 @@
-// Wheel chords in the page (ADR-0112 §3, #1346): with Ctrl+WheelUp and Ctrl+WheelDown
+// Wheel chords in the page (#1346): with Ctrl+WheelUp and Ctrl+WheelDown
 // bound to the follow camera's zoom, each notch runs the action once, whether Chromium
 // reports a notch as 120 pixels (Linux, at every devicePixelRatio) or 100 (Windows);
 // a touchpad's small deltas add up to a notch; a Shift turn reported sideways counts;

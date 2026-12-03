@@ -1,4 +1,4 @@
-//! The files a source's video filters read (ADR-0026, roadmap V0): the table an
+//! The files a source's video filters read (roadmap V0): the table an
 //! `apply_lut` filter applies, the image an `image_mask` filter cuts by, and the image a
 //! `border` filter draws its 9-slice frame from (#1294).
 //!
@@ -9,8 +9,6 @@
 //! [`FilterAsset`] its filter names ([`crate::chain::Chain::of`]), and each compositor
 //! that runs the chain makes its image once ([`reference_image`]). An asset that fails to
 //! load is logged, and its filter passes its input through until the setting changes.
-//!
-//! Docs: crates/jstream-core/README.md#design, docs/adr/0026-source-filter-chains.md
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
@@ -81,14 +79,13 @@ pub(crate) struct FilterAssets {
     sources: PackSources,
     /// The audio scope each shader source that hears audio hears, by source.
     heard: Arc<BTreeMap<SourceId, Arc<AudioScope>>>,
-    /// The audio scope each audio motion modifier hears (ADR-0100).
+    /// The audio scope each audio motion modifier hears.
     motion_heard: crate::reactive::HeardScopes,
-    /// The engine's MIDI inputs, whose clock moves a border's speed in beats (ADR-0148).
+    /// The engine's MIDI inputs, whose clock moves a border's speed in beats.
     tempo: Option<crate::tempo::Tempo>,
-    /// The engine's live data, which a `data` motion modifier watches (ADR-0171
-    /// decision 3).
+    /// The engine's live data, which a `data` motion modifier watches.
     data: Option<jstream_sources::LiveData>,
-    /// The 3D rendering switches (`studio.set_rendering`, ADR-0170 decision 1): a plan
+    /// The 3D rendering switches (`studio.set_rendering`): a plan
     /// leaves out the effects a switch that is off names.
     features: jstream_protocol::RenderFeatures,
 }
@@ -157,7 +154,7 @@ impl FilterAssets {
         }
     }
 
-    /// The scopes audio motion modifiers hear (ADR-0100).
+    /// The scopes audio motion modifiers hear.
     pub(crate) fn motion_heard(&self) -> &crate::reactive::HeardScopes {
         &self.motion_heard
     }
@@ -171,7 +168,7 @@ impl FilterAssets {
         }
     }
 
-    /// The MIDI inputs whose clock gives the song's position (ADR-0148).
+    /// The MIDI inputs whose clock gives the song's position.
     pub(crate) fn tempo(&self) -> Option<&crate::tempo::Tempo> {
         self.tempo.as_ref()
     }
@@ -185,18 +182,18 @@ impl FilterAssets {
         }
     }
 
-    /// The live data `data` motion modifiers watch (ADR-0171 decision 3).
+    /// The live data `data` motion modifiers watch.
     pub(crate) fn data(&self) -> Option<&jstream_sources::LiveData> {
         self.data.as_ref()
     }
 
-    /// These assets with `features` as the 3D rendering switches (ADR-0170 decision 1).
+    /// These assets with `features` as the 3D rendering switches.
     #[must_use]
     pub(crate) fn with_features(self, features: jstream_protocol::RenderFeatures) -> Self {
         Self { features, ..self }
     }
 
-    /// The 3D rendering switches plans draw with (ADR-0170 decision 1).
+    /// The 3D rendering switches plans draw with.
     pub(crate) fn features(&self) -> jstream_protocol::RenderFeatures {
         self.features
     }

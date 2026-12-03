@@ -1,17 +1,17 @@
-//! The JTunnel receiver (ADR-0122, ADR-0123): the engine's one socket for JTunnel
+//! The JTunnel receiver: the engine's one socket for JTunnel
 //! senders, a DAW plugin's audio and MIDI over the LAN, and the thread that plays their
 //! frames out to the `network_audio` sources' mixer inputs.
 //!
 //! It is off unless the host turns it on with the senders it accepts
 //! ([`JtunnelSetup`]): each is a tunnel name and the address it sends from, both chosen
-//! by the person (ADR-0123 §3). The thread subscribes to each accepted sender by name
+//! by the person. The thread subscribes to each accepted sender by name
 //! every half second, as JTunnel's keepalive asks, and says bye when it stops. It
 //! drops, and counts, every datagram from outside the LAN ranges, from an address it
 //! did not subscribe to, or that isn't a JTunnel packet it accepts. It never announces
 //! itself and never sends audio or MIDI; besides subscribes and byes it sends only names
 //! packets (below).
 //!
-//! **Finding senders** (ADR-0123 §3). Every 10 s the thread asks the LAN for JTunnel
+//! **Finding senders**. Every 10 s the thread asks the LAN for JTunnel
 //! senders: an mDNS PTR query for `_jtunnel._udp.local` sent to mDNS's group
 //! (224.0.0.251:5353) from the receive socket, a legacy unicast query (RFC 6762 §6.7).
 //! JTunnel answers every query, and announces every 10 s, to the group rather than to
@@ -27,13 +27,13 @@
 //! `jtunnel.senders` reports the list. Each change to it is sent on the host's
 //! `changed` channel, which the engine turns into `jtunnel.senders_changed`.
 //!
-//! **The live sender needs no name** ([ADR-0221](../../../../docs/adr/0221-jtunnel-senders-are-found-on-the-mdns-group-and-one-is-live.md)).
+//! **The live sender needs no name**.
 //! The desktop app receives from one sender at a time, so a reader that names no input
 //! (a binding, a channel input, a page grant) already reads it, whatever its tunnel
 //! name, and a `network_audio` source with an empty `sender` records the first accepted
 //! sender, the app's live one. A reader that names the sender keeps working.
 //!
-//! **Naming a sender's params** ([ADR-0181](../../../../docs/adr/0181-jstream-names-a-jtunnel-senders-params.md)).
+//! **Naming a sender's params**.
 //! The engine hands the receiver what the collection calls each sender's 32 modulation
 //! params ([`names::param_names`], [`Receiver::set_names`]). To each accepted sender
 //! whose state it uses, the thread sends a names packet beside every keepalive while any
@@ -54,14 +54,14 @@
 //! arrives and pops each one when it is due, handing its samples to the mixer input of
 //! the source that records the sender: an [`AudioInputHandler`], as a device's stream
 //! would, with the sender's stream position as the device position and the frame's
-//! media-clock time, so the input's own drift estimate and resampling (ADR-0014) apply.
+//! media-clock time, so the input's own drift estimate and resampling apply.
 //! A source opens only once its sender has been heard, since the stream's rate is only
 //! known then; until then it is unavailable and tried again on every tick, like an
 //! unplugged device. A stream that changes rate fails the input, which reopens at the
-//! new rate. 24-bit PCM, Opus ([`OpusFrames`], ADR-0253) and MIDI-only streams play; an
+//! new rate. 24-bit PCM, Opus ([`OpusFrames`]) and MIDI-only streams play; an
 //! Opus frame the decoder refuses is held as silence, its MIDI kept, and counted.
 //!
-//! **State** (ADR-0171 decisions 1 and 2). A sender's state packets (JTunnel's side
+//! **State**. A sender's state packets (JTunnel's side
 //! channel: JSON messages under keys) are taken only from a sender whose "Use this
 //! sender's state" is on ([`AcceptedSender::with_state`]), on by default for an accepted
 //! sender (the maintainer's call: an accepted JTunnel is one the person set up); off,
@@ -72,6 +72,124 @@
 //! stops resending goes after 3 s (and comes back with its next resend), and a receiver
 //! that stops forgets its senders' state. A message refused for room is taken again
 //! when it is resent.
+//!
+//! # In detail
+//!
+//! **JTunnel receiver** (`jtunnel/`): off unless the host calls `Engine::start_jtunnel`
+//! with a `JtunnelSetup` (again to replace the receiver with another setup, and
+//! `Engine::stop_jtunnel` to turn it off, each emitting `jtunnel.senders_changed`, so a
+//! host applies a changed setting with no restart), the senders this machine accepts
+//! (`AcceptedSender`: a tunnel name of at most 31 bytes, with no white space at either end,
+//! and the IPv4 LAN address and port it sends from, an address mapped into IPv6 taken as
+//! itself; at most `MAX_SENDERS`, 32, no two at one address and port). It binds one UDP
+//! socket, with a receive buffer of 4 MiB asked of the system so a heavy sender's bursts
+//! wait in it rather than being dropped, and runs a `jstream-jtunnel` thread, raised to the
+//! platform's audio priority as a device's capture thread is, that subscribes to each
+//! sender by name every half second and says bye when it stops (once a datagram comes, it
+//! reads up to 64 more that are waiting before playing out what is due); it never announces
+//! itself or sends audio or MIDI. A `network_audio` source with an empty `sender` records
+//! the first accepted sender, the desktop app's one live sender; a reader that names no
+//! input already reads it. Beside each keepalive it may send a names packet
+//! (`jtunnel/names.rs`): what the collection calls the sender's 32 modulation params, each
+//! the name of what reads its `params` key's `values.<n>` (an enabled `data` modifier on an
+//! item, named by its source and property, or on a scene's camera, by the scene and
+//! property, a value binding, by its target (a PTZ axis as the camera and axis,
+//! `Wide Zoom`; a mute or visibility switch as `Mic Mute` or `Logo Visible`, a filter's
+//! on/off as its owner and kind, `Cam Blur On`), or a channel's input, by the channel's
+//! name or else its ID), a reader naming the sender winning a slot over one naming any, a
+//! slot read twice taking `+N`, cut to 40 bytes. The engine works them out after every
+//! applied batch, undo, redo and load (`State::changed`) and when the receiver starts, and
+//! hands a change to `Receiver::set_names`. Only a sender whose state is on is named; the
+//! list goes while any slot is named, then as an empty list four more times, and a sender
+//! never named gets none. Every 10 s it asks the LAN for senders from that socket (an mDNS
+//! PTR query for `_jtunnel._udp.local` to 224.0.0.251:5353; `JtunnelSetup::discover` names
+//! where, `None` for nobody). JTunnel answers and announces to the group, so for a
+//! multicast `discover` the receiver also opens the mDNS listener (`mdns_listener`): a
+//! read-only socket on the group's port, shared with the system's responder by address
+//! reuse and joined to the group, drained non-blocking (at most 16 datagrams per turn) and
+//! run without when it can't be opened. From either socket it lists the senders that answer
+//! from a LAN address's port 5353 in `jstream-jtunnel`'s `Directory` (at most `MAX_LISTED`,
+//! 64, and `MAX_LISTED_PER_HOST`, 8, from one IP address, each forgotten 35 s after it last
+//! answered or at its goodbye; an answer is read whole up to mDNS's 9000 bytes, while a
+//! JTunnel datagram over a packet's length is malformed), and reports each change on the
+//! channel the host passes; the engine's `jstream-jtunnel-events` thread turns that into
+//! `jtunnel.senders_changed`, so the receiver's thread never takes the engine's lock.
+//! `jtunnel.senders` (`Receiver::heard`) lists them with whether each is accepted. It drops
+//! and counts every datagram from outside loopback, 10/8, 172.16/12, 192.168/16 and
+//! 169.254/16 (`is_lan`), from an address it didn't subscribe to (an IPv4 address mapped
+//! into IPv6 counts as itself), longer than a packet may be, or that isn't an audio or
+//! state packet `jstream-jtunnel` accepts. A state packet is counted as `state_off` and
+//! dropped unless the sender's `AcceptedSender::with_state` is on ("Use this sender's
+//! state", on by default for an accepted sender). A sender's MIDI runs action bindings and
+//! moves value bindings, channels and `midi` modifiers (it is drawn either way) only while
+//! its `AcceptedSender::with_midi` is on ("Use this sender's MIDI", off by default):
+//! `Engine::start_jtunnel` names those senders to `MidiInputs::set_bindable`, and
+//! `stop_jtunnel` names none (Action bindings). On, each sender's `StateAssembler` joins
+//! its pieces per key and the whole message goes to the engine's `LiveData`
+//! (`jstream-sources`, one per engine, `Engine::live_data`) under the sender's name,
+//! counted as `state`, or as `state_dropped` when it isn't one JSON value or is over a
+//! bound, as is a message forgotten part-way; a resend of a finished message keeps its key
+//! current, and is taken again whole when its key expired or its message was refused for
+//! room (`StateAssembler::forget`), a new stream ID forgets the sender's keys, every second
+//! keys not kept current for 3 s go, and a receiver that stops forgets its senders' state.
+//! A whole `clock` message (the sender's host transport) is also published as that sender's
+//! tempo through its `MidiFeed::publish_tempo`, its beat moved back by the playout's lead
+//! while it plays, so a DAW with no MIDI clock is the engine's tempo (`daw_clock`).
+//! `data.list` and `data.get` answer from `LiveData` on its own lock, outside the
+//! collection lock; `profile.get`'s `network` carries the three counters. The live sources
+//! hold the same `LiveData` in their build `Context` (`LiveSources::set_data`), so a `grid`
+//! source draws from it, and the same call hands it to every plan in their `FilterAssets`
+//! for the `data` motion modifiers. Each sender's frames go through a `Playout` (jitter
+//! buffer, sequence tracking, clock estimate) held for the source's `latency_ms`, and each
+//! one due is handed to the source's mixer input as a device packet: the stream position as
+//! the device position, the frame's media-clock time, a concealed frame flagged silent, a
+//! restart flagged as a discontinuity. Opens and closes reach the thread over a bounded
+//! channel; a stream that changes rate fails its input, which reopens at the new rate. One
+//! source records a sender at a time: a second one's open is refused, so it shows as
+//! unavailable, until the first closes. Every input fails when the receiver stops or is
+//! replaced, so no source keeps recording silence without saying why. 24-bit PCM, Opus and
+//! MIDI-only streams are taken (a MIDI-only stream feeds no input). Opus frames decode
+//! through `jstream-jtunnel`'s `OpusFrames`, once each and in order, redundant copies
+//! skipped; a frame the decoder refuses is held as silence with its events and counted as
+//! `unsupported`. A frame's MIDI events, due with it, are pushed through the sender's
+//! `MidiFeed` to the engine's `MidiInputs` under the sender's name and to its every-input
+//! state, stamped on the media clock at their sample offset, whether or not a source
+//! records the sender; its clock and transport messages also run the sender's tempo there.
+//! Each frame the sender really sent, MIDI or not (not one concealed for a gap), marks its
+//! input alive (`MidiFeed::alive`), so a press it holds is let go once it falls silent
+//! (Action bindings). A `jstream-tempo` thread (`tempo.rs`) starts with the receiver and,
+//! every 20 ms, reads the every-input state's tempo and publishes it as the shared values
+//! `tempo.bpm` (to a tenth, moved only by a tenth or more, removed while no clock runs),
+//! `tempo.playing`, `tempo.beat` and `tempo.bar` (whole beats and four-beat bars), each
+//! change a `values.changed` from the client `engine` with no request ID, and the pages fed
+//! with it. It starts once per engine, however often the receiver starts again, holds the
+//! engine weakly and stops when the engine goes. `Engine::jtunnel_stats` reads its counters
+//! (`JtunnelStats`, `midi` and `state`, `state_off` and `state_dropped` among them), and
+//! `profile.get`'s `network` (`Receiver::profile`) adds each sender's playout as the thread
+//! last published it (`Seen`: whether it records, the held and lead time, the drift, and
+//! the playout's counts), read without a lock. Tests run a fake sender on loopback: the
+//! subscribe and its keepalive, the frames in order with their positions and times, the
+//! bye, an unaccepted sender, a datagram that isn't JTunnel, one too long and a receiver's
+//! packet dropped and counted, a rate change failing the input, a second source for a
+//! sender refused until the first closes, a stopped receiver's input told why, an Opus
+//! stream playing and feeding each MIDI message once, the profile's playout readings, the
+//! accepted-sender and setup checks, and through the engine a `network_audio` source
+//! recording once its sender is heard, unavailable for a sender not accepted and with the
+//! receiver off, and a MIDI-only sender's notes and controllers reaching its MIDI input
+//! with no source recording it, its frames marking that input alive after its last message,
+//! and its clock giving that input a tempo and publishing the `tempo.*` values. A fake mDNS
+//! responder on loopback tests discovery: the query sent from the receive socket, the
+//! senders that answer listed with whether they are accepted, a goodbye, an unreadable
+//! answer counted, a long answer read whole, the per-host bound and (on Linux, from several
+//! loopback addresses) the list's bound, and through the engine `jtunnel.senders` off by
+//! default, then the sender listed and `jtunnel.senders_changed` sent. State tests send
+//! pieces on loopback: a sender's state counted and dropped while its switch is off; with
+//! it on, as it is by default, whole messages, one in two pieces sent out of order,
+//! reaching the live data and a watch, one that isn't JSON counted, a new stream ID
+//! forgetting the old keys and a stopped receiver forgetting them all; a `clock` message
+//! read as a tempo reading and one that isn't a usable clock refused; and through the
+//! engine `data.list` empty before the receiver starts, then the sender's key listed and
+//! `data.get` reading it.
 
 pub(crate) mod names;
 
@@ -148,12 +266,12 @@ pub const MDNS: SocketAddr = SocketAddr::new(
 pub struct AcceptedSender {
     name: String,
     addr: SocketAddr,
-    /// "Use this sender's state" (ADR-0171 decision 1): on once the sender is accepted,
+    /// "Use this sender's state": on once the sender is accepted,
     /// unless the person turns it off.
     state: bool,
-    /// "Use this sender's MIDI" ([ADR-0123](../../../docs/adr/0123-lan-inputs-jtunnel-and-visca.md)
-    /// §3): off until the person turns it on. Its MIDI is drawn either way; only on
-    /// does it run action bindings (ADR-0207).
+    /// "Use this sender's MIDI":
+    /// off until the person turns it on. Its MIDI is drawn either way; only on
+    /// does it run action bindings.
     midi: bool,
 }
 
@@ -203,9 +321,9 @@ impl AcceptedSender {
         })
     }
 
-    /// The same sender with "Use this sender's MIDI" on or off (ADR-0123 §3). Off is
+    /// The same sender with "Use this sender's MIDI" on or off. Off is
     /// the default; on, its notes and control changes run the action bindings that
-    /// listen to it or to every input (ADR-0207).
+    /// listen to it or to every input.
     #[must_use]
     pub fn with_midi(mut self, on: bool) -> Self {
         self.midi = on;
@@ -218,7 +336,7 @@ impl AcceptedSender {
         self.midi
     }
 
-    /// The same sender with "Use this sender's state" on or off (ADR-0171 decision 1).
+    /// The same sender with "Use this sender's state" on or off.
     /// On is the default; off, its state packets are counted and dropped.
     #[must_use]
     pub fn with_state(mut self, on: bool) -> Self {
@@ -326,7 +444,7 @@ pub struct JtunnelStats {
     pub concealed: u64,
     /// MIDI messages handed to the MIDI inputs.
     pub midi: u64,
-    /// Whole state messages put in the live data (ADR-0171).
+    /// Whole state messages put in the live data.
     pub state: u64,
     /// State packets from a sender whose state isn't used.
     pub state_off: u64,
@@ -353,7 +471,7 @@ struct JtunnelCounters {
 /// One accepted sender, as both sides see it.
 struct Sender {
     accepted: AcceptedSender,
-    /// What the collection calls its modulation params (ADR-0181).
+    /// What the collection calls its modulation params.
     naming: Mutex<Naming>,
     /// Its stream's sample rate, from its latest audio packet; 0 before one.
     rate: AtomicU32,
@@ -363,7 +481,7 @@ struct Sender {
     seen: Seen,
 }
 
-/// The names a sender's modulation params get (ADR-0181), and whether they still go out.
+/// The names a sender's modulation params get, and whether they still go out.
 #[derive(Debug, Default)]
 struct Naming {
     /// [`wire::MOD_SLOTS`] names, empty for none; empty until the collection names one.
@@ -470,8 +588,7 @@ impl Receiver {
         Self::start_raised(setup, clock, midi, data, changed, None)
     }
 
-    /// [`start`](Self::start), with the thread raised by `priority` for audio
-    /// ([ADR-0276](../../../../docs/adr/0276-audio-devices-are-sources-and-jtunnel-plays-like-a-device.md)):
+    /// [`start`](Self::start), with the thread raised by `priority` for audio:
     /// it stands in for a device's capture thread, so it is scheduled like one, and a
     /// busy machine doesn't hold a frame past its turn.
     ///
@@ -553,7 +670,7 @@ impl Receiver {
         })
     }
 
-    /// Names each accepted sender's modulation params as `names` says (ADR-0181), from
+    /// Names each accepted sender's modulation params as `names` says, from
     /// its next keepalive on: only a sender whose state it uses, since the names are for
     /// the `params` key it reads there. Names that didn't change change nothing.
     pub(crate) fn set_names(&self, names: &names::ParamNames) {
@@ -667,7 +784,7 @@ impl Receiver {
     }
 
     /// The sender called `name`, or for an empty name the first accepted one: the
-    /// desktop app's one live sender (ADR-0221).
+    /// desktop app's one live sender.
     fn sender(&self, name: &str) -> Result<usize, String> {
         if name.is_empty() {
             return if self.senders.is_empty() {
@@ -799,11 +916,11 @@ struct Stream {
     playout: Playout,
     handler: Option<Handler>,
     /// Where its MIDI goes: its own input's state and the every-input one, looked up
-    /// once so the thread takes no lock per message, and its clock's tempo (ADR-0142).
+    /// once so the thread takes no lock per message, and its clock's tempo.
     midi: Option<MidiFeed>,
-    /// Its Opus decoder (ADR-0253).
+    /// Its Opus decoder.
     opus: OpusFrames,
-    /// Its state messages part-way (ADR-0171).
+    /// Its state messages part-way.
     state: StateAssembler,
     /// How many of `state`'s part-way messages were forgotten, as last counted.
     evicted: u64,
@@ -1057,13 +1174,13 @@ impl Run {
         let mut out = [0_u8; 64];
         for sender in self.senders.iter() {
             if let Some(len) = write(&mut out, sender.accepted.name.as_bytes()) {
-                // ADR-0123 §2: only to LAN addresses, which `AcceptedSender` ensures.
+                // Only to LAN addresses, which `AcceptedSender` ensures.
                 let _ = self.socket.send_to(&out[..len], sender.accepted.addr);
             }
         }
     }
 
-    /// Sends each sender its modulation params' names (ADR-0181) beside its keepalive,
+    /// Sends each sender its modulation params' names beside its keepalive,
     /// so a lost packet is put right half a second later: while the collection names
     /// any, and a few times more with none once the last one goes.
     fn send_names(&self) {
@@ -1083,7 +1200,7 @@ impl Run {
                 }
             };
             if let Some(len) = len {
-                // ADR-0123 §2: only to LAN addresses, which `AcceptedSender` ensures.
+                // Only to LAN addresses, which `AcceptedSender` ensures.
                 let _ = self.socket.send_to(&out[..len], sender.accepted.addr);
             }
         }
@@ -1201,7 +1318,7 @@ impl Run {
         }
     }
 
-    /// Takes one state piece from the sender at `index` (ADR-0171 decision 1).
+    /// Takes one state piece from the sender at `index`.
     fn state(&mut self, index: usize, piece: &wire::StatePiece<'_>) {
         let counters = &self.counters;
         let sender = &self.senders[index].accepted;
@@ -1223,7 +1340,7 @@ impl Run {
             pushed = stream.state.push(piece);
         }
         if let StateStep::Whole(json) = pushed.step {
-            // A DAW's own clock is the engine's tempo too (ADR-0304), heard as the audio
+            // A DAW's own clock is the engine's tempo too, heard as the audio
             // it plays beside: the playout's lead later.
             if piece.key == CLOCK_KEY
                 && let Some(feed) = &stream.midi
@@ -1276,7 +1393,7 @@ impl Run {
                 // its sample within the frame.
                 if let Some(feed) = &mut stream.midi {
                     // A frame the sender really sent keeps its held presses held; one
-                    // concealed for a gap doesn't (ADR-0207).
+                    // concealed for a gap doesn't.
                     if !due.concealed {
                         feed.alive(due.time_ns);
                     }
@@ -1340,7 +1457,7 @@ fn receive_socket(bind: SocketAddr) -> io::Result<UdpSocket> {
     Ok(socket.into())
 }
 
-/// The mDNS listener for `group` (ADR-0123 §3): a non-blocking UDP socket on any IPv4
+/// The mDNS listener for `group`: a non-blocking UDP socket on any IPv4
 /// interface at the group's port, sharing it with the system's own mDNS responder
 /// (Bonjour, Avahi, Windows' DNS client), as every mDNS program does, and joined to the
 /// group on the default interface. A group that can't be joined (no multicast route)
@@ -1390,13 +1507,13 @@ fn same(addr: SocketAddr, from: SocketAddr) -> bool {
     addr.port() == from.port() && plain(addr.ip()) == plain(from.ip())
 }
 
-/// The state key a JTunnel sender puts its host's transport in, about 30 times a second
-/// (ADR-0171 context): tempo, playing, beats and time signature.
+/// The state key a JTunnel sender puts its host's transport in, about 30 times a second:
+/// tempo, playing, beats and time signature.
 pub(crate) const CLOCK_KEY: &str = "clock";
 
 /// How far a DAW clock's reading carries on past its beat, in seconds of its tempo: a
 /// few of its messages, so one lost message doesn't stall a beat, and a sender that
-/// stops sending holds soon after (ADR-0304).
+/// stops sending holds soon after.
 const DAW_CLOCK_REACH_SECONDS: f64 = 0.15;
 
 /// The tempo a `clock` message gives, read at `at_ms` and heard `lead_ms` later, as the

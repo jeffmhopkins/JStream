@@ -1,14 +1,13 @@
-//! Audio that follows the program: each audio source's activity gain (ADR-0028,
-//! docs/adr/0028-audio-model-v2.md, and ARCHITECTURE › Data model, "Shown and on
-//! program").
+//! Audio that follows the program: each audio source's activity gain (ARCHITECTURE ›
+//! Data model, "Shown and on program").
 //!
 //! A **root** is a scene the Program mix shows, with a weight: the program scene at 1,
-//! as only a cut exists so far (ADR-0030; a transition's two scenes and its audio curve
+//! as only a cut exists so far (a transition's two scenes and its audio curve
 //! come with T1), and the internal show scene at 1, whose overlays are drawn over
-//! program (ADR-0210 decision 12). A nested scene source whose audio is on and follows `always` is an
+//! program. A nested scene source whose audio is on and follows `always` is an
 //! extra root of weight 1. A source is **reachable** from a scene through its visible
 //! items, following nested scene sources whose audio is on, to any depth, into scenes
-//! whose `include_audio` option is on (ADR-0089): a scene with it off adds nothing
+//! whose `include_audio` option is on: a scene with it off adds nothing
 //! through nesting, nor as an `always` root, though it is heard as a root itself. A
 //! `when_shown` source's activity gain is `min(1, Σ w(r))` over the roots `r` that
 //! reach it; an `always` source's is 1. The gain is runtime state, never an edit: the
@@ -22,7 +21,7 @@ use std::collections::{BTreeMap, BTreeSet};
 /// The activity gain of every audio source in `state` while `program` is on the
 /// Program mix. Sources without audio are left out.
 pub(crate) fn activity_gains(state: &State, program: Option<&SceneId>) -> BTreeMap<SourceId, f32> {
-    // The show scene (ADR-0210 decision 12) is drawn over program wherever program is,
+    // The show scene is drawn over program wherever program is,
     // so the overlays it shows are heard as program is.
     let roots: Vec<(&SceneId, f32)> = program
         .into_iter()
@@ -68,7 +67,7 @@ fn weighted_gains(state: &State, roots: &[(&SceneId, f32)]) -> BTreeMap<SourceId
 }
 
 /// Whether `scene_id`'s audio reaches the Mixer through nesting: its `include_audio`
-/// option (ADR-0089). A scene the collection doesn't have adds nothing either way.
+/// option. A scene the collection doesn't have adds nothing either way.
 fn included(state: &State, scene_id: &SceneId) -> bool {
     state
         .scene(scene_id)
@@ -77,9 +76,9 @@ fn included(state: &State, scene_id: &SceneId) -> bool {
 
 /// The sources `root` reaches: those its visible items place, and through each placed
 /// nested scene source whose audio is on, what that scene reaches. A keyframe scene's
-/// overrides apply to its parent's items and to the children of the groups in its tree
-/// (ADR-0024 §2), so a child it hides is not reached, and so do the keyframe scenes a
-/// placed scene's placements are drawn through (ADR-0116). The scene graph has no cycles;
+/// overrides apply to its parent's items and to the children of the groups in its tree,
+/// so a child it hides is not reached, and so do the keyframe scenes a
+/// placed scene's placements are drawn through. The scene graph has no cycles;
 /// each scene is still walked once per keyframe it is reached through.
 fn reachable<'a>(state: &'a State, root: &SceneId) -> BTreeSet<&'a SourceId> {
     walk(state, root, true)
@@ -87,7 +86,7 @@ fn reachable<'a>(state: &'a State, root: &SceneId) -> BTreeSet<&'a SourceId> {
 
 /// The sources `root` shows: [`reachable`]'s walk, but through every placed nested
 /// scene source, whatever its audio and its scene's `include_audio`. This is what a
-/// granted page's `jstream.source` reports (ADR-0102 decision 5).
+/// granted page's `jstream.source` reports.
 pub(crate) fn shown_sources<'a>(state: &'a State, root: &SceneId) -> BTreeSet<&'a SourceId> {
     walk(state, root, false)
 }
@@ -124,7 +123,7 @@ fn walk<'a>(state: &'a State, root: &SceneId, audio: bool) -> BTreeSet<&'a Sourc
             {
                 // Only a group stays in the keyframe's tree, and only where the keyframe
                 // overrides one of its children, as the plan draws it; otherwise a scene
-                // is drawn through the keyframe its placements switched to (ADR-0116).
+                // is drawn through the keyframe its placements switched to.
                 let group = state
                     .scene(scene_id)
                     .is_some_and(|inner| inner.role() == SceneRole::Group);
@@ -253,7 +252,7 @@ mod tests {
         gains[&SourceId::new(id)]
     }
 
-    /// The show scene's overlays are heard as program is (ADR-0210 decision 12): a
+    /// The show scene's overlays are heard as program is: a
     /// scene shown as an overlay over program is reached, and one whose overlay item
     /// is hidden is not.
     #[test]
@@ -310,7 +309,7 @@ mod tests {
         assert_eq!(gain(&gains, "nested_media"), 1.0);
     }
 
-    /// A placed scene drawn through a keyframe that hides a child (ADR-0116) silences
+    /// A placed scene drawn through a keyframe that hides a child silences
     /// it, as the plan draws it, and its own values bring it back. A keyframe of the
     /// placing scene that overrides the child wins over the placed keyframe.
     #[test]
@@ -402,7 +401,7 @@ mod tests {
     }
 
     /// A scene whose `include_audio` is off adds none of its audio through nesting, nor
-    /// as an `always` root, and is still heard on program itself (ADR-0089).
+    /// as an `always` root, and is still heard on program itself.
     #[test]
     fn a_scene_left_out_of_nested_audio_is_heard_only_on_program() {
         let mut graph = graph();

@@ -1,5 +1,5 @@
-// The deep sky's bake (ADR-0174): a sky backdrop's nebulae and galaxy band (ADR-0167
-// decision 4) for one seed, drawn into one face of two cube maps that `sky.wgsl` then
+// The deep sky's bake: a sky backdrop's nebulae and galaxy band for one
+// seed, drawn into one face of two cube maps that `sky.wgsl` then
 // reads along each pixel's direction. They are dozens of noise octaves a direction, and
 // depend only on the direction and the seed, so they are worked out once per seed here
 // and not for every pixel of every frame.

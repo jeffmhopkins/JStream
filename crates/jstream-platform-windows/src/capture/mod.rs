@@ -85,7 +85,7 @@
 //! - **GPU path** (`on_gpu`, for a context `WindowsGpu` opened; another backend's is
 //!   `InvalidState`). The engine reaches it through `Capture::on_context`, which
 //!   `WgcCapture` answers with `on_gpu` on either path, so a host builds the CPU backend
-//!   and the engine moves capture onto its context (see the crate README's Open questions).
+//!   and the engine moves capture onto its context.
 //!   - **Device:** every capture uses the context's D3D11 device, so frames are on the
 //!     context's adapter. A display driven by another adapter is still captured; WGC
 //!     copies across adapters itself.
@@ -109,7 +109,7 @@
 //!   - **Driver lifetime:** every slot and fence holds the context's platform state, so
 //!     the wgpu device clone outlives their raw objects; the capture keeps the device
 //!     alive, not the `GpuContext`.
-//! - **Spout senders** (`capture/spout/`, ADR-0317): `targets` lists the running Spout
+//! - **Spout senders** (`capture/spout/`): `targets` lists the running Spout
 //!   senders after the windows, each `CaptureTarget::Spout` with the ID `spout:` and its
 //!   name, its texture's size, and `primary` for the active sender. Only the GPU path
 //!   receives them; the CPU path's `start` refuses one as `Unsupported`. A stream's

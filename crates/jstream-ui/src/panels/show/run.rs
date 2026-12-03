@@ -6,8 +6,6 @@
 //! What each part says is a pure function of the view-model ([`now`], [`next`], [`cards`],
 //! [`clocks`], [`up_now`], [`strip`]), tested natively; the components only draw them and
 //! send one [`Command`] per button.
-//!
-//! Docs: crates/jstream-ui/README.md#design
 
 use super::model::{self, BookmarkView, ClipKind, ClipView, NextMonitor, RunPhase, ShowView};
 use super::{Command, ModeSwitch, ShowPanel, time};

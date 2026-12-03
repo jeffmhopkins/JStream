@@ -5,8 +5,8 @@
 //! network, networkOpen, announce, wheelFocusOnly, browse, allowNetwork, setAnnounce, jtunnel, setJtunnel, ptz,
 //! setPtz, ptzCameras, setPtzCameras, saveScreenshot, openSaved, showSaved, setZoom, answerClose }` that can't be reassigned, and only on a page from the
 //! app's own origin: the webview also refuses to navigate anywhere else (see `shell.rs`),
-//! so no other page ever sees the token. `collection` is the default project's folder
-//! (ADR-0163), which `collection` asset paths are relative to until the engine names
+//! so no other page ever sees the token. `collection` is the default project's folder,
+//! which `collection` asset paths are relative to until the engine names
 //! the open project. `browse` asks the app's `pick_path` command
 //! to open a native dialog and resolves to the path the person picked, or null.
 //! `wheelFocusOnly` is whether, at the start, wheel chords were heard only while JStream
@@ -14,10 +14,10 @@
 //! `network` is whether "Allow devices on my network" was on when the app started,
 //! `networkOpen` whether the network listener then opened, and `allowNetwork(allow)`
 //! asks the `set_network` command to save it and open or close the listener at once
-//! (`network.rs`, ADR-0234), resolving to `null` when it did, or the reason it didn't
+//! (`network.rs`), resolving to `null` when it did, or the reason it didn't
 //! (it wasn't saved, or the listener couldn't open).
 //! `announce` and `setAnnounce(on)` are "Let devices find JStream on my network",
-//! through the `set_network_announce` command (ADR-0233), which applies it at once too
+//! through the `set_network_announce` command, which applies it at once too
 //! and resolves to whether it was saved (false when the command fails too).
 //! `jtunnel` is "Receive from JTunnel senders" as the app read it at start (`{on,
 //! accepted: [{name, address, state}], live}`, `jtunnel.rs`), and `setJtunnel(setting)` asks the
@@ -47,11 +47,11 @@
 //! files' paths, and `x`, `y` where the pointer is, in the page's CSS pixels.
 //!
 //! Closing the main window while the open project has unsaved changes keeps it open and
-//! asks the page instead (ADR-0299): `shell.rs` runs [`close_script`], which dispatches
+//! asks the page instead: `shell.rs` runs [`close_script`], which dispatches
 //! [`CLOSE_EVENT`] on `window`, and the page answers through `answerClose(answer)`,
 //! `close`, `discard` or `cancel`, which the `answer_close` command takes (`closing.rs`).
 //!
-//! Docs: apps/jstream-desktop/README.md#design
+//! Docs: apps/jstream-desktop/README.md#map
 
 use std::fmt::Write as _;
 
@@ -143,7 +143,7 @@ pub struct Page<'a> {
     pub network: bool,
     /// Whether the network listener opened.
     pub network_open: bool,
-    /// The "Let devices find JStream on my network" setting (ADR-0233).
+    /// The "Let devices find JStream on my network" setting.
     pub announce: bool,
     /// Whether wheel chords are heard only while JStream has the focus, because the app
     /// lacks a permission the OS asks for (macOS's Accessibility), as of the start.

@@ -908,7 +908,7 @@ fn program_scene_golden() {
     );
 }
 
-/// `scene warm`, `scene cool` and `scene warm --wait` (ADR-0288): the mock draws
+/// `scene warm`, `scene cool` and `scene warm --wait`: the mock draws
 /// nothing, so a warmed scene is ready at once; waiting on a scene that isn't warm (the
 /// program scene, which warming changes nothing for) exits 6.
 #[test]

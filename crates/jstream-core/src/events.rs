@@ -7,6 +7,26 @@
 //! Clients never see the internal show scene (it is not in `state.get` or the scene
 //! lists), so an event that names it, or one of its timelines, reaches no one
 //! ([`Hidden`]).
+//!
+//! # Events
+//!
+//! Each `events` call opens an independent subscription with an unbounded queue, so no
+//! event is dropped. `jstream-server`
+//! drains its connections' subscriptions as events arrive, however slowly a client reads,
+//! and bounds what it holds per connection itself (see `jstream-server`). A batch emits
+//! `state.changed {rev, client_id, request_id}`, and an output action emits one
+//! `output.state_changed` per step. A gesture emits `live.changed`, at most 30 a second,
+//! and `live.ended` when it ends (see *Live values*). Every subscription of every session
+//! receives every event emitted after it opened, in the engine's order; `state.changed`
+//! events therefore arrive in `rev` order with no gap. Subscribers are woken after the
+//! engine's lock is released. A stream ends, after what it buffered, when its session is
+//! dropped or when the engine goes away (its last handle and session); an ended stream
+//! stays ended. Clients never see the internal show scene, so an event that names it
+//! (`scene.keyframe_changed`, `timeline.changed`) or one of its timelines
+//! (`timeline.cue_fired`) reaches no subscriber: `Subscribers::follow` keeps the show scene
+//! and its timelines as each change and each plan leaves them, and `emit` drops such an
+//! event. A change to its items is a change of the collection like any other, so its
+//! `state.changed` is sent (the revision moved).
 
 use crate::lock;
 use futures_core::Stream;

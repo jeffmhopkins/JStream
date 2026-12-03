@@ -1,8 +1,8 @@
-//! The media clock (docs/adr/0014-media-clock.md).
+//! The media clock.
 
 use jstream_media::{MediaTime, Timebase};
 
-/// The engine's one monotonic media clock (ADR-0014).
+/// The engine's one monotonic media clock.
 ///
 /// It is derived from the OS high-resolution counter (QPC on Windows), and no device is
 /// its master. Every timestamp a backend hands the engine (capture frames, audio packets,

@@ -1,6 +1,5 @@
 //! Kind descriptors: what the engine reports about each source or filter kind, so every
-//! client can render and validate settings without code per kind (ADR-0025,
-//! docs/adr/0025-typed-settings-kind-descriptors.md).
+//! client can render and validate settings without code per kind.
 //!
 //! The protocol defines these shapes once and never a type per kind. The checks on one
 //! value ([`ParamDescriptor::check`]) are pure functions here, so the engine's graph and
@@ -23,7 +22,7 @@ pub enum KindCategory {
     VideoFilter,
     /// An audio filter kind.
     AudioFilter,
-    /// A transition kind, which a transition preset names (ADR-0037).
+    /// A transition kind, which a transition preset names.
     Transition,
     /// A category this version of the protocol doesn't know. Never sent; produced only
     /// when parsing a `kind.list` from a newer server.
@@ -72,7 +71,7 @@ pub struct KindDescriptor {
     pub params: Vec<ParamDescriptor>,
     /// For a `video_filter` kind that draws outside its input (a drop shadow, a glow, an
     /// outline): the most it can draw beyond each edge, in pixels, at any settings
-    /// (ADR-0065 §5, since 0.43). An item's effects layer is padded by the sum over its
+    /// (since 0.43). An item's effects layer is padded by the sum over its
     /// enabled effects, so a live edit never resizes it. On a source's or a scene's chain
     /// it is ignored, since the output there is the input's size. Omitted for none,
     /// and for every other category.
@@ -135,7 +134,7 @@ pub struct ParamDescriptor {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     /// One line a client shows beside the control, not only in a tooltip: what setting
-    /// it gives away (0.93, ADR-0124). A client that predates it ignores it.
+    /// it gives away (0.93). A client that predates it ignores it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub warning: Option<String>,
     /// UI hint: the group to show it in.
@@ -149,7 +148,7 @@ pub struct ParamDescriptor {
     pub visible_if: Option<VisibleIf>,
     /// Whether a change applies without restarting the source or filter (a colour), or
     /// restarts it (a capture device). `live.set` may override a live parameter during a
-    /// gesture (ADR-0032).
+    /// gesture.
     #[serde(default)]
     pub live: bool,
 }
@@ -277,12 +276,12 @@ pub enum ParamType {
     /// The camera controls set on the device that feeds a `remote_camera` source (zoom,
     /// exposure, focus, white balance, torch and the like), each picked from the
     /// controls `camera.controls` lists for that source, so a UI can offer those with
-    /// their ranges (0.215, ADR-0289). Its value is a [`ParamType::CameraControls`]
+    /// their ranges (0.215). Its value is a [`ParamType::CameraControls`]
     /// value: an object from a control's `name` to an integer, which sets it by hand,
     /// or `"auto"`, which hands it to the device; a control not in the object is left as
     /// the device has it. Its default is `{}`.
     RemoteCameraControls,
-    /// How a `grid` source draws a cell in each state it reads (ADR-0171 decision 9), so a
+    /// How a `grid` source draws a cell in each state it reads, so a
     /// UI can offer a table of them. Since 0.156. Its value is an object from a state's
     /// text (1 to [`MAX_LOOK_NAME`] bytes, no control characters) to a look:
     /// `{"color": "#rrggbb" | "cell", "brightness": 0..1, "blink_hz": 0..16}`, where
@@ -856,11 +855,11 @@ fn reference(value: &Value, want: &str) -> Result<Option<Reference>, String> {
 }
 
 /// The reason a value isn't the `want` reference a parameter takes: it names the
-/// reference's shape, since a first try is often a bare path or id (#1021).
+/// reference's shape, since a first try is often a bare path or id.
 ///
 /// `want` is a reference's `type` tag: `"asset"`, `"scene"`, `"source"` or `"bus"`.
 /// Sources share it for the checks they repeat after the graph has validated their
-/// settings, so both give the same reason (#1081).
+/// settings, so both give the same reason.
 #[must_use]
 pub fn not_a_reference(want: &str) -> String {
     match want {
@@ -1199,7 +1198,7 @@ mod tests {
         assert!(super::check_asset_path(AssetRoot::App, "x/y.png").is_ok());
     }
 
-    /// Issue #1021: a bare string where a reference goes is refused with a reason that
+    /// A bare string where a reference goes is refused with a reason that
     /// names the reference's shape, with the right article.
     #[test]
     fn a_bare_string_for_a_reference_names_the_shape() {
@@ -1231,7 +1230,7 @@ mod tests {
         );
     }
 
-    /// Issue #403: under `collection` and `app`, a relative path whose last component
+    /// Under `collection` and `app`, a relative path whose last component
     /// names a DOS device is refused; a device name earlier in the path is not.
     #[test]
     fn relative_asset_paths_refuse_a_dos_device_name_last() {
@@ -1274,7 +1273,7 @@ mod tests {
         }
     }
 
-    /// Issues #345 and #384: UNC, device, stream and DOS device paths are refused under
+    /// UNC, device, stream and DOS device paths are refused under
     /// `absolute`.
     #[test]
     fn absolute_asset_paths_refuse_unc_device_and_stream_forms() {
@@ -1317,7 +1316,7 @@ mod tests {
             "\\??\\GLOBALROOT\\Device\\NamedPipe\\x",
             "/img/a?.png",
             "/img/*.png",
-            // Issue #384: a DOS device name as the last component.
+            // A DOS device name as the last component.
             "C:\\x\\CON",
             "\\NUL",
             "/x/nul",

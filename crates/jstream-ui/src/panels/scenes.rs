@@ -1,6 +1,6 @@
-//! The Scenes panel (spec-panels.md 1): the collection's scenes in display order, under
+//! The Scenes panel: the collection's scenes in display order, under
 //! a search box and a favourites and labels filter, each row with its icon, a "program"
-//! badge on the scene on program, the chips of its labels (ADR-0078), the tag button
+//! badge on the scene on program, the chips of its labels, the tag button
 //! whose popover opens under the row, and a favourite star. The label manager opens
 //! over the rows when "Edit labels…" is chosen here (`labels.rs`). Clicking a scene shows it in
 //! Sources and the canvas and puts it on program (`scene.switch`), or, in studio mode,
@@ -9,22 +9,20 @@
 //! click opens its Properties dialog (a keyframe's renames it). Rows are reordered by
 //! dragging them (`scene.reorder`), renamed in place (F2) and deleted (Del or the menu)
 //! through `delete.plan`, so the user sees what else goes. A right-click on a scene
-//! opens its menu, and one on the panel's empty space opens the panel's
-//! (spec-workspace.md 5.2.3 and 5.2.7). The tool bar under the rows (SC-11) adds a
+//! opens its menu, and one on the panel's empty space opens the panel's.
+//! The tool bar under the rows adds a
 //! scene beside the selected one, deletes it, opens its Properties or Filters, and moves
 //! it one place up or down among the scenes of its folder.
 //!
-//! A scene's keyframe scenes (ADR-0024 §2) nest under it, each with the purple diamond,
+//! A scene's keyframe scenes nest under it, each with the purple diamond,
 //! then its sequences, and the scene's caret folds them away. The scene's own folders
-//! (ADR-0222) come first under it and hold its keyframes and sequences, for organising
+//! come first under it and hold its keyframes and sequences, for organising
 //! only: the scene menu's "New folder under" makes one, and a keyframe, a sequence or
 //! one of those folders is dragged, or moved with its menu's "Move to folder", only
 //! among the rows under its own scene. A keyframe's menu switches to it, resets it
 //! to its parent (`item.clear_override` for every field it overrides), makes another
 //! keyframe of the parent (`scene.create_variant`) and deletes it, at once, since it
 //! holds no items of its own (undo brings it back).
-//!
-//! Docs: crates/jstream-ui/README.md#design, docs/UI-FEATURES.md#scenes
 
 use crate::app::SessionContext;
 use crate::dock::PanelId;
@@ -60,7 +58,7 @@ const SEQUENCE_KEY: &str = "sequence:";
 /// One row of the tree, as the view needs it.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 enum Row {
-    /// A folder (S13): `open` when its contents show, `kept` when a filter is on and it
+    /// A folder: `open` when its contents show, `kept` when a filter is on and it
     /// shows only because something in it matches.
     Folder {
         folder_id: FolderId,
@@ -82,7 +80,7 @@ enum Row {
         /// Whether the scene has keyframe scenes or sequences, so its row has a caret.
         keyframes: bool,
     },
-    /// A scene's sequence (ADR-0184), after its keyframes.
+    /// A scene's sequence, after its keyframes.
     Sequence {
         timeline_id: TimelineId,
         name: String,
@@ -136,10 +134,10 @@ impl Node {
     }
 }
 
-/// The rows a row moves among (ADR-0222): `Some(None)` for the scene list, or
+/// The rows a row moves among: `Some(None)` for the scene list, or
 /// `Some(Some(scene))` for what sits under `scene`: its folders, keyframes and
 /// sequences. `None` for a row naming nothing.
-/// A warmed scene's badge in the list (ADR-0288), and its tooltip: whether a switch to
+/// A warmed scene's badge in the list, and its tooltip: whether a switch to
 /// it waits for nothing yet.
 fn warm_badge(ready: bool, cold: bool) -> (&'static str, &'static str) {
     if cold {
@@ -176,7 +174,7 @@ fn space_of(collection: &Collection, node: &Node) -> Option<Option<SceneId>> {
     }
 }
 
-/// `folder`, if it is one of `owner`'s folders (ADR-0222), or of the scene list for
+/// `folder`, if it is one of `owner`'s folders, or of the scene list for
 /// `None`: anything filed in a folder that isn't shows unfiled.
 fn filed_in(
     collection: &Collection,
@@ -199,7 +197,7 @@ fn sequence_folder(collection: &Collection, timeline_id: &TimelineId) -> Option<
     filed_in(collection, timeline.folder.as_ref(), Some(owner))
 }
 
-/// `owner`'s folders (ADR-0222) in tree order, each with its path of names, for a
+/// `owner`'s folders in tree order, each with its path of names, for a
 /// "Move to folder" menu.
 fn scene_folders(collection: &Collection, owner: &SceneId) -> Vec<(FolderId, String)> {
     fn walk(
@@ -241,7 +239,7 @@ fn parent_of(collection: &Collection, folder_id: &FolderId) -> Option<FolderId> 
 }
 
 /// The folder a scene sits in, if it names one that exists and is of its kind: one of
-/// its parent's for a keyframe scene (ADR-0222), else one of the scene list's.
+/// its parent's for a keyframe scene, else one of the scene list's.
 fn folder_of(collection: &Collection, scene_id: &SceneId) -> Option<FolderId> {
     let scene = collection.scene(scene_id)?;
     filed_in(collection, scene.folder.as_ref(), scene.variant_of.as_ref())
@@ -263,7 +261,7 @@ fn within(collection: &Collection, folder_id: &FolderId, inside: &FolderId) -> b
     false
 }
 
-/// The rows (spec-panels.md S5, S9, S10): each level's folders in folder order, then its
+/// The rows: each level's folders in folder order, then its
 /// listed scenes in display order (groups are hidden), a folder's contents under it
 /// unless it is `collapsed`. Each scene is followed, one level in, by its keyframe
 /// scenes in display order unless it is `folded`; a keyframe scene whose parent isn't
@@ -361,8 +359,8 @@ impl Walk<'_> {
         }
     }
 
-    /// What sits in `parent` under `scene` (the scene itself for `None`), at `depth`
-    /// (ADR-0222): its folders there in folder order, each followed by its contents
+    /// What sits in `parent` under `scene` (the scene itself for `None`), at `depth`:
+    /// its folders there in folder order, each followed by its contents
     /// unless collapsed, then its keyframe scenes filed there in display order, then its
     /// sequences filed there.
     fn family(
@@ -431,11 +429,11 @@ impl Walk<'_> {
     }
 }
 
-/// The edits that move the row `moved` to the `side` of the row `target` (S19), as one
+/// The edits that move the row `moved` to the `side` of the row `target`, as one
 /// batch: a scene, keyframe, sequence or folder dropped into a folder goes in it;
 /// dropped beside a row it joins that row's folder, and beside a row of its own kind it
 /// also takes the position there (sequences keep their order by ID). A row moves only
-/// among the rows of its own space (ADR-0222): the scene list's, or those under one
+/// among the rows of its own space: the scene list's, or those under one
 /// scene, so a keyframe or sequence stays under its scene. Nothing for a drop where it
 /// already is, a drop into another space, or a folder dropped on itself or anything
 /// within it.
@@ -522,7 +520,7 @@ fn moved(collection: &Collection, moved: &Node, target: &Node, side: Side) -> Ve
 }
 
 /// The edits that move `scene_id` one place `up` or down among the scenes of its own
-/// folder, as the tool bar's arrows do (SC-11): nothing at either end, or for a keyframe,
+/// folder, as the tool bar's arrows do: nothing at either end, or for a keyframe,
 /// which stays under its scene.
 fn stepped(collection: &Collection, scene_id: &SceneId, up: bool) -> Vec<Edit> {
     if collection.is_keyframe(scene_id) {
@@ -583,7 +581,7 @@ pub fn Scenes() -> impl IntoView {
     let pending = RwSignal::new(None::<Pending>);
     let filter = Filter::new();
     let reorder = Reorder::new();
-    // The folders whose contents are hidden (S18), for this page only.
+    // The folders whose contents are hidden, for this page only.
     let collapsed = RwSignal::new(HashSet::<FolderId>::new());
     // The scenes whose keyframes are folded away.
     let folded = RwSignal::new(HashSet::<SceneId>::new());
@@ -687,7 +685,7 @@ pub fn Scenes() -> impl IntoView {
     };
     // Adds a folder named "New folder" in `parent`, with its name open for editing (the
     // menus' New folder): one of the scene list's, or with `scene` one under that scene
-    // for its keyframes and sequences (ADR-0222), which unfolds.
+    // for its keyframes and sequences, which unfolds.
     let new_folder = move |parent: Option<FolderId>, scene: Option<SceneId>| {
         let Some(s) = session.get() else { return };
         let folder_id = FolderId::new(studio.fresh_id(&s, "folder"));
@@ -777,7 +775,7 @@ pub fn Scenes() -> impl IntoView {
             );
         }
     };
-    // A new keyframe scene of `parent`, in `folder` (one of the parent's, ADR-0222) if
+    // A new keyframe scene of `parent`, in `folder` (one of the parent's) if
     // given, unfolded and selected so it can be arranged.
     let new_keyframe = move |parent: SceneId, folder: Option<FolderId>| {
         let Some(s) = session.get() else { return };
@@ -923,7 +921,7 @@ pub fn Scenes() -> impl IntoView {
         send_all(edits);
     };
 
-    // The parts every row has (S10): the indent, the drop marks and the drag.
+    // The parts every row has: the indent, the drop marks and the drag.
     let drop_side = move |key: String, side: Side| {
         move || {
             reorder
@@ -959,7 +957,7 @@ pub fn Scenes() -> impl IntoView {
             Memo::new(move |_| studio.program.with(|p| p.as_ref() == Some(&id)))
         };
         // A scene warmed on purpose, by "Warm now" or "Keep warm", and in studio mode
-        // the Preview scene, which the engine always keeps warm (ADR-0288), shows
+        // the Preview scene, which the engine always keeps warm, shows
         // whether a switch to it is ready.
         let warmth = {
             let id = scene_id.clone();
@@ -1057,7 +1055,7 @@ pub fn Scenes() -> impl IntoView {
             }
         };
         // F2 renames and Del deletes, the keys the menu's hints name. Ctrl+C copies the
-        // scene and Ctrl+V duplicates the copied one (KB-05).
+        // scene and Ctrl+V duplicates the copied one.
         let on_key = {
             let id = scene_id.clone();
             let key = key.clone();
@@ -1108,7 +1106,7 @@ pub fn Scenes() -> impl IntoView {
                 }
             }
         };
-        // The scene's menu (5.2.7). Rename and Delete scene work here, though the
+        // The scene's menu. Rename and Delete scene work here, though the
         // prototype shows them disabled, and so does Show in preview. New scene and New
         // folder go where the scene is. A keyframe's menu is its own.
         let on_row_context = {
@@ -1190,7 +1188,7 @@ pub fn Scenes() -> impl IntoView {
                     .collection
                     .with_untracked(|c| c.as_ref().and_then(|c| folder_of(c, &id)));
                 let scene_folder = folder.clone();
-                // Whether a multiview shows it, set here as in Scene properties (DL-03).
+                // Whether a multiview shows it, set here as in Scene properties.
                 // The meta is read on the click, so a change since the menu opened stays.
                 let multiview = {
                     let id = id.clone();
@@ -1215,7 +1213,7 @@ pub fn Scenes() -> impl IntoView {
                     })
                     .checked(on)
                 };
-                // "Keep warm" (ADR-0117 §7), as in Scene properties. A keyframe scene is
+                // "Keep warm", as in Scene properties. A keyframe scene is
                 // shown through its parent, so it can't be kept warm itself.
                 let keep_warm = {
                     let id = id.clone();
@@ -1243,7 +1241,7 @@ pub fn Scenes() -> impl IntoView {
                     .checked(on)
                     .disabled_if(keyframe)
                 };
-                // "Warm now" (ADR-0288): ready it for the next switch without keeping it
+                // "Warm now": ready it for the next switch without keeping it
                 // warm for good; once warmed, "Stop warming" lets it go.
                 let warm_now = {
                     let id = id.clone();
@@ -1542,7 +1540,7 @@ pub fn Scenes() -> impl IntoView {
                     _ => {}
                 }
             };
-            // The folder's menu (5.2.5). New scene and New folder go in it; Rename and
+            // The folder's menu. New scene and New folder go in it; Rename and
             // Delete folder work here, though the prototype shows them disabled.
             let on_row_context = {
                 let id = folder_id.clone();
@@ -1553,7 +1551,7 @@ pub fn Scenes() -> impl IntoView {
                     let (scene_in, folder_in) = (id.clone(), id.clone());
                     let rename_key = key.clone();
                     let (delete_id, delete_name) = (id.clone(), name.clone());
-                    // A folder under a scene (ADR-0222) makes keyframes of that scene.
+                    // A folder under a scene makes keyframes of that scene.
                     let owner = studio.collection.with_untracked(|c| {
                         c.as_ref()
                             .and_then(|c| c.folder(&id))
@@ -1773,7 +1771,7 @@ pub fn Scenes() -> impl IntoView {
                 let has_keys = !chords.get_untracked().is_empty();
                 let key = key.clone();
                 let toggle_play = toggle_play.clone();
-                // Its scene's folders (ADR-0222): a keyframe scene's sequence files in
+                // Its scene's folders: a keyframe scene's sequence files in
                 // its parent's.
                 let filed = studio.collection.with_untracked(|c| {
                     let c = c.as_ref()?;
@@ -1931,7 +1929,7 @@ pub fn Scenes() -> impl IntoView {
         ),
     };
 
-    // The panel's own menu, on its empty space (5.2.3).
+    // The panel's own menu, on its empty space.
     let on_context = move |event: leptos::ev::MouseEvent| {
         let Some(menus) = menus else { return };
         menus.open(
@@ -1951,7 +1949,7 @@ pub fn Scenes() -> impl IntoView {
         );
     };
 
-    // The tool bar (SC-11) acts on the selected scene.
+    // The tool bar acts on the selected scene.
     let selected = move || studio.selection.with(|s| s.scene.clone());
     let selected_keyframe = move || {
         selected().is_some_and(|id| {
@@ -2143,7 +2141,7 @@ pub fn RenameField(value: String, done: impl Fn(String) + Clone + 'static) -> im
     }
 }
 
-/// The triggers a scene's menu offers to start a sequence on (A14): the scene going on
+/// The triggers a scene's menu offers to start a sequence on: the scene going on
 /// program, and leaving it.
 pub fn scene_watches(scene_id: &SceneId) -> Vec<(&'static str, TimelineTrigger)> {
     vec![
@@ -2166,7 +2164,7 @@ pub fn scene_watches(scene_id: &SceneId) -> Vec<(&'static str, TimelineTrigger)>
     ]
 }
 
-/// The triggers a keyframe's menu offers to start a sequence on (A14): the keyframe of
+/// The triggers a keyframe's menu offers to start a sequence on: the keyframe of
 /// `parent` loading, and leaving.
 pub fn keyframe_watches(
     parent: &SceneId,
@@ -2559,7 +2557,7 @@ mod tests {
         );
     }
 
-    /// Scene B with its own folders (ADR-0222): Looks, with Intro inside it, holding
+    /// Scene B with its own folders: Looks, with Intro inside it, holding
     /// keyframe K1 and sequence Lights up; keyframe K2 and sequence Fade unfiled; and a
     /// scene-list folder Show holding A.
     fn scene_folder_collection() -> Collection {

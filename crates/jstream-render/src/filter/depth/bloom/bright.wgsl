@@ -1,4 +1,4 @@
-// Depth bloom's bright pass (ADR-0151 decision 8): the input's light above a threshold
+// Depth bloom's bright pass: the input's light above a threshold
 // of linear luma of its straight colour, fading in over a soft knee, premultiplied so a
 // transparent pixel gives none. It is drawn at half the input's size: each texel the
 // 1 / (1 + luma) weighted mean of the 2 x 2 it covers, its distance the first's. `aux` is the scene's view depth (red: 1 / w = f / D, 0

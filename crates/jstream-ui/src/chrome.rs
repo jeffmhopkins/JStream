@@ -11,8 +11,6 @@
 //! else, so a click, a double-click or a drag across panels selects nothing. A press on
 //! the chrome also clears a selection left from before, which a drag that prevents its
 //! default would otherwise keep highlighted.
-//!
-//! Docs: docs/UI-FEATURES.md#menus
 
 use leptos::ev;
 use leptos::prelude::*;

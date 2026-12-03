@@ -1,8 +1,8 @@
 //! The `text` kind through the public API.
 //!
 //! Every test draws with the bundled fonts, `assets/fonts/Roboto-Regular-subset.ttf`
-//! unless it picks another `face` (Apache-2.0; the crate README's "Bundled fonts" says
-//! how they were made). The golden
+//! unless it picks another `face` (Apache-2.0; `DEFAULT_FONT` in
+//! `src/text/mod.rs` says how they were made). The golden
 //! tests compare against PNGs in `tests/data/text`; run them with `JSTREAM_BLESS=1` to
 //! rewrite those after a deliberate change, and look at the new images before
 //! committing them.
@@ -157,7 +157,7 @@ fn golden_wrapped_centred_outlined_text_on_a_background() {
     check_golden("styled", &frame);
 }
 
-/// The styled golden's text drawn at a density between whole numbers (ADR-0073), so its
+/// The styled golden's text drawn at a density between whole numbers, so its
 /// frame's corner falls between pixels.
 #[test]
 fn golden_styled_text_at_a_density() {
@@ -428,7 +428,7 @@ fn text_too_large_for_the_limits_is_an_error() {
     ));
 }
 
-/// #1790: a font whose glyphs each span the whole frame would rasterise every one of
+/// A font whose glyphs each span the whole frame would rasterise every one of
 /// them over all of it, which took the fuzzer's `font_load` past its time limit. It is
 /// refused as too large to draw, as a frame past the limits is. The font is the
 /// fuzzer's input, a damaged copy of the bundled Roboto subset.
@@ -473,7 +473,7 @@ fn glyphs_too_large_to_draw_are_an_error() {
 }
 
 /// Drawn at a density, the text keeps its layout and its own size, which the frame is
-/// placed at, and draws that many pixels each way (ADR-0073).
+/// placed at, and draws that many pixels each way.
 #[test]
 fn a_density_draws_more_pixels_for_the_same_size() {
     let patch = [
@@ -597,7 +597,7 @@ fn a_density_over_the_limits_is_lowered() {
 
 /// The extent a density returns is the frame's size at a density of 1, for every text,
 /// size, outline and density: an extent a pixel off made the engine rebuild a fitted
-/// text forever, between two densities (review B1 on #781).
+/// text forever, between two densities.
 #[test]
 fn the_extent_is_the_size_at_a_density_of_1() {
     let densities: Vec<f32> = (1..=12).map(|step| 2f32.powf(step as f32 / 4.0)).collect();
@@ -626,7 +626,7 @@ fn the_extent_is_the_size_at_a_density_of_1() {
     }
 }
 
-/// #1020: the bundled faces. Bold draws heavier and wider than regular, condensed bold
+/// The bundled faces. Bold draws heavier and wider than regular, condensed bold
 /// narrower than bold, and the face is live: an update swaps it without a restart.
 #[test]
 fn a_bundled_face_is_picked_live() {
@@ -659,7 +659,7 @@ fn a_bundled_face_is_picked_live() {
     ));
 }
 
-/// #1020: `letter_spacing` adds that many pixels between characters, so a line of `n`
+/// `letter_spacing` adds that many pixels between characters, so a line of `n`
 /// characters grows by `(n - 1)` times it, and the space after the last one isn't drawn.
 #[test]
 fn letter_spacing_spreads_the_characters() {
@@ -677,7 +677,7 @@ fn letter_spacing_spreads_the_characters() {
     );
 }
 
-/// #1020: a shadow is drawn under the fill, offset and blurred, in a transparent margin
+/// A shadow is drawn under the fill, offset and blurred, in a transparent margin
 /// the frame grows by, while the background keeps to the text box. A transparent shadow
 /// draws exactly what no shadow did.
 #[test]

@@ -2,8 +2,6 @@
 //! header over the workspace), or a projector on a projector window's page
 //! (`projector.rs`), and the event loop that keeps the shared [`Studio`] state
 //! current. Which panel sits where is the workspace's dock (`dock.rs`, `workspace.rs`).
-//!
-//! Docs: crates/jstream-ui/README.md#design
 
 use crate::header::Header;
 use crate::hotkeys::Hotkeys;
@@ -233,7 +231,7 @@ fn ConnectForm(
     }
 }
 
-/// How long a toast shows, in milliseconds (spec-workspace.md 6.7.1).
+/// How long a toast shows, in milliseconds.
 const TOAST_MS: u64 = 4_500;
 
 /// How long a toast with buttons shows, in milliseconds: long enough to reach one.
@@ -330,7 +328,7 @@ fn Shell(info: RwSignal<SessionInfo>, disconnect: impl Fn() + 'static) -> impl I
     provide_context(crate::canvas::taps::PreviewTaps::new());
     // The transitions state studio mode's controls and the Transitions panel share.
     crate::panels::studio::provide_transitions();
-    // Each dialog's place for this page. Not the engine's UI settings (ADR-0084).
+    // Each dialog's place for this page. Not the engine's UI settings.
     provide_context(crate::dialog::DialogPlaces::new());
     provide_context(crate::settings::SettingsDialog::new());
     // A right-click on a setting opens its control menu, and the Map control dialog.

@@ -359,7 +359,7 @@ test('a number field drags again and again, and a plain click edits it', async (
   await expect(field(page, 'Y')).toHaveValue('133');
 });
 
-// #1739 (ADR-0213): a drag on the opacity follows on output, as a box field does: its
+// #1739: a drag on the opacity follows on output, as a box field does: its
 // values go out as a gesture's `live.set` before the release, which commits the
 // gesture in one batch, so one Undo takes the whole drag back.
 test('dragging the opacity shows it live before the release, and undoes in one step', async ({ page, daemon }) => {

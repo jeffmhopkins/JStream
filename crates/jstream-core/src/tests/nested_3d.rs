@@ -1,4 +1,4 @@
-//! A nested 3D scene with a size of its own (ADR-0316): its camera sees the box of that
+//! A nested 3D scene with a size of its own: its camera sees the box of that
 //! size centred on the canvas, its ground and its model's own layer drawn with its
 //! pixels. Each test draws the program with `video.snapshot`; a missing software adapter
 //! skips it, and fails it when `CI` is set.

@@ -2,7 +2,7 @@
 //! `Control` session. It never links the engine (R-ARCH-003): the host app hands it a
 //! [`Connector`] that opens one session per connection, in-process or otherwise. Every
 //! upgrade request must carry the control token and pass the `Origin` and `Host` checks,
-//! and it listens on `127.0.0.1` unless told otherwise (R-SEC-002, ADR-0006). It bounds
+//! and it listens on `127.0.0.1` unless told otherwise (R-SEC-002). It bounds
 //! how many TCP and WebSocket connections are open at once, how many calls each
 //! WebSocket connection has in flight, and how long a connection has to send its
 //! upgrade request and complete its handshake. When the host turns it on
@@ -10,18 +10,18 @@
 //! behind the same checks, with one MCP session per `initialize`. When the host names a
 //! directory (`ServerConfig::ui_dir`), it serves the web UI's files from it at every
 //! other path, behind the same checks, with a browser's `Basic` credentials carrying the
-//! token. It pairs devices (ADR-0044): `pairing.start` opens a one-time code, a device
+//! token. It pairs devices: `pairing.start` opens a one-time code, a device
 //! trades it for its own device token at [`PAIR_PATH`], answered without a token, and a
 //! device token then gets in wherever the control token does, while the server listens
 //! on loopback or on a TLS listener (`ServerConfig::tls`). On a TLS listener a browser
 //! pairs on the token-free page at [`PAIR_PAGE_PATH`] and keeps its device token in a
-//! cookie the gate also reads (ADR-0047). The server answers `pairing.start`,
+//! cookie the gate also reads. The server answers `pairing.start`,
 //! `device.list` and `device.revoke` itself, on every connection and MCP session. With
 //! the `tls` feature and `ServerConfig::network`, a second listener serves devices on the
-//! network: TLS only, with a self-signed certificate made on the host, device tokens only
-//! (ADR-0104). Layer 4.
+//! network: TLS only, with a self-signed certificate made on the host, device tokens only.
+//! Layer 4.
 //!
-//! Docs: docs/ARCHITECTURE.md#crate-map, docs/ARCHITECTURE.md#protocol, crates/jstream-server/README.md#purpose, crates/jstream-server/README.md#design, docs/adr/0006-mcp-full-access.md, docs/adr/0047-browser-pairing-page-and-device-cookie.md, docs/adr/0104-network-listener-over-tls.md, docs/security/threat-model.md#server, docs/security/threat-model.md#pairing
+//! Docs: docs/ARCHITECTURE.md#crate-map, docs/ARCHITECTURE.md#protocol, crates/jstream-server/README.md#purpose, crates/jstream-server/README.md#map, docs/DECISIONS.md#D-001, docs/DECISIONS.md#D-031, docs/DECISIONS.md#D-032, docs/SECURITY-MODEL.md#server, docs/SECURITY-MODEL.md#pairing
 
 #![forbid(unsafe_code)]
 
@@ -97,12 +97,12 @@ use ui_settings::UiSettings;
 /// dropped when it closes.
 pub type Connector = Arc<dyn Fn() -> Box<dyn Control> + Send + Sync>;
 
-/// The request limit (ADR-0074): the largest client message handled, in bytes, and the
+/// The request limit: the largest client message handled, in bytes, and the
 /// largest MCP body. A larger one, up to [`FRAME_LIMIT`], is read and refused with
 /// `too_large`, and the connection stays open. `welcome` advertises it.
 const REQUEST_LIMIT: usize = 4 << 20;
 
-/// The frame limit (ADR-0074): the largest client message read at all, in bytes. A
+/// The frame limit: the largest client message read at all, in bytes. A
 /// larger one closes the connection with close code 1009, and a larger MCP body is `413`.
 const FRAME_LIMIT: usize = 16 << 20;
 
@@ -110,7 +110,7 @@ const FRAME_LIMIT: usize = 16 << 20;
 pub struct Server {
     listener: TcpListener,
     local_addr: SocketAddr,
-    /// Opens and closes the network listener (ADR-0104, ADR-0234).
+    /// Opens and closes the network listener.
     #[cfg(feature = "tls")]
     switch: NetworkSwitch,
     max_tcp_connections: usize,
@@ -136,25 +136,25 @@ struct App {
     mcp: Option<Mcp>,
     /// The web UI's files, when `ServerConfig::ui_dir` is set.
     ui: Option<Ui>,
-    /// The paired devices and the open pairing code (ADR-0044).
+    /// The paired devices and the open pairing code.
     devices: Arc<Devices>,
     /// Whether the server listens on a loopback address or on a TLS listener, the only
     /// places pairing is offered and device tokens are accepted.
     pairing_offered: bool,
     /// Whether the host's own listener is reached over TLS (`ServerConfig::tls`): only
     /// then, or on the network listener, are the pairing page and the device cookie
-    /// (ADR-0047) served.
+    /// served.
     tls: bool,
     /// Whether the server pairs devices at all (`ServerConfig::pairing`).
     pairing: bool,
     /// The network listener's state: open or not, and where a device reaches it, which
     /// `pairing.start` answers with (0.97).
     network: Arc<network_state::NetworkState>,
-    /// The UI settings it keeps for its clients (ADR-0084).
+    /// The UI settings it keeps for its clients.
     ui_settings: Arc<UiSettings>,
-    /// The agent approvals (ADR-0131).
+    /// The agent approvals.
     approvals: Arc<approvals::Approvals>,
-    /// The devices asking to pair (ADR-0235).
+    /// The devices asking to pair.
     asks: Arc<asks::Asks>,
 }
 
@@ -165,7 +165,7 @@ impl App {
     }
 
     /// Whether the server pairs devices now: `ServerConfig::pairing` on, or the network
-    /// listener open (ADR-0234 decision 3).
+    /// listener open.
     fn pairs(&self) -> bool {
         self.pairing || self.network.is_open()
     }
@@ -189,7 +189,7 @@ impl App {
     }
 
     /// How long a connection admitted by `credential` has to complete its handshake: the
-    /// handshake timeout, and for one the person may be asked about (ADR-0131), the
+    /// handshake timeout, and for one the person may be asked about, the
     /// approval timeout too.
     fn handshake_time(&self, credential: &Credential) -> Duration {
         if matches!(credential, Credential::Control) && self.approvals.enabled() {
@@ -272,7 +272,7 @@ impl Server {
         })
     }
 
-    /// The UI settings this server keeps (ADR-0084), for the app that runs it to read.
+    /// The UI settings this server keeps, for the app that runs it to read.
     pub fn ui_settings(&self) -> UiSettingsView {
         UiSettingsView(Arc::clone(&self.app.ui_settings))
     }
@@ -312,14 +312,14 @@ impl Server {
             .map(|_| format!("{}://{}/", self.http_scheme(), self.local_addr))
     }
 
-    /// The network listener's address (ADR-0104), when it is on.
+    /// The network listener's address, when it is on.
     #[cfg(feature = "tls")]
     pub fn network_addr(&self) -> Option<SocketAddr> {
         self.switch.info().map(|info| info.addr)
     }
 
-    /// The switch that opens and closes the network listener while the server runs
-    /// (ADR-0234), for the host to keep.
+    /// The switch that opens and closes the network listener while the server runs,
+    /// for the host to keep.
     #[cfg(feature = "tls")]
     pub fn network_switch(&self) -> NetworkSwitch {
         self.switch.clone()
@@ -334,7 +334,7 @@ impl Server {
     }
 
     /// The network listener's certificate fingerprint (SHA-256, `AB:CD:…`), when it is
-    /// on: what the host shows beside the pairing code and the address (ADR-0104 §5).
+    /// on: what the host shows beside the pairing code and the address.
     #[cfg(feature = "tls")]
     pub fn network_fingerprint(&self) -> Option<String> {
         self.switch.info().map(|info| info.fingerprint)
@@ -370,7 +370,7 @@ impl Server {
             .route(PAIR_ASK_PATH, any(pair::ask))
             // Always routed, so the UI's fallback never serves it; 404 without TLS.
             .route(PAIR_PAGE_PATH, any(pair_page::handle))
-            // A paired device's camera page (ADR-0283), behind the same gate as the UI.
+            // A paired device's camera page, behind the same gate as the UI.
             .route(camera_page::CAMERA_PAGE_ROUTE, any(camera_page::handle))
             .route(camera_page::MANIFEST_ROUTE, any(camera_page::manifest))
             .route(camera_page::WORKLET_PATH, any(camera_page::worklet));
@@ -449,7 +449,7 @@ async fn upgrade(
     let peer = accepted.peer;
     // A session admitted on the network listener closes when that listener does. Its
     // receiver is taken before the gate admits it, so a close at any point after this
-    // reaches the session (ADR-0234 decision 2), and one before it refuses it here.
+    // reaches the session, and one before it refuses it here.
     let network_stopping = if accepted.network {
         match app.network.stopping() {
             Some(stopping) if !*stopping.borrow() => Some(stopping),

@@ -473,7 +473,7 @@ fn pixel(sheet: &FrameSheet, rgba: &[u8], index: u32, x: f32, y: f32) -> [u8; 4]
     [rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3]]
 }
 
-/// #1067's done-when (ADR-0129): two keyframes of one scene stagger the same three
+/// #1067's done-when: two keyframes of one scene stagger the same three
 /// items in opposite orders, seen in frame strips. Each item jumps down (a `hold`
 /// easing over 100 ms) after its keyframe's delay for it: into `k1` red, green, then
 /// blue, 400 ms apart; into `k2` blue, green, then red. Each tile is judged by the time
@@ -583,7 +583,7 @@ fn two_keyframes_stagger_three_items_in_opposite_orders_in_a_frame_strip() {
 }
 
 /// Each tile shows a painted source as it was when the picture was taken, not as its
-/// frame slot holds it when the sheet is drawn (ADR-0117 §3): the waveform is silent in
+/// frame slot holds it when the sheet is drawn: the waveform is silent in
 /// the first tile and at full scale in the second.
 #[test]
 fn a_sheet_shows_a_painted_source_as_each_picture_was_taken() {

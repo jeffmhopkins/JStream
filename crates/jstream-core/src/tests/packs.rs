@@ -1,4 +1,4 @@
-//! Effect packs written over the protocol (ADR-0097): `pack.write`, `pack.list`,
+//! Effect packs written over the protocol: `pack.write`, `pack.list`,
 //! `pack.read` and `pack.delete` through `InProcessControl`, the kinds they change, and
 //! the activity log's record of each write and delete.
 
@@ -196,7 +196,7 @@ fn saved_filter(path: &std::path::Path) -> serde_json::Value {
 }
 
 /// A pack reload that renames a setting moves each live filter's value to the new ID
-/// (#1353, ADR-0025 › Versioning a kind), saves it, and an undo from before it no longer
+/// (#1353), saves it, and an undo from before it no longer
 /// writes the old ID.
 #[test]
 fn a_reload_moves_live_filters_through_the_renames() {
@@ -237,7 +237,7 @@ fn a_reload_moves_live_filters_through_the_renames() {
 }
 
 /// An undo step that re-adds a filter deleted before its pack's renames answers
-/// `undo_conflict`, as the other steps the upgrade invalidates do (#1418, ADR-0032):
+/// `undo_conflict`, as the other steps the upgrade invalidates do:
 /// its settings still hold the old IDs, which the new version refuses.
 #[test]
 fn undoing_a_delete_from_before_the_renames_is_an_undo_conflict() {

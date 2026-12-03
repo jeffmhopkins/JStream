@@ -1,12 +1,12 @@
 //! `vignette`: darkens, or tints with a colour, the picture towards its frame's edges,
-//! around a centre, in an ellipse that follows the frame's aspect or a circle (#529,
-//! #1226). On a source chain it frames the source's whole frame; on an item or a scene
-//! chain (ADR-0065) it frames what that level shows. Coverage is kept, so a transparent
+//! around a centre, in an ellipse that follows the frame's aspect or a circle.
+//! On a source chain it frames the source's whole frame; on an item or a scene
+//! chain it frames what that level shows. Coverage is kept, so a transparent
 //! pixel stays transparent.
 //!
 //! `radius` and `softness` are fractions of the half-diagonal (the centre to a corner),
 //! and `strength` is the share of the colour the edge takes, in linear light. The
-//! settings a saved vignette has keep their meaning (ADR-0025 › Versioning a kind): the
+//! settings a saved vignette has keep their meaning: the
 //! new `shape`, `blend` and centre default to what it drew before, an ellipse that
 //! follows the frame, mixed towards the colour, around the middle.
 
@@ -175,7 +175,7 @@ mod tests {
 
     /// A vignette saved before `shape`, `blend` and the centre existed draws as it did:
     /// their defaults are the old ellipse, mix and middle, and `strength` is still the
-    /// linear share of the colour (ADR-0025 › Versioning a kind; #1281 review B1).
+    /// linear share of the colour.
     #[test]
     fn a_saved_vignette_keeps_its_look() {
         let saved = json!({
@@ -209,7 +209,7 @@ mod tests {
         near(&s, 8, 8, W, 1);
         // Pixel (0, 0)'s centre is 0.9375 of the way to the corner: smoothstep(0.5, 1.0)
         // is 0.957, so it keeps 1 - 0.5 * 0.957 = 0.52 of its linear light, sRGB 191:
-        // what it drew before #1226.
+        // what it drew before `shape` and `blend` existed.
         for (x, y) in [(0, 0), (15, 0), (0, 15), (15, 15)] {
             near(&s, x, y, [191, 191, 191, 255], 2);
         }

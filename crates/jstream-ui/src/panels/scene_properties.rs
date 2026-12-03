@@ -1,21 +1,19 @@
-//! The scene Properties dialog (spec-workspace.md 6.2.5): a scene's name, its
+//! The scene Properties dialog: a scene's name, its
 //! Transition in and out, the hotkey that switches to it, whether a multiview shows it,
 //! its background colour, whether its audio reaches the Mixer when it is nested, and its
-//! 3D camera (ADR-0094), with the camera's Follow pointer note and Camera motion
-//! (ADR-0113, ADR-0120, [`super::camera_moves`]). Everything is a draft until OK, which
+//! 3D camera, with the camera's Follow pointer note and Camera motion
+//! ([`super::camera_moves`]). Everything is a draft until OK, which
 //! sends what changed as one batch (`scene.rename`, `scene.set_transitions`,
 //! `scene.set_meta`, `scene.set_options`, `scene.set_camera`,
 //! `scene.set_camera_motion`, `hotkey.clear` and `hotkey.set`); Cancel, Escape and the backdrop
 //! drop it, and Defaults clears the overrides, the hotkey and the background and checks
 //! both switches again, keeping the name and the camera. A keyframe scene's camera is
 //! its override of its parent's, starting from the framing camera when the parent is
-//! 2D (ADR-0128). A keyframe scene shows its parent's background, which its dialog
-//! shows and doesn't edit. The scene's video chain (FL-06; a keyframe's is its parent's,
-//! ADR-0065 §3) is on the Filters segment beside Settings, as in the source Properties
+//! 2D. A keyframe scene shows its parent's background, which its dialog
+//! shows and doesn't edit. The scene's video chain (a keyframe's is its parent's)
+//! is on the Filters segment beside Settings, as in the source Properties
 //! dialog ([`PropertiesAndFilters`]): a picked filter's settings show beside the list,
 //! each change sent at once, and Cancel puts back every filter edit the dialog sent.
-//!
-//! Docs: docs/UI-FEATURES.md#dialogs
 
 use crate::app::SessionContext;
 use crate::dialog::{Info, Modal};
@@ -77,30 +75,30 @@ pub struct SceneDraft {
     pub hotkey: Option<Chord>,
     /// Whether a multiview shows it.
     pub show_in_multiview: bool,
-    /// Whether its audio reaches the Mixer when it is nested (ADR-0089).
+    /// Whether its audio reaches the Mixer when it is nested.
     pub include_audio: bool,
     /// Its background colour as typed (`#rrggbb` or `#rrggbbaa`), or none.
     pub background: Option<String>,
-    /// Whether the studio keeps it warm while it is off program (ADR-0117 §7).
+    /// Whether the studio keeps it warm while it is off program.
     pub keep_warm: bool,
-    /// Its camera, which makes it a 3D scene (ADR-0094); on a keyframe scene its
+    /// Its camera, which makes it a 3D scene; on a keyframe scene its
     /// override of its parent's.
     pub camera: Option<SceneCamera>,
-    /// Its camera's motion modifiers (ADR-0113); a keyframe scene draws its parent's.
+    /// Its camera's motion modifiers; a keyframe scene draws its parent's.
     pub camera_motion: Vec<CameraMotionModifier>,
-    /// For a group, whether it shares a 3D scene's space (ADR-0164 §1).
+    /// For a group, whether it shares a 3D scene's space.
     pub share_space: bool,
-    /// Whether its surfaces reflect each other through its reflection probes (ADR-0170
-    /// decision 2); a keyframe scene's is its parent's.
+    /// Whether its surfaces reflect each other through its reflection probes;
+    /// a keyframe scene's is its parent's.
     pub reflections: bool,
-    /// The width and height it is drawn with where it is nested, as typed (ADR-0298):
+    /// The width and height it is drawn with where it is nested, as typed:
     /// both blank for none, which draws it with the pixels it is shown at. A keyframe
     /// scene's is its parent's.
     pub resolution: [String; 2],
-    /// Its own width and height in canvas pixels, as typed (ADR-0306): both blank for
+    /// Its own width and height in canvas pixels, as typed: both blank for
     /// none, the whole canvas. A keyframe scene's is its parent's.
     pub size: [String; 2],
-    /// The group item its camera rides with (ADR-0164 §5); a keyframe scene's is its
+    /// The group item its camera rides with; a keyframe scene's is its
     /// parent's.
     pub camera_anchor: Option<ItemId>,
 }
@@ -129,9 +127,9 @@ impl SceneDraft {
     }
 }
 
-/// The camera the dialog's switch starts `scene_id` from when it is turned on (ADR-0094
-/// §6): a keyframe scene's parent's, which its own then overrides; otherwise, and for a
-/// keyframe of a 2D scene (ADR-0128), one that shows it as it is now.
+/// The camera the dialog's switch starts `scene_id` from when it is turned on: a
+/// keyframe scene's parent's, which its own then overrides; otherwise, and for a
+/// keyframe of a 2D scene, one that shows it as it is now.
 pub fn camera_start(collection: &Collection, scene_id: &SceneId) -> Option<SceneCamera> {
     let framing = SceneCamera::framing(collection.canvas);
     match collection.scene(scene_id)?.variant_of {
@@ -140,7 +138,7 @@ pub fn camera_start(collection: &Collection, scene_id: &SceneId) -> Option<Scene
     }
 }
 
-/// The items of `scene_id` a camera can ride with (ADR-0164 §5): each that places a
+/// The items of `scene_id` a camera can ride with: each that places a
 /// group, with the group's name, in stacking order. The anchor works once the group
 /// shares the space; one that doesn't yet is listed so it can be picked first.
 pub fn anchor_choices(collection: &Collection, scene_id: &SceneId) -> Vec<(ItemId, String)> {
@@ -304,7 +302,7 @@ pub fn scene_edits(
             ));
         }
         // A rebind keeps the preset the old binding switched with, the keyframes it
-        // passes through (ADR-0166 decision 2) and its labels (ADR-0133).
+        // passes through and its labels.
         let old = collection.scene_hotkey(scene_id);
         let (preset_id, via) = match old.and_then(|b| b.action()) {
             Some(Action::SceneSwitch { preset_id, via, .. }) => (preset_id, via),
@@ -312,7 +310,7 @@ pub fn scene_edits(
         };
         let labels = old.map(|b| b.labels.clone()).unwrap_or_default();
         if let Some(chord) = before.hotkey.clone() {
-            // Only the switch to this scene: the chord's other actions stay (ADR-0208).
+            // Only the switch to this scene: the chord's other actions stay.
             let switch = Action::SceneSwitch {
                 scene_id: scene_id.clone(),
                 preset_id: None,
@@ -411,7 +409,7 @@ fn SceneBody(
     };
     let before = StoredValue::new(opened.clone());
     let draft = RwSignal::new(opened);
-    // A keyframe scene shows its parent's background (ADR-0089 §4).
+    // A keyframe scene shows its parent's background.
     let keyframe_of = studio.collection.with_untracked(|c| {
         c.as_ref()
             .and_then(|c| c.parent_of(&scene_id))
@@ -433,7 +431,7 @@ fn SceneBody(
         let shown = shown_background.clone();
         move || background_swatch(&shown())
     };
-    // The camera (ADR-0094). A keyframe scene's is an override of its parent's, which
+    // The camera. A keyframe scene's is an override of its parent's, which
     // it follows while it has none of its own; with no parent camera there is none to
     // override.
     let (canvas, parent_camera, items_3d) = studio.collection.with_untracked(|c| {
@@ -446,7 +444,7 @@ fn SceneBody(
         })
     });
     let camera_label = if keyframe { "Own camera" } else { "3D camera" };
-    // 3D groups (ADR-0164): a group's switch, and the groups a camera can ride with.
+    // 3D groups: a group's switch, and the groups a camera can ride with.
     let opened_anchor = before.with_value(|b| b.camera_anchor.clone());
     let (is_group, anchors, follows) = studio.collection.with_untracked(|c| {
         c.as_ref().map_or((false, Vec::new(), false), |c| {
@@ -1170,7 +1168,7 @@ fn SceneBody(
 }
 
 /// Whether any of `scene`'s items already has 3D (depth, tilt, turn or its own
-/// perspective), which looks different once the scene has a camera (ADR-0094).
+/// perspective), which looks different once the scene has a camera.
 fn has_3d_items(collection: &Collection, scene_id: &SceneId) -> bool {
     let scene = collection
         .parent_of(scene_id)
@@ -1190,8 +1188,7 @@ fn has_3d_items(collection: &Collection, scene_id: &SceneId) -> bool {
 }
 
 /// Turns `camera`'s depth of field on, focused on its target with a blur of
-/// [`DEFAULT_BLUR_PX`] unless it has one and autofocus on (ADR-0176 decision 5), or off
-/// (ADR-0108 decision 7).
+/// [`DEFAULT_BLUR_PX`] unless it has one and autofocus on, or off.
 fn depth_of_field(camera: &mut SceneCamera, on: bool) {
     camera.autofocus = on;
     if on {
@@ -1206,7 +1203,7 @@ fn depth_of_field(camera: &mut SceneCamera, on: bool) {
     }
 }
 
-/// Turns `camera`'s fixed aperture on or off (ADR-0223), keeping the blur it draws with
+/// Turns `camera`'s fixed aperture on or off, keeping the blur it draws with
 /// at its zoom and focus now: on, `blur_px` becomes the aperture that blurs by it here;
 /// off, the blur the aperture gives here. Either at most [`MAX_BLUR_PX`], so at an
 /// extreme zoom or focus, where the blur kept would need more, it draws less than before.
@@ -1301,7 +1298,7 @@ fn typed_sides(size: Option<PixelSize>) -> [String; 2] {
     })
 }
 
-/// The resolution or size typed into the dialog's two fields (ADR-0298, ADR-0306),
+/// The resolution or size typed into the dialog's two fields,
 /// named `what` in its error: `None` when both are blank, else both whole numbers from
 /// 16 to 4096.
 ///
@@ -1409,7 +1406,7 @@ mod tests {
         };
         let a = SceneId::new("a");
         let before = draft("A", Some("F1"));
-        // A rebind keeps the old binding's labels (ADR-0133).
+        // A rebind keeps the old binding's labels.
         assert_eq!(
             scene_edits(&c, &a, &before, &draft("A", Some("F3"))),
             Ok(vec![
@@ -1434,7 +1431,7 @@ mod tests {
                 chord: Chord::new("F1")
             }])
         );
-        // The chord's other actions stay bound (ADR-0208).
+        // The chord's other actions stay bound.
         let mut shared = c.clone();
         let reset = Action::AudioResetLoudness {};
         shared
@@ -1486,7 +1483,7 @@ mod tests {
         assert_eq!(meta.color.as_deref(), Some("#ff0000"));
     }
 
-    /// "Keep warm" sends `scene.set_options` with the other options kept (ADR-0117 §7).
+    /// "Keep warm" sends `scene.set_options` with the other options kept.
     #[test]
     fn keep_warm_sends_the_scene_s_options() {
         let scene: SceneInfo = serde_json::from_value(serde_json::json!({
@@ -1524,8 +1521,7 @@ mod tests {
         );
     }
 
-    /// "Reflections" sends `scene.set_options` with the other options kept (ADR-0170
-    /// decision 2).
+    /// "Reflections" sends `scene.set_options` with the other options kept.
     #[test]
     fn reflections_send_the_scene_s_options() {
         let scene: SceneInfo = serde_json::from_value(serde_json::json!({
@@ -1559,7 +1555,7 @@ mod tests {
         );
     }
 
-    /// ADR-0298: a typed resolution sends the scene's options, blank fields clear it, and
+    /// A typed resolution sends the scene's options, blank fields clear it, and
     /// one field alone or a side out of range is refused.
     #[test]
     fn a_resolution_sends_the_scene_s_options() {
@@ -1610,7 +1606,7 @@ mod tests {
         }
     }
 
-    /// ADR-0306: a typed size sends the scene's options beside its resolution, blank
+    /// A typed size sends the scene's options beside its resolution, blank
     /// fields clear it, and one field alone is refused.
     #[test]
     fn a_size_sends_the_scene_s_options() {
@@ -1651,7 +1647,7 @@ mod tests {
         assert!(scene_edits(&c, &a, &before, &half).is_err());
     }
 
-    /// ADR-0164: a group's "Share the 3D space" switch sends `scene.set_options`, and
+    /// A group's "Share the 3D space" switch sends `scene.set_options`, and
     /// "Moves with" sends `scene.set_camera_anchor` after the camera it needs; only
     /// items placing a group are offered.
     #[test]
@@ -1828,7 +1824,7 @@ mod tests {
         assert!(scene_edits(&c, &a, &before, &with("blue")).is_err());
     }
 
-    /// ADR-0094: turning the camera on, changing it and turning it off each send one
+    /// Turning the camera on, changing it and turning it off each send one
     /// `scene.set_camera`; a camera the engine would refuse is refused before sending.
     #[test]
     fn the_camera_sends_scene_set_camera() {
@@ -1886,8 +1882,8 @@ mod tests {
         );
     }
 
-    /// ADR-0113: Camera motion sends `scene.set_camera_motion` when it changes. Follow
-    /// pointer is a filter since ADR-0120, so the dialog sends no follow.
+    /// Camera motion sends `scene.set_camera_motion` when it changes. Follow
+    /// pointer is a filter, so the dialog sends no follow.
     #[test]
     fn camera_motion_sends_its_edit() {
         let scene: SceneInfo = serde_json::from_value(serde_json::json!({
@@ -1916,7 +1912,7 @@ mod tests {
         );
     }
 
-    /// ADR-0108 decision 7: Depth of field starts focused on the camera's target with a
+    /// Depth of field starts focused on the camera's target with a
     /// blur of 6 px, turns off cleanly, and Focus on selection measures the selected
     /// item's distance along the view.
     #[test]
@@ -1963,7 +1959,7 @@ mod tests {
         let target = camera.target_distance();
         assert_eq!(camera.focus_px.map(Finite32::get), Some(target));
         assert_eq!(camera.blur_px.get(), DEFAULT_BLUR_PX);
-        assert!(camera.autofocus, "autofocus starts on (ADR-0176)");
+        assert!(camera.autofocus, "autofocus starts on");
         assert!(camera.validate().is_ok());
         let mut softer = camera;
         CameraField::Blur.set(&mut softer, 12.0);
@@ -1997,7 +1993,7 @@ mod tests {
         assert!(!camera.autofocus);
     }
 
-    /// ADR-0223: turning Real lens on or off keeps the blur the camera draws with at its
+    /// Turning Real lens on or off keeps the blur the camera draws with at its
     /// zoom and focus now, and turning the depth of field off turns it off.
     #[test]
     fn real_lens_keeps_the_blur_it_draws_with() {
@@ -2032,8 +2028,8 @@ mod tests {
         assert!(!camera.fixed_aperture);
     }
 
-    /// ADR-0094 §6: a keyframe scene's Own camera starts from its parent's, or from the
-    /// framing when the parent is 2D (ADR-0128); any other scene starts from the framing.
+    /// A keyframe scene's Own camera starts from its parent's, or from the
+    /// framing when the parent is 2D; any other scene starts from the framing.
     #[test]
     fn a_keyframe_starts_its_own_camera_from_its_parents_or_the_framing() {
         let scenes: Vec<SceneInfo> = serde_json::from_value(serde_json::json!([
@@ -2052,7 +2048,7 @@ mod tests {
         assert_eq!(
             camera_start(&c, &k),
             Some(framing),
-            "a 2D parent's keyframe may have one (ADR-0128)"
+            "a 2D parent's keyframe may have one"
         );
         let mut parents = framing;
         CameraField::Position(0).set(&mut parents, 300.0);
@@ -2118,7 +2114,7 @@ mod tests {
     }
 
     /// Rebinding a scene's hotkey keeps the preset its old binding switched with, and
-    /// the keyframes it passes through (ADR-0166 decision 2).
+    /// the keyframes it passes through.
     #[test]
     fn a_rebind_keeps_the_binding_s_preset() {
         let fade = Action::SceneSwitch {

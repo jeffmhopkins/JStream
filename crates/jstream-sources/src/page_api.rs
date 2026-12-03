@@ -1,8 +1,34 @@
-//! A `browser` source's page API (ADR-0102, docs/adr/0102-page-api-for-browser-sources.md):
+//! A `browser` source's page API:
 //! what its settings grant ([`Grant`]) and what its page is sent ([`Feed`]). The engine
 //! hands the source a [`PageView`] when what the page may see changes, and the time on
 //! each look; the feed turns them into updates holding only what changed and what the
 //! grant covers.
+//!
+//! The grants: `page_api` gives the page `window.jstream` with the engine's clock and
+//! whether the source is shown on program and preview; `page_api_scenes` adds the two
+//! scenes; `page_api_shared_values` adds the shared values `page_api_values` names
+//! (names or prefixes ending in `.*`, at most 1 KiB); `page_api_audio` adds
+//! `jstream.levels()` for the bus `page_api_bus` names (post-fader peak and RMS per
+//! channel, and 64 log-spaced bands from 20 Hz to 20 kHz, each 0 to 1 on the dB scale
+//! from -90 to 0 dBFS, or `null` while no mixer runs or the bus is gone);
+//! `page_api_tempo` adds the `tempo.*` values, which no values entry covers without it;
+//! `page_api_midi` adds `jstream.midi()` for `page_api_midi_input` (tempo, held notes,
+//! non-zero controllers, bend and pressure, and the last two seconds' note-ons, at most
+//! 128 notes, 256 controllers and 32 recent notes, never raw bytes or SysEx);
+//! `page_api_data` adds `jstream.data()` and a `data` event per changed key for
+//! `page_api_data_input`.
+//!
+//! The feed sends a clock anchor first, then every 250 ms, and at once when the clock
+//! goes back or jumps more than a second; the anchor's lead is one frame of `fps` plus
+//! the mean age of the page's latest frame. Updates go at most once per frame of `fps`:
+//! what changes sooner is merged, held and sent once the frame has passed. While a
+//! granted bus has a reading, a granted MIDI input moves, or live data is granted, the
+//! next page frame is always due; at rest the source looks again every quarter second.
+//! With nothing waiting, the next look is a page frame after the last look, never one
+//! timed from an update long past. Live data is read only when the store's `changes()`
+//! moved, and a key is sent as the message's shared text only when its message changed,
+//! so many pages on one busy sender encode each message once (`benches/page_data.rs`
+//! measures it).
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -30,7 +56,7 @@ const MIDI_IDLE: f64 = 0.25;
 /// The longest `page_api_data_input`, in bytes: a JTunnel tunnel's name.
 pub(crate) const MAX_DATA_INPUT: usize = 63;
 
-/// The prefix of the engine's tempo values (ADR-0147), which only `page_api_tempo`
+/// The prefix of the engine's tempo values, which only `page_api_tempo`
 /// grants.
 const TEMPO: &str = "tempo";
 
@@ -47,10 +73,10 @@ const JUMP: f64 = 1.0;
 /// How much of each new frame age the lead's mean takes.
 const AGE_WEIGHT: f64 = 0.1;
 
-/// What the engine shows a granted page now (ADR-0102 decisions 4 to 7).
+/// What the engine shows a granted page now.
 #[derive(Clone, Copy, Debug)]
 pub struct PageView<'a> {
-    /// The media clock now, which the animation clock reads (ADR-0099).
+    /// The media clock now, which the animation clock reads.
     pub now: MediaTime,
     /// Whether any item showing the source is visible on program, nested scenes
     /// included.
@@ -68,7 +94,7 @@ pub struct PageView<'a> {
     pub buses: &'a BTreeMap<BusId, BusLevels>,
 }
 
-/// A bus's levels as the mixer meters them after its fader (ADR-0102 decision 8), linear
+/// A bus's levels as the mixer meters them after its fader, linear
 /// full scale (1.0 is 0 dBFS), left then right.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct BusLevels {
@@ -88,14 +114,13 @@ pub(crate) struct Grant {
     /// The bus whose levels it may read (`page_api_bus`).
     pub(crate) bus: Option<BusId>,
     /// The MIDI input it may read (`page_api_midi_input`; empty for every input), while
-    /// `page_api_midi` is on (ADR-0147).
+    /// `page_api_midi` is on.
     pub(crate) midi: Option<String>,
-    /// Whether it may read the tempo (`page_api_tempo`, ADR-0124 §7): the engine's
+    /// Whether it may read the tempo (`page_api_tempo`): the engine's
     /// `tempo.*` values, and a MIDI reading's `tempo`. No values grant covers them.
     pub(crate) tempo: bool,
     /// The JTunnel sender whose live data it may read (`page_api_data_input`; empty for
-    /// whichever sender has each key), while `page_api_data` is on (ADR-0171 decision
-    /// 10).
+    /// whichever sender has each key), while `page_api_data` is on.
     pub(crate) data: Option<String>,
 }
 
@@ -131,7 +156,7 @@ impl Grant {
                 .and_then(Value::as_bool)
                 .unwrap_or(false)
         };
-        // Each kind of data is read only while its own checkbox is on (ADR-0124).
+        // Each kind of data is read only while its own checkbox is on.
         let values = if on("page_api_shared_values") {
             parse_values(
                 settings
@@ -283,8 +308,7 @@ pub(crate) struct Feed {
     anchored: Option<f64>,
     /// The mean age of the page's frames when the engine looks at them, in seconds.
     age: Option<f64>,
-    /// What is still to be sent, merged: updates go at most once per page frame
-    /// (ADR-0102 decision 3).
+    /// What is still to be sent, merged: updates go at most once per page frame.
     pending: PageData,
     /// The clock time the last update was sent.
     sent: Option<f64>,
@@ -308,7 +332,7 @@ pub(crate) struct Feed {
     looked: Option<f64>,
     /// The log, read at each look that needs it.
     events: Vec<NoteEvent>,
-    /// The engine's live data, for a grant of it (ADR-0171 decision 10).
+    /// The engine's live data, for a grant of it.
     data: Option<LiveData>,
     /// Its change count at the last look.
     data_seen: Option<u64>,
@@ -365,7 +389,7 @@ impl Feed {
         self
     }
 
-    /// The feed with `state` as its granted MIDI input's (ADR-0147). Without a call, a
+    /// The feed with `state` as its granted MIDI input's. Without a call, a
     /// grant of MIDI reads an input that never plays.
     pub(crate) fn with_midi(mut self, state: Arc<MidiState>) -> Self {
         if self.grant.midi.is_some() {
@@ -452,7 +476,7 @@ impl Feed {
         // send, the next look is a page frame after the last look. The last update can
         // be long past (live data granted but resting), and timing a look from it would
         // ask for one at once, every plan, so the sources thread re-planned without a
-        // break (#1556).
+        // break.
         let last = if self.pending.is_empty() {
             self.looked
         } else {
@@ -612,7 +636,7 @@ impl Feed {
     }
 
     /// The page's delay from paint to program: one frame interval, plus the mean age of
-    /// its frames when the engine samples them (ADR-0102 decision 4).
+    /// its frames when the engine samples them.
     fn lead(&self) -> f64 {
         1.0 / f64::from(self.fps) + self.age.unwrap_or(0.0)
     }
@@ -633,11 +657,12 @@ fn levels_json(levels: &BusLevels, bands: Option<&[f32]>) -> String {
     .to_string()
 }
 
-/// A MIDI input's state at `now_ms` as the page's `midi` JSON (ADR-0147): its `tempo`
-/// (`null` before its clock or transport, or without `tempo`, the tempo grant), held `notes` and non-zero `controllers` as
-/// `[channel, key or controller, value]` with channels 1 to 16, non-zero `bend` and
-/// `pressure` as `[channel, value]`, and the `recent` note-ons of the last two seconds as
-/// `[at, channel, key, velocity]`, oldest first. Times are seconds on the page's clock.
+/// A MIDI input's state at `now_ms` as the page's `midi` JSON: its `tempo` (`null` before
+/// its clock or transport, or without `tempo`, the tempo grant), held `notes` and non-zero
+/// `controllers` as `[channel, key or controller, value]` with channels 1 to 16, non-zero
+/// `bend` and `pressure` as `[channel, value]`, and the `recent` note-ons of the last two
+/// seconds as `[at, channel, key, velocity]`, oldest first. Times are seconds on the page's
+/// clock.
 fn midi_json(
     input: &str,
     state: &MidiState,
@@ -757,7 +782,7 @@ mod tests {
             "page_api_values",
             json!(" status.text, counter.* ,,counter.*"),
         );
-        // Without its checkbox, the names grant nothing (ADR-0124).
+        // Without its checkbox, the names grant nothing.
         let unchecked = Grant::of(&settings(&[("page_api", json!(true)), names.clone()]))
             .unwrap()
             .unwrap();
@@ -906,7 +931,7 @@ mod tests {
         assert!(feed.due().is_some(), "it keeps looking");
         assert!(feed.view(&view(1100)).data.is_empty(), "nothing new");
         // Resting data is looked at again a page frame (20 ms) after the last look, not
-        // a page frame after the last update, which would be due at once (#1556).
+        // a page frame after the last update, which would be due at once.
         assert!(feed.view(&view(5000)).data.is_empty(), "still nothing new");
         assert_eq!(
             feed.due(),
@@ -1050,7 +1075,7 @@ mod tests {
             }
             .to_value(),
         );
-        // Without its checkbox, the bus grants nothing (ADR-0124).
+        // Without its checkbox, the bus grants nothing.
         let unchecked = Grant::of(&settings(&[("page_api", json!(true)), bus.clone()]))
             .unwrap()
             .unwrap();
