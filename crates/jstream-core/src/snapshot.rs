@@ -9619,6 +9619,88 @@ fn nearer_models<'c>(
     nearer
 }
 
+/// The other models a running transition's tracks draw that the model of `own`, drawn
+/// by a track itself and seen through `camera`, is drawn behind: each one whose track
+/// sees it through that same camera, posed where its track is at `at`
+/// ([`tracked_model_geometry`]), that writes depth where it is drawn: where it
+/// occludes, with the `normal` blend at half opacity or more, as [`nearer_models`]
+/// says of a model with a layer of its own. Each track composites its own layer, so
+/// without this a Move would lay one model's layer over another's whatever their
+/// depths. A model of another scene counts too: the tracks of a glide share its
+/// camera, so a 3D group's children are drawn behind the scene that holds them. A
+/// model that failed and one not uploaded yet are left out.
+fn nearer_tracked<'c>(
+    compositor: &Compositor,
+    chains: &'c Chains,
+    (shot, at): (&Shot, MediaTime),
+    own: &ChainOwner,
+    (live, captures, camera): (&LiveParams, &dyn Captures, SceneCamera),
+) -> Vec<jstream_render::ModelDraw<'c>> {
+    let Some(transition) = shot.transition.as_ref() else {
+        return Vec::new();
+    };
+    let cameras = moving_cameras((shot, transition), chains, at, (live, captures));
+    let elapsed = transition::elapsed_ms(transition.start, at);
+    let size = canvas_size(shot.canvas);
+    let mut nearer = Vec::new();
+    for entry in &transition.tracks {
+        let (key, track, seen, moved, groups) = entry;
+        let Some((scene, item)) = key.boxed_item() else {
+            continue;
+        };
+        let owner = ChainOwner::Item(scene.clone(), item.clone());
+        if &owner == own || chains.failed(key) || !shot.is_model_box(key) {
+            continue;
+        }
+        if transition.camera(&cameras, (key, track, *seen), elapsed) != Some(camera) {
+            continue;
+        }
+        let Some(boxed) = shot.boxes.get(&owner) else {
+            continue;
+        };
+        let SourceRef::Frame(source) = &boxed.source else {
+            continue;
+        };
+        let (Some(model), Some(shown)) = (
+            chains.model(source),
+            shot.frames
+                .get(source)
+                .and_then(|frame| frame.model.as_ref()),
+        ) else {
+            continue;
+        };
+        let Some(sampled) =
+            sample_track(shot, (key, track, moved, groups), (elapsed, size), at, live)
+        else {
+            continue;
+        };
+        if sampled.opacity < 0.5 || sampled.blend != BlendMode::Normal || !model_occludes(shot, key)
+        {
+            continue;
+        }
+        let Some(geometry) = tracked_model_geometry(shot, (entry, boxed), (elapsed, at), live)
+        else {
+            continue;
+        };
+        pose((compositor, chains), model, shown);
+        nearer.push(jstream_render::ModelDraw {
+            model,
+            geometry,
+            camera: Some(camera),
+            lighting: shown.lighting,
+            lights: None,
+            shadows: &[],
+            environment: None,
+            floor: None,
+            materials: &[],
+            textures: &[],
+            reflection: None,
+            probe: None,
+        });
+    }
+    nearer
+}
+
 /// Whether the models of scene `scene` share the scene depth, through a
 /// camera that lets them: as [`SceneModels::shares`] says of its models.
 fn scene_shares(shot: &Shot, scene: &SceneId, camera: Option<SceneCamera>) -> bool {
@@ -10386,7 +10468,8 @@ fn draw_model(
             let depth = depth_key.as_ref().and_then(|key| cache.get(key));
             // Seen through its scene's camera, it is drawn behind the scene's other
             // models, so its layer holds only what is in front of them. One a
-            // track draws is seen through the track's camera, not the scene's.
+            // track draws is seen through the track's camera, not the scene's, and
+            // drawn behind the other models tracks show through that camera.
             let nearer = match (camera, &depth, tracked) {
                 (Some(camera), Some(_), None) => nearer_models(
                     compositor,
@@ -10394,6 +10477,13 @@ fn draw_model(
                     (shot, at),
                     (scene_id, item_id),
                     (live, camera),
+                ),
+                (Some(camera), Some(_), Some(_)) => nearer_tracked(
+                    compositor,
+                    &*chains,
+                    (shot, at),
+                    owner,
+                    (live, captures, camera),
                 ),
                 _ => Vec::new(),
             };
