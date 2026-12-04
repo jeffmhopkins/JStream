@@ -238,8 +238,8 @@
 //! was drawn through its own camera, so its track is drawn flat, through no camera
 //! (`Visual::is_whole_scene`, `Transitioning::whole`): a Fade into or out of a filtered 3D
 //! scene shows it as it is (`a_3d_scene_with_a_chain_fades_as_a_flat_picture`). A model's
-//! layer that a track draws is drawn through that track's camera (`track_camera`), so a
-//! glide turns it with the rest.
+//! layer that a track draws is posed where the track is and drawn through that track's
+//! camera (`model_pose`), so a glide moves and turns it with the rest.
 //!
 //! A `scene` source's own video chain runs where it places its scene, after the scene's
 //! own. Its chain (`ChainOwner::Placed`, shown as `SourceRef::Placed`) is keyed by the
@@ -536,7 +536,9 @@
 //! pose. Without effects the layer is shown as drawn (`GpuKey::ItemBox`); with them it is
 //! their input, as for canvas space, so they run over the canvas. The item is placed as
 //! `Placement::Layer`, flat at the canvas's top-left, sorting in a 3D scene by the model's
-//! pose. Like a canvas-space layer it never glides in a transition. A model that can't be
+//! pose. Unlike a canvas-space layer it glides in a transition: its track carries the
+//! model's pose at each end, and the model is drawn where the track is
+//! (`a_model_and_its_reflection_glide_through_a_move`). A model that can't be
 //! uploaded blanks its item, logged once. Goldens in `chain.rs` draw an unlit plane in its
 //! box, moved by its motion, with a `vignette` over its layer, and turned 60° through a
 //! scene camera, where it covers the cells a flat item in the same pose covers. A layer
