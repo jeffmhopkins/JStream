@@ -1869,3 +1869,169 @@ fn no_overlap_of_cues_shows_through_what_covers_the_canvas() {
         }
     }
 }
+
+/// A built-in model source of `shape` and `colour`, unlit, so its pixels are its colour.
+fn model(id: &str, shape: &str, colour: &str) -> Edit {
+    Edit::SourceCreate {
+        source_id: SourceId::new(id),
+        name: id.into(),
+        kind: SourceKind::Builtin {
+            kind: "model".into(),
+        },
+        settings: jstream_protocol::Settings(
+            [
+                ("shape".to_owned(), serde_json::json!(shape)),
+                ("color".to_owned(), serde_json::json!(colour)),
+                ("lighting".to_owned(), serde_json::json!("unlit")),
+            ]
+            .into_iter()
+            .collect(),
+        ),
+        duplicated_from: None,
+    }
+}
+
+/// How many of the program's pixels are pure green, or `None` without an adapter.
+fn greens(control: &dyn Control) -> Option<usize> {
+    let result = match query(control, Query::VideoSnapshot) {
+        Ok(result) => result,
+        Err(error) if error.protocol().is_some_and(crate::snapshot::is_no_adapter) => {
+            if std::env::var_os("CI").is_some() {
+                panic!("CI has no wgpu adapter: {error}");
+            }
+            return None;
+        }
+        Err(error) => panic!("video.snapshot failed: {error}"),
+    };
+    let QueryResult::VideoSnapshot { png, .. } = result else {
+        panic!("not a snapshot: {result:?}");
+    };
+    let bytes = crate::snapshot::decode_base64(&png).expect("png is base64");
+    let (_, _, rgba) = crate::snapshot::decode_png(&bytes).expect("png decodes");
+    Some(
+        rgba.chunks_exact(4)
+            .filter(|p| p[1] > 150 && p[0] < 80 && p[2] < 80)
+            .count(),
+    )
+}
+
+/// The models a Move's tracks draw are drawn in depth, as they are outside a Move: a
+/// green cube in a 3D group, standing on a wide red floor whose centre is nearer the
+/// camera than the cube, stays in front of the floor all the way through a Move that
+/// slides the cube across and steps the camera back. Such a Move draws each model in a
+/// layer of its own, stacked by how near each centre is; before, a layer was drawn with
+/// no depth test against the other models, so the floor's layer covered half of the
+/// cube while the Move ran. Stepping back, the cube shows a little smaller half-way.
+#[test]
+fn models_a_move_draws_stay_in_depth_order() {
+    use jstream_media::Timebase;
+    use jstream_platform::fake::FakeClock;
+    use jstream_protocol::{Action, Call, Easing, Settings, TransitionPresetId};
+    let _gpu = super::one_gpu_test_at_a_time();
+    let clock = FakeClock::new(Timebase::MICROS);
+    let engine = Engine::new();
+    engine.set_source_clock(std::sync::Arc::new(clock.clone()));
+    let control = connected(&engine);
+    let mut floor = boxed(960.0, 800.0, (3000.0, 3000.0), 0.0);
+    floor.tilt_deg = finite(90.0);
+    batch(
+        &control,
+        edits(vec![
+            create("main"),
+            create("rig"),
+            Edit::SceneSetRole {
+                scene_id: SceneId::new("rig"),
+                role: SceneRole::Group,
+            },
+            share(true),
+            Edit::SceneSetCamera {
+                scene_id: SceneId::new("main"),
+                camera: Some(SceneCamera::framing(Canvas::DEFAULT)),
+            },
+            model("green", "cube", "#00ff00"),
+            model("red_floor", "plane", "#ff0000"),
+            Edit::SourceCreate {
+                source_id: SourceId::new("rig_src"),
+                name: "Rig".into(),
+                kind: SourceKind::Scene {
+                    scene_id: SceneId::new("rig"),
+                },
+                settings: Default::default(),
+                duplicated_from: None,
+            },
+            place(
+                "rig",
+                "cube",
+                "green",
+                boxed(960.0, 700.0, (200.0, 200.0), -600.0),
+            ),
+            place(
+                "main",
+                "rig_item",
+                "rig_src",
+                boxed(960.0, 540.0, (1920.0, 1080.0), 0.0),
+            ),
+            place("main", "floor", "red_floor", floor),
+        ]),
+    )
+    .expect("built");
+    assert!(engine.settle_sources(), "the sources were built in time");
+    let Some(before) = greens(&control) else {
+        return;
+    };
+    assert!(
+        before > 1000,
+        "the cube is in front of the floor before the Move: {before}"
+    );
+    batch(
+        &control,
+        edits(vec![
+            Edit::SceneCreateVariant {
+                scene_id: SceneId::new("k"),
+                variant_of: SceneId::new("main"),
+                name: "K".into(),
+            },
+            Edit::ItemSetGeometry {
+                item_id: ItemId::new("rig_item"),
+                scene_id: Some(SceneId::new("k")),
+                geometry: boxed(1160.0, 540.0, (1920.0, 1080.0), 0.0),
+            },
+            // The view moves too, so the Move draws the scene item by item.
+            Edit::SceneSetCamera {
+                scene_id: SceneId::new("k"),
+                camera: Some({
+                    let mut camera = SceneCamera::framing(Canvas::DEFAULT);
+                    camera.position.z = finite(camera.position.z.get() + 300.0);
+                    camera
+                }),
+            },
+            Edit::TransitionCreate {
+                preset_id: TransitionPresetId::new("move"),
+                name: "Move".into(),
+                kind: "move".into(),
+                duration_ms: 4000,
+                easing: Easing::Linear,
+                settings: Settings::default(),
+            },
+        ]),
+    )
+    .expect("a keyframe and a move");
+    let action = Action::SceneSwitch {
+        scene_id: SceneId::new("k"),
+        preset_id: Some(TransitionPresetId::new("move")),
+        via: Vec::new(),
+    };
+    super::block_on(control.call(Call::Action { action })).expect("switch");
+    clock.advance(2_000_000);
+    engine.replan();
+    assert!(
+        engine.render_hub().load().shot().transitioning(),
+        "the Move runs"
+    );
+    let during = greens(&control).expect("drawn");
+    assert!(
+        during * 4 > before * 3,
+        "half-way through the Move the cube is still in front of the floor: {during} green \
+         pixels, {before} before"
+    );
+}
