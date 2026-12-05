@@ -15,8 +15,12 @@
 //! other tools (Trim, Split, Bookmark, Loop, Transition, Keyframe, each with a key) do
 //! what their names say. A drag is drawn as it goes and sent as one `show.set` when the
 //! pointer comes up, so every gesture is one undo step. Scenes from the Scenes panel and
-//! media files land on the track under the pointer ([`drops`]). A locked show refuses
-//! every edit. Where things are is worked out in [`geom`], as pure functions.
+//! media files land on the track under the pointer ([`drops`]). A sequence track's menu
+//! adds a sequence clip ("Add sequence at…") or a one-off event ("Add event at…",
+//! [`super::add_event`]) where it was opened; an empty spot's menu adds them to the first
+//! sequence track, made if there is none, and adds "+ Sequence track". A locked show
+//! refuses every edit; the lock on a track's head locks that track alone, refusing any
+//! edit that would change what it holds ([`super::edits::changed_tracks`]). Where things are is worked out in [`geom`], as pure functions.
 
 pub mod drops;
 pub mod geom;
@@ -482,7 +486,19 @@ fn track_row(
                 {rename}
                 <span class="show-track-icons">
                     <i class="show-mute" class:on=muted title=if muted { "Muted" } else { "Plays" }>"◉"</i>
-                    <i class="show-lock" class:on=locked title=if locked { "Locked" } else { "Unlocked" }>"🔒"</i>
+                    {if matches!(kind, TrackKind::Linked(_)) {
+                        view! { <i class="show-lock" title="Follows its video track">"🔒"</i> }.into_any()
+                    } else {
+                        view! {
+                            <button type="button" class="show-lock" class:on=locked
+                                data-lock-track=track.id.clone()
+                                aria-pressed=locked.to_string()
+                                aria-label=format!("Lock {}", kind.tag())
+                                title=if locked { "Locked against edits: click to unlock" } else { "Click to lock the track against edits" }>
+                                "🔒"
+                            </button>
+                        }.into_any()
+                    }}
                 </span>
             </div>
             <div class="show-track-body" data-track=track.id.clone() data-kind=kind.class()>{body}</div>
@@ -794,6 +810,8 @@ pub fn EditView() -> impl IntoView {
     };
     let tip = RwSignal::new(None::<Tip>);
     let renaming = RwSignal::new(None::<String>);
+    // Where "Add event at…" opened its editor, while it is open.
+    let adding_event = RwSignal::new(None::<super::add_event::Adding>);
     let bookmark_menu = move |e: &leptos::ev::MouseEvent, id: String| {
         let Some(menus) = menus else { return };
         let Some(pausing) = base_now().and_then(|b| {
@@ -1029,6 +1047,85 @@ pub fn EditView() -> impl IntoView {
             }
             entries.push(Entry::Sep);
         }
+        // A sequence track takes sequence clips and one-off events; from anywhere
+        // else they go on the first sequence track, made if the show has none.
+        {
+            let on = (kind == TrackKind::Sequences(1).class()).then(|| track.clone());
+            let new = if on.is_some()
+                || show.with_untracked(|s| {
+                    s.as_ref().is_some_and(|s| {
+                        s.tracks
+                            .iter()
+                            .any(|t| matches!(t.kind, TrackKind::Sequences(_)))
+                    })
+                }) {
+                ""
+            } else {
+                " (new S track)"
+            };
+            if on.is_some() || !head {
+                let sequences = panel
+                    .collection(|c| {
+                        c.scenes
+                            .iter()
+                            .flat_map(|s| s.timelines.iter().map(move |t| (s, t)))
+                            .map(|(s, t)| {
+                                (
+                                    t.timeline_id.clone(),
+                                    format!(
+                                        "{} › {}",
+                                        s.name,
+                                        crate::panels::sequence::timeline_name(t)
+                                    ),
+                                )
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                    .unwrap_or_default();
+                let items: Vec<Entry> = sequences
+                    .into_iter()
+                    .map(|(timeline, name)| {
+                        let on = on.clone();
+                        Entry::item(name, move || {
+                            let play = jstream_control::protocol::Action::TimelinePlay {
+                                timeline_id: timeline.clone(),
+                                delay_ms: None,
+                            };
+                            let mut added = true;
+                            panel.set_show(&show_id(), |s| {
+                                added = edits::add_cue(s, on.as_deref(), at, &play).is_some();
+                            });
+                            if !added {
+                                panel.refuse("The show has no room for another sequence track.");
+                            }
+                        })
+                        .disabled_if(off)
+                    })
+                    .collect();
+                if items.is_empty() {
+                    entries.push(Entry::unavailable("Add sequence (no sequences yet)"));
+                } else {
+                    entries.push(Entry::submenu(
+                        format!("Add sequence at {}{new}", clock(at)),
+                        items,
+                    ));
+                }
+                let (x, y) = crate::ui_scale::pointer(e);
+                let on = on.clone();
+                entries.push(
+                    Entry::item(format!("Add event at {}…{new}", clock(at)), move || {
+                        adding_event.set(Some(super::add_event::Adding {
+                            at_ms: at,
+                            track: on.clone(),
+                            x,
+                            y,
+                        }));
+                    })
+                    .disabled_if(off),
+                );
+                entries.push(Entry::Sep);
+            }
+        }
         if head && own {
             let rename_id = track.clone();
             entries.push(
@@ -1049,6 +1146,18 @@ pub fn EditView() -> impl IntoView {
                 .disabled_if(off),
             );
             entries.push(Entry::item("+ Audio track", add_audio_track).disabled_if(off));
+            entries.push(
+                Entry::item("+ Sequence track", move || {
+                    let mut added = true;
+                    panel.set_show(&show_id(), |s| {
+                        added = edits::add_sequence_track(s).is_some();
+                    });
+                    if !added {
+                        panel.refuse("A show holds at most 8 sequence tracks.");
+                    }
+                })
+                .disabled_if(off),
+            );
         }
         // Removal is the last group (UI-DESIGN › Menus).
         if head && own {
@@ -1374,6 +1483,14 @@ pub fn EditView() -> impl IntoView {
         panel.preview.set(None);
     };
     let clicked = move |e: leptos::ev::MouseEvent| {
+        // A track head's lock switches the track's lock.
+        if let Some(lock) = target_of(&e).and_then(|t| closest(&t, "[data-lock-track]")) {
+            let track = lock.get_attribute("data-lock-track").unwrap_or_default();
+            let on = lock.get_attribute("aria-pressed").as_deref() != Some("true");
+            panel.lock_track(&show_id(), &track, on);
+            pending.set_value(None);
+            return;
+        }
         let Some(click) = pending.get_value() else {
             return;
         };
@@ -1985,6 +2102,7 @@ pub fn EditView() -> impl IntoView {
             </div>
             <div class="show-foot">{HINT}</div>
             {tip_view}
+            <super::add_event::AddEvent adding=adding_event />
         </div>
     }
 }
