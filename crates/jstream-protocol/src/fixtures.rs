@@ -2607,6 +2607,7 @@ fn show() -> crate::ShowInfo {
             },
         ],
         overlays: vec![crate::OverlayTrack {
+            muted: false,
             track_id: "v2".into(),
             name: "Lower thirds".into(),
             clips: vec![crate::OverlayClip {
@@ -2625,6 +2626,7 @@ fn show() -> crate::ShowInfo {
             preset_id: None,
         }],
         sequences: vec![crate::SequenceTrack {
+            muted: false,
             track_id: "s1".into(),
             name: String::new(),
             cues: vec![
@@ -2647,6 +2649,7 @@ fn show() -> crate::ShowInfo {
             ],
         }],
         audio: vec![crate::AudioTrack {
+            muted: false,
             track_id: "a1".into(),
             name: "Music".into(),
             clips: vec![crate::AudioClip {
