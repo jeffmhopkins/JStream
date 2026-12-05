@@ -9,8 +9,12 @@
 //! on bars instead: a double-click in a gap adds one, a drag moves a bar or one of its
 //! ends, and a click or a right-click opens its menu (on at, off at, delete). Each
 //! gesture is one `timeline.set`, so one undo step. A lane with no point at 0 starts from the channel's value, drawn dashed from
-//! where the channel is now. The play head follows `timeline.changed`, and a click on
-//! the ruler seeks there. The zoom bar along the foot (`seq_zoom`) zooms and scrolls the
+//! where the channel is now. A drag across a lane's empty part selects the points in a
+//! box, and Ctrl or Shift on a point adds it; Ctrl+C and Ctrl+V copy the selection and
+//! paste it at the last spot clicked in a lane, Delete removes it, and the arrow keys
+//! move a focused point ([`seq_edit`]). The play head follows `timeline.changed`, a click
+//! on the ruler seeks there, a drag along it previews the lanes' values (or seeks as it
+//! goes while the sequence plays), and a drag of its right end sets the length. The zoom bar along the foot (`seq_zoom`) zooms and scrolls the
 //! lanes, as the Show panel's does. Space plays or stops the open sequence while the
 //! panel has the focus ([`plays_on_space`]).
 
@@ -27,6 +31,7 @@ use crate::panels::lane_offers::{
 };
 use crate::panels::learn::follows;
 use crate::panels::number::NumberField;
+use crate::panels::seq_edit::{self, Copied, PointRef};
 use crate::panels::seq_layout::{Grip, GripOf, SeqFolds, Sizes};
 use crate::panels::seq_zoom;
 use crate::panels::show::time::Viewport;
@@ -41,7 +46,7 @@ use jstream_control::protocol::{
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos::wasm_bindgen::JsCast;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::time::Duration;
 
 /// How many lane colours there are: each lane takes `lane-N` (style.css), from the
@@ -488,6 +493,31 @@ struct PointMenu {
     y: f64,
 }
 
+/// A box being dragged across a lane's empty area to select its points: the lane, its
+/// corners as (ms, value), where the pointer went down, whether it has moved past a
+/// click's few pixels, and whether it adds to the selection (Shift or Ctrl).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Marquee {
+    lane: usize,
+    from: (u32, f32),
+    to: (u32, f32),
+    x0: f64,
+    y0: f64,
+    moved: bool,
+    add: bool,
+}
+
+/// A press on the ruler: where it went down, whether it has moved past a click's few
+/// pixels (a scrub), each lane's channel value when it began (where a lane with no point
+/// at 0 starts from), and the last time it sent and when, to send no more than needed.
+#[derive(Clone, Debug, PartialEq)]
+struct Scrub {
+    x0: f64,
+    moved: bool,
+    from: Vec<f32>,
+    sent: Option<(u32, f64)>,
+}
+
 /// The edits the panel sent that the engine hasn't shown back yet: the open sequence as
 /// they leave it, so the panel draws it, and builds the next edit on it, at once.
 ///
@@ -880,9 +910,76 @@ pub fn Sequence() -> impl IntoView {
     };
     let name_now =
         move || open.with(|o| o.as_ref().map(|(_, t)| t.name.clone()).unwrap_or_default());
+    // The selected points (a marquee, or Ctrl/Shift-click on a point), where a click in
+    // a lane put the paste cursor, and the points last copied. An edit lets go of the
+    // selection, since it names points by where they sit.
+    let selected = RwSignal::new(BTreeSet::<PointRef>::new());
+    let cursor = RwSignal::new(None::<(usize, u32)>);
+    let copied = StoredValue::new(None::<Copied>);
+    Effect::new(move |was: Option<Option<TimelineInfo>>| {
+        let now = open.with(|o| o.as_ref().map(|(_, t)| t.clone()));
+        if was.is_some_and(|w| w != now) {
+            selected.set(BTreeSet::new());
+        }
+        now
+    });
+    // Ctrl+C copies the selected points, Ctrl+V pastes them at the cursor (or just after
+    // where they came from), Delete removes them and Escape lets go of them.
+    let point_keys = move |e: &leptos::ev::KeyboardEvent| -> bool {
+        let command = e.ctrl_key() || e.meta_key();
+        match e.key().as_str() {
+            "c" | "C" if command => {
+                let picked = open.with_untracked(|o| {
+                    o.as_ref()
+                        .and_then(|(_, t)| selected.with_untracked(|s| seq_edit::copy(t, s)))
+                });
+                match picked {
+                    Some(c) => {
+                        copied.set_value(Some(c));
+                        true
+                    }
+                    None => false,
+                }
+            }
+            "v" | "V" if command => {
+                let Some(c) = copied.get_value() else {
+                    return false;
+                };
+                let (into, at) = match cursor.get_untracked() {
+                    Some((lane, at)) => (Some(lane), at),
+                    None => (None, c.from_ms + c.span_ms + 100),
+                };
+                change(&|t| {
+                    seq_edit::paste(t, &c, at, into);
+                });
+                true
+            }
+            "Delete" | "Backspace" if !selected.with_untracked(BTreeSet::is_empty) => {
+                let sel = selected.get_untracked();
+                change(&|t| {
+                    seq_edit::remove(t, &sel);
+                });
+                true
+            }
+            "Escape" if !selected.with_untracked(BTreeSet::is_empty) => {
+                selected.set(BTreeSet::new());
+                true
+            }
+            _ => false,
+        }
+    };
+    let resize = move |ms: u32| set_length(f64::from(ms) / 1000.0);
     // Space plays or stops it while the panel has the focus: the panel itself takes the
     // focus from a click anywhere in it that lands on nothing focusable.
     let space = move |e: leptos::ev::KeyboardEvent| {
+        if !e.default_prevented()
+            && !crate::hotkeys::typed_in_field(&e)
+            && !crate::hotkeys::overlay_open()
+            && point_keys(&e)
+        {
+            e.prevent_default();
+            return;
+        }
         let target = e
             .target()
             .and_then(|t| t.dyn_into::<web_sys::Element>().ok());
@@ -994,7 +1091,7 @@ pub fn Sequence() -> impl IntoView {
                             </div>
                         })}
                     </div>
-                    <Info text="Double-click a lane to add a point there (snapped to a tenth of a second; Shift for free), drag a point to move it, and click or right-click it for its curve, time and value. On a switch lane, double-click a gap to add a bar, drag a bar or one of its ends, and click it for its times. Double-click the Events lane to add a one-off event. Space plays or stops the sequence while the panel has the focus. A control moved by hand takes its lane over until the sequence plays again." />
+                    <Info text="Double-click a lane to add a point there (snapped to a tenth of a second; Shift for free), drag a point to move it, and click or right-click it for its curve, time and value. On a switch lane, double-click a gap to add a bar, drag a bar or one of its ends, and click it for its times. Double-click the Events lane to add a one-off event. Drag across a lane's empty part to select points (Ctrl or Shift: add, or Ctrl/Shift-click a point); Ctrl+C and Ctrl+V copy and paste them at the last spot clicked, and Delete removes them. The arrow keys move a focused point (Shift: further). Drag the ruler to preview, and its right end to change the length. Space plays or stops the sequence while the panel has the focus. A control moved by hand takes its lane over until the sequence plays again." />
                 </Show>
             </div>
             <div class="seq-scroll">
@@ -1009,7 +1106,8 @@ pub fn Sequence() -> impl IntoView {
                     }.into_any(),
                     Some((scene, t)) => view! {
                         <Triggers timeline=t.clone() change=change />
-                        <Lanes timeline=t scene=scene change=change values=values position=Signal::derive(position) zoom=zoom />
+                        <Lanes timeline=t scene=scene change=change values=values position=Signal::derive(position) zoom=zoom
+                            selected=selected cursor=cursor resize=resize />
                     }.into_any(),
                 }}
             </div>
@@ -1528,6 +1626,12 @@ fn Lanes(
     position: Signal<Option<u32>>,
     /// The part of the sequence in view (`seq_zoom`).
     zoom: RwSignal<Viewport>,
+    /// The selected points.
+    selected: RwSignal<BTreeSet<PointRef>>,
+    /// Where a click in a lane put the paste cursor: the lane, and the time.
+    cursor: RwSignal<Option<(usize, u32)>>,
+    /// Sets the sequence's length, in ms, from a drag of its end.
+    resize: impl Fn(u32) -> bool + Copy + Send + Sync + 'static,
 ) -> impl IntoView {
     let studio = expect_context::<Studio>();
     let session = expect_context::<SessionContext>();
@@ -1537,6 +1641,22 @@ fn Lanes(
     let menu = RwSignal::new(None::<PointMenu>);
     let bar_drag = RwSignal::new(None::<BarDrag>);
     let bar_menu = RwSignal::new(None::<BarMenu>);
+    let marquee = RwSignal::new(None::<Marquee>);
+    // Gives point `p` of lane `n` the focus once the lanes are drawn again after an edit.
+    let refocus = move |n: usize, p: usize| {
+        request_animation_frame(move || {
+            if let Ok(Some(dot)) =
+                document().query_selector(&format!(".seq-dot[data-dot='{n}-{p}']"))
+                && let Ok(dot) = dot.dyn_into::<web_sys::HtmlElement>()
+            {
+                let _ = dot.focus();
+            }
+        });
+    };
+    let all_lanes = StoredValue::new(timeline.lanes.clone());
+    let scrub = RwSignal::new(None::<Scrub>);
+    // The sequence's end being dragged on the ruler: the length it would take, in ms.
+    let stretching = RwSignal::new(None::<u32>);
     let live = move |channel: &str| values.with(|v| v.get(channel).map(|c| c.value.get()));
     // The ruler's ticks, finer as the view zooms in.
     let ticks = move || {
@@ -1564,16 +1684,16 @@ fn Lanes(
             e.stop_propagation();
         }
     };
-    let seek = move |e: leptos::ev::MouseEvent| {
-        let Some(el) = e
+    // Where on the ruler a pointer is, in ms.
+    let ruler_ms = move |e: &leptos::ev::MouseEvent| {
+        let el = e
             .current_target()
-            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
-        else {
-            return;
-        };
+            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())?;
         let rect = el.get_bounding_client_rect();
         let f = ((f64::from(e.client_x()) - rect.left()) / rect.width().max(1.0)).clamp(0.0, 1.0);
-        let at_ms = snap(f * f64::from(duration), e.shift_key()).min(duration.saturating_sub(1));
+        Some(snap(f * f64::from(duration), e.shift_key()).min(duration.saturating_sub(1)))
+    };
+    let seek_to = move |at_ms: u32| {
         if let Some(s) = session.0.get_value() {
             studio.act(
                 &s,
@@ -1583,6 +1703,138 @@ fn Lanes(
                 },
             );
         }
+    };
+    // A click on the ruler plays from there. A drag scrubs: while the sequence plays it
+    // seeks as it goes, and while it doesn't it previews each lane's value there on its
+    // channel, without playing.
+    let ruler_down = move |e: leptos::ev::PointerEvent| {
+        if e.button() != 0 {
+            return;
+        }
+        if let Some(el) = e
+            .current_target()
+            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+        {
+            el.set_pointer_capture(e.pointer_id()).ok();
+        }
+        let from = all_lanes.with_value(|lanes| {
+            lanes
+                .iter()
+                .map(|l| live(&l.target.channel).unwrap_or(0.0))
+                .collect()
+        });
+        scrub.set(Some(Scrub {
+            x0: f64::from(e.client_x()),
+            moved: false,
+            from,
+            sent: None,
+        }));
+    };
+    let ruler_move = move |e: leptos::ev::PointerEvent| {
+        let Some(mut sc) = scrub.get_untracked() else {
+            return;
+        };
+        if !sc.moved && (f64::from(e.client_x()) - sc.x0).abs() <= CLICK_SLOP {
+            return;
+        }
+        sc.moved = true;
+        let Some(at_ms) = ruler_ms(&e) else {
+            return;
+        };
+        let now = crate::store::now_ms();
+        // At most about 20 sends a second, and none for the same time.
+        if sc
+            .sent
+            .is_some_and(|(at, when)| at == at_ms || now - when < 50.0)
+        {
+            scrub.set(Some(sc));
+            return;
+        }
+        sc.sent = Some((at_ms, now));
+        if position.get_untracked().is_some() {
+            seek_to(at_ms);
+        } else if let Some(s) = session.0.get_value() {
+            let values =
+                all_lanes.with_value(|lanes| seq_edit::scrub_values(lanes, at_ms, &sc.from));
+            for (channel_id, value) in values {
+                studio.act(
+                    &s,
+                    Action::ChannelSetValue {
+                        channel_id,
+                        value: Finite32::new(value).unwrap_or(Finite32::ZERO),
+                        fade_ms: None,
+                    },
+                );
+            }
+        }
+        scrub.set(Some(sc));
+    };
+    let ruler_up = move |e: leptos::ev::PointerEvent| {
+        let Some(sc) = scrub.get_untracked() else {
+            return;
+        };
+        scrub.set(None);
+        if !sc.moved
+            && let Some(at_ms) = ruler_ms(&e)
+        {
+            seek_to(at_ms);
+        }
+    };
+    // The sequence's end, dragged along the ruler, sets its length when let go.
+    let end_down = move |e: leptos::ev::PointerEvent| {
+        if e.button() != 0 {
+            return;
+        }
+        e.stop_propagation();
+        e.prevent_default();
+        if let Some(el) = e
+            .current_target()
+            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+        {
+            el.set_pointer_capture(e.pointer_id()).ok();
+        }
+        stretching.set(Some(duration));
+    };
+    let end_move = move |e: leptos::ev::PointerEvent| {
+        if stretching.get_untracked().is_none() {
+            return;
+        }
+        let Some(ruler) = e
+            .current_target()
+            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+            .and_then(|el| el.closest(".seq-ruler").ok().flatten())
+        else {
+            return;
+        };
+        let rect = ruler.get_bounding_client_rect();
+        let at =
+            (f64::from(e.client_x()) - rect.left()) / rect.width().max(1.0) * f64::from(duration);
+        stretching.set(Some(seq_edit::dragged_length(at, e.shift_key())));
+    };
+    let end_up = move |e: leptos::ev::PointerEvent| {
+        e.stop_propagation();
+        if let Some(ms) = stretching.get_untracked() {
+            stretching.set(None);
+            if ms != duration {
+                resize(ms);
+            }
+        }
+    };
+    let stretch_view = move || {
+        stretching.get().map(|ms| {
+            let left = f64::from(ms) / f64::from(duration) * 100.0;
+            view! {
+                <div class="seq-stretch" style:left=format!("{left:.3}%")>
+                    <span class="seq-stretch-label">{seconds(ms)}</span>
+                </div>
+            }
+        })
+    };
+    let cursor_view = move || {
+        cursor.get().map(|(_, ms)| {
+            let left = f64::from(ms) / f64::from(duration) * 100.0;
+            view! { <div class="seq-cursor" style:left=format!("{left:.3}%") title=format!("Paste goes here: {}", seconds(ms))></div> }
+        })
     };
     // A loop range, shaded on the ruler.
     let band = match timeline.looping {
@@ -1615,7 +1867,6 @@ fn Lanes(
     // The lanes grouped by their channels' paths (`channel_path`), and the folds.
     // Tracked, so a renamed channel (or one whose name arrives after its lane) regroups
     // the lanes; a memo, so any other change to the collection rebuilds nothing.
-    let all_lanes = StoredValue::new(timeline.lanes.clone());
     let names = Memo::new(move |_| {
         all_lanes.with_value(|lanes| {
             studio.collection.with(|c| {
@@ -1830,6 +2081,15 @@ fn Lanes(
                             }
                             e.stop_propagation();
                             e.prevent_default();
+                            // Ctrl or Shift adds the point to the selection, or takes it out.
+                            if e.ctrl_key() || e.meta_key() || e.shift_key() {
+                                selected.update(|s| {
+                                    if !s.remove(&(n, p)) {
+                                        s.insert((n, p));
+                                    }
+                                });
+                                return;
+                            }
                             // Keep the pointer while dragging, so overshooting the lane's
                             // edge still moves the point instead of ending the drag.
                             if let Some(dot) = e.current_target().and_then(|t| t.dyn_into::<web_sys::Element>().ok()) {
@@ -1876,7 +2136,9 @@ fn Lanes(
                                     x: r.right(),
                                     y: r.bottom(),
                                 }));
-                            } else if k == "Delete" || k == "Backspace" {
+                            } else if (k == "Delete" || k == "Backspace")
+                                && selected.with_untracked(|s| s.len() < 2 || !s.contains(&(n, p)))
+                            {
                                 e.prevent_default();
                                 e.stop_propagation();
                                 change(&|t| {
@@ -1886,12 +2148,30 @@ fn Lanes(
                                         l.points.remove(p);
                                     }
                                 });
+                            } else if let Some(by) = seq_edit::nudge(&k, e.shift_key())
+                                && !(e.ctrl_key() || e.meta_key() || e.alt_key())
+                            {
+                                // The arrows move it: each press is one edit, and the
+                                // point keeps the focus once the lane is drawn again.
+                                e.prevent_default();
+                                e.stop_propagation();
+                                let moved = change(&|t| {
+                                    let duration = t.duration_ms;
+                                    if let Some(l) = t.lanes.get_mut(n) {
+                                        seq_edit::nudge_point(&mut l.points, p, by, duration);
+                                    }
+                                });
+                                if moved {
+                                    refocus(n, p);
+                                }
                             }
                         };
                         let label = title.clone();
                         view! {
                             <span
                                 class="seq-dot"
+                                class:selected=move || selected.with(|s| s.contains(&(n, p)))
+                                data-dot=format!("{n}-{p}")
                                 tabindex="0"
                                 role="button"
                                 aria-haspopup="menu"
@@ -1931,11 +2211,42 @@ fn Lanes(
                     }
                 });
             };
+            // A press on the lane's empty area: a click puts the paste cursor there and
+            // lets go of the selection; a drag draws a box that selects the points in it
+            // (with Shift or Ctrl, adding to the selection).
+            let area_down = move |e: leptos::ev::PointerEvent| {
+                if e.button() != 0 {
+                    return;
+                }
+                let Some(el) = e.current_target().and_then(|t| t.dyn_into::<web_sys::Element>().ok()) else {
+                    return;
+                };
+                el.set_pointer_capture(e.pointer_id()).ok();
+                let (ms, v) = at(&e, &el);
+                marquee.set(Some(Marquee {
+                    lane: n,
+                    from: (ms, v),
+                    to: (ms, v),
+                    x0: f64::from(e.client_x()),
+                    y0: f64::from(e.client_y()),
+                    moved: false,
+                    add: e.shift_key() || e.ctrl_key() || e.meta_key(),
+                }));
+            };
             let moving = move |e: leptos::ev::PointerEvent| {
                 let Some(el) = e.current_target().and_then(|t| t.dyn_into::<web_sys::Element>().ok()) else {
                     return;
                 };
                 let (ms, v) = at(&e, &el);
+                if let Some(m) = marquee.get_untracked().filter(|m| m.lane == n) {
+                    if !m.moved
+                        && (f64::from(e.client_x()) - m.x0).hypot(f64::from(e.client_y()) - m.y0) <= CLICK_SLOP
+                    {
+                        return;
+                    }
+                    marquee.set(Some(Marquee { to: (ms, v), moved: true, ..m }));
+                    return;
+                }
                 if let Some(d) = bar_drag.get_untracked().filter(|d| d.lane == n) {
                     // A few pixels are still a click.
                     if !d.moved && (f64::from(e.client_x()) - d.x0).abs() <= CLICK_SLOP {
@@ -1963,6 +2274,28 @@ fn Lanes(
             // which opens the point's or bar's menu where it was clicked.
             let up = move |e: leptos::ev::PointerEvent| {
                 let (x, y) = crate::ui_scale::pointer(&e);
+                if let Some(m) = marquee.get_untracked().filter(|m| m.lane == n) {
+                    marquee.set(None);
+                    if m.moved {
+                        let inside = if switch {
+                            Vec::new()
+                        } else {
+                            lane.with_value(|l| seq_edit::in_box(&l.points, m.from, m.to))
+                        };
+                        selected.update(|s| {
+                            if !m.add {
+                                s.clear();
+                            }
+                            s.extend(inside.into_iter().map(|p| (n, p)));
+                        });
+                    } else {
+                        cursor.set(Some((n, m.from.0)));
+                        if !m.add {
+                            selected.set(BTreeSet::new());
+                        }
+                    }
+                    return;
+                }
                 if let Some(d) = bar_drag.get_untracked().filter(|d| d.lane == n) {
                     bar_drag.set(None);
                     if !d.moved {
@@ -1995,6 +2328,21 @@ fn Lanes(
             let cancel = move |_| {
                 drag.set(None);
                 bar_drag.set(None);
+                marquee.set(None);
+            };
+            let boxed = move || {
+                marquee.get().filter(|m| m.lane == n && m.moved).map(|m| {
+                    let pct = |ms: u32| f64::from(ms) / f64::from(duration) * 100.0;
+                    let (t0, t1) = (m.from.0.min(m.to.0), m.from.0.max(m.to.0));
+                    let (v0, v1) = (m.from.1.min(m.to.1), m.from.1.max(m.to.1));
+                    view! {
+                        <div class="seq-marquee"
+                            style:left=format!("{:.3}%", pct(t0))
+                            style:width=format!("{:.3}%", pct(t1) - pct(t0))
+                            style:top=format!("{:.3}%", (1.0 - f64::from(v1)) * 100.0)
+                            style:height=format!("{:.3}%", f64::from(v1 - v0) * 100.0)></div>
+                    }
+                })
             };
             let on = lane.with_value(|l| l.on);
             let mute = move |_| {
@@ -2050,6 +2398,7 @@ fn Lanes(
                         style:width=move || frame_w(AREA_INSET_PX)
                         style:margin-left=move || frame_l(AREA_INSET_PX)
                         on:dblclick=add
+                        on:pointerdown=area_down
                         on:pointermove=moving
                         on:pointerup=up
                         on:pointercancel=cancel
@@ -2068,6 +2417,7 @@ fn Lanes(
                             }}
                         </svg>
                         {move || if switch { bars().into_any() } else { dots().into_any() }}
+                        {boxed}
                     </div>
                     </div>
                 </div>
@@ -2284,8 +2634,17 @@ fn Lanes(
             <div class="seq-ruler-row">
                 <div class="seq-lane-head seq-ruler-head"></div>
                 <div class="seq-clip" node_ref=ruler_clip>
-                    <div class="seq-ruler" on:click=seek title="Click to play from here"
-                        style:width=move || frame_w(AREA_INSET_PX) style:margin-left=move || frame_l(AREA_INSET_PX)>{band}{ticks}</div>
+                    <div class="seq-ruler" title="Click to play from here · drag to preview"
+                        on:pointerdown=ruler_down on:pointermove=ruler_move on:pointerup=ruler_up
+                        on:pointercancel=move |_| scrub.set(None)
+                        style:width=move || frame_w(AREA_INSET_PX) style:margin-left=move || frame_l(AREA_INSET_PX)>
+                        {band}{ticks}
+                        <span class="seq-end-grip" role="slider" aria-label="Sequence length"
+                            aria-valuenow=duration aria-valuemin=100 aria-valuemax=3_600_000
+                            title="Drag to change the sequence's length (Shift: no snapping)"
+                            on:pointerdown=end_down on:pointermove=end_move on:pointerup=end_up
+                            on:pointercancel=move |_| stretching.set(None)></span>
+                    </div>
                 </div>
             </div>
             <div class="seq-body">
@@ -2295,7 +2654,7 @@ fn Lanes(
                     <p class="hint seq-empty">"No lanes yet. Add lane picks a channel or a setting; a lane starts from where its channel is."</p>
                 })}
                 <div class="seq-head-layer">
-                    <div class="seq-head-frame" style:width=move || frame_w(AREA_INSET_PX) style:margin-left=move || frame_l(AREA_INSET_PX)>{head}</div>
+                    <div class="seq-head-frame" style:width=move || frame_w(AREA_INSET_PX) style:margin-left=move || frame_l(AREA_INSET_PX)>{cursor_view}{stretch_view}{head}</div>
                 </div>
             </div>
             <seq_zoom::SeqZoomBar zoom=zoom duration_ms=timeline.duration_ms position=position />
