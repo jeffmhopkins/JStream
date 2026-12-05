@@ -213,7 +213,7 @@ pub fn describe(action: &Action, c: &Collection) -> String {
         } => {
             let target = scene_id
                 .as_ref()
-                .map_or_else(|| "the program scene".to_owned(), |id| scene(id));
+                .map_or_else(|| "the program scene".to_owned(), scene);
             match enabled {
                 jstream_control::protocol::PilotSwitch::On => format!("Pilot {target}"),
                 jstream_control::protocol::PilotSwitch::Off => format!("Stop piloting {target}"),

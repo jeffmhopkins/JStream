@@ -304,7 +304,9 @@ fn a_pilot_standing_still_changes_nothing_it_draws() {
     let mut pilots = on(0.0);
     assert!(!run(&mut pilots, 0.0, 0.5), "nobody drives it");
     let me = ClientId::new("me");
-    pilots.input(&family(), &me, &forward(false), t(0.5)).expect("on");
+    pilots
+        .input(&family(), &me, &forward(false), t(0.5))
+        .expect("on");
     assert!(run(&mut pilots, 0.5, 0.7), "it walks");
     pilots
         .input(&family(), &me, &PilotControls::default(), t(0.7))
