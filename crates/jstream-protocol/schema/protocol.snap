@@ -15754,7 +15754,7 @@ source: crates/jstream-protocol/src/fixtures.rs
       ]
     },
     "Query": {
-      "description": "A read. Queries change nothing, so they need no classification as edit or action.\n\nSerialized with an internal `type` tag holding the query name (`noun.verb`).",
+      "description": "A read. Queries change nothing, so they need no classification as edit or action.\n\nSerialized with an internal `type` tag holding the query name (`noun.verb`). Not\n`Eq`: `state.preview` carries edits, whose numbers are floats.",
       "oneOf": [
         {
           "description": "Lists the collection's scenes, in display order.",
@@ -16138,6 +16138,39 @@ source: crates/jstream-protocol/src/fixtures.rs
           "required": [
             "type",
             "target"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "What a batch of `edits` would change, without applying it (since 0.232): the\nengine applies them to a copy of the state, as a batch with `expected_rev` would\napply, and answers each field whose value would differ, as `state.get` reads it,\nbefore and after. Nothing changes: no `rev`, no event, no undo step. A batch that\nwould fail fails here the same way (`rev_conflict`, `empty_batch`, `not_found`,\n`already_exists`, `invalid_argument` with the field `edits.<n>.<field>`). Send the\nsame `edits` as a batch with `expected_rev` set to the result's `rev` to get\nexactly the changes shown: if anything changed since, the batch is refused.",
+          "properties": {
+            "edits": {
+              "description": "The edits, as a batch carries them.",
+              "items": {
+                "$ref": "#/$defs/Edit"
+              },
+              "minItems": 1,
+              "type": "array"
+            },
+            "expected_rev": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Rev"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Preview only if the state is still at this revision, as a batch's\n`expected_rev`. Omitted means the current one."
+            },
+            "type": {
+              "const": "state.preview",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "edits"
           ],
           "type": "object"
         },
@@ -17497,6 +17530,38 @@ source: crates/jstream-protocol/src/fixtures.rs
             "type",
             "rev",
             "edits"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The result of `state.preview` (since 0.232).",
+          "properties": {
+            "changes": {
+              "description": "What would change, in the order `state.get` lists it: at most\n[`MAX_PREVIEW_CHANGES`](crate::MAX_PREVIEW_CHANGES).",
+              "items": {
+                "$ref": "#/$defs/StateChange"
+              },
+              "type": "array"
+            },
+            "omitted": {
+              "description": "How many more changes there are past `changes`. Omitted when none.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "rev": {
+              "$ref": "#/$defs/Rev",
+              "description": "The revision it was previewed at. Send the edits with this `expected_rev`."
+            },
+            "type": {
+              "const": "state.preview",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "rev",
+            "changes"
           ],
           "type": "object"
         },
@@ -19959,6 +20024,25 @@ source: crates/jstream-protocol/src/fixtures.rs
       ],
       "type": "object"
     },
+    "StateChange": {
+      "description": "One field a `state.preview` would change.",
+      "properties": {
+        "after": {
+          "description": "The value after the edits. Omitted when the change removes it."
+        },
+        "before": {
+          "description": "The value now. Omitted when the change adds it."
+        },
+        "path": {
+          "description": "Where, in `state.get`'s result: field names joined by `.`, and a list element by\nits ID in brackets (`scenes[main].items[logo].geometry.x`), or by its position\n(`[2]`) in a list whose elements carry no ID. A list whose length changes and\nwhose elements carry no ID is one change, the whole list.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    },
     "StatsPolling": {
       "description": "How the engine polls audience stats, by how much of the day's estimated YouTube\nquota is left. Serialized as a snake_case string.",
       "oneOf": [
@@ -20882,7 +20966,7 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "object"
         },
         {
-          "description": "A level of the sound crossing a level in dBFS (since 0.232): the program mix, a\nbus or one source, measured as an `audio` motion modifier measures it, after a\n10 ms attack and a 250 ms release. Each fires when its level is crossed and\nreleases when it is crossed back; what it hears when the engine starts following\nit is where it starts from and fires nothing.",
+          "description": "A level of the sound crossing a level in dBFS (since 0.233): the program mix, a\nbus or one source, measured as an `audio` motion modifier measures it, after a\n10 ms attack and a 250 ms release. Each fires when its level is crossed and\nreleases when it is crossed back; what it hears when the engine starts following\nit is where it starts from and fires nothing.",
           "properties": {
             "audio": {
               "anyOf": [
@@ -22517,5 +22601,5 @@ source: crates/jstream-protocol/src/fixtures.rs
     }
   ],
   "description": "Any message on a JStream control connection: client to server, or server to client.",
-  "title": "JStream protocol 0.232"
+  "title": "JStream protocol 0.233"
 }

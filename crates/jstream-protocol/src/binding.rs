@@ -91,7 +91,7 @@ pub enum Trigger {
         /// When it fires.
         on: DataOn,
     },
-    /// A level of the sound crossing a level in dBFS (since 0.232): the program mix, a
+    /// A level of the sound crossing a level in dBFS (since 0.233): the program mix, a
     /// bus or one source, measured as an `audio` motion modifier measures it, after a
     /// 10 ms attack and a 250 ms release. Each fires when its level is crossed and
     /// releases when it is crossed back; what it hears when the engine starts following

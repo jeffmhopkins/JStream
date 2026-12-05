@@ -5,8 +5,10 @@ The number is `PROTOCOL_VERSION` in `src/version.rs`; how versions are numbered 
 [branches › Protocol versions](../../docs/process/branches.md#protocol). A bump adds its line at the top,
 and the test `the_changelog_opens_on_the_current_version` holds the top line to the number.
 
-- **0.232**: a binding's `trigger` takes `audio`: the program mix, a bus or a source, measured
+- **0.233**: a binding's `trigger` takes `audio`: the program mix, a bus or a source, measured
   as an `audio` motion modifier measures it, crossing a level in dBFS (`on`: `rises` or `falls`).
+- **0.232**: `state.preview` answers what a batch of edits would change, field by field,
+  before and after, without applying it.
 - **0.231**: a value binding's `source_setting` or `filter_setting` target may name a `live`
   `enum` setting: the binding's value is the index of an option, from 0, rounded and kept within
   the list.

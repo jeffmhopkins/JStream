@@ -6785,21 +6785,7 @@ impl State {
                 format!("the client has no open gesture `{gesture_id}`"),
             ));
         }
-        // The show scene is the engine's own: a client can't
-        // delete it, so no undo ever brings it back unmarked.
-        if let Some(show) = self.graph.state().show_scene() {
-            // Clients never see it, so it is answered as a scene that isn't there.
-            if batch
-                .edits
-                .iter()
-                .any(|edit| matches!(edit, Edit::SceneDelete { scene_id } if scene_id == show))
-            {
-                return Err(ProtocolError::NotFound {
-                    entity: EntityKind::Scene,
-                    id: show.to_string(),
-                });
-            }
-        }
+        self.refuse_show_scene_delete(&batch.edits)?;
         // A running output can't be deleted.
         let applied = self.graph.apply_with_running(
             &batch.edits,
@@ -8252,6 +8238,23 @@ impl State {
     /// Collection reads go to `Graph::query`; `output.status` reads the outputs,
     /// `live.list` the open gestures and `studio.get` the studio state; the deprecated
     /// `privacy.get` always answers off.
+    /// Refuses a `scene.delete` of the show scene, which is the engine's own: a client
+    /// can't delete it, so no undo ever brings it back unmarked. Clients never see it, so
+    /// it is answered as a scene that isn't there.
+    fn refuse_show_scene_delete(&self, edits: &[Edit]) -> Result<(), ProtocolError> {
+        if let Some(show) = self.graph.state().show_scene()
+            && edits
+                .iter()
+                .any(|edit| matches!(edit, Edit::SceneDelete { scene_id } if scene_id == show))
+        {
+            return Err(ProtocolError::NotFound {
+                entity: EntityKind::Scene,
+                id: show.to_string(),
+            });
+        }
+        Ok(())
+    }
+
     fn query(&self, query: &Query) -> Result<CallResult, ProtocolError> {
         let result = match self.graph.query(query) {
             Some(Ok(QueryResult::KindList { mut kinds })) => {
@@ -8316,6 +8319,15 @@ impl State {
                 Query::LiveList => QueryResult::LiveList {
                     gestures: self.gestures.list(),
                 },
+                // As the batch would apply: a running output can't be deleted.
+                Query::StatePreview {
+                    edits,
+                    expected_rev,
+                } => {
+                    self.refuse_show_scene_delete(edits)?;
+                    self.graph
+                        .preview(edits, *expected_rev, &self.outputs.running())?
+                }
                 Query::PtzList => QueryResult::PtzList {
                     cameras: self.ptz.list(),
                 },
