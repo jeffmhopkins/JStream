@@ -202,7 +202,7 @@ The property grid, as OBS's Properties lay a source's settings out:
   + inside its box; a slider fills the row with a 112 px number after it.
 - A setting's reset (↺) sits in a 20 px column of its own and shows only once the value
   differs from its default, so the right edges line up.
-- A setting a controller can drive (live, a number with both ends or a switch) has a
+- A setting a controller can drive (live, a number or a switch) has a
   learn button (`button.learn`, the MIDI icon) after its reset, in a third column that
   takes only its width: `--muted` and borderless at rest, `--accent` with a border when
   bound (with its control's short name, `CC 7` or `Mod 20`) or while it is learning. A
@@ -211,8 +211,11 @@ The property grid, as OBS's Properties lay a source's settings out:
   value and Paste value, which carry a value between settings, and Add to sequence). A setting
   that follows a channel shows the channel's name as a `--selected` chip in `--link`
   instead. In mapping mode the button shows the armed source's amount on that setting
-  (`+15 %`) in `--accent`, and a bar under the header in `--selected` with an `--accent`
-  edge names the armed source. An Inspector number that takes mappings has no button:
+  in `--accent`: a share of the range (`+15 %`, or `±15 %` for a centred amount from an
+  Alt-drag), or for a number with no range of its own, a difference in its unit
+  (`+2.5 dB`). Along the button's foot, a 2 px `--border` track holds an `--accent` band
+  over the part of the range the mapping reaches. A bar under the header in `--selected`
+  with an `--accent` edge names the armed source. An Inspector number that takes mappings has no button:
   its mappings' offset is a 10 px `--accent` tag on a `--selected` pill over the
   field's top right corner, its border turns `--accent`, and a right-click on the number
   opens its menu. A mapping is an Offset or an Override, chosen on a segmented control

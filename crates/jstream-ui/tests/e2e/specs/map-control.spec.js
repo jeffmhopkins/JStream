@@ -1,7 +1,7 @@
 // Mapping a setting from its right-click menu: the Map control dialog and the Learn
 // popover. The mock engine hears no DAW and no MIDI, so the
 // `liveSources` fixture says what is arriving.
-import { test, expect, connect, rev, liveSources, showPanel } from '../fixtures.js';
+import { test, expect, connect, rev, liveSources, showPanel, recordCalls } from '../fixtures.js';
 
 const mods = (moved = {}) => {
   const values = Array(32).fill(0);
@@ -195,6 +195,40 @@ test('mapping mode maps the armed source by the amount dragged on a setting', as
   await expect(row.filter({ hasText: 'Offset' })).toContainText('Mod 20');
 });
 
+test('mapping mode maps a centred amount with Alt, and draws what it reaches on the button', async ({ page, daemon }) => {
+  const live = await liveSources(page);
+  live({ senders: { Bitwig: { params: mods({ 20: 0.62 }) } } });
+  await connect(page, daemon);
+  const { button, x, y } = await fader(page);
+  const before = await rev(page);
+
+  await page.mouse.click(x, y, { button: 'right' });
+  await page.getByRole('menuitem', { name: 'Map control…' }).click();
+  const dialog = page.getByRole('dialog', { name: /^Map control/ });
+  await dialog.getByRole('button', { name: /^Mod 20/ }).click();
+  await dialog.getByRole('button', { name: 'Map by dragging' }).click();
+  await expect(page.locator('.mapping-bar')).toContainText('Alt drags a centred amount');
+
+  // Alt held as the drag begins: the Mod moves the fader a tenth either way.
+  await page.mouse.move(x, y);
+  await page.keyboard.down('Alt');
+  await page.mouse.down();
+  await page.keyboard.up('Alt');
+  await page.mouse.move(x, y - 10, { steps: 3 });
+  await page.mouse.move(x, y - 20, { steps: 3 });
+  await expect(button).toHaveText('±10 %');
+  await expect(button).toHaveClass(/banded/);
+  await page.mouse.up();
+  await expect.poll(() => rev(page)).toBe(before + 1);
+  await expect(button).toHaveText('±10 %');
+  // The band covers a fifth of the fader's travel, around where the fader is.
+  const width = await button.evaluate((b) => {
+    const style = getComputedStyle(b);
+    return parseFloat(style.getPropertyValue('--band-hi')) - parseFloat(style.getPropertyValue('--band-lo'));
+  });
+  expect(width).toBeCloseTo(20, 0);
+});
+
 test('the Audio tab maps a level of the sound onto a setting', async ({ page, daemon }) => {
   await liveSources(page);
   await connect(page, daemon);
@@ -291,4 +325,36 @@ test('Copy value and Paste value carry a setting\'s value through its menu', asy
   await number.click({ button: 'right' });
   await menu.getByRole('menuitem', { name: /^Paste value/ }).click();
   await expect(number).toHaveValue(was);
+});
+
+// The Hotkey tab: a key moves a channel the setting follows, and what a press does is
+// picked: a toggle, a hold, a set to a value or a nudge by a step.
+test('the Hotkey tab maps a key that nudges the setting by a step', async ({ page, daemon }) => {
+  const calls = await recordCalls(page);
+  await connect(page, daemon);
+  const { button, x, y } = await fader(page);
+  await page.mouse.click(x, y, { button: 'right' });
+  await page.getByRole('menuitem', { name: 'Map control…' }).click();
+  const dialog = page.getByRole('dialog', { name: /^Map control/ });
+  await dialog.getByRole('tab', { name: 'Hotkey' }).click();
+  await dialog.getByRole('button', { name: 'Press to set a key…' }).click();
+  await expect(dialog.getByRole('button', { name: /Press a key/ })).toBeFocused();
+  await page.keyboard.press('F6');
+  await expect(dialog.locator('.map-chosen')).toContainText('Key F6');
+  const press = dialog.getByRole('radiogroup', { name: 'When the key is pressed' });
+  await press.getByRole('radio', { name: 'Nudge by' }).click();
+  await expect(press.getByRole('radio', { name: 'Nudge by' })).toHaveAttribute('aria-checked', 'true');
+  const step = dialog.getByRole('textbox', { name: 'Step' });
+  await expect(step).toHaveValue('10');
+  await step.fill('-5');
+  await step.blur();
+  await expect(dialog.getByText(/moves this setting by the share/)).toBeVisible();
+  await dialog.locator('button[data-primary]').click();
+  await expect(dialog).toBeHidden();
+  const set = calls.sent('hotkey.set').at(-1);
+  expect(set.chord).toBe('F6');
+  expect(set.action.type).toBe('channel.nudge');
+  expect(set.action.by).toBeCloseTo(-0.05);
+  expect(set.action.fade_ms).toBe(300);
+  await expect(button).toHaveClass(/bound/);
 });

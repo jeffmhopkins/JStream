@@ -178,6 +178,31 @@ pub fn scrub_values(lanes: &[TimelineLane], at_ms: u32, from: &[f32]) -> Vec<(St
         .collect()
 }
 
+/// Moves the lanes at `from` (in any order) so they sit, in the order they were, just
+/// before the lane that was at `before` (or at the end, for an index past the last).
+/// Whether anything moved.
+pub fn move_lanes<T>(lanes: &mut Vec<T>, from: &[usize], before: usize) -> bool {
+    let mut from: Vec<usize> = from.iter().copied().filter(|&i| i < lanes.len()).collect();
+    from.sort_unstable();
+    from.dedup();
+    if from.is_empty() || from.contains(&before) {
+        return false;
+    }
+    let before = before.min(lanes.len());
+    // Where they land, among the lanes left once they are taken out.
+    let at = before - from.iter().filter(|&&i| i < before).count();
+    let mut taken = Vec::with_capacity(from.len());
+    for &i in from.iter().rev() {
+        taken.push(lanes.remove(i));
+    }
+    taken.reverse();
+    let unchanged = from.iter().enumerate().all(|(k, &i)| i == at + k);
+    for (k, lane) in taken.into_iter().enumerate() {
+        lanes.insert(at + k, lane);
+    }
+    !unchanged
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -299,5 +324,23 @@ mod tests {
         assert!((values[0].1 - 0.25).abs() < 1e-6);
         // Past the last point it holds.
         assert!((scrub_values(&t.lanes, 9000, &[0.0])[0].1 - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn lanes_move_before_the_lane_they_are_dropped_on() {
+        let mut v = vec!['a', 'b', 'c', 'd', 'e'];
+        assert!(move_lanes(&mut v, &[3], 1));
+        assert_eq!(v, ['a', 'd', 'b', 'c', 'e']);
+        // Down, to the end.
+        assert!(move_lanes(&mut v, &[0], 9));
+        assert_eq!(v, ['d', 'b', 'c', 'e', 'a']);
+        // A group's lanes together, in their order.
+        assert!(move_lanes(&mut v, &[4, 1], 0));
+        assert_eq!(v, ['b', 'a', 'd', 'c', 'e']);
+        // Onto itself, or just before the lane after it: nothing moves.
+        assert!(!move_lanes(&mut v, &[2], 2));
+        assert!(!move_lanes(&mut v, &[2], 3));
+        assert!(!move_lanes(&mut v, &[0, 1], 2));
+        assert_eq!(v, ['b', 'a', 'd', 'c', 'e']);
     }
 }

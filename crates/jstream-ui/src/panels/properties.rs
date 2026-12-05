@@ -25,7 +25,7 @@
 
 use crate::app::SessionContext;
 use crate::icons::Icon;
-use crate::panels::learn::{Learn, LearnOwner, param_range};
+use crate::panels::learn::{Learn, LearnOwner, param_reach};
 use crate::panels::number::{NumberField, Scrubbing, number_or_default, number_spec};
 use crate::store::{Studio, query};
 use jstream_control::protocol::{
@@ -326,7 +326,7 @@ fn Field(
         Callback::new(move |value: Option<Value>| live.run((id.clone(), value)))
     });
     let id = param.id.clone();
-    let learn = learn.zip(param_range(&param)).map(|(owner, range)| {
+    let learn = learn.zip(param_reach(&param)).map(|(owner, (range, open))| {
         let current = {
             let param = param.clone();
             Signal::derive(move || {
@@ -353,7 +353,10 @@ fn Field(
                 }
             })
         };
-        view! { <Learn target=owner.target(&param.id) range=range label=param.label.clone() current=current set=set whole=whole /> }
+        match open {
+            Some(open) => view! { <Learn target=owner.target(&param.id) range=range label=param.label.clone() current=current set=set whole=whole open=open /> }.into_any(),
+            None => view! { <Learn target=owner.target(&param.id) range=range label=param.label.clone() current=current set=set whole=whole /> }.into_any(),
+        }
     });
     let value = {
         let param = param.clone();

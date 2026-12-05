@@ -360,9 +360,9 @@ pub enum Event {
         /// losses, or nothing it could switch to): the outputs that drew on it fail.
         recovering: bool,
     },
-    /// An effect-pack kind ran too long on the program stage's GPU (0.102): its
-    /// pass took more than half the frame budget in 30 frames running, as timestamp
-    /// queries measure it where the GPU has them. The engine quarantines it before the
+    /// An effect-pack kind ran too long on the GPU, drawn by the program stage or for a
+    /// preview stream (0.102): its pass took more than half the frame budget in 30
+    /// frames running, as timestamp queries measure it where the GPU has them. The engine quarantines it before the
     /// OS resets a device it hangs, as after a device loss (`gpu.device_lost`): its
     /// filters are bypassed until a person re-enables it (`effect.enable`), and a kind
     /// blamed a second time in a run quarantines its whole pack. Runtime state: a client
