@@ -223,7 +223,9 @@
 //! the warp builds. Going into warp it is gone by 0.05, as the stars start to move, and
 //! dropping out it comes back with the deep sky (`picture_shown`, passed as each picture's
 //! opacity over the deep sky's fade, `picture_opacity`,
-//! `an_arrival_picture_is_gone_as_the_stars_start_to_move`); `draw_sky_of` passes its
+//! `an_arrival_picture_is_gone_as_the_stars_start_to_move`), or, with the light's
+//! `sky_picture_reveal` at once, in full early in the drop and drawn without that fade
+//! (`SkyPicture::with_deep`, `an_arrival_picture_revealed_at_once_is_there_early_in_the_drop`); `draw_sky_of` passes its
 //! pictures to the backdrop, the upload loop takes the average colour of the shown
 //! arrival's last picture once per version (`note_picture_mean`, kept in
 //! `Chains::picture_means`, and kept while another mix or monitored scene draws without it,
@@ -12176,8 +12178,8 @@ fn draw_sky_of(
         environment_at((shot, cache, chains), (placed, light, sky), at, live);
     let colour = |[r, g, b]: [f32; 3]| Color { r, g, b, a: 1.0 };
     // Its arrival's pictures, where their frames were uploaded this
-    // frame, at `shown` over the deep sky's fade.
-    let pinned = |arrival: Option<crate::chain::Arrival>, shown: f32| {
+    // frame, at `shown`, over the deep sky's fade `with_deep`.
+    let pinned = |arrival: Option<crate::chain::Arrival>, (shown, with_deep): (f32, bool)| {
         let mut pictures = [None; jstream_render::MAX_SKY_PICTURES];
         let parts =
             arrival.and_then(|arrival| Some((arrival, arrival_parts(shot, placed, arrival)?)));
@@ -12189,6 +12191,7 @@ fn draw_sky_of(
                         direction: arrival.part(part.offset_deg).map(|v| v as f32),
                         width_deg: (sky.sky_picture_deg * part.scale).clamp(1.0, 120.0),
                         opacity: shown,
+                        with_deep,
                     }
                 });
             }
@@ -12242,7 +12245,14 @@ fn draw_sky_of(
                 // Drawn still, its picture fades by the warp now.
                 (
                     leaving.arrival,
-                    crate::chain::picture_shown(state.warp, state.dropping),
+                    (
+                        crate::chain::picture_shown(
+                            state.warp,
+                            state.dropping,
+                            sky.sky_picture_reveal,
+                        ),
+                        true,
+                    ),
                 ),
             ),
             under,
@@ -12255,7 +12265,14 @@ fn draw_sky_of(
             (shown * faded, state.warp, state.travel, state.dropping),
             (
                 state.arrival,
-                crate::chain::picture_opacity(state.warp, state.dropping),
+                (
+                    crate::chain::picture_opacity(
+                        state.warp,
+                        state.dropping,
+                        sky.sky_picture_reveal,
+                    ),
+                    sky.sky_picture_reveal == jstream_sources::PictureReveal::WithStars,
+                ),
             ),
         ),
         target,
@@ -12478,7 +12495,7 @@ pub(crate) fn arrival_light(
     let source = &part.source;
     let (environment, look, opacity) =
         environment_at((shot, cache, chains), (placed, light, sky), at, live);
-    let shown = crate::chain::picture_shown(state.warp, state.dropping);
+    let shown = crate::chain::picture_shown(state.warp, state.dropping, sky.sky_picture_reveal);
     let intensity = look.intensity * opacity * sky.sky_picture_light * shown;
     if intensity <= 0.0 {
         return None;
