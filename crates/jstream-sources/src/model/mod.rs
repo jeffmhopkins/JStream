@@ -249,7 +249,8 @@ impl ModelKind {
                         },
                         json!(1.0),
                     ),
-                    "How fast it plays: 1 at its own pace, 0 held at its start.",
+                    "How fast it plays: 1 at its own pace, 0 held at its start. \
+                     `source.restart` plays it again from its start.",
                 )),
                 live(described(
                     param(
@@ -472,6 +473,7 @@ impl SourceKind for ModelKind {
                 )
             }),
             posing: Default::default(),
+            clip_zero_s: 0.0,
         }))
     }
 }
@@ -765,10 +767,10 @@ impl Play {
         })
     }
 
-    /// The time into the clip at `at` since the source started: `at` times the speed,
+    /// The time into the clip `played` seconds after it started: that times the speed,
     /// looped over the clip's length or held at its end.
-    fn seconds(&self, at: MediaTime, duration: f64) -> f64 {
-        let t = at.as_secs_f64().max(0.0) * self.speed;
+    fn seconds(&self, played: f64, duration: f64) -> f64 {
+        let t = played.max(0.0) * self.speed;
         if duration <= 0.0 {
             0.0
         } else if self.looped {
@@ -1018,6 +1020,9 @@ struct ModelSource {
     /// What posing the rig works in, and the palette it last worked out, kept so a pose
     /// allocates only when it changes the one shown.
     posing: (Posing, Vec<Mat4>),
+    /// When on the source's clock its clip started, in seconds: 0 at the build, moved by
+    /// [`Source::restart`] and [`Source::seek`].
+    clip_zero_s: f64,
 }
 
 impl ModelSource {
@@ -1031,7 +1036,9 @@ impl ModelSource {
             return;
         };
         let duration = rig.clips().get(clip).map_or(0.0, |c| c.duration);
-        let seconds = self.play.seconds(at, duration);
+        let seconds = self
+            .play
+            .seconds(at.as_secs_f64() - self.clip_zero_s, duration);
         let (posing, palette) = &mut self.posing;
         rig.pose_into(clip, seconds, posing, palette);
         // The same pose again keeps the one shown: no copy, and what is kept of its
@@ -1050,7 +1057,12 @@ impl ModelSource {
         let duration = rig.clips().get(clip).map_or(0.0, |c| c.duration);
         self.play.speed > 0.0
             && duration > 0.0
-            && (self.play.looped || at.as_secs_f64() * self.play.speed < duration)
+            && (self.play.looped || self.played(at) * self.play.speed < duration)
+    }
+
+    /// How long the clip has played at `at`, in seconds, at its own pace.
+    fn played(&self, at: MediaTime) -> f64 {
+        at.as_secs_f64() - self.clip_zero_s
     }
 }
 
@@ -1058,6 +1070,18 @@ impl Source for ModelSource {
     fn frame(&mut self, at: MediaTime) -> Result<Arc<VideoFrame>, SourceError> {
         self.pose(at);
         Ok(Arc::clone(&self.frame))
+    }
+
+    /// Plays the clip again from its start at `at` (`source.restart`): one that doesn't
+    /// loop plays once more and holds at its end.
+    fn restart(&mut self, at: MediaTime) {
+        self.clip_zero_s = at.as_secs_f64();
+    }
+
+    /// Plays the clip on from `to` into it at `at` (`source.seek`), at its own pace:
+    /// the speed scales `to` as it scales the time since the start.
+    fn seek(&mut self, at: MediaTime, to: MediaTime) {
+        self.clip_zero_s = at.as_secs_f64() - to.as_secs_f64();
     }
 
     /// A playing clip moves on every program frame; the stand-in frame itself never
