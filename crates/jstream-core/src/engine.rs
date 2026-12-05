@@ -10303,7 +10303,15 @@ impl PreviewSource for Shared {
     }
 
     fn meter(&self) -> DrawMeter {
-        self.profile.preview_meter()
+        // The hub's pictures are guarded against a pack that runs too long on the GPU
+        // as the program stage's are (#349).
+        let mut meter = self.profile.preview_meter();
+        meter.guard_passes();
+        meter
+    }
+
+    fn slow_pass(&self, slow: crate::runtime::SlowPass) {
+        self.effect_slow(slow);
     }
 }
 
@@ -10512,9 +10520,9 @@ impl Shared {
         }
     }
 
-    /// A pack kind that ran too long on the program stage's GPU (#349): quarantines it
-    /// as a kind blamed for a device loss is, re-plans without it, then sends
-    /// `gpu.effect_slow`.
+    /// A pack kind that ran too long on the GPU, on the program stage or in a preview
+    /// (#349): quarantines it as a kind blamed for a device loss is, re-plans without
+    /// it, then sends `gpu.effect_slow`.
     fn effect_slow(&self, slow: crate::runtime::SlowPass) {
         let crate::runtime::SlowPass {
             kind_id,
