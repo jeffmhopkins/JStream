@@ -152,6 +152,7 @@ impl CameraMapper {
             label: format!("Camera {}", property_name(property).to_lowercase()),
             current: None,
             stored: self.stored.run(property),
+            also: Vec::new(),
         }));
     }
 

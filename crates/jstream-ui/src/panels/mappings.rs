@@ -5,7 +5,8 @@
 //!   its name) with what sets it and everything that follows it or that it scales, then
 //!   every source read directly, with all its readers. Each target's amount, mode
 //!   (Offset or Override), smoothing, curve and bypass are edited in place, and ×
-//!   removes it; "+ Target…" arms the source.
+//!   removes it; "+ Target…" arms the source, and "+ Mapping" picks a setting to open
+//!   the Map control dialog on.
 //!   A search, "On program now", a kind of source and "Find by moving a control" narrow
 //!   the list. Clicking a channel opens it in the Channels panel.
 //! - **Sources**: each JTunnel sender's 32 Mods, four by eight, to name and arm; what the
@@ -378,6 +379,12 @@ fn MappingsTab(
                     .map(|(v, label, k)| view! { <option value=v selected=move || filter.with(|f| f.kind == k)>{label}</option> })
                     .collect_view()}
             </select>
+            {use_context::<crate::panels::mapping_mode::MapPick>().map(|pick| view! {
+                <button type="button" class="chan-add" title="Click a setting next, and map a control onto it in the Map control dialog"
+                    on:click=move |_| pick.start()>
+                    "+ Mapping"
+                </button>
+            })}
             <button type="button" class="chan-add mp-find" class:learning=move || finding.with(Option::is_some) on:click=find>
                 {move || if finding.with(Option::is_some) { "Move a control…" } else { "Find by moving a control" }}
             </button>

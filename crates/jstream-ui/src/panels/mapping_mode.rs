@@ -536,6 +536,113 @@ pub fn MappingBar() -> impl IntoView {
     }
 }
 
+/// "+ Mapping": while `picking`, the next click on a setting picks it instead of
+/// changing it, and `picked` names it by its `data-learn` (or `data-map`) ID. The
+/// setting's control button, or an item's mapper, opens its Map control dialog for it
+/// and clears `picked`.
+#[derive(Clone, Copy)]
+pub struct MapPick {
+    /// Whether the next click on a setting picks it.
+    pub picking: RwSignal<bool>,
+    /// The setting picked, until its dialog opens.
+    pub picked: RwSignal<Option<String>>,
+    /// The shell's mapping mode, which picking leaves.
+    mode: Option<MappingMode>,
+}
+
+impl MapPick {
+    /// Not picking. Make it after the shell's [`MappingMode`] is provided.
+    pub fn new() -> Self {
+        MapPick {
+            picking: RwSignal::new(false),
+            picked: RwSignal::new(None),
+            mode: use_context::<MappingMode>(),
+        }
+    }
+
+    /// Starts picking a setting, leaving mapping mode, which also takes clicks on
+    /// settings.
+    pub fn start(self) {
+        if let Some(mode) = self.mode {
+            mode.disarm();
+        }
+        self.picked.set(None);
+        self.picking.set(true);
+    }
+}
+
+impl Default for MapPick {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// The bar shown while "+ Mapping" waits for a setting ([`MapPick`]), and the clicks it
+/// takes: a press on a setting doesn't reach it, and the click picks it. Escape or
+/// Cancel stops. Mounted once, in the shell.
+#[component]
+pub fn PickBar() -> impl IntoView {
+    let pick = expect_context::<MapPick>();
+    let listeners = StoredValue::new_local(Vec::<Captured>::new());
+    let unlisten = move || {
+        listeners.update_value(|all| {
+            for l in all.drain(..) {
+                l.remove();
+            }
+        });
+    };
+    let on_setting = |e: &web_sys::Event| {
+        if in_bar(e) || something_in_front() {
+            return None;
+        }
+        target_of(e).and_then(setting_at)
+    };
+    let listen = move || {
+        let down = Captured::add("pointerdown", move |e: web_sys::PointerEvent| {
+            if on_setting(&e).is_some() {
+                e.prevent_default();
+                e.stop_propagation();
+            }
+        });
+        let click = Captured::add("click", move |e: web_sys::MouseEvent| {
+            let Some(id) = on_setting(&e) else {
+                return;
+            };
+            e.prevent_default();
+            e.stop_propagation();
+            pick.picking.set(false);
+            pick.picked.set(Some(id));
+        });
+        let keys = Captured::add("keydown", move |e: web_sys::KeyboardEvent| {
+            if e.key() == "Escape" && !something_in_front() {
+                e.prevent_default();
+                e.stop_propagation();
+                pick.picking.set(false);
+            }
+        });
+        listeners.set_value(vec![down, click, keys]);
+    };
+    Effect::new(move |_| {
+        unlisten();
+        if pick.picking.get() {
+            listen();
+        }
+    });
+    on_cleanup(unlisten);
+    move || {
+        pick.picking.get().then(|| view! {
+            <div class="mapping-bar" role="status">
+                <span class="mapping-bar-dot" aria-hidden="true"></span>
+                <span class="mapping-bar-name">"New mapping"</span>
+                <span class="mapping-bar-help">"Click the setting to map. Its Map control dialog opens."</span>
+                <button type="button" class="secondary" title="Stop (Esc)" on:click=move |_| pick.picking.set(false)>
+                    "Cancel"
+                </button>
+            </div>
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
