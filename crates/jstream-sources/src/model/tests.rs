@@ -303,6 +303,48 @@ fn a_gltf_reads_its_buffer_beside_it_under_the_same_root() {
     );
 }
 
+/// A file's materials keep their own metalness and roughness until Override file
+/// surface is on, which puts the settings' on every material, live.
+#[test]
+fn override_surface_puts_metallic_and_roughness_on_a_files_materials() {
+    let temp = folder("surface");
+    write_triangle(&temp.0, "tri.bin");
+    let ctx = Context {
+        assets: AssetRoots {
+            collection: Some(temp.0.clone()),
+            app: None,
+        },
+        ..Context::default()
+    };
+    let shiny = |on: bool| {
+        json!({
+            "file": file("set/tri.gltf"),
+            "metallic": 0.3,
+            "roughness": 0.1,
+            "override_surface": on,
+        })
+    };
+    let mut source = create(shiny(false), &ctx).expect("loads");
+    let own = source.model().expect("a model").model.materials()[0].clone();
+    // glTF's default material: metalness and roughness of 1.
+    assert_eq!((own.metallic, own.roughness), (1.0, 1.0));
+    source.update(&settings(shiny(true))).expect("live");
+    let shown = source.model().expect("a model");
+    for m in shown.model.materials() {
+        assert_eq!((m.metallic, m.roughness), (0.3, 0.1));
+        assert!(m.metallic_roughness_texture.is_none());
+    }
+    source.update(&settings(shiny(false))).expect("live");
+    let back = source.model().expect("a model").model.materials()[0].clone();
+    assert_eq!((back.metallic, back.roughness), (1.0, 1.0), "its own again");
+    let err = source
+        .update(&settings(
+            json!({ "file": file("set/tri.gltf"), "override_surface": 1 }),
+        ))
+        .expect_err("not a bool");
+    assert!(matches!(err, SourceError::Setting { param, .. } if param == "override_surface"));
+}
+
 #[test]
 fn a_gltf_cant_reach_outside_its_root() {
     let temp = folder("escape");

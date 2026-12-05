@@ -4213,7 +4213,7 @@ source: crates/jstream-core/src/kinds.rs
         "step": 0.01,
         "default": 0.0,
         "label": "Metallic",
-        "description": "How metallic a shape is. A file's materials keep their own.",
+        "description": "How metallic a shape is. A file's materials keep their own unless Override file surface is on.",
         "live": true
       },
       {
@@ -4224,7 +4224,15 @@ source: crates/jstream-core/src/kinds.rs
         "step": 0.01,
         "default": 0.5,
         "label": "Roughness",
-        "description": "How rough a shape is, 0 a mirror. A file's materials keep their own.",
+        "description": "How rough a shape is, 0 a mirror. A file's materials keep their own unless Override file surface is on.",
+        "live": true
+      },
+      {
+        "id": "override_surface",
+        "type": "bool",
+        "default": false,
+        "label": "Override file surface",
+        "description": "Whether Metallic and Roughness replace a file's own metalness and roughness, on every material and in place of its metal-roughness texture, to make a whole model matte or mirror-like. Off, a file's materials keep their own. A shape always takes them.",
         "live": true
       },
       {

@@ -112,11 +112,25 @@ impl ModelKind {
                 )),
                 live(described(
                     param("metallic", "Metallic", unit(), json!(0.0)),
-                    "How metallic a shape is. A file's materials keep their own.",
+                    "How metallic a shape is. A file's materials keep their own unless \
+                     Override file surface is on.",
                 )),
                 live(described(
                     param("roughness", "Roughness", unit(), json!(0.5)),
-                    "How rough a shape is, 0 a mirror. A file's materials keep their own.",
+                    "How rough a shape is, 0 a mirror. A file's materials keep their own \
+                     unless Override file surface is on.",
+                )),
+                live(described(
+                    param(
+                        "override_surface",
+                        "Override file surface",
+                        ParamType::Bool,
+                        json!(false),
+                    ),
+                    "Whether Metallic and Roughness replace a file's own metalness and \
+                     roughness, on every material and in place of its metal-roughness \
+                     texture, to make a whole model matte or mirror-like. Off, a file's \
+                     materials keep their own. A shape always takes them.",
                 )),
                 live(described(
                     param(
@@ -484,6 +498,8 @@ struct Look {
     color: [f32; 4],
     metallic: f32,
     roughness: f32,
+    /// Whether `metallic` and `roughness` replace a file's own.
+    override_surface: bool,
     lighting: Lighting,
     double_sided: bool,
     /// How a shape shows alpha: its material's alpha mode.
@@ -586,6 +602,13 @@ impl Look {
                 .ok_or_else(|| bad(id, "must be true or false")),
         };
         let (casts_shadows, receives_shadows) = (flag("casts_shadows")?, flag("receives_shadows")?);
+        // Settings saved before it existed have none: a file keeps its own surface.
+        let override_surface = match settings.get("override_surface") {
+            None => false,
+            Some(value) => value
+                .as_bool()
+                .ok_or_else(|| bad("override_surface", "must be true or false"))?,
+        };
         // Settings saved before scene reflections had none: on.
         let reflections = flag("reflections")?;
         // Settings saved before a slot existed have none.
@@ -644,6 +667,7 @@ impl Look {
             ],
             metallic: unit("metallic")?,
             roughness: unit("roughness")?,
+            override_surface,
             lighting,
             double_sided,
             alpha_mode,
@@ -656,8 +680,8 @@ impl Look {
         })
     }
 
-    /// The base model with this look: a shape takes every field, a file only the colour
-    /// as a multiplier.
+    /// The base model with this look: a shape takes every field, a file the colour as a
+    /// multiplier, and its metalness and roughness when `override_surface` is on.
     fn apply(&self, base: &Base) -> ShownModel {
         let model = match base {
             Base::Shape(model) => model.with_materials(|m| {
@@ -671,6 +695,11 @@ impl Look {
                 let tinted = model.with_materials(|m| {
                     for (c, tint) in m.base_color.iter_mut().zip(self.color) {
                         *c *= tint;
+                    }
+                    if self.override_surface {
+                        m.metallic = self.metallic;
+                        m.roughness = self.roughness;
+                        m.metallic_roughness_texture = None;
                     }
                 });
                 // Offsets are in the pixels its stand-in reports it in: its longer side is
