@@ -92,6 +92,10 @@ Options:
                        run the collection's MIDI action bindings;
                        without it its MIDI is only drawn
                        (repeatable)
+  --keyring-only       Linux: keep stream keys and OAuth tokens in a keyring
+                       (the Secret Service) only. Without one reachable,
+                       setting a key fails instead of writing it NOT ENCRYPTED
+                       to ~/.config/jstream/secrets
   --ui-dir <dir>       serve the web UI's built files from this directory at
                        http://127.0.0.1:<port>/ (the browser asks for the token
                        as a password)
@@ -168,6 +172,8 @@ pub struct Options {
     /// `--jtunnel-accept`: the JTunnel senders to receive from, in the order given.
     /// None turns the receiver off.
     pub jtunnel: Vec<jstream_core::AcceptedSender>,
+    /// `--keyring-only`: on Linux, never store a secret in the plaintext fallback file.
+    pub keyring_only: bool,
 }
 
 /// The network listener's options (`--lan`).
@@ -237,6 +243,7 @@ pub fn parse(args: &[String]) -> Result<Invocation, String> {
             "--lan" => lan = true,
             "--lan-renew" => lan_renew = true,
             "--lan-quiet" => lan_quiet = true,
+            "--keyring-only" => options.keyring_only = true,
             "--lan-port" => {
                 let text = value()?;
                 let parsed = text
@@ -562,8 +569,16 @@ mod tests {
                 ptz_controllers: Vec::new(),
                 ptz_controller_allow: Vec::new(),
                 jtunnel: Vec::new(),
+                keyring_only: false,
             }
         );
+    }
+
+    /// Keyring only is off by default, and on with `--keyring-only`.
+    #[test]
+    fn keyring_only_is_opt_in() {
+        assert!(!serve("").keyring_only);
+        assert!(serve("--keyring-only").keyring_only);
     }
 
     /// Controller input is off unless `--ptz-controller` lists an

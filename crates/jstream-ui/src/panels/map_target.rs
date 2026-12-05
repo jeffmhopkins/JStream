@@ -150,6 +150,16 @@ impl ItemUnit {
         }
     }
 
+    /// How far a mapping's offset `ends` reach, as the field shows it: the signed offset,
+    /// or for a centred one, its reach either way (`±120 px`).
+    pub fn reach(self, ends: (f32, f32)) -> String {
+        if crate::panels::mapping_mode::is_centred(ends) {
+            let label = self.label(f64::from(ends.1));
+            return label.replacen(['+', '-'], "±", 1);
+        }
+        self.label(f64::from(ends.1) - f64::from(ends.0))
+    }
+
     /// The ends an override gets at first, in the property's own unit: opacity from
     /// clear to solid, a size from as stored to half as big again, a turn of 90
     /// degrees, a move of 200 pixels from the origin.
@@ -508,9 +518,7 @@ impl MapTarget {
     pub fn amount_label(&self, input: &MotionKind, range: (f64, f64)) -> Option<String> {
         let (from, to) = ends(input)?;
         Some(match self {
-            MapTarget::Item { property, .. } => {
-                ItemUnit::of(*property)?.label(f64::from(to) - f64::from(from))
-            }
+            MapTarget::Item { property, .. } => ItemUnit::of(*property)?.reach((from, to)),
             MapTarget::Value(_) => crate::panels::mapping_mode::amount_label((from, to), range),
         })
     }
@@ -531,6 +539,9 @@ mod tests {
         assert_eq!(ItemUnit::Share.label(0.0), "0 %");
         assert_eq!(ItemUnit::of(MotionProperty::Opacity), Some(ItemUnit::Share));
         assert_eq!(ItemUnit::of(MotionProperty::Effect), None);
+        assert_eq!(ItemUnit::Pixels.reach((-120.0, 120.0)), "±120 px");
+        assert_eq!(ItemUnit::Degrees.reach((15.0, -15.0)), "±15°");
+        assert_eq!(ItemUnit::Pixels.reach((10.0, 130.0)), "+120 px");
     }
 
     #[test]
