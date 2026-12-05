@@ -103,6 +103,9 @@ jstream-platform = { workspace = true, features = ["fake"] }
 # Its local-network checks (`tests/linux_page/local_network.rs`) serve an `https` page
 # from loopback, with a certificate made at test time, as the RTMPS tests do (R-DEP-006).
 rcgen.workspace = true
+# The WebSocket handshake's accept value (SHA-1) for the `ws://` check, from the ring
+# rustls already uses.
+ring.workspace = true
 rustls.workspace = true
 
 [[example]]

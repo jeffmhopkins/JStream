@@ -1,4 +1,5 @@
-//! Local network access from pages, through Chromium's own checks (#347, #1035).
+//! Local network access from pages, through Chromium's own checks (#347, #1035, #2080):
+//! fetches, third-party frames, service workers and `ws://` handshakes.
 //!
 //! The request policy reads a request's URL, so it can't see a public name that resolves
 //! to this computer. Chromium's Local Network Access checks can, at the network layer,
@@ -47,22 +48,44 @@ fetch("{target}").then(r => r.text()).then(
 /// Paths a server was asked for, in order.
 type Asked = Arc<Mutex<Vec<String>>>;
 
+/// How a server answers one request.
+enum Reply {
+    /// `200 OK` with this content type and body, readable from any origin.
+    Body(&'static str, String),
+    /// A WebSocket handshake accepted (`101`), then the connection closed.
+    WebSocket,
+}
+
 /// Serves every request on `listener` with `body` (as HTML, readable from any origin),
 /// over TLS when `tls` is given, until the test ends. Returns the paths it is asked for.
 fn serve(listener: TcpListener, body: String, tls: Option<Arc<rustls::ServerConfig>>) -> Asked {
+    serve_with(listener, tls, move |_| {
+        Reply::Body("text/html", body.clone())
+    })
+}
+
+/// Serves every request on `listener` as `route` says for its path, over TLS when
+/// `tls` is given, until the test ends. Returns the paths it is asked for.
+fn serve_with(
+    listener: TcpListener,
+    tls: Option<Arc<rustls::ServerConfig>>,
+    route: impl Fn(&str) -> Reply + Send + Sync + 'static,
+) -> Asked {
     let asked = Asked::default();
     let log = Arc::clone(&asked);
+    let route = Arc::new(route);
     std::thread::spawn(move || {
         for stream in listener.incoming() {
             let Ok(stream) = stream else { continue };
-            let (body, log, tls) = (body.clone(), Arc::clone(&log), tls.clone());
+            let (route, log, tls) = (Arc::clone(&route), Arc::clone(&log), tls.clone());
             std::thread::spawn(move || {
+                let route = |path: &str| route(path);
                 let _ = match tls {
                     Some(config) => match rustls::ServerConnection::new(config) {
-                        Ok(conn) => answer(rustls::StreamOwned::new(conn, stream), &body, &log),
+                        Ok(conn) => answer(rustls::StreamOwned::new(conn, stream), &route, &log),
                         Err(_) => Ok(()),
                     },
-                    None => answer(stream, &body, &log),
+                    None => answer(stream, &route, &log),
                 };
             });
         }
@@ -70,10 +93,10 @@ fn serve(listener: TcpListener, body: String, tls: Option<Arc<rustls::ServerConf
     asked
 }
 
-/// Answers one HTTP/1.1 request on `stream` with `body`, logging its path.
+/// Answers one HTTP/1.1 request on `stream` as `route` says, logging its path.
 fn answer(
     mut stream: impl Read + Write,
-    body: &str,
+    route: &dyn Fn(&str) -> Reply,
     log: &Mutex<Vec<String>>,
 ) -> std::io::Result<()> {
     let mut head = Vec::new();
@@ -94,14 +117,60 @@ fn answer(
         .to_owned();
     log.lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .push(path);
-    write!(
-        stream,
-        "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nAccess-Control-Allow-Origin: *\r\n\
-         Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
-        body.len()
-    )?;
+        .push(path.clone());
+    match route(&path) {
+        Reply::Body(content_type, body) => write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\n\
+             Access-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        )?,
+        Reply::WebSocket => {
+            let key = head
+                .iter()
+                .find_map(|line| {
+                    let (name, value) = line.split_once(':')?;
+                    name.eq_ignore_ascii_case("sec-websocket-key")
+                        .then(|| value.trim().to_owned())
+                })
+                .unwrap_or_default();
+            write!(
+                stream,
+                "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n\
+                 Connection: Upgrade\r\nSec-WebSocket-Accept: {}\r\n\r\n",
+                websocket_accept(&key)
+            )?;
+        }
+    }
     stream.flush()
+}
+
+/// The `Sec-WebSocket-Accept` value for a handshake's `key` (RFC 6455 §4.2.2): the
+/// base64 of the SHA-1 of the key and the protocol's GUID.
+fn websocket_accept(key: &str) -> String {
+    const GUID: &str = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let digest = ring::digest::digest(
+        &ring::digest::SHA1_FOR_LEGACY_USE_ONLY,
+        format!("{key}{GUID}").as_bytes(),
+    );
+    let mut out = String::new();
+    for chunk in digest.as_ref().chunks(3) {
+        let b = [
+            chunk[0],
+            *chunk.get(1).unwrap_or(&0),
+            *chunk.get(2).unwrap_or(&0),
+        ];
+        let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
+        for i in 0..4 {
+            if i <= chunk.len() {
+                out.push(char::from(ALPHABET[((n >> (18 - 6 * i)) & 63) as usize]));
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
 }
 
 /// A TLS server config for `name`, with a certificate made now.
@@ -334,4 +403,126 @@ fn an_html_page_has_its_own_origin_and_reaches_this_computer_only_when_opted_in(
         let _ = std::fs::remove_dir_all(&dir);
     }
     assert!(was_asked(&target, "/ping"));
+}
+
+/// A page that registers `/sw.js` as its service worker and asks it to fetch `target`,
+/// painting [`REACHED`] or [`REFUSED`] by the worker's answer. A registration that
+/// fails asks the page's server for `/unregistered` and paints nothing, so the test
+/// times out rather than pass.
+fn service_worker_page() -> String {
+    r#"<!doctype html><html><body style="background:#00ff00"><script>
+navigator.serviceWorker.register("/sw.js").then(() => navigator.serviceWorker.ready).then(
+  reg => new Promise(done => {
+    navigator.serviceWorker.onmessage = e => done(e.data);
+    reg.active.postMessage("go");
+  })).then(
+  ok => { document.body.style.background = ok ? '#ff0000' : '#0000ff'; },
+  () => fetch("/unregistered"));
+</script></body></html>"#
+        .to_owned()
+}
+
+/// The service worker for [`service_worker_page`]: on the page's message it fetches
+/// `target` and answers whether it was reached.
+fn service_worker(target: &str) -> String {
+    format!(
+        r#"self.addEventListener("activate", e => e.waitUntil(self.clients.claim()));
+self.addEventListener("message", e => e.waitUntil(
+  fetch("{target}").then(r => r.text()).then(() => true, () => false)
+    .then(ok => e.source.postMessage(ok))));"#
+    )
+}
+
+/// #2080: a service worker's requests go through the same Local Network Access check as
+/// the page's. A public `https` page's worker can't reach this computer through a public
+/// name that resolves to it; once the source opts in, its own origin's worker can.
+#[test]
+#[ignore = "needs the helper (JSTREAM_BROWSER_HELPER) and CEF's runtime beside it"]
+fn a_public_pages_service_worker_reaches_this_computer_only_when_opted_in() {
+    let (target, target_port) = listen();
+    let target = serve(target, "pong".into(), Some(tls_for("rebind.test")));
+    let (page, page_port) = listen();
+    let worker = service_worker(&format!("https://rebind.test:{target_port}/from-worker"));
+    let page = serve_with(page, Some(tls_for("public.test")), move |path| {
+        if path == "/sw.js" {
+            Reply::Body("text/javascript", worker.clone())
+        } else {
+            Reply::Body("text/html", service_worker_page())
+        }
+    });
+    let location = PageLocation::Web(format!("https://public.test:{page_port}/"));
+    for (opted, expected) in [(false, REFUSED), (true, REACHED)] {
+        let dir = temp_dir(&format!("worker-{opted}"));
+        let (colour, denied) = verdict(&dir, &[page_port], location.clone(), opted, &|| true);
+        assert!(!was_asked(&page, "/unregistered"), "the worker registered");
+        assert_eq!(colour, expected, "opted in: {opted}");
+        assert_eq!(denied, 0, "the policy let it through: Chromium decided");
+        assert_eq!(
+            was_asked(&target, "/from-worker"),
+            opted,
+            "reached only once opted in"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// #2080: a `ws://` handshake goes through the same Local Network Access check as a
+/// fetch. A public page can't open a WebSocket to this computer through a public name
+/// that resolves to it, which the request policy lets through; once its source opts in,
+/// an `https` page's handshake to this computer goes through. (An `https` page's `ws://`
+/// to a public name is mixed content, refused before Local Network Access is asked, so
+/// the refusal is shown from an `http` page.)
+#[test]
+#[ignore = "needs the helper (JSTREAM_BROWSER_HELPER) and CEF's runtime beside it"]
+fn a_public_pages_websocket_reaches_this_computer_only_when_opted_in() {
+    let (target, target_port) = listen();
+    let target = serve_with(target, None, |_| Reply::WebSocket);
+    let socket_page = |url: String| {
+        format!(
+            r#"<!doctype html><html><body style="background:#00ff00"><script>
+const ws = new WebSocket("{url}");
+ws.onopen = () => {{ document.body.style.background = '#ff0000'; ws.close(); }};
+ws.onerror = () => {{ document.body.style.background = '#0000ff'; }};
+</script></body></html>"#
+        )
+    };
+    let (plain, plain_port) = listen();
+    serve(
+        plain,
+        socket_page(format!("ws://rebind.test:{target_port}/refused")),
+        None,
+    );
+    let (secure, secure_port) = listen();
+    serve(
+        secure,
+        socket_page(format!("ws://127.0.0.1:{target_port}/opted")),
+        Some(tls_for("public.test")),
+    );
+    let dir = temp_dir("websocket-refused");
+    let (colour, denied) = verdict(
+        &dir,
+        &[plain_port],
+        PageLocation::Web(format!("http://public.test:{plain_port}/")),
+        false,
+        &|| true,
+    );
+    assert_eq!(colour, REFUSED);
+    assert_eq!(denied, 0, "the policy let it through: Chromium refused it");
+    assert!(!was_asked(&target, "/refused"), "no handshake arrived");
+    let _ = std::fs::remove_dir_all(&dir);
+
+    let dir = temp_dir("websocket-opted");
+    let (colour, _) = verdict(
+        &dir,
+        &[secure_port],
+        PageLocation::Web(format!("https://public.test:{secure_port}/")),
+        true,
+        &|| true,
+    );
+    assert_eq!(
+        colour, REACHED,
+        "the opted-in page's handshake went through"
+    );
+    assert!(was_asked(&target, "/opted"));
+    let _ = std::fs::remove_dir_all(&dir);
 }
