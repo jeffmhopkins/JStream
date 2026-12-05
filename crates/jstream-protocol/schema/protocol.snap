@@ -1374,6 +1374,95 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "object"
         },
         {
+          "description": "Turns pilot mode on or off for a scene family (since 0.226): its camera becomes the eyes\nof a person walking the scene in the first person, driven by `pilot.input`. It isn't tied\nto the session that sends it, so a hotkey, a binding, a show step or a deck key can turn\nit on while an operator drives, and turning it off ends it whoever drives. Turned on, the\npilot starts where the family's camera was last drawn and walks at that height; turned\noff, the camera glides back to the scene's own over 0.6 s. Not an edit: nothing is stored\nor undone. A keyframe scene turns on its family's. `not_found` for a scene that doesn't\nexist, `action_failed` for one that draws through no camera or follows a pointer, and for\nno `scene_id` while no scene is on program.",
+          "properties": {
+            "enabled": {
+              "$ref": "#/$defs/PilotSwitch",
+              "description": "On, off or toggle."
+            },
+            "mode": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/PilotMode"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "How it moves once on. Omitted for walking."
+            },
+            "scene_id": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SceneId"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The scene to pilot: a keyframe scene pilots its family. Omitted for the scene on\nprogram."
+            },
+            "type": {
+              "const": "pilot.set_enabled",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "enabled"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Drives a scene family's pilot (since 0.226): the move axes held from now until the next\ninput, and the look to turn once. The first session to send it while pilot mode is on\ndrives it, until that session ends or pilot mode is turned off; another session's input\nis refused with `action_failed`. Input that stops coming for a second stops the pilot\nwhere it is, as letting the keys go does. Send it when the controls change, and at least\nfour times a second while an axis is held. Not an edit: nothing is stored or undone.\n`not_found` for a scene that doesn't exist, `action_failed` while pilot mode is off, and\n`invalid_argument` for controls `PilotControls::problem` refuses.",
+          "properties": {
+            "look": {
+              "default": [
+                0.0,
+                0.0
+              ],
+              "description": "How far to turn since the last input, in degrees, each -180 to 180: yaw (positive\nto the right) and pitch (positive up). Turned once, as a mouse's movement is.\nDefault 0.",
+              "items": {
+                "$ref": "#/$defs/Finite32"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "move": {
+              "default": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "description": "The move axes, each -1 to 1: right (negative left), up (negative down), forward\n(negative back), in the pilot's own frame. A key sends 1, a stick what it reads.\nWalking ignores up. Held until the next input. Default all 0.",
+              "items": {
+                "$ref": "#/$defs/Finite32"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            "run": {
+              "description": "Whether to run: faster on foot. Default `false`.",
+              "type": "boolean"
+            },
+            "scene_id": {
+              "$ref": "#/$defs/SceneId",
+              "description": "The scene being piloted: a keyframe scene drives its family's pilot."
+            },
+            "type": {
+              "const": "pilot.input",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "scene_id"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Fires an item's motion modifiers on the `triggered` clock,\nsince 0.84: the one `modifier_id` names, or every one on the item when it is\nomitted. Each starts again from its beginning, so firing one while it runs\nrestarts it. The fire is runtime state like the program scene: it changes no\n`rev`, is never undone and emits nothing; the item moves on every mix that draws\nit. A modifier on a group's item moves the whole group. Firing a modifier the\nitem doesn't hold, or one on another clock, does nothing, since a keyframe scene\ncan override the list it fires. Fails with `not_found` for an item not in the\ncollection, and with `invalid_argument` for a malformed `modifier_id`.",
           "properties": {
             "item_id": {
@@ -9733,6 +9822,34 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "object"
         },
         {
+          "description": "A scene family's pilot was turned on or off, or a session started or stopped driving it\n(since 0.226). Runtime state, so no `rev`. Not sent as the pilot moves: a client that\nshows where it is reads `scene.pilot`.",
+          "properties": {
+            "driven": {
+              "description": "Whether a session drives it now.",
+              "type": "boolean"
+            },
+            "enabled": {
+              "description": "Whether pilot mode is on now.",
+              "type": "boolean"
+            },
+            "scene_id": {
+              "$ref": "#/$defs/SceneId",
+              "description": "The scene family whose pilot changed: its parent scene."
+            },
+            "type": {
+              "const": "pilot.changed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "scene_id",
+            "enabled",
+            "driven"
+          ],
+          "type": "object"
+        },
+        {
           "description": "A scan for Google Cast devices ended (0.210), so `cast.devices` lists\nwhat it found. Runtime state, so no `rev`. A client that shows them reads\n`cast.devices` again.",
           "properties": {
             "type": {
@@ -14144,6 +14261,36 @@ source: crates/jstream-protocol/src/fixtures.rs
       },
       "type": "object"
     },
+    "PilotMode": {
+      "description": "How the pilot moves.",
+      "oneOf": [
+        {
+          "const": "walk",
+          "description": "On foot, in the first person: the move axes walk on the level, the look turns\nthe head, which is held within 89° of level. It walks at the height pilot mode\nstarted at.",
+          "type": "string"
+        }
+      ]
+    },
+    "PilotSwitch": {
+      "description": "What `pilot.set_enabled` does to pilot mode.",
+      "oneOf": [
+        {
+          "const": "on",
+          "description": "Turns it on. Already on, it stays as it is.",
+          "type": "string"
+        },
+        {
+          "const": "off",
+          "description": "Turns it off.",
+          "type": "string"
+        },
+        {
+          "const": "toggle",
+          "description": "Turns it on when off and off when on.",
+          "type": "string"
+        }
+      ]
+    },
     "PixelSize": {
       "description": "A size in whole pixels.",
       "properties": {
@@ -16172,6 +16319,24 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "object"
         },
         {
+          "description": "A scene family's pilot now (since 0.226): whether pilot mode is on, whether a session\ndrives it, and where the pilot is and which way it looks. Runtime state, so no `rev`. A\nkeyframe scene reads its family's. `not_found` for a scene that doesn't exist.",
+          "properties": {
+            "scene_id": {
+              "$ref": "#/$defs/SceneId",
+              "description": "The scene whose pilot to read: a keyframe scene reads its family's."
+            },
+            "type": {
+              "const": "scene.pilot",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "scene_id"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Lists the fonts installed on the engine's machine (0.68): each font file\nin the OS's font folders that parses, as a family and style to show and the\nabsolute path an `asset` setting names it by. Runtime state, so no `rev`. The\nengine reads the folders once, on the first `font.list`; a font installed after\nthat shows once it restarts.",
           "properties": {
             "type": {
@@ -17467,6 +17632,71 @@ source: crates/jstream-protocol/src/fixtures.rs
           },
           "required": [
             "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The result of `scene.pilot` (since 0.226).",
+          "properties": {
+            "driven": {
+              "description": "Whether a session drives it: one has sent `pilot.input` since it was turned on,\nand is still connected.",
+              "type": "boolean"
+            },
+            "enabled": {
+              "description": "Whether pilot mode is on.",
+              "type": "boolean"
+            },
+            "mode": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/PilotMode"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "How it moves. Omitted while it is off."
+            },
+            "pitch_deg": {
+              "$ref": "#/$defs/Finite32",
+              "description": "How far it looks up (negative down), in degrees from level. 0 while it is off."
+            },
+            "position": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Vec3"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Where the pilot's eye is, in scene pixels. Omitted while it is off."
+            },
+            "px_per_m": {
+              "$ref": "#/$defs/Finite32",
+              "description": "Scene pixels to a metre in this scene: a third of the canvas's height."
+            },
+            "speed_mps": {
+              "$ref": "#/$defs/Finite32",
+              "description": "How fast it moves, in metres a second."
+            },
+            "type": {
+              "const": "scene.pilot",
+              "type": "string"
+            },
+            "yaw_deg": {
+              "$ref": "#/$defs/Finite32",
+              "description": "Which way it faces, in degrees clockwise from looking into the scene (along -z),\nseen from above. 0 while it is off."
+            }
+          },
+          "required": [
+            "type",
+            "enabled",
+            "driven",
+            "yaw_deg",
+            "pitch_deg",
+            "speed_mps",
+            "px_per_m"
           ],
           "type": "object"
         },
@@ -22184,5 +22414,5 @@ source: crates/jstream-protocol/src/fixtures.rs
     }
   ],
   "description": "Any message on a JStream control connection: client to server, or server to client.",
-  "title": "JStream protocol 0.225"
+  "title": "JStream protocol 0.226"
 }

@@ -323,6 +323,14 @@ pub enum Query {
         /// The scene, as a picture draws it: a keyframe scene by its own ID.
         scene_id: crate::SceneId,
     },
+    /// A scene family's pilot now (since 0.226): whether pilot mode is on, whether a session
+    /// drives it, and where the pilot is and which way it looks. Runtime state, so no `rev`. A
+    /// keyframe scene reads its family's. `not_found` for a scene that doesn't exist.
+    #[serde(rename = "scene.pilot")]
+    ScenePilot {
+        /// The scene whose pilot to read: a keyframe scene reads its family's.
+        scene_id: crate::SceneId,
+    },
     /// Lists the fonts installed on the engine's machine (0.68): each font file
     /// in the OS's font folders that parses, as a family and style to show and the
     /// absolute path an `asset` setting names it by. Runtime state, so no `rev`. The
@@ -542,6 +550,7 @@ impl Query {
             Query::DataGet { .. } => "data.get",
             Query::SceneCameraAim { .. } => "scene.camera_aim",
             Query::SceneDrawnCamera { .. } => "scene.drawn_camera",
+            Query::ScenePilot { .. } => "scene.pilot",
             Query::FontList => "font.list",
             Query::PackList => "pack.list",
             Query::PackRead { .. } => "pack.read",
@@ -968,6 +977,13 @@ pub enum QueryResult {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         camera: Option<crate::SceneCamera>,
     },
+    /// The result of `scene.pilot` (since 0.226).
+    #[serde(rename = "scene.pilot")]
+    ScenePilot {
+        /// The pilot.
+        #[serde(flatten)]
+        pilot: crate::pilot::PilotInfo,
+    },
     /// The result of `cast.devices`.
     #[serde(rename = "cast.devices")]
     CastDevices {
@@ -1181,6 +1197,7 @@ impl QueryResult {
             QueryResult::DataGet { .. } => "data.get",
             QueryResult::SceneCameraAim { .. } => "scene.camera_aim",
             QueryResult::SceneDrawnCamera { .. } => "scene.drawn_camera",
+            QueryResult::ScenePilot { .. } => "scene.pilot",
             QueryResult::FontList { .. } => "font.list",
             QueryResult::PackList { .. } => "pack.list",
             QueryResult::PackRead { .. } => "pack.read",

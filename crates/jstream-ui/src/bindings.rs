@@ -208,6 +208,20 @@ pub fn describe(action: &Action, c: &Collection) -> String {
             if *steps >= 0 { "in" } else { "out" },
             steps.unsigned_abs()
         ),
+        Action::PilotSetEnabled {
+            scene_id, enabled, ..
+        } => {
+            let target = scene_id
+                .as_ref()
+                .map_or_else(|| "the program scene".to_owned(), |id| scene(id));
+            match enabled {
+                jstream_control::protocol::PilotSwitch::On => format!("Pilot {target}"),
+                jstream_control::protocol::PilotSwitch::Off => format!("Stop piloting {target}"),
+                jstream_control::protocol::PilotSwitch::Toggle => {
+                    format!("Pilot or stop piloting {target}")
+                }
+            }
+        }
         Action::AudioResetLoudness {} => "Reset the loudness meter".into(),
         Action::ShowPlay {
             show_id,

@@ -6712,6 +6712,9 @@ pub(crate) struct LiveParams {
     /// `scene.drive_camera` and `scene.aim_camera` gave its camera, drawn on top of the
     /// camera and its moves. A family without one draws its camera as it is.
     aims: BTreeMap<SceneId, crate::aim::Aim>,
+    /// Each piloted scene family's pilot (`pilot.set_enabled`): it replaces the family's
+    /// camera as everything else places it, the live aim's zoom kept.
+    pilots: BTreeMap<SceneId, crate::pilot::Drawn>,
     /// An editor's view of one scene (`preview.set_view`): that scene's pass
     /// is drawn through this camera as it is, nothing moving it. Only the preview
     /// thread sets it, on its own copy, for the one stream that shows the view.
@@ -6844,6 +6847,7 @@ impl LiveParams {
             cameras,
             zooms: BTreeMap::new(),
             aims: BTreeMap::new(),
+            pilots: BTreeMap::new(),
             view: None,
         }
     }
@@ -6898,6 +6902,33 @@ impl LiveParams {
     /// last: a picture drawn through it changes with time.
     pub(crate) fn aims_move(&self) -> bool {
         self.aims.values().any(crate::aim::Aim::moves)
+    }
+
+    /// With `pilots` as each piloted scene family's pilot.
+    pub(crate) fn with_pilots(mut self, pilots: BTreeMap<SceneId, crate::pilot::Drawn>) -> Self {
+        self.pilots = pilots;
+        self
+    }
+
+    /// Each piloted scene family's pilot, for tests.
+    #[cfg(test)]
+    pub(crate) fn pilots(&self) -> &BTreeMap<SceneId, crate::pilot::Drawn> {
+        &self.pilots
+    }
+
+    /// Whether a pilot moves any scene family's camera, or glides it back: a picture
+    /// drawn through it changes with time.
+    pub(crate) fn pilots_move(&self) -> bool {
+        self.pilots.values().any(crate::pilot::Drawn::moves)
+    }
+
+    /// `camera`, `family`'s camera as everything else places it at `at`, as the family's
+    /// pilot draws it, if it has one.
+    fn piloted(&self, family: &SceneId, camera: SceneCamera, at: MediaTime) -> SceneCamera {
+        match self.pilots.get(family) {
+            Some(pilot) => pilot.apply(camera, at),
+            None => camera,
+        }
     }
 
     /// `camera`, `family`'s camera as it moves at `at`, turned by the family's live aim.
@@ -14133,6 +14164,11 @@ fn moved_camera_now(
         Some(anchor) => groups::place_camera_at(anchor, aimed, shot, at, live),
         None => aimed,
     };
+    // A pilot puts it where the pilot's eye is, looking where the pilot looks.
+    let placed = match planned {
+        Some(planned) => live.piloted(&planned.family, placed, at),
+        None => placed,
+    };
     // Then it focuses on what is at the frame's centre, when it autofocuses:
     // measured once per frame time, however many items draw through it.
     Some(match planned {
@@ -14518,6 +14554,7 @@ fn moving_cameras(
             // the tracks aren't a pass's items.
             Some(family) => {
                 let aimed = live.aimed(family, camera, at);
+                let aimed = live.piloted(family, aimed, at);
                 chains.cameras().autofocus(family, aimed, at, || None)
             }
             None => camera,

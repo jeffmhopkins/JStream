@@ -335,6 +335,8 @@ source: crates/jstream-mcp/src/tests.rs
                   "scene.zoom_camera",
                   "scene.drive_camera",
                   "scene.aim_camera",
+                  "pilot.set_enabled",
+                  "pilot.input",
                   "item.trigger_motion",
                   "scene.set_keyframe",
                   "timeline.play",
@@ -4756,6 +4758,8 @@ source: crates/jstream-mcp/src/tests.rs
                   "scene.zoom_camera",
                   "scene.drive_camera",
                   "scene.aim_camera",
+                  "pilot.set_enabled",
+                  "pilot.input",
                   "item.trigger_motion",
                   "scene.set_keyframe",
                   "timeline.play",
@@ -8412,6 +8416,160 @@ source: crates/jstream-mcp/src/tests.rs
         "openWorldHint": false,
         "readOnlyHint": false
       },
+      "description": "Runs one `pilot` operation: set `op.type` to one of `pilot.set_enabled` (action), `pilot.input` (action). An action has side effects and is never undone; the answer only says it was accepted. Failures come back as a tool error whose `error.code` is stable.",
+      "inputSchema": {
+        "$defs": {
+          "Finite32": {
+            "description": "A finite `f32`. On the wire it is a plain JSON number, which must narrow to a finite\n`f32` (magnitude up to about `3.4028235e38`); anything else fails to deserialize.",
+            "format": "float",
+            "type": "number"
+          },
+          "PilotMode": {
+            "description": "How the pilot moves.",
+            "oneOf": [
+              {
+                "const": "walk",
+                "description": "On foot, in the first person: the move axes walk on the level, the look turns\nthe head, which is held within 89° of level. It walks at the height pilot mode\nstarted at.",
+                "type": "string"
+              }
+            ]
+          },
+          "PilotSwitch": {
+            "description": "What `pilot.set_enabled` does to pilot mode.",
+            "oneOf": [
+              {
+                "const": "on",
+                "description": "Turns it on. Already on, it stays as it is.",
+                "type": "string"
+              },
+              {
+                "const": "off",
+                "description": "Turns it off.",
+                "type": "string"
+              },
+              {
+                "const": "toggle",
+                "description": "Turns it on when off and off when on.",
+                "type": "string"
+              }
+            ]
+          },
+          "SceneId": {
+            "description": "A scene in the collection.",
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "op": {
+            "description": "The `pilot` operation, tagged by `type`.",
+            "oneOf": [
+              {
+                "description": "Turns pilot mode on or off for a scene family (since 0.226): its camera becomes the eyes\nof a person walking the scene in the first person, driven by `pilot.input`. It isn't tied\nto the session that sends it, so a hotkey, a binding, a show step or a deck key can turn\nit on while an operator drives, and turning it off ends it whoever drives. Turned on, the\npilot starts where the family's camera was last drawn and walks at that height; turned\noff, the camera glides back to the scene's own over 0.6 s. Not an edit: nothing is stored\nor undone. A keyframe scene turns on its family's. `not_found` for a scene that doesn't\nexist, `action_failed` for one that draws through no camera or follows a pointer, and for\nno `scene_id` while no scene is on program.",
+                "properties": {
+                  "enabled": {
+                    "$ref": "#/$defs/PilotSwitch",
+                    "description": "On, off or toggle."
+                  },
+                  "mode": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/PilotMode"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "How it moves once on. Omitted for walking."
+                  },
+                  "scene_id": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/SceneId"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "The scene to pilot: a keyframe scene pilots its family. Omitted for the scene on\nprogram."
+                  },
+                  "type": {
+                    "const": "pilot.set_enabled",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "enabled"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Drives a scene family's pilot (since 0.226): the move axes held from now until the next\ninput, and the look to turn once. The first session to send it while pilot mode is on\ndrives it, until that session ends or pilot mode is turned off; another session's input\nis refused with `action_failed`. Input that stops coming for a second stops the pilot\nwhere it is, as letting the keys go does. Send it when the controls change, and at least\nfour times a second while an axis is held. Not an edit: nothing is stored or undone.\n`not_found` for a scene that doesn't exist, `action_failed` while pilot mode is off, and\n`invalid_argument` for controls `PilotControls::problem` refuses.",
+                "properties": {
+                  "look": {
+                    "default": [
+                      0.0,
+                      0.0
+                    ],
+                    "description": "How far to turn since the last input, in degrees, each -180 to 180: yaw (positive\nto the right) and pitch (positive up). Turned once, as a mouse's movement is.\nDefault 0.",
+                    "items": {
+                      "$ref": "#/$defs/Finite32"
+                    },
+                    "maxItems": 2,
+                    "minItems": 2,
+                    "type": "array"
+                  },
+                  "move": {
+                    "default": [
+                      0.0,
+                      0.0,
+                      0.0
+                    ],
+                    "description": "The move axes, each -1 to 1: right (negative left), up (negative down), forward\n(negative back), in the pilot's own frame. A key sends 1, a stick what it reads.\nWalking ignores up. Held until the next input. Default all 0.",
+                    "items": {
+                      "$ref": "#/$defs/Finite32"
+                    },
+                    "maxItems": 3,
+                    "minItems": 3,
+                    "type": "array"
+                  },
+                  "run": {
+                    "description": "Whether to run: faster on foot. Default `false`.",
+                    "type": "boolean"
+                  },
+                  "scene_id": {
+                    "$ref": "#/$defs/SceneId",
+                    "description": "The scene being piloted: a keyframe scene drives its family's pilot."
+                  },
+                  "type": {
+                    "const": "pilot.input",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "scene_id"
+                ],
+                "type": "object"
+              }
+            ]
+          }
+        },
+        "required": [
+          "op"
+        ],
+        "type": "object"
+      },
+      "name": "pilot"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
       "description": "Runs one `preview` operation: set `op.type` to one of `preview.subscribe` (action), `preview.unsubscribe` (action), `preview.show` (action), `preview.set_view` (action), `preview.request_keyframe` (action), `preview.report` (action). An action has side effects and is never undone; the answer only says it was accepted. Failures come back as a tool error whose `error.code` is stable.",
       "inputSchema": {
         "$defs": {
@@ -9252,7 +9410,7 @@ source: crates/jstream-mcp/src/tests.rs
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Runs one `scene` operation: set `op.type` to one of `scene.create` (edit), `scene.create_variant` (edit), `scene.rename` (edit), `scene.set_role` (edit), `scene.delete` (edit), `scene.reorder` (edit), `scene.set_folder` (edit), `scene.set_meta` (edit), `scene.set_options` (edit), `scene.set_camera` (edit), `scene.set_ptz_shots` (edit), `scene.set_camera_anchor` (edit), `scene.set_camera_motion` (edit), `scene.set_camera_follow` (edit), `scene.set_transitions` (edit), `scene.switch` (action), `scene.switch_and_watch` (action), `scene.warm` (action), `scene.cool` (action), `scene.zoom_camera` (action), `scene.drive_camera` (action), `scene.aim_camera` (action), `scene.set_keyframe` (action), `scene.list` (query), `scene.camera_aim` (query), `scene.drawn_camera` (query). An edit is applied as a batch of one: it is undoable, it raises the state `rev` by one, and it accepts `expected_rev` and `idempotency_key`. Use `batch` to apply several edits atomically. An action has side effects and is never undone; the answer only says it was accepted. A query only reads. `scene.switch_and_watch` is `scene.switch` followed by a `video.frames` sheet of the program mix from the switch on, in one call, so you can see a transition play: say a stinger's cover at its `cut_ms`, or a 600 ms move. Its result leads with the sheet as an image content block. Failures come back as a tool error whose `error.code` is stable.",
+      "description": "Runs one `scene` operation: set `op.type` to one of `scene.create` (edit), `scene.create_variant` (edit), `scene.rename` (edit), `scene.set_role` (edit), `scene.delete` (edit), `scene.reorder` (edit), `scene.set_folder` (edit), `scene.set_meta` (edit), `scene.set_options` (edit), `scene.set_camera` (edit), `scene.set_ptz_shots` (edit), `scene.set_camera_anchor` (edit), `scene.set_camera_motion` (edit), `scene.set_camera_follow` (edit), `scene.set_transitions` (edit), `scene.switch` (action), `scene.switch_and_watch` (action), `scene.warm` (action), `scene.cool` (action), `scene.zoom_camera` (action), `scene.drive_camera` (action), `scene.aim_camera` (action), `scene.set_keyframe` (action), `scene.list` (query), `scene.camera_aim` (query), `scene.drawn_camera` (query), `scene.pilot` (query). An edit is applied as a batch of one: it is undoable, it raises the state `rev` by one, and it accepts `expected_rev` and `idempotency_key`. Use `batch` to apply several edits atomically. An action has side effects and is never undone; the answer only says it was accepted. A query only reads. `scene.switch_and_watch` is `scene.switch` followed by a `video.frames` sheet of the program mix from the switch on, in one call, so you can see a transition play: say a stinger's cover at its `cut_ms`, or a 600 ms move. Its result leads with the sheet as an image content block. Failures come back as a tool error whose `error.code` is stable.",
       "inputSchema": {
         "$defs": {
           "BusId": {
@@ -11065,6 +11223,24 @@ source: crates/jstream-mcp/src/tests.rs
                   "scene_id"
                 ],
                 "type": "object"
+              },
+              {
+                "description": "A scene family's pilot now (since 0.226): whether pilot mode is on, whether a session\ndrives it, and where the pilot is and which way it looks. Runtime state, so no `rev`. A\nkeyframe scene reads its family's. `not_found` for a scene that doesn't exist.",
+                "properties": {
+                  "scene_id": {
+                    "$ref": "#/$defs/SceneId",
+                    "description": "The scene whose pilot to read: a keyframe scene reads its family's."
+                  },
+                  "type": {
+                    "const": "scene.pilot",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "scene_id"
+                ],
+                "type": "object"
               }
             ]
           }
@@ -11256,6 +11432,8 @@ source: crates/jstream-mcp/src/tests.rs
                   "scene.zoom_camera",
                   "scene.drive_camera",
                   "scene.aim_camera",
+                  "pilot.set_enabled",
+                  "pilot.input",
                   "item.trigger_motion",
                   "scene.set_keyframe",
                   "timeline.play",
@@ -13002,6 +13180,8 @@ source: crates/jstream-mcp/src/tests.rs
                   "scene.zoom_camera",
                   "scene.drive_camera",
                   "scene.aim_camera",
+                  "pilot.set_enabled",
+                  "pilot.input",
                   "item.trigger_motion",
                   "scene.set_keyframe",
                   "timeline.play",

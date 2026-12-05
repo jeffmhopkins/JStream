@@ -2791,9 +2791,11 @@ fn serve(
     // read before the draw: a frame a slot takes during it is drawn again next time.
     let slots = snapshot.shot().slot_stamp();
     // So does a scene camera's live aim while a drive or a glide moves it,
-    // which the parameter channel doesn't republish as it moves.
+    // which the parameter channel doesn't republish as it moves, and a pilot drawn
+    // between its last two steps.
     let changed = snapshot.shot().changes_with_time()
         || live.aims_move()
+        || live.pilots_move()
         || frames.is_some_and(|frames| work.frames != frames)
         || slots != work.slots
         || !work
