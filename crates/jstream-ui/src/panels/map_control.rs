@@ -334,6 +334,41 @@ impl KeyPress {
             KeyPress::Nudge(_) => "Nudge by",
         }
     }
+
+    /// What `action` does to channel `channel_id` as a key press, or `None` for an
+    /// action on anything else. A hold's release is not a press of its own.
+    pub fn of(action: &Action, channel_id: &str) -> Option<KeyPress> {
+        match action {
+            Action::ChannelSwitch { channel_id: on, to } if on == channel_id => match to {
+                ChannelSwitch::Toggle => Some(KeyPress::Toggle),
+                ChannelSwitch::HoldOn => Some(KeyPress::Hold),
+                _ => None,
+            },
+            Action::ChannelSetValue {
+                channel_id: on,
+                value,
+                ..
+            } if on == channel_id => Some(KeyPress::Set(value.get())),
+            Action::ChannelNudge {
+                channel_id: on, by, ..
+            } if on == channel_id => Some(KeyPress::Nudge(by.get())),
+            _ => None,
+        }
+    }
+
+    /// What a press does, in words: "Toggle", "Hold", "Set to 50%" or "Nudge by +10%".
+    pub fn describe(self) -> String {
+        let percent = |v: f32| (f64::from(v) * 100.0).round();
+        match self {
+            KeyPress::Toggle | KeyPress::Hold => self.label().to_owned(),
+            KeyPress::Set(v) => format!("Set to {}%", percent(v)),
+            KeyPress::Nudge(by) => {
+                let by = percent(by);
+                let sign = if by < 0.0 { "\u{2212}" } else { "+" };
+                format!("Nudge by {sign}{}%", by.abs())
+            }
+        }
+    }
 }
 
 /// A reader of the channel `channel_id` over `range`, unsmoothed: the channel does its

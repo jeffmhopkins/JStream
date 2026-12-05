@@ -2233,7 +2233,7 @@ fn SceneSections(scene: SceneId) -> impl IntoView {
 /// A binding is sent at once.
 #[component]
 pub(crate) fn HotkeyRow(
-    label: &'static str,
+    #[prop(into)] label: String,
     action: jstream_control::protocol::Action,
 ) -> impl IntoView {
     let studio = expect_context::<Studio>();
