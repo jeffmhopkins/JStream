@@ -40,11 +40,14 @@ pub enum Property {
     Width,
     /// The box's height alone about its centre, as [`Property::Width`].
     Height,
+    /// The 3D viewing distance (the wire's `perspective_px`), in pixels, added and kept at
+    /// 1 px or more ([`Offsets::perspective_of`]).
+    Perspective,
 }
 
 impl Property {
     /// Every property, in wire order.
-    pub const ALL: [Property; 14] = [
+    pub const ALL: [Property; 15] = [
         Property::X,
         Property::Y,
         Property::Scale,
@@ -59,6 +62,7 @@ impl Property {
         Property::CropBottom,
         Property::Width,
         Property::Height,
+        Property::Perspective,
     ];
 
     /// Its wire name.
@@ -78,6 +82,7 @@ impl Property {
             Property::CropBottom => "crop_bottom",
             Property::Width => "width",
             Property::Height => "height",
+            Property::Perspective => "perspective",
         }
     }
 
@@ -433,12 +438,14 @@ pub struct Offsets {
     pub crop: [f32; 4],
     /// Multiplies the width and the height alone, after `scale`.
     pub size: [f32; 2],
+    /// Added to the perspective, in pixels.
+    pub perspective: f32,
     /// What a `replace` modifier sets each property to, by [`Property::ALL`]'s order,
     /// before the offsets above add to it: the value, and how far toward it from the item's
     /// own value it goes (its amount, 1 for all the way). The value is the property itself:
-    /// x, y, the angles, depth and crops in their own units, the opacity from 0 to 1, and
+    /// x, y, the angles, depth, crops and perspective in their own units, the opacity from 0 to 1, and
     /// the scale, width and height as the factor itself. The last one in the list wins.
-    pub set: [Option<(f32, f32)>; 14],
+    pub set: [Option<(f32, f32)>; 15],
 }
 
 impl Offsets {
@@ -454,7 +461,8 @@ impl Offsets {
         opacity: 1.0,
         crop: [0.0; 4],
         size: [1.0; 2],
-        set: [None; 14],
+        perspective: 0.0,
+        set: [None; 15],
     };
 
     /// Whether it changes nothing.
@@ -480,6 +488,7 @@ impl Offsets {
             Property::CropBottom => &mut self.crop[3],
             Property::Width => &mut self.size[0],
             Property::Height => &mut self.size[1],
+            Property::Perspective => &mut self.perspective,
         };
         let next = match property {
             Property::Scale | Property::Opacity | Property::Width | Property::Height => {
@@ -507,7 +516,8 @@ impl Offsets {
     }
 
     /// An additive property's value `own` with these offsets applied: its [`Self::base`]
-    /// plus what the `add` modifiers add. For x, y, the angles, depth and the crops.
+    /// plus what the `add` modifiers add. For x, y, the angles, depth, the crops and the
+    /// perspective.
     pub fn on(&self, property: Property, own: f32) -> f32 {
         let add = match property {
             Property::X => self.x,
@@ -520,9 +530,23 @@ impl Offsets {
             Property::CropTop => self.crop[1],
             Property::CropRight => self.crop[2],
             Property::CropBottom => self.crop[3],
+            Property::Perspective => self.perspective,
             Property::Scale | Property::Opacity | Property::Width | Property::Height => 0.0,
         };
         self.base(property, own) + add
+    }
+
+    /// An item's `perspective_px` with these offsets applied, at least 1 px. An item with
+    /// none, drawn orthographic, takes a `replace` modifier's value as its own and is
+    /// otherwise left without one, whatever the `add` modifiers add.
+    pub fn perspective_of(&self, perspective: Option<f32>) -> Option<f32> {
+        let own = match (perspective, self.set[Property::Perspective as usize]) {
+            (Some(own), _) => self.base(Property::Perspective, own),
+            (None, Some((value, _))) => value,
+            (None, None) => return None,
+        };
+        let moved = own + self.perspective;
+        moved.is_finite().then_some(moved.max(1.0))
     }
 
     /// An item's `opacity` with these offsets applied, clamped to `0..=1`.
@@ -569,6 +593,7 @@ impl Offsets {
                 lerp(self.size[0], to.size[0]),
                 lerp(self.size[1], to.size[1]),
             ],
+            perspective: lerp(self.perspective, to.perspective),
             // A property both sides set blends; one only one side sets switches halfway.
             set: std::array::from_fn(|i| match (self.set[i], to.set[i]) {
                 (Some((a, wa)), Some((b, wb))) => Some((lerp(a, b), lerp(wa, wb))),
@@ -1144,6 +1169,31 @@ mod tests {
             0.0,
             "at its start while hidden"
         );
+    }
+
+    #[test]
+    fn perspective_is_added_kept_above_a_pixel_and_set_on_an_orthographic_item() {
+        let closer = Offsets {
+            perspective: -300.0,
+            ..Offsets::IDENTITY
+        };
+        assert_eq!(closer.perspective_of(Some(1200.0)), Some(900.0));
+        assert_eq!(
+            closer.perspective_of(Some(100.0)),
+            Some(1.0),
+            "never below 1 px"
+        );
+        assert_eq!(closer.perspective_of(None), None, "orthographic stays so");
+        let mut set = closer;
+        set.set[Property::Perspective as usize] = Some((800.0, 1.0));
+        assert_eq!(set.perspective_of(Some(1200.0)), Some(500.0));
+        assert_eq!(
+            set.perspective_of(None),
+            Some(500.0),
+            "a replace gives it one"
+        );
+        assert_eq!(Property::parse("perspective"), Some(Property::Perspective));
+        assert_eq!(Offsets::IDENTITY.perspective_of(Some(1200.0)), Some(1200.0));
     }
 
     #[test]

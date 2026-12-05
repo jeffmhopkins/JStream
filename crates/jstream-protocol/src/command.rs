@@ -2213,7 +2213,7 @@ pub enum Action {
         /// when that is given, and one already on keeps its mode.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         mode: Option<crate::pilot::PilotMode>,
-        /// The vehicle to drive, for the vehicle mode (since 0.230). `invalid_argument` with
+        /// The vehicle to drive, for the vehicle mode (since 0.231). `invalid_argument` with
         /// another mode, and for the vehicle mode without it; `not_found` for an item the
         /// scene doesn't place, and `action_failed` for one placed without a geometry.
         #[serde(default, skip_serializing_if = "Option::is_none")]

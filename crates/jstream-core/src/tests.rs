@@ -714,6 +714,33 @@ pub(crate) fn check_stale_expected_rev_is_rejected() {
     assert_eq!(engine.rev(), Rev(2));
 }
 
+/// An idempotency key and `expected_rev` compose: a keyed batch refused for a stale
+/// `rev` is not remembered, so its retry under the same key at the current `rev`
+/// applies, and a retry after that success gets the success back, applying nothing.
+#[test]
+fn a_keyed_batch_refused_as_stale_applies_on_retry() {
+    let engine = Engine::new();
+    let agent = connected(&engine);
+    let user = connected(&engine);
+    assert_eq!(batch(&user, Batch::single(create("a"))), Ok(Rev(1)));
+    let key = jstream_protocol::IdempotencyKey::new("k");
+
+    let stale = Batch::single(create("b"))
+        .expecting(Rev(0))
+        .with_idempotency_key(key.clone());
+    let error = batch(&agent, stale).expect_err("conflict");
+    assert_eq!(code(&error), Some("rev_conflict"));
+
+    let fresh = Batch::single(create("b"))
+        .expecting(Rev(1))
+        .with_idempotency_key(key.clone());
+    assert_eq!(batch(&agent, fresh.clone()), Ok(Rev(2)));
+    assert_eq!(batch(&user, Batch::single(create("c"))), Ok(Rev(3)));
+    // The success comes back, though `expected_rev` is stale now; nothing is applied.
+    assert_eq!(batch(&agent, fresh), Ok(Rev(2)));
+    assert_eq!(engine.rev(), Rev(3));
+}
+
 /// A batch that makes a scene or gives one new items or effects marks it to be primed
 /// once the call's lock is released, so a switch to it compiles nothing; the program
 /// scene isn't (the stage draws it anyway), nor one an item only moved within, nor a

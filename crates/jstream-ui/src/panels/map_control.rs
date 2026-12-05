@@ -11,9 +11,11 @@
 //! override, so Use rewrites the mapping from that source or replaces the override.
 //! Each mapping can be bypassed. A source is never refused for being in use: any
 //! number of settings read one control, Mod, channel or audio level. A key is a press,
-//! not a value, so it maps through a channel it switches ([`key_edits`]), and the setting
-//! follows that channel: a second setting mapped to that key follows the same channel. A
-//! key that runs something else keeps doing it and switches the channel too.
+//! not a value, so it maps through a channel it moves ([`key_edits`]): each press toggles
+//! it, it is on while the key is held, or each press sets it to a value or nudges it by a
+//! step ([`KeyPress`]). The setting follows that channel: a second setting mapped to
+//! that key follows the same channel. A key that runs something else keeps doing it and
+//! moves the channel too.
 
 use crate::app::SessionContext;
 use crate::dialog::Modal;
@@ -52,8 +54,15 @@ pub struct MapControlRequest {
     pub limits: (f64, f64),
     /// The setting's name.
     pub label: String,
-    /// The setting's value now.
+    /// The setting's value now, in the unit its first mode maps in: `None` for an item
+    /// property, whose first mode is an offset from what it stores.
     pub current: Option<f64>,
+    /// What an item property stores, where an override of it starts; `None` for a
+    /// setting, whose `current` is that already.
+    pub stored: Option<f64>,
+    /// Other targets that take the same mapping, each from the same source in the same
+    /// mode: the same property of the other selected items.
+    pub also: Vec<MapTarget>,
 }
 
 /// The open Map control dialog, if any. The shell provides it and draws
@@ -268,12 +277,104 @@ pub fn data_reader(sender: Option<&str>, key: &str, field: &str) -> MotionKind {
     }
 }
 
-/// The channel `chord` switches already, if that is what it is bound to.
+/// The channel `chord` switches, sets or nudges already, if that is what it is bound to.
 pub fn key_channel(collection: &Collection, chord: &Chord) -> Option<String> {
     let bound = collection.hotkeys.iter().find(|b| &b.chord == chord)?;
     match bound.action()? {
-        Action::ChannelSwitch { channel_id, .. } => Some(channel_id),
+        Action::ChannelSwitch { channel_id, .. }
+        | Action::ChannelSetValue { channel_id, .. }
+        | Action::ChannelNudge { channel_id, .. } => Some(channel_id),
         _ => None,
+    }
+}
+
+/// What a key does to the channel a setting follows through it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum KeyPress {
+    /// Each press switches it on or off.
+    Toggle,
+    /// It is on while the key is held, and off again when it comes up.
+    Hold,
+    /// Each press sets it to this, 0 to 1: the setting goes that far from its off value
+    /// to its on value.
+    Set(f32),
+    /// Each press adds this, -1 to 1, kept within 0 to 1: a pair of keys steps the
+    /// setting up and down.
+    Nudge(f32),
+}
+
+impl KeyPress {
+    /// The action a press runs on channel `channel_id`; a set or a nudge ramps over
+    /// `fade_ms`, while a switch takes the channel's own rise and fall.
+    pub fn action(self, channel_id: &str, fade_ms: u32) -> Action {
+        let channel_id = channel_id.to_owned();
+        let amount = |v: f32| Finite32::new(v).unwrap_or(Finite32::ZERO);
+        let fade_ms = (fade_ms > 0).then_some(fade_ms.min(60_000));
+        match self {
+            KeyPress::Toggle => Action::ChannelSwitch {
+                channel_id,
+                to: ChannelSwitch::Toggle,
+            },
+            KeyPress::Hold => Action::ChannelSwitch {
+                channel_id,
+                to: ChannelSwitch::HoldOn,
+            },
+            KeyPress::Set(v) => Action::ChannelSetValue {
+                channel_id,
+                value: amount(v.clamp(0.0, 1.0)),
+                fade_ms,
+            },
+            KeyPress::Nudge(by) => Action::ChannelNudge {
+                channel_id,
+                by: amount(by.clamp(-1.0, 1.0)),
+                fade_ms,
+            },
+        }
+    }
+
+    /// Its name on the Hotkey tab's switch.
+    pub fn label(self) -> &'static str {
+        match self {
+            KeyPress::Toggle => "Toggle",
+            KeyPress::Hold => "Hold",
+            KeyPress::Set(_) => "Set to",
+            KeyPress::Nudge(_) => "Nudge by",
+        }
+    }
+
+    /// What `action` does to channel `channel_id` as a key press, or `None` for an
+    /// action on anything else. A hold's release is not a press of its own.
+    pub fn of(action: &Action, channel_id: &str) -> Option<KeyPress> {
+        match action {
+            Action::ChannelSwitch { channel_id: on, to } if on == channel_id => match to {
+                ChannelSwitch::Toggle => Some(KeyPress::Toggle),
+                ChannelSwitch::HoldOn => Some(KeyPress::Hold),
+                _ => None,
+            },
+            Action::ChannelSetValue {
+                channel_id: on,
+                value,
+                ..
+            } if on == channel_id => Some(KeyPress::Set(value.get())),
+            Action::ChannelNudge {
+                channel_id: on, by, ..
+            } if on == channel_id => Some(KeyPress::Nudge(by.get())),
+            _ => None,
+        }
+    }
+
+    /// What a press does, in words: "Toggle", "Hold", "Set to 50%" or "Nudge by +10%".
+    pub fn describe(self) -> String {
+        let percent = |v: f32| (f64::from(v) * 100.0).round();
+        match self {
+            KeyPress::Toggle | KeyPress::Hold => self.label().to_owned(),
+            KeyPress::Set(v) => format!("Set to {}%", percent(v)),
+            KeyPress::Nudge(by) => {
+                let by = percent(by);
+                let sign = if by < 0.0 { "\u{2212}" } else { "+" };
+                format!("Nudge by {sign}{}%", by.abs())
+            }
+        }
     }
 }
 
@@ -311,16 +412,23 @@ pub struct KeyMapping<'a> {
     pub ends: (f64, f64),
     /// How long the switch takes, in milliseconds.
     pub fade_ms: u32,
-    /// Whether the setting is at its on value now, so the channel starts switched on.
+    /// Whether the setting is at its on value now, so a toggled channel starts switched
+    /// on.
     pub starts_on: bool,
+    /// What a press does.
+    pub press: KeyPress,
+    /// Where the setting is now between its off and on values, 0 to 1: where a channel
+    /// that a key sets or nudges starts.
+    pub at: f32,
 }
 
 /// The edits that map a key onto a setting. A key is a press, so
-/// it switches a channel and the setting follows that channel between `ends`. A key
-/// that switches a channel already keeps it, and the setting joins what follows it: one
-/// key, many settings. Otherwise a new channel is made, resting at 1 and fading over
-/// `fade_ms`, and its switch is added to what the key runs, after anything it runs
-/// already.
+/// it moves a channel ([`KeyPress`]: a toggle, a hold, a set or a nudge) and the setting
+/// follows that channel between `ends`. A key that moves a channel already keeps it, and
+/// the setting joins what follows it: one key, many settings. Otherwise a new channel is
+/// made and what the press does is added to what the key runs, after anything it runs
+/// already. A switched channel rests at 1 and fades over `fade_ms`; one a key sets or
+/// nudges is on and starts where the setting is (`at`).
 pub fn key_edits(collection: &Collection, map: &KeyMapping<'_>) -> Vec<Edit> {
     if let Some(channel_id) = key_channel(collection, map.chord) {
         return map.target.set(
@@ -331,14 +439,25 @@ pub fn key_edits(collection: &Collection, map: &KeyMapping<'_>) -> Vec<Edit> {
             None,
         );
     }
-    let mut channel = new_channel(map.label, map.scene.clone(), 1.0, &collection.channels);
-    channel.rise_ms = map.fade_ms.min(60_000);
-    channel.fall_ms = map.fade_ms.min(60_000);
-    channel.on = map.starts_on;
-    let toggle = Action::ChannelSwitch {
-        channel_id: channel.channel_id.clone(),
-        to: ChannelSwitch::Toggle,
+    let switches = matches!(map.press, KeyPress::Toggle | KeyPress::Hold);
+    let rest = if switches {
+        1.0
+    } else {
+        map.at.clamp(0.0, 1.0)
     };
+    let mut channel = new_channel(map.label, map.scene.clone(), rest, &collection.channels);
+    if switches {
+        channel.rise_ms = map.fade_ms.min(60_000);
+        channel.fall_ms = map.fade_ms.min(60_000);
+    }
+    channel.on = match map.press {
+        KeyPress::Toggle => map.starts_on,
+        KeyPress::Hold => false,
+        KeyPress::Set(_) | KeyPress::Nudge(_) => true,
+    };
+    let toggle = map
+        .press
+        .action(&channel.channel_id, if switches { 0 } else { map.fade_ms });
     let follow = map.target.set(
         collection,
         channel_reader(&channel.channel_id, map.ends),
@@ -350,6 +469,52 @@ pub fn key_edits(collection: &Collection, map: &KeyMapping<'_>) -> Vec<Edit> {
     edits.extend(follow);
     edits.extend(crate::hotkeys::bind_edits(collection, &toggle, map.chord));
     edits
+}
+
+/// The edits that make each of `also` follow the channel a key mapping's `edits` move
+/// (the one `chord` runs already, or the one they make) between `ends`, as the setting
+/// the key was mapped onto does.
+pub fn key_also(
+    collection: &Collection,
+    edits: &[Edit],
+    chord: &Chord,
+    also: &[MapTarget],
+    ends: (f64, f64),
+) -> Vec<Edit> {
+    let made = edits.iter().find_map(|e| match e {
+        Edit::ChannelSet { channel } => Some(channel.channel_id.clone()),
+        _ => None,
+    });
+    let Some(channel_id) = key_channel(collection, chord).or(made) else {
+        return Vec::new();
+    };
+    also.iter()
+        .flat_map(|t| {
+            t.set(
+                collection,
+                channel_reader(&channel_id, ends),
+                None,
+                t.first_mode(),
+                None,
+            )
+        })
+        .collect()
+}
+
+/// The edits that map `input` onto each of `also` in `mode`, keeping the channel that
+/// scales a mapping each has from the same source.
+pub fn set_also(
+    collection: &Collection,
+    also: &[MapTarget],
+    input: &MotionKind,
+    mode: MappingMode,
+) -> Vec<Edit> {
+    also.iter()
+        .flat_map(|t| {
+            let amount = t.mapping_from(collection, input).and_then(|m| m.amount);
+            t.set(collection, input.clone(), amount, mode, None)
+        })
+        .collect()
 }
 
 /// The curves a mapping can take, by name.
@@ -580,8 +745,9 @@ fn MapControl(request: MapControlRequest) -> impl IntoView {
             .map_or_else(|| request.with_value(|r| r.target.first_mode()), |b| b.mode),
     );
     // The ends a new mapping gets and the limits of its ends, for the mode chosen.
-    let shape_of =
-        move |mode: MappingMode| request.with_value(|r| r.target.shape(mode, range, limits));
+    let shape_of = move |mode: MappingMode| {
+        request.with_value(|r| r.target.shape(mode, range, limits, r.current.or(r.stored)))
+    };
     let tab = RwSignal::new(
         existing
             .as_ref()
@@ -975,13 +1141,15 @@ fn MapControl(request: MapControlRequest) -> impl IntoView {
     let chord = RwSignal::new(None::<Chord>);
     let capturing = RwSignal::new(false);
     let fade = RwSignal::new(300.0_f64);
-    let key_ends = RwSignal::new({
-        let current = request.with_value(|r| r.current);
-        let on = current
-            .filter(|v| (v - range.0).abs() > f64::EPSILON)
-            .unwrap_or(range.1);
-        (range.0, on)
-    });
+    // What a press does, and the amount a set or a nudge takes, in % of Off to On.
+    let press = RwSignal::new(KeyPress::Toggle);
+    let amount = RwSignal::new(100.0_f64);
+    let press_now = move || match press.get() {
+        KeyPress::Set(_) => KeyPress::Set((amount.get() / 100.0) as f32),
+        KeyPress::Nudge(_) => KeyPress::Nudge((amount.get() / 100.0) as f32),
+        p => p,
+    };
+    let key_ends = RwSignal::new(key_start(request.with_value(|r| r.current), range));
     let captured = move |c: Option<Chord>| {
         capturing.set(false);
         if c.is_some() {
@@ -1001,9 +1169,20 @@ fn MapControl(request: MapControlRequest) -> impl IntoView {
                 None if key_taken(c, &chord) => {
                     format!("{key} already runs something else. It keeps doing that and switches this setting too.")
                 }
-                None => format!(
-                    "{key} will switch this setting between its off and on values, through a channel other settings can follow too."
-                ),
+                None => match press.get() {
+                    KeyPress::Toggle => format!(
+                        "Each press of {key} switches this setting between its off and on values, through a channel other settings can follow too."
+                    ),
+                    KeyPress::Hold => format!(
+                        "This setting is at its on value while {key} is held, and back at off when it comes up, through a channel other settings can follow too."
+                    ),
+                    KeyPress::Set(_) => format!(
+                        "Each press of {key} sets this setting to the share of the way from Off to On given here, through a channel other settings can follow too."
+                    ),
+                    KeyPress::Nudge(_) => format!(
+                        "Each press of {key} moves this setting by the share of the way from Off to On given here (negative steps down), through a channel other settings can follow too. Map another key with the opposite step to go back."
+                    ),
+                },
             })
         })
     };
@@ -1037,7 +1216,7 @@ fn MapControl(request: MapControlRequest) -> impl IntoView {
                     let label = studio.descriptors.with_untracked(|d| {
                         crate::panels::channel_path::map_path(c, d, &r.target, &r.label)
                     });
-                    key_edits(
+                    let mut edits = key_edits(
                         c,
                         &KeyMapping {
                             chord: &chord,
@@ -1049,8 +1228,13 @@ fn MapControl(request: MapControlRequest) -> impl IntoView {
                             starts_on: r
                                 .current
                                 .is_some_and(|v| (v - ends.1).abs() < (v - ends.0).abs()),
+                            press: press_now(),
+                            at: r.current.map_or(0.0, |v| fraction(v, ends)),
                         },
-                    )
+                    );
+                    let also = key_also(c, &edits, &chord, &r.also, ends);
+                    edits.extend(also);
+                    edits
                 }))
             })
         } else {
@@ -1067,7 +1251,10 @@ fn MapControl(request: MapControlRequest) -> impl IntoView {
                     Some(request.with_value(|r| {
                         // A mapping from the same source keeps the channel scaling it.
                         let amount = r.target.mapping_from(c, &input).and_then(|m| m.amount);
-                        r.target.set(c, input, amount, mode.get_untracked(), None)
+                        let mode = mode.get_untracked();
+                        let mut edits = set_also(c, &r.also, &input, mode);
+                        edits.splice(0..0, r.target.set(c, input, amount, mode, None));
+                        edits
                     }))
                 });
                 edits.extend(set.unwrap_or_default());
@@ -1103,7 +1290,7 @@ fn MapControl(request: MapControlRequest) -> impl IntoView {
             studio.apply(&s, edits);
         }
     };
-    let value_line = request.with_value(|r| match r.current {
+    let value_line = request.with_value(|r| match r.current.or(r.stored) {
         Some(v) => format!(
             "Value {}",
             crate::panels::number::format_number(v, 2, false)
@@ -1226,6 +1413,11 @@ fn MapControl(request: MapControlRequest) -> impl IntoView {
         })
         .collect_view();
     let title = request.with_value(|r| format!("Map control: {}", r.label));
+    let also = request.with_value(|r| match r.also.len() {
+        0 => None,
+        1 => Some("And on the other selected item".to_owned()),
+        n => Some(format!("And on the {n} other selected items")),
+    });
 
     view! {
         <Modal label="Map control" class="map-dialog" cancel=close>
@@ -1233,6 +1425,7 @@ fn MapControl(request: MapControlRequest) -> impl IntoView {
                 <div class="modal-titles">
                     <h2 class="modal-title">{title}</h2>
                     <p class="modal-subtitle">{value_line}</p>
+                    {also.map(|line| view! { <p class="modal-subtitle map-also">{line}</p> })}
                 </div>
                 <button type="button" class="modal-close" aria-label="Close" on:click=move |_| close()>"×"</button>
             </div>
@@ -1310,6 +1503,35 @@ fn MapControl(request: MapControlRequest) -> impl IntoView {
                                 <NumberField label="Fade" unit="ms" value=Signal::derive(move || Some(fade.get())) step=50.0 decimals=0 min=0.0 max=60000.0
                                     send=move |v| { fade.set(v); true } />
                             </div>
+                            <div class="map-key-row">
+                                <div class="segmented map-key-press" role="radiogroup" aria-label="When the key is pressed">
+                                    {[KeyPress::Toggle, KeyPress::Hold, KeyPress::Set(1.0), KeyPress::Nudge(0.1)].into_iter().map(|p| {
+                                        let on = move || std::mem::discriminant(&press.get()) == std::mem::discriminant(&p);
+                                        view! {
+                                            <button type="button" role="radio" class:on=on aria-checked=move || on().to_string()
+                                                on:click=move |_| {
+                                                    if !on() {
+                                                        press.set(p);
+                                                        amount.set(match p { KeyPress::Nudge(_) => 10.0, _ => 100.0 });
+                                                    }
+                                                }>
+                                                {p.label()}
+                                            </button>
+                                        }
+                                    }).collect_view()}
+                                </div>
+                                {move || match press.get() {
+                                    KeyPress::Set(_) => Some(view! {
+                                        <NumberField label="Value" unit="%" value=Signal::derive(move || Some(amount.get())) step=5.0 decimals=0 min=0.0 max=100.0
+                                            send=move |v| { amount.set(v); true } />
+                                    }.into_any()),
+                                    KeyPress::Nudge(_) => Some(view! {
+                                        <NumberField label="Step" unit="%" value=Signal::derive(move || Some(amount.get())) step=1.0 decimals=0 min=-100.0 max=100.0
+                                            send=move |v| { amount.set(v); true } />
+                                    }.into_any()),
+                                    _ => None,
+                                }}
+                            </div>
                             <p class="hint map-help">{key_note}</p>
                         }.into_any(),
                     }}
@@ -1357,9 +1579,29 @@ fn MapControl(request: MapControlRequest) -> impl IntoView {
     }
 }
 
+/// The ends a key's channel maps onto at first: from the range's low end to where the
+/// setting is now (`current`, in its first mode's unit), or to the high end when it is
+/// at the low end or `None`, as for an item property, which a key offsets from nothing.
+pub fn key_start(current: Option<f64>, range: (f64, f64)) -> (f64, f64) {
+    let on = current
+        .filter(|v| (v - range.0).abs() > f64::EPSILON)
+        .unwrap_or(range.1);
+    (range.0, on)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_key_on_an_item_property_offsets_it_by_the_first_amount() {
+        // An item's X: the request carries no `current`, so its key offsets by 0 to 200
+        // px, not by the 640 px it stores.
+        assert_eq!(key_start(None, (0.0, 200.0)), (0.0, 200.0));
+        // A fader at -10 dB: a key takes it from the low end to there.
+        assert_eq!(key_start(Some(-10.0), (-60.0, 6.0)), (-60.0, -10.0));
+        assert_eq!(key_start(Some(-60.0), (-60.0, 6.0)), (-60.0, 6.0));
+    }
     use crate::panels::learn::learn_id;
     use jstream_control::protocol::{BusId, HotkeyBinding, SourceId, ValueBinding, ValueTarget};
 
@@ -1389,6 +1631,48 @@ mod tests {
 
     fn collection() -> Collection {
         Collection::default()
+    }
+
+    #[test]
+    fn the_other_selected_targets_take_the_same_mapping() {
+        let mic = ValueTarget::SourceGain {
+            source_id: SourceId::new("mic"),
+        };
+        let also = [MapTarget::Value(mic.clone())];
+        let input = mod_reader(Some("Bitwig"), 3);
+        let edits = set_also(&collection(), &also, &input, MappingMode::Add);
+        assert!(matches!(
+            &edits[..],
+            [Edit::BindingSetValue { binding }] if binding.target == mic && binding.mode == MappingMode::Add
+        ));
+        assert!(set_also(&collection(), &[], &input, MappingMode::Add).is_empty());
+
+        // A key: the others follow the channel the key's edits make.
+        let chord = Chord::new("F5");
+        let made = key_edits(
+            &collection(),
+            &KeyMapping {
+                chord: &chord,
+                target: &MapTarget::Value(target()),
+                label: "Fader",
+                scene: None,
+                ends: (-60.0, 0.0),
+                fade_ms: 0,
+                starts_on: false,
+                press: KeyPress::Toggle,
+                at: 0.0,
+            },
+        );
+        let Some(Edit::ChannelSet { channel }) = made.first() else {
+            panic!("a new channel first, got {made:?}");
+        };
+        let follows = key_also(&collection(), &made, &chord, &also, (-60.0, 0.0));
+        assert!(matches!(
+            &follows[..],
+            [Edit::BindingSetValue { binding }]
+                if binding.target == mic
+                    && matches!(&binding.input, MotionKind::Channel { channel_id, .. } if *channel_id == channel.channel_id)
+        ));
     }
 
     #[test]
@@ -1497,6 +1781,8 @@ mod tests {
                 ends: (-60.0, 0.0),
                 fade_ms: 300,
                 starts_on: true,
+                press: KeyPress::Toggle,
+                at: 1.0,
             },
         );
         let [
@@ -1528,6 +1814,78 @@ mod tests {
     }
 
     #[test]
+    fn a_key_holds_sets_or_nudges_the_channel_the_setting_follows() {
+        let c = collection();
+        let chord = Chord::new("F6");
+        let target = target();
+        let map = |press: KeyPress| {
+            key_edits(
+                &c,
+                &KeyMapping {
+                    chord: &chord,
+                    target: &MapTarget::Value(target.clone()),
+                    label: "Glow",
+                    scene: None,
+                    ends: (0.0, 10.0),
+                    fade_ms: 200,
+                    starts_on: false,
+                    press,
+                    at: 0.25,
+                },
+            )
+        };
+        let parts = |edits: &[Edit]| match edits {
+            [
+                Edit::ChannelSet { channel },
+                Edit::BindingSetValue { .. },
+                Edit::HotkeySet { action, .. },
+            ] => (channel.clone(), action.clone()),
+            other => panic!("a channel, a binding and a hotkey: {other:?}"),
+        };
+        // Held: off at rest, on while the key is down, with the channel's own fades.
+        let (channel, action) = parts(&map(KeyPress::Hold));
+        assert!(!channel.on);
+        assert_eq!((channel.rise_ms, channel.fall_ms), (200, 200));
+        assert!(matches!(
+            action,
+            Action::ChannelSwitch {
+                to: ChannelSwitch::HoldOn,
+                ..
+            }
+        ));
+        assert!(action.on_release().is_some(), "the key coming up lets go");
+        // Set: on, resting where the setting is, and each press ramps to the value.
+        let (channel, action) = parts(&map(KeyPress::Set(0.75)));
+        assert!(channel.on);
+        assert_eq!(channel.default.get(), 0.25);
+        assert_eq!((channel.rise_ms, channel.fall_ms), (0, 0));
+        assert!(matches!(
+            action,
+            Action::ChannelSetValue { value, fade_ms: Some(200), .. } if value.get() == 0.75
+        ));
+        // Nudge: a signed step, kept within -1 to 1.
+        let (_, action) = parts(&map(KeyPress::Nudge(-0.1)));
+        assert!(matches!(action, Action::ChannelNudge { by, .. } if (by.get() + 0.1).abs() < 1e-6));
+        assert!(matches!(
+            KeyPress::Nudge(-3.0).action("c", 0),
+            Action::ChannelNudge { by, fade_ms: None, .. } if by.get() == -1.0
+        ));
+    }
+
+    #[test]
+    fn a_key_that_sets_a_channel_takes_a_second_setting_onto_it_too() {
+        let mut c = collection();
+        let chord = Chord::new("F7");
+        c.channels
+            .push(jstream_control::protocol::ChannelInfo::new("dim"));
+        c.hotkeys.push(HotkeyBinding::new(
+            chord.clone(),
+            &KeyPress::Set(0.5).action("dim", 0),
+        ));
+        assert_eq!(key_channel(&c, &chord).as_deref(), Some("dim"));
+    }
+
+    #[test]
     fn a_key_that_switches_a_channel_takes_a_second_setting_onto_it() {
         let mut c = collection();
         let chord = Chord::new("F5");
@@ -1553,6 +1911,8 @@ mod tests {
                 ends: (-60.0, 6.0),
                 fade_ms: 0,
                 starts_on: false,
+                press: KeyPress::Toggle,
+                at: 0.0,
             },
         );
         let [Edit::BindingSetValue { binding }] = &edits[..] else {
@@ -1585,6 +1945,8 @@ mod tests {
                 ends: (0.0, 1.0),
                 fade_ms: 0,
                 starts_on: false,
+                press: KeyPress::Toggle,
+                at: 0.0,
             },
         );
         assert!(matches!(

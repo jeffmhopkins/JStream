@@ -293,6 +293,11 @@ class Daemon:
     def op(self, tool, op):
         return self.tool(tool, {"op": op})
 
+    def guarded(self, tool, op):
+        """An op undo can't take back (going live, stopping): sent with the `rev` of a fresh look."""
+        rev = self.op("studio", {"type": "studio.get"})["rev"]
+        return self.tool(tool, {"op": op, "expected_rev": rev})
+
     def batch(self, edits):
         return self.tool("batch", {"edits": edits})
 
@@ -861,7 +866,7 @@ class Pass:
                 raise RuntimeError(f"output set-key: {oneline(err)}")
             time.sleep(1)
             try:
-                d.op("output", {"type": "output.start", "output_id": "live"})
+                d.guarded("output", {"type": "output.start", "output_id": "live"})
             except Exception as e:
                 add("FAIL", "going live on VA-API", f"output.start: {e}")
                 return
@@ -879,7 +884,7 @@ class Pass:
             except Exception as e:
                 add("FAIL", "the render thread while live", str(e))
             time.sleep(5)
-            d.op("output", {"type": "output.stop", "output_id": "live"})
+            d.guarded("output", {"type": "output.stop", "output_id": "live"})
             try:
                 recv.wait(20)
             except subprocess.TimeoutExpired:
@@ -901,7 +906,7 @@ class Pass:
         d.batch([{"type": "output.create", "output_id": "rec",
                   "kind": {"type": "record", "path": str(path), "container": "mp4"}}])
         try:
-            d.op("output", {"type": "output.start", "output_id": "rec"})
+            d.guarded("output", {"type": "output.start", "output_id": "rec"})
         except Exception as e:
             add("FAIL", "recording to a file", f"output.start: {e}")
             return None

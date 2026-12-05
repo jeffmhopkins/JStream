@@ -76,6 +76,55 @@ pub fn param_range(param: &ParamDescriptor) -> Option<(f64, f64)> {
     }
 }
 
+/// [`param_range`], or for a `live` number with one end or none, a nominal range and
+/// the [`OpenRange`] it lies in: a hundred steps (one, for a number with no step; a
+/// hundred, for a whole number with none) up from its low end, down from its high end,
+/// or around its default.
+pub fn param_reach(param: &ParamDescriptor) -> Option<((f64, f64), Option<OpenRange>)> {
+    if let Some(range) = param_range(param) {
+        return Some((range, None));
+    }
+    if !param.live {
+        return None;
+    }
+    let (min, max, span, unit) = match &param.ty {
+        ParamType::Int {
+            min,
+            max,
+            step,
+            unit,
+        } => (
+            min.map(|v| v as f64),
+            max.map(|v| v as f64),
+            step.map_or(100.0, |s| s as f64 * 100.0),
+            unit,
+        ),
+        ParamType::Float {
+            min,
+            max,
+            step,
+            unit,
+        } => (*min, *max, step.map_or(1.0, |s| s * 100.0), unit),
+        _ => return None,
+    };
+    let range = match (min, max) {
+        (Some(min), _) => (min, min + span),
+        (None, Some(max)) => (max - span, max),
+        (None, None) => {
+            let at = param.default.as_f64().unwrap_or(0.0);
+            (at - span / 2.0, at + span / 2.0)
+        }
+    };
+    let open = OpenRange {
+        limits: (min.unwrap_or(-OPEN_LIMIT), max.unwrap_or(OPEN_LIMIT)),
+        unit: unit.clone().unwrap_or_default(),
+    };
+    Some((range, Some(open)))
+}
+
+/// How far a mapping may take a number with no end that way.
+const OPEN_LIMIT: f64 = 1e9;
+
 /// The ID the button names a binding of `target` with: `learn_` and a hash of the
 /// target, so each target has one and learning again replaces it.
 pub fn learn_id(target: &ValueTarget) -> String {
@@ -327,6 +376,44 @@ pub fn KeyCapture(
     }
 }
 
+/// The value Copy value took from a setting's control menu, which Paste value gives
+/// another. Held by the page, in the setting's own unit. The shell provides it.
+#[derive(Clone, Copy)]
+pub struct ValueClipboard(pub RwSignal<Option<f64>>);
+
+impl ValueClipboard {
+    /// Nothing copied.
+    pub fn new() -> Self {
+        ValueClipboard(RwSignal::new(None))
+    }
+}
+
+impl Default for ValueClipboard {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// The value Paste value gives a setting over `range` (or within `limits`, for one with
+/// no range of its own): `copied` kept within them, and for a switch (`0` to `1`, `whole`)
+/// rounded to off or on.
+pub fn pasted(copied: f64, limits: (f64, f64), whole: bool) -> f64 {
+    let v = copied.clamp(limits.0.min(limits.1), limits.0.max(limits.1));
+    if whole { v.round() } else { v }
+}
+
+/// A setting with no range of its own (a number with one end, or none): the range its
+/// control button is given is only nominal, what a learned control spans at first and
+/// what a whole mapping-mode drag reaches, so the button tells amounts in the setting's
+/// unit and lets a mapping go anywhere within `limits`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OpenRange {
+    /// The lowest and highest the setting takes.
+    pub limits: (f64, f64),
+    /// Its unit (`dB`), or nothing for a plain number.
+    pub unit: String,
+}
+
 /// A right-click on a setting's row, for the control button of that row: the button's
 /// `data-learn` ID and where the pointer was. The shell provides it; each button opens
 /// its menu there when the ID is its own.
@@ -394,6 +481,18 @@ pub fn row_context(at: ControlMenuAt, event: &leptos::ev::MouseEvent) -> bool {
     true
 }
 
+/// A mapping's amount as the control button shows it: during a drag, or the armed
+/// source's mapping.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Shown {
+    /// The mapping's ends.
+    ends: (f32, f32),
+    /// Whether it overrides the setting rather than adds to it.
+    overrides: bool,
+    /// Whether it reaches either way from a centre.
+    centred: bool,
+}
+
 /// What the control menu shows.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Menu {
@@ -420,6 +519,16 @@ pub fn Learn(
     /// The setting's value now, so a channel made from it starts there.
     #[prop(optional, into)]
     current: Option<Signal<Option<f64>>>,
+    /// Sets the setting to a value in its unit, which Paste value calls; without it the
+    /// menu offers no Paste value.
+    #[prop(optional, into)]
+    set: Option<Callback<f64>>,
+    /// Whether the setting takes whole numbers only (a switch, or an integer).
+    #[prop(optional)]
+    whole: bool,
+    /// Set for a setting with no range of its own: `range` is then nominal.
+    #[prop(optional)]
+    open: Option<OpenRange>,
 ) -> impl IntoView {
     let studio = expect_context::<Studio>();
     let session = expect_context::<SessionContext>();
@@ -428,6 +537,13 @@ pub fn Learn(
     let learning = RwSignal::new(false);
     let menu = RwSignal::new(None::<Menu>);
     let own_id = target.with_value(learn_id);
+    // How far a mapping may take the setting, and how its amount is told.
+    let limits = open.as_ref().map_or(range, |o| o.limits);
+    let scale = StoredValue::new(
+        open.map_or(crate::panels::mapping_mode::Scale::Share(range), |o| {
+            crate::panels::mapping_mode::Scale::Unit(o.unit)
+        }),
+    );
     // A right-click on this setting's row opens the menu where the pointer was.
     if let Some(at) = use_context::<ControlMenuAt>() {
         let own_id = own_id.clone();
@@ -450,12 +566,24 @@ pub fn Learn(
                 .set(Some(crate::panels::map_control::MapControlRequest {
                     target: crate::panels::map_target::MapTarget::Value(target.get_value()),
                     range,
-                    limits: range,
+                    limits,
                     label: label.get_value(),
                     current: current.and_then(|c| c.get_untracked()),
+                    stored: None,
+                    also: Vec::new(),
                 }));
         }
     };
+    // "+ Mapping" picked this setting: its dialog opens.
+    if let Some(pick) = use_context::<crate::panels::mapping_mode::MapPick>() {
+        let own_id = own_id.clone();
+        Effect::new(move |_| {
+            if pick.picked.with(|p| p.as_deref() == Some(own_id.as_str())) {
+                pick.picked.set(None);
+                map_control();
+            }
+        });
+    }
     // The control button, which the menus give the focus back to when the keyboard
     // closes them.
     let opener = NodeRef::<leptos::html::Button>::new();
@@ -466,6 +594,30 @@ pub fn Learn(
         }
     };
     let menu_keys = crate::menu::keys(close);
+    // Copy value and Paste value: the page's own clipboard, so a value goes from one
+    // setting to another without asking the browser for the system's.
+    let clipboard = use_context::<ValueClipboard>();
+    let copy_value = move || {
+        menu.set(None);
+        if let (Some(clip), Some(v)) = (clipboard, current.and_then(|c| c.get_untracked())) {
+            clip.0.set(Some(v));
+        }
+    };
+    let paste_value = move || {
+        menu.set(None);
+        if let (Some(clip), Some(set)) = (clipboard, set)
+            && let Some(v) = clip.0.get_untracked()
+        {
+            set.run(pasted(v, limits, whole));
+        }
+    };
+    let can_copy = move || current.is_some_and(|c| c.get().is_some()) && clipboard.is_some();
+    let can_paste = move || set.is_some() && clipboard.is_some_and(|c| c.0.get().is_some());
+    let copied_text = move || {
+        clipboard
+            .and_then(|c| c.0.get())
+            .map(|v| crate::panels::number::format_number(v, 2, false))
+    };
     // Every mapping onto the setting, and the one the button shows: the override, or
     // else the first offset.
     let all = move || {
@@ -498,7 +650,7 @@ pub fn Learn(
     // Mapping mode: a drag on this setting's row maps the armed source onto it by an
     // amount, shown while the drag is under way and written once when it ends.
     let mode = use_context::<crate::panels::mapping_mode::MappingMode>();
-    let preview = RwSignal::new(None::<(f32, f32)>);
+    let preview = RwSignal::new(None::<Shown>);
     // The armed source's mapping onto this setting, if it has one, and its ends.
     let armed_mapping = move || {
         let armed = mode?.armed.get()?;
@@ -506,8 +658,16 @@ pub fn Learn(
             .into_iter()
             .find(|b| crate::panels::map_control::same_source(&b.input, &armed.reader))
     };
-    let armed_ends =
-        move || armed_mapping().and_then(|b| crate::panels::map_control::ends(&b.input));
+    let armed_shown = move || {
+        let b = armed_mapping()?;
+        let ends = crate::panels::map_control::ends(&b.input)?;
+        let overrides = b.mode.is_replace();
+        Some(Shown {
+            ends,
+            overrides,
+            centred: !overrides && crate::panels::mapping_mode::is_centred(ends),
+        })
+    };
     if let Some(mode) = mode {
         let own_id = own_id.clone();
         Effect::new(move |_| {
@@ -524,22 +684,43 @@ pub fn Learn(
                 .as_ref()
                 .and_then(|b| crate::panels::map_control::ends(&b.input));
             // An override the source has already keeps its start and stays in range. A
-            // drag otherwise makes or moves an offset: the source adds to the setting.
-            let ends = match &previous {
-                Some(b) if b.mode.is_replace() => crate::panels::mapping_mode::ends_after(
+            // drag otherwise makes or moves an offset: the source adds to the setting. A
+            // centred (Alt) drag reaches either way from where the setting is.
+            let overrides = previous.as_ref().is_some_and(|b| b.mode.is_replace());
+            let now = current.and_then(|c| c.get_untracked());
+            let span = (range.1 - range.0).abs();
+            let ends = match (overrides, drag.centred) {
+                (true, false) => crate::panels::mapping_mode::ends_after(
                     existing,
-                    current.and_then(|c| c.get_untracked()),
+                    now,
                     range,
+                    limits,
                     drag.amount,
                 ),
-                _ => crate::panels::map_target::reach_after(
+                (true, true) => crate::panels::mapping_mode::centred_after(
                     existing,
-                    (range.1 - range.0).abs(),
+                    now.unwrap_or(range.0),
+                    span,
+                    limits,
+                    drag.amount,
+                ),
+                (false, false) => {
+                    crate::panels::map_target::reach_after(existing, span, drag.amount)
+                }
+                (false, true) => crate::panels::mapping_mode::centred_after(
+                    existing,
+                    0.0,
+                    span,
+                    (f64::NEG_INFINITY, f64::INFINITY),
                     drag.amount,
                 ),
             };
             if !drag.done {
-                preview.set(Some(ends));
+                preview.set(Some(Shown {
+                    ends,
+                    overrides,
+                    centred: drag.centred,
+                }));
                 return;
             }
             mode.drag.set(None);
@@ -574,12 +755,29 @@ pub fn Learn(
         });
     }
     // How far the armed source moves this setting, while there is something to show.
+    let shown = move || preview.get().or_else(armed_shown);
     let amount_text = move || {
-        preview
-            .get()
-            .or_else(armed_ends)
-            .map(|ends| crate::panels::mapping_mode::amount_label(ends, range))
+        shown().map(|s| {
+            scale.with_value(|scale| {
+                crate::panels::mapping_mode::reach_label(s.ends, scale, s.centred)
+            })
+        })
     };
+    // The band the amount covers along the setting's range, drawn on the button; none
+    // for a setting with no range of its own.
+    let band = move || {
+        let s = shown()?;
+        if matches!(
+            scale.get_value(),
+            crate::panels::mapping_mode::Scale::Unit(_)
+        ) {
+            return None;
+        }
+        let now = current.and_then(|c| c.get());
+        crate::panels::mapping_mode::band(s.ends, s.overrides, now, range)
+    };
+    let band_at =
+        move |end: fn((f64, f64)) -> f64| band().map(|b| format!("{:.2}%", end(b) * 100.0));
     // Binds what the Learn popover heard, over the setting's whole range: a learned
     // control takes the setting over, as a knob mapped in a DAW does.
     let learnt = move |reader: MotionKind| {
@@ -874,6 +1072,19 @@ pub fn Learn(
                     </button>
                 })}
                 <div class="menu-sep"></div>
+                {(clipboard.is_some() && current.is_some()).then(|| view! {
+                    <button type="button" class="menuitem" role="menuitem" disabled=move || !can_copy() on:click=move |_| copy_value()>
+                        <span class="ctx-check"></span>
+                        <span class="ctx-label">"Copy value"</span>
+                    </button>
+                })}
+                {set.is_some().then(|| view! {
+                    <button type="button" class="menuitem" role="menuitem" disabled=move || !can_paste() on:click=move |_| paste_value()>
+                        <span class="ctx-check"></span>
+                        <span class="ctx-label">"Paste value"</span>
+                        <span class="hint">{copied_text}</span>
+                    </button>
+                })}
                 <button type="button" class="menuitem" role="menuitem" on:click=move |_| menu.set(Some(Menu::Sequence(x, y)))>
                     <span class="ctx-check"></span>
                     <span class="ctx-label">"Add to sequence"</span>
@@ -951,6 +1162,9 @@ pub fn Learn(
             class:bound=move || bound().is_some()
             class:bypassed=bypassed
             class:amount=move || amount_text().is_some()
+            class:banded=move || band().is_some()
+            style:--band-lo=move || band_at(|b| b.0)
+            style:--band-hi=move || band_at(|b| b.1)
             class:chip=move || channel().is_some()
             data-learn=own_id
             title=title
@@ -971,6 +1185,14 @@ pub fn Learn(
 mod tests {
     use super::*;
     use jstream_control::protocol::{BusId, SourceId};
+
+    #[test]
+    fn a_pasted_value_stays_in_range_and_a_switch_takes_off_or_on() {
+        assert_eq!(pasted(-12.0, FADER_THROW, false), -12.0);
+        assert_eq!(pasted(20.0, FADER_THROW, false), 6.0);
+        assert_eq!(pasted(0.7, SWITCH, true), 1.0);
+        assert_eq!(pasted(-3.0, SWITCH, true), 0.0);
+    }
 
     fn control(input: &str, controller: u8, count: u64) -> MidiControlInfo {
         MidiControlInfo {
@@ -1087,7 +1309,33 @@ mod tests {
             step: None,
             unit: None,
         };
-        assert_eq!(param_range(&param(open, true)), None);
+        assert_eq!(param_range(&param(open.clone(), true)), None);
+        // It takes one through a nominal range, telling amounts in its unit.
+        assert_eq!(
+            param_reach(&param(open, true)),
+            Some((
+                (0.0, 100.0),
+                Some(OpenRange {
+                    limits: (0.0, OPEN_LIMIT),
+                    unit: String::new(),
+                })
+            ))
+        );
+        let gain = ParamType::Float {
+            min: None,
+            max: None,
+            step: Some(0.1),
+            unit: Some("dB".into()),
+        };
+        let mut around = param(gain, true);
+        around.default = serde_json::json!(-6.0);
+        let (range, open) = param_reach(&around).expect("a live number takes a controller");
+        assert!((range.0 + 11.0).abs() < 1e-9 && (range.1 + 1.0).abs() < 1e-9);
+        assert_eq!(open.map(|o| o.unit), Some("dB".into()));
+        assert_eq!(
+            param_reach(&param(ParamType::Bool, true)),
+            Some(((0.0, 1.0), None))
+        );
     }
 
     /// Make channel carries a learned CC over to the new channel, over 0 to 1.

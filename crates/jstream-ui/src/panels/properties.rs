@@ -25,7 +25,7 @@
 
 use crate::app::SessionContext;
 use crate::icons::Icon;
-use crate::panels::learn::{Learn, LearnOwner, param_range};
+use crate::panels::learn::{Learn, LearnOwner, param_reach};
 use crate::panels::number::{NumberField, Scrubbing, number_or_default, number_spec};
 use crate::store::{Studio, query};
 use jstream_control::protocol::{
@@ -326,7 +326,7 @@ fn Field(
         Callback::new(move |value: Option<Value>| live.run((id.clone(), value)))
     });
     let id = param.id.clone();
-    let learn = learn.zip(param_range(&param)).map(|(owner, range)| {
+    let learn = learn.zip(param_reach(&param)).map(|(owner, (range, open))| {
         let current = {
             let param = param.clone();
             Signal::derive(move || {
@@ -336,7 +336,27 @@ fn Field(
                 })
             })
         };
-        view! { <Learn target=owner.target(&param.id) range=range label=param.label.clone() current=current /> }
+        // Paste value: the copied number as the parameter's type, checked as a typed
+        // value is.
+        let whole = matches!(param.ty, ParamType::Bool | ParamType::Int { .. });
+        let set = {
+            let (param, source_id) = (param.clone(), source_id.clone());
+            Callback::new(move |v: f64| {
+                let value = match param.ty {
+                    ParamType::Bool => Value::Bool(v >= 0.5),
+                    ParamType::Int { .. } => Value::from(v.round() as i64),
+                    _ => Value::from(v),
+                };
+                match param.check(&value) {
+                    Ok(()) => commit(source_id.clone(), param.id.clone(), value),
+                    Err(reason) => errors.update(|e| _ = e.insert(param.id.clone(), reason)),
+                }
+            })
+        };
+        match open {
+            Some(open) => view! { <Learn target=owner.target(&param.id) range=range label=param.label.clone() current=current set=set whole=whole open=open /> }.into_any(),
+            None => view! { <Learn target=owner.target(&param.id) range=range label=param.label.clone() current=current set=set whole=whole /> }.into_any(),
+        }
     });
     let value = {
         let param = param.clone();

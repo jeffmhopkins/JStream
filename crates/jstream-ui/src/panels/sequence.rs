@@ -1,7 +1,9 @@
 //! The Sequence panel: the open sequence of the selected
 //! scene, a timeline with lanes. Its top bar picks the sequence (or makes one), plays or
 //! stops it, loops it, sets its length and adds a lane by searching the channels. Its
-//! trigger bar lists what starts and stops it as sentences, with "+ Trigger" to add one.
+//! trigger bar lists what starts and stops it as sentences, with "+ Trigger" to add one,
+//! and the keys and MIDI triggers bound to start or stop it, with "Learn MIDI" to bind
+//! the next pad played or control moved ([`bound`]).
 //!
 //! Each lane is one channel over the timeline's length: a double-click adds a point
 //! (snapped to a tenth of a second, Shift for free), a drag moves one, and a click or a
@@ -9,12 +11,17 @@
 //! on bars instead: a double-click in a gap adds one, a drag moves a bar or one of its
 //! ends, and a click or a right-click opens its menu (on at, off at, delete). Each
 //! gesture is one `timeline.set`, so one undo step. A lane with no point at 0 starts from the channel's value, drawn dashed from
-//! where the channel is now. The play head follows `timeline.changed`, and a click on
-//! the ruler seeks there. The zoom bar along the foot (`seq_zoom`) zooms and scrolls the
+//! where the channel is now. A drag across a lane's empty part selects the points in a
+//! box, and Ctrl or Shift on a point adds it; Ctrl+C and Ctrl+V copy the selection and
+//! paste it at the last spot clicked in a lane, Delete removes it, and the arrow keys
+//! move a focused point ([`seq_edit`]). The play head follows `timeline.changed`, a click
+//! on the ruler seeks there, a drag along it previews the lanes' values (or seeks as it
+//! goes while the sequence plays), and a drag of its right end sets the length. The zoom bar along the foot (`seq_zoom`) zooms and scrolls the
 //! lanes, as the Show panel's does. Space plays or stops the open sequence while the
 //! panel has the focus ([`plays_on_space`]).
 
 use crate::app::SessionContext;
+use crate::bindings;
 use crate::dialog::Info;
 use crate::dock::SequenceSizes;
 use crate::icons::Icon;
@@ -27,6 +34,7 @@ use crate::panels::lane_offers::{
 };
 use crate::panels::learn::follows;
 use crate::panels::number::NumberField;
+use crate::panels::seq_edit::{self, Copied, PointRef};
 use crate::panels::seq_layout::{Grip, GripOf, SeqFolds, Sizes};
 use crate::panels::seq_zoom;
 use crate::panels::show::time::Viewport;
@@ -41,7 +49,7 @@ use jstream_control::protocol::{
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos::wasm_bindgen::JsCast;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::time::Duration;
 
 /// How many lane colours there are: each lane takes `lane-N` (style.css), from the
@@ -277,6 +285,45 @@ pub fn toggle_start(t: &mut TimelineInfo, trigger: &TimelineTrigger) {
     }
 }
 
+/// The action a key or MIDI trigger runs to start (`stop` false) or stop sequence `id`.
+pub fn bound_action(id: &TimelineId, stop: bool) -> Action {
+    if stop {
+        Action::TimelineStop {
+            timeline_id: id.clone(),
+        }
+    } else {
+        Action::TimelinePlay {
+            timeline_id: id.clone(),
+            delay_ms: None,
+        }
+    }
+}
+
+/// The keys and MIDI triggers that start (`stop` false) or stop sequence `id`, each with
+/// the action of theirs that does it, in the bindings' order: a play with a wait counts
+/// as a start.
+pub fn bound(
+    collection: &Collection,
+    id: &TimelineId,
+    stop: bool,
+) -> Vec<(bindings::When, Action)> {
+    bindings::rows(collection)
+        .into_iter()
+        .flat_map(|row| {
+            let when = row.when;
+            row.does
+                .into_iter()
+                .filter(|a| match a {
+                    Action::TimelinePlay { timeline_id, .. } => !stop && timeline_id == id,
+                    Action::TimelineStop { timeline_id } => stop && timeline_id == id,
+                    _ => false,
+                })
+                .map(move |a| (when.clone(), a))
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
 /// Whether a key press in the panel plays or stops the open sequence: Space alone, not
 /// already handled (a focused point or bar opens its menu with it), and not on what Space
 /// already works (`target_tag`, upper case: a field types it, a button or a select presses
@@ -486,6 +533,31 @@ struct PointMenu {
     point: usize,
     x: f64,
     y: f64,
+}
+
+/// A box being dragged across a lane's empty area to select its points: the lane, its
+/// corners as (ms, value), where the pointer went down, whether it has moved past a
+/// click's few pixels, and whether it adds to the selection (Shift or Ctrl).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Marquee {
+    lane: usize,
+    from: (u32, f32),
+    to: (u32, f32),
+    x0: f64,
+    y0: f64,
+    moved: bool,
+    add: bool,
+}
+
+/// A press on the ruler: where it went down, whether it has moved past a click's few
+/// pixels (a scrub), each lane's channel value when it began (where a lane with no point
+/// at 0 starts from), and the last time it sent and when, to send no more than needed.
+#[derive(Clone, Debug, PartialEq)]
+struct Scrub {
+    x0: f64,
+    moved: bool,
+    from: Vec<f32>,
+    sent: Option<(u32, f64)>,
 }
 
 /// The edits the panel sent that the engine hasn't shown back yet: the open sequence as
@@ -880,9 +952,76 @@ pub fn Sequence() -> impl IntoView {
     };
     let name_now =
         move || open.with(|o| o.as_ref().map(|(_, t)| t.name.clone()).unwrap_or_default());
+    // The selected points (a marquee, or Ctrl/Shift-click on a point), where a click in
+    // a lane put the paste cursor, and the points last copied. An edit lets go of the
+    // selection, since it names points by where they sit.
+    let selected = RwSignal::new(BTreeSet::<PointRef>::new());
+    let cursor = RwSignal::new(None::<(usize, u32)>);
+    let copied = StoredValue::new(None::<Copied>);
+    Effect::new(move |was: Option<Option<TimelineInfo>>| {
+        let now = open.with(|o| o.as_ref().map(|(_, t)| t.clone()));
+        if was.is_some_and(|w| w != now) {
+            selected.set(BTreeSet::new());
+        }
+        now
+    });
+    // Ctrl+C copies the selected points, Ctrl+V pastes them at the cursor (or just after
+    // where they came from), Delete removes them and Escape lets go of them.
+    let point_keys = move |e: &leptos::ev::KeyboardEvent| -> bool {
+        let command = e.ctrl_key() || e.meta_key();
+        match e.key().as_str() {
+            "c" | "C" if command => {
+                let picked = open.with_untracked(|o| {
+                    o.as_ref()
+                        .and_then(|(_, t)| selected.with_untracked(|s| seq_edit::copy(t, s)))
+                });
+                match picked {
+                    Some(c) => {
+                        copied.set_value(Some(c));
+                        true
+                    }
+                    None => false,
+                }
+            }
+            "v" | "V" if command => {
+                let Some(c) = copied.get_value() else {
+                    return false;
+                };
+                let (into, at) = match cursor.get_untracked() {
+                    Some((lane, at)) => (Some(lane), at),
+                    None => (None, c.from_ms + c.span_ms + 100),
+                };
+                change(&|t| {
+                    seq_edit::paste(t, &c, at, into);
+                });
+                true
+            }
+            "Delete" | "Backspace" if !selected.with_untracked(BTreeSet::is_empty) => {
+                let sel = selected.get_untracked();
+                change(&|t| {
+                    seq_edit::remove(t, &sel);
+                });
+                true
+            }
+            "Escape" if !selected.with_untracked(BTreeSet::is_empty) => {
+                selected.set(BTreeSet::new());
+                true
+            }
+            _ => false,
+        }
+    };
+    let resize = move |ms: u32| set_length(f64::from(ms) / 1000.0);
     // Space plays or stops it while the panel has the focus: the panel itself takes the
     // focus from a click anywhere in it that lands on nothing focusable.
     let space = move |e: leptos::ev::KeyboardEvent| {
+        if !e.default_prevented()
+            && !crate::hotkeys::typed_in_field(&e)
+            && !crate::hotkeys::overlay_open()
+            && point_keys(&e)
+        {
+            e.prevent_default();
+            return;
+        }
         let target = e
             .target()
             .and_then(|t| t.dyn_into::<web_sys::Element>().ok());
@@ -994,7 +1133,7 @@ pub fn Sequence() -> impl IntoView {
                             </div>
                         })}
                     </div>
-                    <Info text="Double-click a lane to add a point there (snapped to a tenth of a second; Shift for free), drag a point to move it, and click or right-click it for its curve, time and value. On a switch lane, double-click a gap to add a bar, drag a bar or one of its ends, and click it for its times. Double-click the Events lane to add a one-off event. Space plays or stops the sequence while the panel has the focus. A control moved by hand takes its lane over until the sequence plays again." />
+                    <Info text="Double-click a lane to add a point there (snapped to a tenth of a second; Shift for free), drag a point to move it, and click or right-click it for its curve, time and value. On a switch lane, double-click a gap to add a bar, drag a bar or one of its ends, and click it for its times. Double-click the Events lane to add a one-off event. Drag across a lane's empty part to select points (Ctrl or Shift: add, or Ctrl/Shift-click a point); Ctrl+C and Ctrl+V copy and paste them at the last spot clicked, and Delete removes them. The arrow keys move a focused point (Shift: further). Drag the ruler to preview, and its right end to change the length. Space plays or stops the sequence while the panel has the focus. A control moved by hand takes its lane over until the sequence plays again." />
                 </Show>
             </div>
             <div class="seq-scroll">
@@ -1009,7 +1148,8 @@ pub fn Sequence() -> impl IntoView {
                     }.into_any(),
                     Some((scene, t)) => view! {
                         <Triggers timeline=t.clone() change=change />
-                        <Lanes timeline=t scene=scene change=change values=values position=Signal::derive(position) zoom=zoom />
+                        <Lanes timeline=t scene=scene change=change values=values position=Signal::derive(position) zoom=zoom
+                            selected=selected cursor=cursor resize=resize />
                     }.into_any(),
                 }}
             </div>
@@ -1025,7 +1165,11 @@ fn RenameField(
     value: String,
     /// Takes the new name, or `None` when dropped.
     done: impl Fn(Option<String>) + Copy + Send + Sync + 'static,
+    /// What the field is called, for a screen reader.
+    #[prop(optional, into)]
+    label: Option<String>,
 ) -> impl IntoView {
+    let label = label.unwrap_or_else(|| "Sequence name".to_owned());
     let input = NodeRef::<leptos::html::Input>::new();
     Effect::new(move |_| {
         if let Some(el) = input.get() {
@@ -1033,16 +1177,17 @@ fn RenameField(
             el.select();
         }
     });
-    // Enter and Escape end it before the blur that follows, which then sends nothing.
+    // Enter and Escape end it before the blur that follows, which then sends nothing; so
+    // does a blur once the field is gone, as it goes when the name is taken.
     let ended = StoredValue::new(false);
     let finish = move |name: Option<String>| {
-        if !ended.get_value() {
+        if ended.try_get_value() == Some(false) {
             ended.set_value(true);
             done(name);
         }
     };
     view! {
-        <input class="seq-name" aria-label="Sequence name" node_ref=input prop:value=value
+        <input class="seq-name" aria-label=label node_ref=input prop:value=value
             on:keydown=move |e: leptos::ev::KeyboardEvent| match e.key().as_str() {
                 "Enter" => {
                     e.prevent_default();
@@ -1228,6 +1373,7 @@ fn Triggers(
     change: impl Fn(&dyn Fn(&mut TimelineInfo)) -> bool + Copy + Send + Sync + 'static,
 ) -> impl IntoView {
     let studio = expect_context::<Studio>();
+    let session = expect_context::<SessionContext>();
     // The editor open: whether it adds a stop, and where it opens (below its button).
     let editing = RwSignal::new(None::<(bool, f64, f64)>);
     let open_editor = move |stop: bool, e: leptos::ev::MouseEvent| {
@@ -1266,6 +1412,52 @@ fn Triggers(
     };
     let starts = chips(false, timeline.starts.clone());
     let stops = chips(true, timeline.stops.clone());
+    // The keys and MIDI triggers bound to start or stop it, which live with the
+    // collection's bindings: ✕ unbinds the one action.
+    let id = StoredValue::new(timeline.timeline_id.clone());
+    let apply = move |edits: Vec<Edit>| {
+        if !edits.is_empty()
+            && let Some(s) = session.0.get_value()
+        {
+            studio.apply(&s, edits);
+        }
+    };
+    let keyed = move |stop: bool| {
+        move || {
+            let list = studio.collection.with(|c| {
+                c.as_ref()
+                    .map(|c| id.with_value(|id| bound(c, id, stop)))
+                    .unwrap_or_default()
+            });
+            list.into_iter()
+                .map(|(when, action)| {
+                    let text = match &when {
+                        bindings::When::Key(_) => format!("Key {}", when.label()),
+                        bindings::When::Midi(_) => when.label(),
+                    };
+                    let unbind = when.unbind(Some(action));
+                    view! {
+                        <span class="seq-chip binding">
+                            {text}
+                            <button type="button" class="chip-x" aria-label="Remove this trigger"
+                                on:click=move |_| apply(vec![unbind.clone()])>"×"</button>
+                        </span>
+                    }
+                })
+                .collect_view()
+        }
+    };
+    // Learn MIDI: the MIDI trigger form, whose Learn takes the next pad played or control
+    // moved; Next binds the trigger to start or stop the sequence.
+    let learning = RwSignal::new(None::<(bool, f64, f64)>);
+    let open_learn = move |stop: bool, e: leptos::ev::MouseEvent| {
+        let at = e
+            .current_target()
+            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+            .map(|b| crate::ui_scale::rect(&b));
+        let (x, y) = at.map_or_else(|| crate::ui_scale::pointer(&e), |r| (r.left(), r.bottom()));
+        learning.set(Some((stop, x, y)));
+    };
     let own = timeline.timeline_id.clone();
     let driven: Vec<String> = timeline
         .lanes
@@ -1277,13 +1469,45 @@ fn Triggers(
             <div class="seq-trigger-group">
                 <span class="eyebrow">"Starts when"</span>
                 {starts}
+                {keyed(false)}
                 <button type="button" class="seq-plus" aria-label="Add a trigger that starts it" on:click=move |e| open_editor(false, e)>"+ Trigger"</button>
+                <button type="button" class="seq-plus" aria-label="Learn a MIDI trigger that starts it" on:click=move |e| open_learn(false, e)>"Learn MIDI"</button>
             </div>
             <div class="seq-trigger-group">
                 <span class="eyebrow">"Stops when"</span>
                 {stops}
+                {keyed(true)}
                 <button type="button" class="seq-plus" aria-label="Add a trigger that stops it" on:click=move |e| open_editor(true, e)>"+ Trigger"</button>
+                <button type="button" class="seq-plus" aria-label="Learn a MIDI trigger that stops it" on:click=move |e| open_learn(true, e)>"Learn MIDI"</button>
             </div>
+            {move || learning.get().map(|(stop, x, y)| {
+                let done = move |trigger: Option<jstream_control::protocol::Trigger>| {
+                    learning.set(None);
+                    let Some(trigger) = trigger else { return };
+                    let action = id.with_value(|id| bound_action(id, stop));
+                    let edits = studio.collection.with_untracked(|c| {
+                        c.as_ref()
+                            .map(|c| bindings::add_edits(c, &bindings::When::Midi(trigger), vec![action]))
+                            .unwrap_or_default()
+                    });
+                    apply(edits);
+                };
+                let (left, top) = crate::panels::events::place(x, y, 260.0);
+                view! {
+                    <div class="ctx-catcher" on:pointerdown=move |_| learning.set(None)></div>
+                    <div class="context-menu seq-learn-midi" role="dialog"
+                        aria-label=if stop { "Learn a MIDI trigger that stops it" } else { "Learn a MIDI trigger that starts it" }
+                        style:left=left style:top=top
+                        on:keydown=move |e: leptos::ev::KeyboardEvent| if e.key() == "Escape" {
+                            e.prevent_default();
+                            e.stop_propagation();
+                            learning.set(None);
+                        }>
+                        <div class="ctx-head">{if stop { "MIDI trigger that stops it" } else { "MIDI trigger that starts it" }}</div>
+                        <crate::panels::triggers::MidiTriggerForm done=done />
+                    </div>
+                }
+            })}
             {move || editing.get().map(|(stop, x, y)| {
                 let own = own.clone();
                 let driven = driven.clone();
@@ -1528,6 +1752,12 @@ fn Lanes(
     position: Signal<Option<u32>>,
     /// The part of the sequence in view (`seq_zoom`).
     zoom: RwSignal<Viewport>,
+    /// The selected points.
+    selected: RwSignal<BTreeSet<PointRef>>,
+    /// Where a click in a lane put the paste cursor: the lane, and the time.
+    cursor: RwSignal<Option<(usize, u32)>>,
+    /// Sets the sequence's length, in ms, from a drag of its end.
+    resize: impl Fn(u32) -> bool + Copy + Send + Sync + 'static,
 ) -> impl IntoView {
     let studio = expect_context::<Studio>();
     let session = expect_context::<SessionContext>();
@@ -1537,6 +1767,28 @@ fn Lanes(
     let menu = RwSignal::new(None::<PointMenu>);
     let bar_drag = RwSignal::new(None::<BarDrag>);
     let bar_menu = RwSignal::new(None::<BarMenu>);
+    let marquee = RwSignal::new(None::<Marquee>);
+    // Lanes being moved by their grip, and the row they would land by: its `data-row`,
+    // whether below it, and the lane they would go before.
+    let moving_lanes = StoredValue::new(None::<Vec<usize>>);
+    let landing = RwSignal::new(None::<(String, bool, usize)>);
+    // The group whose name is being edited, by its key.
+    let renaming = RwSignal::new(None::<String>);
+    // Gives point `p` of lane `n` the focus once the lanes are drawn again after an edit.
+    let refocus = move |n: usize, p: usize| {
+        request_animation_frame(move || {
+            if let Ok(Some(dot)) =
+                document().query_selector(&format!(".seq-dot[data-dot='{n}-{p}']"))
+                && let Ok(dot) = dot.dyn_into::<web_sys::HtmlElement>()
+            {
+                let _ = dot.focus();
+            }
+        });
+    };
+    let all_lanes = StoredValue::new(timeline.lanes.clone());
+    let scrub = RwSignal::new(None::<Scrub>);
+    // The sequence's end being dragged on the ruler: the length it would take, in ms.
+    let stretching = RwSignal::new(None::<u32>);
     let live = move |channel: &str| values.with(|v| v.get(channel).map(|c| c.value.get()));
     // The ruler's ticks, finer as the view zooms in.
     let ticks = move || {
@@ -1564,16 +1816,16 @@ fn Lanes(
             e.stop_propagation();
         }
     };
-    let seek = move |e: leptos::ev::MouseEvent| {
-        let Some(el) = e
+    // Where on the ruler a pointer is, in ms.
+    let ruler_ms = move |e: &leptos::ev::MouseEvent| {
+        let el = e
             .current_target()
-            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
-        else {
-            return;
-        };
+            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())?;
         let rect = el.get_bounding_client_rect();
         let f = ((f64::from(e.client_x()) - rect.left()) / rect.width().max(1.0)).clamp(0.0, 1.0);
-        let at_ms = snap(f * f64::from(duration), e.shift_key()).min(duration.saturating_sub(1));
+        Some(snap(f * f64::from(duration), e.shift_key()).min(duration.saturating_sub(1)))
+    };
+    let seek_to = move |at_ms: u32| {
         if let Some(s) = session.0.get_value() {
             studio.act(
                 &s,
@@ -1583,6 +1835,138 @@ fn Lanes(
                 },
             );
         }
+    };
+    // A click on the ruler plays from there. A drag scrubs: while the sequence plays it
+    // seeks as it goes, and while it doesn't it previews each lane's value there on its
+    // channel, without playing.
+    let ruler_down = move |e: leptos::ev::PointerEvent| {
+        if e.button() != 0 {
+            return;
+        }
+        if let Some(el) = e
+            .current_target()
+            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+        {
+            el.set_pointer_capture(e.pointer_id()).ok();
+        }
+        let from = all_lanes.with_value(|lanes| {
+            lanes
+                .iter()
+                .map(|l| live(&l.target.channel).unwrap_or(0.0))
+                .collect()
+        });
+        scrub.set(Some(Scrub {
+            x0: f64::from(e.client_x()),
+            moved: false,
+            from,
+            sent: None,
+        }));
+    };
+    let ruler_move = move |e: leptos::ev::PointerEvent| {
+        let Some(mut sc) = scrub.get_untracked() else {
+            return;
+        };
+        if !sc.moved && (f64::from(e.client_x()) - sc.x0).abs() <= CLICK_SLOP {
+            return;
+        }
+        sc.moved = true;
+        let Some(at_ms) = ruler_ms(&e) else {
+            return;
+        };
+        let now = crate::store::now_ms();
+        // At most about 20 sends a second, and none for the same time.
+        if sc
+            .sent
+            .is_some_and(|(at, when)| at == at_ms || now - when < 50.0)
+        {
+            scrub.set(Some(sc));
+            return;
+        }
+        sc.sent = Some((at_ms, now));
+        if position.get_untracked().is_some() {
+            seek_to(at_ms);
+        } else if let Some(s) = session.0.get_value() {
+            let values =
+                all_lanes.with_value(|lanes| seq_edit::scrub_values(lanes, at_ms, &sc.from));
+            for (channel_id, value) in values {
+                studio.act(
+                    &s,
+                    Action::ChannelSetValue {
+                        channel_id,
+                        value: Finite32::new(value).unwrap_or(Finite32::ZERO),
+                        fade_ms: None,
+                    },
+                );
+            }
+        }
+        scrub.set(Some(sc));
+    };
+    let ruler_up = move |e: leptos::ev::PointerEvent| {
+        let Some(sc) = scrub.get_untracked() else {
+            return;
+        };
+        scrub.set(None);
+        if !sc.moved
+            && let Some(at_ms) = ruler_ms(&e)
+        {
+            seek_to(at_ms);
+        }
+    };
+    // The sequence's end, dragged along the ruler, sets its length when let go.
+    let end_down = move |e: leptos::ev::PointerEvent| {
+        if e.button() != 0 {
+            return;
+        }
+        e.stop_propagation();
+        e.prevent_default();
+        if let Some(el) = e
+            .current_target()
+            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+        {
+            el.set_pointer_capture(e.pointer_id()).ok();
+        }
+        stretching.set(Some(duration));
+    };
+    let end_move = move |e: leptos::ev::PointerEvent| {
+        if stretching.get_untracked().is_none() {
+            return;
+        }
+        let Some(ruler) = e
+            .current_target()
+            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+            .and_then(|el| el.closest(".seq-ruler").ok().flatten())
+        else {
+            return;
+        };
+        let rect = ruler.get_bounding_client_rect();
+        let at =
+            (f64::from(e.client_x()) - rect.left()) / rect.width().max(1.0) * f64::from(duration);
+        stretching.set(Some(seq_edit::dragged_length(at, e.shift_key())));
+    };
+    let end_up = move |e: leptos::ev::PointerEvent| {
+        e.stop_propagation();
+        if let Some(ms) = stretching.get_untracked() {
+            stretching.set(None);
+            if ms != duration {
+                resize(ms);
+            }
+        }
+    };
+    let stretch_view = move || {
+        stretching.get().map(|ms| {
+            let left = f64::from(ms) / f64::from(duration) * 100.0;
+            view! {
+                <div class="seq-stretch" style:left=format!("{left:.3}%")>
+                    <span class="seq-stretch-label">{seconds(ms)}</span>
+                </div>
+            }
+        })
+    };
+    let cursor_view = move || {
+        cursor.get().map(|(_, ms)| {
+            let left = f64::from(ms) / f64::from(duration) * 100.0;
+            view! { <div class="seq-cursor" style:left=format!("{left:.3}%") title=format!("Paste goes here: {}", seconds(ms))></div> }
+        })
     };
     // A loop range, shaded on the ruler.
     let band = match timeline.looping {
@@ -1615,7 +1999,6 @@ fn Lanes(
     // The lanes grouped by their channels' paths (`channel_path`), and the folds.
     // Tracked, so a renamed channel (or one whose name arrives after its lane) regroups
     // the lanes; a memo, so any other change to the collection rebuilds nothing.
-    let all_lanes = StoredValue::new(timeline.lanes.clone());
     let names = Memo::new(move |_| {
         all_lanes.with_value(|lanes| {
             studio.collection.with(|c| {
@@ -1640,9 +2023,119 @@ fn Lanes(
         let id = id.get_value();
         channel_path::hidden(row, |k| folds.folded(&id, k))
     };
+    // Moves `from` to before lane `before`, as one edit; the selection, which names lanes
+    // by place, goes.
+    let move_to = move |from: Vec<usize>, before: usize| {
+        let moved = change(&|t| {
+            seq_edit::move_lanes(&mut t.lanes, &from, before);
+        });
+        if moved {
+            selected.set(BTreeSet::new());
+            cursor.set(None);
+        }
+    };
+    // A press on a grip: the lanes `from` follow the pointer until it is let go.
+    let grip_down = move |from: Vec<usize>, e: leptos::ev::PointerEvent| {
+        if e.button() != 0 {
+            return;
+        }
+        e.prevent_default();
+        e.stop_propagation();
+        if let Some(el) = e
+            .current_target()
+            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+        {
+            _ = el.set_pointer_capture(e.pointer_id());
+        }
+        moving_lanes.set_value(Some(from));
+    };
+    let grip_move = move |e: leptos::ev::PointerEvent| {
+        if moving_lanes.with_value(Option::is_none) {
+            return;
+        }
+        let (x, y) = (e.client_x(), e.client_y());
+        let row = document()
+            .element_from_point(x as f32, y as f32)
+            .and_then(|el| el.closest("[data-row]").ok().flatten());
+        let found = row.and_then(|row| {
+            let name = row.get_attribute("data-row")?;
+            let rect = row.get_bounding_client_rect();
+            let below = f64::from(y) > rect.top() + rect.height() / 2.0;
+            let at = if below { "data-after" } else { "data-before" };
+            let before = row.get_attribute(at)?.parse().ok()?;
+            Some((name, below, before))
+        });
+        if landing.get_untracked() != found {
+            landing.set(found);
+        }
+    };
+    let grip_up = move |_: leptos::ev::PointerEvent| {
+        let from = moving_lanes.get_value();
+        moving_lanes.set_value(None);
+        if let (Some(from), Some((_, _, before))) = (from, landing.get_untracked()) {
+            move_to(from, before);
+        }
+        landing.set(None);
+    };
+    let grip_cancel = move |_: leptos::ev::PointerEvent| {
+        moving_lanes.set_value(None);
+        landing.set(None);
+    };
+    let lands = move |row: &str, below: bool| {
+        landing.with(|l| l.as_ref().is_some_and(|(r, b, _)| r == row && *b == below))
+    };
+    // Renames the group at `path` (its last `own` parts its own) to `to`, in the name of
+    // every channel whose lane sits under it.
+    let rename_group = move |path: Vec<String>, own: usize, to: String| {
+        renaming.set(None);
+        let Some(s) = session.0.get_value() else {
+            return;
+        };
+        let edits: Vec<Edit> = studio.collection.with_untracked(|c| {
+            let Some(c) = c.as_ref() else {
+                return Vec::new();
+            };
+            let names: Vec<(String, String)> = all_lanes.with_value(|lanes| {
+                lanes
+                    .iter()
+                    .map(|l| (l.target.channel.clone(), c.channel_name(&l.target.channel)))
+                    .collect()
+            });
+            channel_path::rename_group(&names, &path, own, &to)
+                .into_iter()
+                .filter_map(|(id, name)| {
+                    let mut channel = c.channel(&id)?.clone();
+                    channel.name = name;
+                    Some(Edit::ChannelSet { channel })
+                })
+                .collect()
+        });
+        if !edits.is_empty() {
+            studio.apply(&s, edits);
+        }
+    };
     let lanes = move || {
         let names = names.get();
         let rows = channel_path::lane_rows(&names);
+        // The lanes in the order shown, and where a drop above or below each row lands.
+        let order: Vec<usize> = rows
+            .iter()
+            .filter_map(|r| match r {
+                LaneRow::Lane { index, .. } => Some(*index),
+                LaneRow::Group { .. } => None,
+            })
+            .collect();
+        let end = names.len();
+        let order = StoredValue::new(order);
+        let next_of = move |n: usize| {
+            order.with_value(|order| {
+                order
+                    .iter()
+                    .position(|&i| i == n)
+                    .and_then(|p| order.get(p + 1).copied())
+                    .unwrap_or(end)
+            })
+        };
         let mut place: HashMap<usize, (String, String, usize, LaneRow)> = HashMap::new();
         for row in &rows {
             if let LaneRow::Lane {
@@ -1830,6 +2323,15 @@ fn Lanes(
                             }
                             e.stop_propagation();
                             e.prevent_default();
+                            // Ctrl or Shift adds the point to the selection, or takes it out.
+                            if e.ctrl_key() || e.meta_key() || e.shift_key() {
+                                selected.update(|s| {
+                                    if !s.remove(&(n, p)) {
+                                        s.insert((n, p));
+                                    }
+                                });
+                                return;
+                            }
                             // Keep the pointer while dragging, so overshooting the lane's
                             // edge still moves the point instead of ending the drag.
                             if let Some(dot) = e.current_target().and_then(|t| t.dyn_into::<web_sys::Element>().ok()) {
@@ -1876,7 +2378,9 @@ fn Lanes(
                                     x: r.right(),
                                     y: r.bottom(),
                                 }));
-                            } else if k == "Delete" || k == "Backspace" {
+                            } else if (k == "Delete" || k == "Backspace")
+                                && selected.with_untracked(|s| s.len() < 2 || !s.contains(&(n, p)))
+                            {
                                 e.prevent_default();
                                 e.stop_propagation();
                                 change(&|t| {
@@ -1886,12 +2390,30 @@ fn Lanes(
                                         l.points.remove(p);
                                     }
                                 });
+                            } else if let Some(by) = seq_edit::nudge(&k, e.shift_key())
+                                && !(e.ctrl_key() || e.meta_key() || e.alt_key())
+                            {
+                                // The arrows move it: each press is one edit, and the
+                                // point keeps the focus once the lane is drawn again.
+                                e.prevent_default();
+                                e.stop_propagation();
+                                let moved = change(&|t| {
+                                    let duration = t.duration_ms;
+                                    if let Some(l) = t.lanes.get_mut(n) {
+                                        seq_edit::nudge_point(&mut l.points, p, by, duration);
+                                    }
+                                });
+                                if moved {
+                                    refocus(n, p);
+                                }
                             }
                         };
                         let label = title.clone();
                         view! {
                             <span
                                 class="seq-dot"
+                                class:selected=move || selected.with(|s| s.contains(&(n, p)))
+                                data-dot=format!("{n}-{p}")
                                 tabindex="0"
                                 role="button"
                                 aria-haspopup="menu"
@@ -1931,11 +2453,42 @@ fn Lanes(
                     }
                 });
             };
+            // A press on the lane's empty area: a click puts the paste cursor there and
+            // lets go of the selection; a drag draws a box that selects the points in it
+            // (with Shift or Ctrl, adding to the selection).
+            let area_down = move |e: leptos::ev::PointerEvent| {
+                if e.button() != 0 {
+                    return;
+                }
+                let Some(el) = e.current_target().and_then(|t| t.dyn_into::<web_sys::Element>().ok()) else {
+                    return;
+                };
+                el.set_pointer_capture(e.pointer_id()).ok();
+                let (ms, v) = at(&e, &el);
+                marquee.set(Some(Marquee {
+                    lane: n,
+                    from: (ms, v),
+                    to: (ms, v),
+                    x0: f64::from(e.client_x()),
+                    y0: f64::from(e.client_y()),
+                    moved: false,
+                    add: e.shift_key() || e.ctrl_key() || e.meta_key(),
+                }));
+            };
             let moving = move |e: leptos::ev::PointerEvent| {
                 let Some(el) = e.current_target().and_then(|t| t.dyn_into::<web_sys::Element>().ok()) else {
                     return;
                 };
                 let (ms, v) = at(&e, &el);
+                if let Some(m) = marquee.get_untracked().filter(|m| m.lane == n) {
+                    if !m.moved
+                        && (f64::from(e.client_x()) - m.x0).hypot(f64::from(e.client_y()) - m.y0) <= CLICK_SLOP
+                    {
+                        return;
+                    }
+                    marquee.set(Some(Marquee { to: (ms, v), moved: true, ..m }));
+                    return;
+                }
                 if let Some(d) = bar_drag.get_untracked().filter(|d| d.lane == n) {
                     // A few pixels are still a click.
                     if !d.moved && (f64::from(e.client_x()) - d.x0).abs() <= CLICK_SLOP {
@@ -1963,6 +2516,28 @@ fn Lanes(
             // which opens the point's or bar's menu where it was clicked.
             let up = move |e: leptos::ev::PointerEvent| {
                 let (x, y) = crate::ui_scale::pointer(&e);
+                if let Some(m) = marquee.get_untracked().filter(|m| m.lane == n) {
+                    marquee.set(None);
+                    if m.moved {
+                        let inside = if switch {
+                            Vec::new()
+                        } else {
+                            lane.with_value(|l| seq_edit::in_box(&l.points, m.from, m.to))
+                        };
+                        selected.update(|s| {
+                            if !m.add {
+                                s.clear();
+                            }
+                            s.extend(inside.into_iter().map(|p| (n, p)));
+                        });
+                    } else {
+                        cursor.set(Some((n, m.from.0)));
+                        if !m.add {
+                            selected.set(BTreeSet::new());
+                        }
+                    }
+                    return;
+                }
                 if let Some(d) = bar_drag.get_untracked().filter(|d| d.lane == n) {
                     bar_drag.set(None);
                     if !d.moved {
@@ -1995,6 +2570,21 @@ fn Lanes(
             let cancel = move |_| {
                 drag.set(None);
                 bar_drag.set(None);
+                marquee.set(None);
+            };
+            let boxed = move || {
+                marquee.get().filter(|m| m.lane == n && m.moved).map(|m| {
+                    let pct = |ms: u32| f64::from(ms) / f64::from(duration) * 100.0;
+                    let (t0, t1) = (m.from.0.min(m.to.0), m.from.0.max(m.to.0));
+                    let (v0, v1) = (m.from.1.min(m.to.1), m.from.1.max(m.to.1));
+                    view! {
+                        <div class="seq-marquee"
+                            style:left=format!("{:.3}%", pct(t0))
+                            style:width=format!("{:.3}%", pct(t1) - pct(t0))
+                            style:top=format!("{:.3}%", (1.0 - f64::from(v1)) * 100.0)
+                            style:height=format!("{:.3}%", f64::from(v1 - v0) * 100.0)></div>
+                    }
+                })
             };
             let on = lane.with_value(|l| l.on);
             let mute = move |_| {
@@ -2022,11 +2612,55 @@ fn Lanes(
             let open = move |_| open_channel(studio, ch.get_value());
             let title = format!("{name} · open the channel in the Channels panel");
             let lead = (!lead.is_empty()).then(|| view! { <span class="seq-lane-lead">{lead}</span> });
+            let row_id = format!("lane-{n}");
+            let (above_id, below_id) = (row_id.clone(), row_id.clone());
+            let after = next_of(n);
+            // Alt+↑ and Alt+↓ on the grip move the lane past the one shown before or after.
+            let grip_keys = move |e: leptos::ev::KeyboardEvent| {
+                let up = match e.key().as_str() {
+                    "ArrowUp" => true,
+                    "ArrowDown" => false,
+                    _ => return,
+                };
+                e.prevent_default();
+                let before = order.with_value(|o| {
+                    let p = o.iter().position(|&i| i == n)?;
+                    if up {
+                        o.get(p.checked_sub(1)?).copied()
+                    } else {
+                        o.get(p + 1)?;
+                        Some(o.get(p + 2).copied().unwrap_or(end))
+                    }
+                });
+                if let Some(before) = before {
+                    // Read now: the lanes are drawn again by the time the frame comes.
+                    let channel = ch.get_value();
+                    move_to(vec![n], before);
+                    request_animation_frame(move || {
+                        if let Ok(Some(el)) = document().query_selector(&format!(
+                            ".seq-lane[data-lane-of='{channel}'] .seq-lane-grip"
+                        )) && let Ok(el) = el.dyn_into::<web_sys::HtmlElement>()
+                        {
+                            _ = el.focus();
+                        }
+                    });
+                }
+            };
             (n, view! {
-                <div class=colour class:off=!on class:hidden=gone>
+                <div class=colour class:off=!on class:hidden=gone
+                    data-row=row_id data-before=n data-after=after data-lane-of=ch.get_value()
+                    class:drop-above=move || lands(&above_id, false)
+                    class:drop-below=move || lands(&below_id, true)>
                     <div class="seq-lane-head" style:padding-left=indent>
                         <div class="seq-lane-title">
-                            <span class="seq-swatch"></span>
+                            <button type="button" class="seq-lane-grip seq-swatch"
+                                aria-label=format!("Move the lane {name}")
+                                title="Drag to move this lane; Alt+↑ or Alt+↓ moves it by one"
+                                on:pointerdown=move |e| grip_down(vec![n], e)
+                                on:pointermove=grip_move
+                                on:pointerup=grip_up
+                                on:pointercancel=grip_cancel
+                                on:keydown=move |e: leptos::ev::KeyboardEvent| if e.alt_key() { grip_keys(e) }></button>
                             <button type="button" class="seq-lane-name" on:click=open title=title aria-label=name.clone()>
                                 {lead}<span class="seq-lane-leaf">{leaf}</span>
                             </button>
@@ -2050,6 +2684,7 @@ fn Lanes(
                         style:width=move || frame_w(AREA_INSET_PX)
                         style:margin-left=move || frame_l(AREA_INSET_PX)
                         on:dblclick=add
+                        on:pointerdown=area_down
                         on:pointermove=moving
                         on:pointerup=up
                         on:pointercancel=cancel
@@ -2068,6 +2703,7 @@ fn Lanes(
                             }}
                         </svg>
                         {move || if switch { bars().into_any() } else { dots().into_any() }}
+                        {boxed}
                     </div>
                     </div>
                 </div>
@@ -2077,13 +2713,50 @@ fn Lanes(
         .collect();
         // The rows in order: each group's header, then what it holds.
         let tl = id.get_value();
+        let rows_again = rows.clone();
         rows
         .into_iter()
         .map(|row| match row {
             LaneRow::Lane { index, .. } => lane_views.remove(&index).unwrap_or_else(|| ().into_any()),
-            LaneRow::Group { ref key, ref label, depth, lanes, .. } => {
+            LaneRow::Group { ref key, ref label, depth, lanes, ref path, own, .. } => {
                 let key = key.clone();
                 let label = label.clone();
+                let path = path.clone();
+                // Its lanes, and the first shown, before which a drop on it lands.
+                let members: Vec<usize> = rows_again
+                    .iter()
+                    .filter_map(|r| match r {
+                        LaneRow::Lane { index, within, .. } if within.contains(&key) => Some(*index),
+                        _ => None,
+                    })
+                    .collect();
+                let first = members.first().copied().unwrap_or(end);
+                let row_id = format!("group-{key}");
+                let (above_id, below_id) = (row_id.clone(), row_id.clone());
+                let members = StoredValue::new(members);
+                let editing = {
+                    let key = key.clone();
+                    move || renaming.with(|r| r.as_ref() == Some(&key))
+                };
+                let start_rename = {
+                    let key = key.clone();
+                    move || renaming.set(Some(key.clone()))
+                };
+                let start_rename_too = start_rename.clone();
+                let own_name = path[path.len().saturating_sub(own)..].join(".");
+                let (name_view, field_view) = {
+                    let label = label.clone();
+                    let path = StoredValue::new(path.clone());
+                    let done = move |to: Option<String>| match to {
+                        Some(to) => rename_group(path.get_value(), own, to),
+                        None => renaming.set(None),
+                    };
+                    let editing_too = editing.clone();
+                    (
+                        move || (!editing()).then(|| view! { <span class="seq-group-name">{label.clone()}</span> }),
+                        move || editing_too().then(|| view! { <RenameField value=own_name.clone() label="Group name" done=done /> }),
+                    )
+                };
                 let row = StoredValue::new(row);
                 let gone = move || row.with_value(|r| hidden(r));
                 let tl = tl.clone();
@@ -2095,15 +2768,30 @@ fn Lanes(
                 let count = if lanes == 1 { "1 lane".to_owned() } else { format!("{lanes} lanes") };
                 let folded_too = folded.clone();
                 view! {
-                    <div class="seq-group" class:hidden=gone>
+                    <div class="seq-group" class:hidden=gone
+                        data-row=row_id data-before=first data-after=first
+                        class:drop-above=move || lands(&above_id, false)
+                        class:drop-below=move || lands(&below_id, true)>
                         <div class="seq-lane-head seq-group-head" style:padding-left=indent(depth)>
+                            <button type="button" class="seq-lane-grip"
+                                aria-label=format!("Move the group {label}")
+                                title="Drag to move this group's lanes"
+                                on:pointerdown=move |e| grip_down(members.get_value(), e)
+                                on:pointermove=grip_move
+                                on:pointerup=grip_up
+                                on:pointercancel=grip_cancel>
+                                <span aria-hidden="true">"⋮⋮"</span>
+                            </button>
                             <button type="button" class="seq-fold" on:click=toggle
+                                on:dblclick=move |_| start_rename()
+                                on:keydown=move |e: leptos::ev::KeyboardEvent| if e.key() == "F2" { e.prevent_default(); start_rename_too() }
                                 aria-expanded=move || if folded() { "false" } else { "true" }
-                                title=format!("{label} · click to fold or unfold its lanes")>
+                                title=format!("{label} · click to fold or unfold its lanes; double-click or F2 to rename it")>
                                 <span class="caret" aria-hidden="true">{move || if folded_too() { "▸" } else { "▾" }}</span>
-                                <span class="seq-group-name">{label.clone()}</span>
+                                {name_view}
                                 <span class="hint seq-group-count">{count}</span>
                             </button>
+                            {field_view}
                         </div>
                         <div class="seq-group-area"></div>
                     </div>
@@ -2284,8 +2972,17 @@ fn Lanes(
             <div class="seq-ruler-row">
                 <div class="seq-lane-head seq-ruler-head"></div>
                 <div class="seq-clip" node_ref=ruler_clip>
-                    <div class="seq-ruler" on:click=seek title="Click to play from here"
-                        style:width=move || frame_w(AREA_INSET_PX) style:margin-left=move || frame_l(AREA_INSET_PX)>{band}{ticks}</div>
+                    <div class="seq-ruler" title="Click to play from here · drag to preview"
+                        on:pointerdown=ruler_down on:pointermove=ruler_move on:pointerup=ruler_up
+                        on:pointercancel=move |_| scrub.set(None)
+                        style:width=move || frame_w(AREA_INSET_PX) style:margin-left=move || frame_l(AREA_INSET_PX)>
+                        {band}{ticks}
+                        <span class="seq-end-grip" role="slider" aria-label="Sequence length"
+                            aria-valuenow=duration aria-valuemin=100 aria-valuemax=3_600_000
+                            title="Drag to change the sequence's length (Shift: no snapping)"
+                            on:pointerdown=end_down on:pointermove=end_move on:pointerup=end_up
+                            on:pointercancel=move |_| stretching.set(None)></span>
+                    </div>
                 </div>
             </div>
             <div class="seq-body">
@@ -2295,7 +2992,7 @@ fn Lanes(
                     <p class="hint seq-empty">"No lanes yet. Add lane picks a channel or a setting; a lane starts from where its channel is."</p>
                 })}
                 <div class="seq-head-layer">
-                    <div class="seq-head-frame" style:width=move || frame_w(AREA_INSET_PX) style:margin-left=move || frame_l(AREA_INSET_PX)>{head}</div>
+                    <div class="seq-head-frame" style:width=move || frame_w(AREA_INSET_PX) style:margin-left=move || frame_l(AREA_INSET_PX)>{cursor_view}{stretch_view}{head}</div>
                 </div>
             </div>
             <seq_zoom::SeqZoomBar zoom=zoom duration_ms=timeline.duration_ms position=position />
@@ -2473,5 +3170,43 @@ mod tests {
         );
         let (id, name) = fresh_sequence(&collection);
         assert_eq!((id.as_str(), name.as_str()), ("seq_1", "Sequence 1"));
+    }
+
+    #[test]
+    fn keys_and_midi_that_start_or_stop_a_sequence_are_listed_by_side() {
+        use jstream_control::protocol::{Binding, Chord, HotkeyBinding, Trigger};
+        let mut c = Collection::default();
+        let id = TimelineId::new("seq_1");
+        let other = TimelineId::new("seq_2");
+        let pad = Trigger::MidiNote {
+            note: 36,
+            channel: None,
+            input: None,
+        };
+        c.bindings
+            .push(Binding::new(pad.clone(), &bound_action(&id, false)));
+        c.bindings
+            .push(Binding::new(pad.clone(), &bound_action(&other, false)));
+        let waits = Action::TimelinePlay {
+            timeline_id: id.clone(),
+            delay_ms: Some(500),
+        };
+        c.hotkeys
+            .push(HotkeyBinding::new(Chord::new("Ctrl+KeyP"), &waits));
+        c.hotkeys.push(HotkeyBinding::new(
+            Chord::new("Ctrl+KeyS"),
+            &bound_action(&id, true),
+        ));
+        let starts = bound(&c, &id, false);
+        assert_eq!(starts.len(), 2, "the key's play with a wait, and the pad's");
+        assert!(matches!(&starts[0].0, bindings::When::Key(k) if k.as_str() == "Ctrl+KeyP"));
+        assert_eq!(
+            starts[1],
+            (bindings::When::Midi(pad), bound_action(&id, false))
+        );
+        let stops = bound(&c, &id, true);
+        assert_eq!(stops.len(), 1);
+        assert_eq!(stops[0].1, bound_action(&id, true));
+        assert!(bound(&c, &TimelineId::new("seq_9"), false).is_empty());
     }
 }

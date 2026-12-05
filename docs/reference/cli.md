@@ -114,8 +114,10 @@ Commands:
                                    program's rate; 5 when a run couldn't finish.
                                    <file> is JSON naming other limits (see the
                                    README)
-  mcp                              serve MCP on stdin/stdout (one JSON-RPC message
-                                   per line) over this connection, until stdin ends
+  mcp [--tools full|compact]       serve MCP on stdin/stdout (one JSON-RPC message
+                                   per line) over this connection, until stdin ends.
+                                   `compact` offers a dozen tools instead of one per
+                                   protocol noun, for a small local model
   help                             print this help
 
 Edits (each is its protocol command name followed by its arguments):
@@ -246,6 +248,10 @@ Options:
                        run the collection's MIDI action bindings;
                        without it its MIDI is only drawn
                        (repeatable)
+  --keyring-only       Linux: keep stream keys and OAuth tokens in a keyring
+                       (the Secret Service) only. Without one reachable,
+                       setting a key fails instead of writing it NOT ENCRYPTED
+                       to ~/.config/jstream/secrets
   --ui-dir <dir>       serve the web UI's built files from this directory at
                        http://127.0.0.1:<port>/ (the browser asks for the token
                        as a password)

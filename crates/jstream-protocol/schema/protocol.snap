@@ -1415,7 +1415,7 @@ source: crates/jstream-protocol/src/fixtures.rs
                   "type": "null"
                 }
               ],
-              "description": "The vehicle to drive, for the vehicle mode (since 0.230). `invalid_argument` with\nanother mode, and for the vehicle mode without it; `not_found` for an item the\nscene doesn't place, and `action_failed` for one placed without a geometry."
+              "description": "The vehicle to drive, for the vehicle mode (since 0.231). `invalid_argument` with\nanother mode, and for the vehicle mode without it; `not_found` for an item the\nscene doesn't place, and `action_failed` for one placed without a geometry."
             }
           },
           "required": [
@@ -1460,7 +1460,7 @@ source: crates/jstream-protocol/src/fixtures.rs
             },
             "roll": {
               "$ref": "#/$defs/Finite32",
-              "description": "The roll axis, -1 to 1, positive clockwise as the pilot sees it (since 0.230): a\nvehicle in free flight rolls by it. Held until the next input. Default 0."
+              "description": "The roll axis, -1 to 1, positive clockwise as the pilot sees it (since 0.231): a\nvehicle in free flight rolls by it. Held until the next input. Default 0."
             },
             "run": {
               "description": "Whether to run: faster on foot. Default `false`.",
@@ -9489,7 +9489,7 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "object"
         },
         {
-          "description": "An effect-pack kind ran too long on the program stage's GPU (0.102): its\npass took more than half the frame budget in 30 frames running, as timestamp\nqueries measure it where the GPU has them. The engine quarantines it before the\nOS resets a device it hangs, as after a device loss (`gpu.device_lost`): its\nfilters are bypassed until a person re-enables it (`effect.enable`), and a kind\nblamed a second time in a run quarantines its whole pack. Runtime state: a client\nthat misses it sees the quarantine in `kind.list`.",
+          "description": "An effect-pack kind ran too long on the GPU, drawn by the program stage or for a\npreview stream (0.102): its pass took more than half the frame budget in 30\nframes running, as timestamp queries measure it where the GPU has them. The engine quarantines it before the\nOS resets a device it hangs, as after a device loss (`gpu.device_lost`): its\nfilters are bypassed until a person re-enables it (`effect.enable`), and a kind\nblamed a second time in a run quarantines its whole pack. Runtime state: a client\nthat misses it sees the quarantine in `kind.list`.",
           "properties": {
             "kind_id": {
               "description": "The kind that ran too long.",
@@ -13026,6 +13026,11 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "string"
         },
         {
+          "const": "perspective",
+          "description": "The 3D viewing distance (`perspective_px`), in pixels, since 0.230: added, never\nbelow 1 px. An item with no perspective of its own, drawn orthographic, stays so\nunder an added value; a `replace` modifier gives it the value as its perspective.",
+          "type": "string"
+        },
+        {
           "const": "effect",
           "description": "A number or colour setting of one of the item's own effects, which the\nmodifier's `effect` names, since 0.109: a number has the value added,\nkept within the range the effect's kind gives it and rounded for a whole-number\none; a colour has it added to each of its red, green and blue as a fraction of\nfull. Not in\n[`MotionProperty::ALL`], which lists the placement properties.",
           "type": "string"
@@ -14289,7 +14294,7 @@ source: crates/jstream-protocol/src/fixtures.rs
       "type": "object"
     },
     "PilotHandling": {
-      "description": "How a vehicle handles (since 0.230).",
+      "description": "How a vehicle handles (since 0.231).",
       "oneOf": [
         {
           "const": "free_flight",
@@ -14318,7 +14323,7 @@ source: crates/jstream-protocol/src/fixtures.rs
         },
         {
           "const": "vehicle",
-          "description": "Driving an item of the scene, a vehicle (since 0.230): the controls move and turn\nthe item `pilot.set_enabled`'s `vehicle` names, and the camera is left to the\nscene, so a camera anchored to the vehicle rides it (a seat in a cockpit, or a\nchase view behind it). Turned off, the item glides back to where it is stored.",
+          "description": "Driving an item of the scene, a vehicle (since 0.231): the controls move and turn\nthe item `pilot.set_enabled`'s `vehicle` names, and the camera is left to the\nscene, so a camera anchored to the vehicle rides it (a seat in a cockpit, or a\nchase view behind it). Turned off, the item glides back to where it is stored.",
           "type": "string"
         }
       ]
@@ -14344,7 +14349,7 @@ source: crates/jstream-protocol/src/fixtures.rs
       ]
     },
     "PilotVehicle": {
-      "description": "The vehicle a pilot drives, and how (since 0.230).",
+      "description": "The vehicle a pilot drives, and how (since 0.231).",
       "properties": {
         "handling": {
           "$ref": "#/$defs/PilotHandling",
@@ -17791,7 +17796,7 @@ source: crates/jstream-protocol/src/fixtures.rs
                   "type": "null"
                 }
               ],
-              "description": "The item a vehicle pilot drives (since 0.230). Omitted on foot, flying and off."
+              "description": "The item a vehicle pilot drives (since 0.231). Omitted on foot, flying and off."
             },
             "yaw_deg": {
               "$ref": "#/$defs/Finite32",
@@ -22527,5 +22532,5 @@ source: crates/jstream-protocol/src/fixtures.rs
     }
   ],
   "description": "Any message on a JStream control connection: client to server, or server to client.",
-  "title": "JStream protocol 0.230"
+  "title": "JStream protocol 0.231"
 }

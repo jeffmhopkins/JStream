@@ -5,10 +5,13 @@ The number is `PROTOCOL_VERSION` in `src/version.rs`; how versions are numbered 
 [branches › Protocol versions](../../docs/process/branches.md#protocol). A bump adds its line at the top,
 and the test `the_changelog_opens_on_the_current_version` holds the top line to the number.
 
-- **0.230**: pilot mode drives vehicles: `PilotMode::Vehicle` with `pilot.set_enabled`'s
+- **0.231**: pilot mode drives vehicles: `PilotMode::Vehicle` with `pilot.set_enabled`'s
   `vehicle` (`PilotVehicle`: the item, its `PilotHandling` of free flight or ground, its top
   speed and which way its nose points) moves and turns an item of the scene, a camera
   anchored to it riding along; `PilotControls.roll` rolls it and `PilotInfo.vehicle` names it.
+- **0.230**: a motion modifier's `property` takes `perspective`, the item's 3D viewing distance
+  (`perspective_px`): added, never below 1 px; a `replace` modifier sets it, also on an item drawn
+  orthographic.
 - **0.229**: a show's overlay, sequence and audio tracks take `muted`: a running show skips a
   muted track's clips and cues as if it were empty, and an edit that mutes or unmutes it takes
   effect at the play head.

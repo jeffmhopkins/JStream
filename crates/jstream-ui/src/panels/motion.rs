@@ -36,6 +36,7 @@ pub fn property_name(property: MotionProperty) -> &'static str {
         MotionProperty::CropBottom => "Crop bottom",
         MotionProperty::Width => "Width",
         MotionProperty::Height => "Height",
+        MotionProperty::Perspective => "Perspective",
         // An effect's setting: shown, but not offered here yet.
         MotionProperty::Effect => "Effect setting",
         // A source's setting: shown, but not offered here yet.
