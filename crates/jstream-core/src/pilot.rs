@@ -246,6 +246,22 @@ struct Driving {
     drawn: VehicleDrawn,
 }
 
+impl Driving {
+    /// Lets it go at `at` seconds, where it is drawn now and standing still, to glide
+    /// back to where it is stored. A vehicle already let go glides on.
+    fn release(&mut self, at: f64) {
+        if self.drawn.released.is_some() {
+            return;
+        }
+        let pose = self.drawn.pose_at(at);
+        self.drawn = VehicleDrawn {
+            from: (at, pose),
+            to: (at, pose),
+            released: Some(at),
+        };
+    }
+}
+
 /// What the render thread draws a driven vehicle from: its last two poses with their
 /// times, in seconds on the animation clock, and when it was let go if it glides back to
 /// where it is stored, as [`Drawn`] is for a camera.
@@ -538,6 +554,8 @@ pub(crate) struct Change {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Pilots {
     by_family: BTreeMap<SceneId, Pilot>,
+    /// Vehicles a pilot that stays on got out of, gliding back to where they are stored.
+    leaving: BTreeMap<ItemId, VehicleDrawn>,
 }
 
 fn secs(at: MediaTime) -> f64 {
@@ -550,9 +568,26 @@ impl Pilots {
         self.by_family.get(family).is_some_and(Pilot::enabled)
     }
 
-    /// Whether any pilot needs stepping or is gliding back.
+    /// Whether any pilot needs stepping or is gliding back, or a vehicle is.
     pub(crate) fn any(&self) -> bool {
-        !self.by_family.is_empty()
+        !self.by_family.is_empty() || !self.leaving.is_empty()
+    }
+
+    /// Replaces `pilot` with `with`, keeping its driver, and lets the vehicle it was
+    /// driving glide home from where it is.
+    fn replace(
+        leaving: &mut BTreeMap<ItemId, VehicleDrawn>,
+        pilot: &mut Pilot,
+        with: Pilot,
+        at: f64,
+    ) {
+        let driver = pilot.driver.take();
+        let old = std::mem::replace(pilot, with);
+        pilot.driver = driver;
+        if let Some(mut driving) = old.vehicle {
+            driving.release(at);
+            leaving.insert(driving.item, driving.drawn);
+        }
     }
 
     /// Turns pilot mode on for `family` at `at`, starting from `from`, the camera last
@@ -574,7 +609,8 @@ impl Pilots {
                 // Out of the vehicle, which glides home as the pilot sets off on foot or
                 // flying; with no mode named, it stays aboard.
                 if let Some(mode) = mode {
-                    *pilot = Pilot::new(mode, from, canvas_height, at);
+                    let on_foot = Pilot::new(mode, from, canvas_height, at);
+                    Self::replace(&mut self.leaving, pilot, on_foot, at);
                 }
                 false
             }
@@ -590,7 +626,8 @@ impl Pilots {
             }
             Some(pilot) => {
                 // Gliding back: it picks up from the camera drawn now.
-                *pilot = Pilot::new(mode.unwrap_or_default(), from, canvas_height, at);
+                let on_foot = Pilot::new(mode.unwrap_or_default(), from, canvas_height, at);
+                Self::replace(&mut self.leaving, pilot, on_foot, at);
                 true
             }
             None => {
@@ -615,6 +652,15 @@ impl Pilots {
         canvas_height: u32,
         at: MediaTime,
     ) -> bool {
+        // A vehicle gliding home is taken from where it is drawn now.
+        let gliding = self.leaving.remove(item).or_else(|| {
+            self.by_family
+                .get(family)
+                .and_then(|pilot| pilot.vehicle.as_ref())
+                .filter(|driving| &driving.item == item && driving.drawn.released.is_some())
+                .map(|driving| driving.drawn)
+        });
+        let geometry = &gliding.map_or(*geometry, |drawn| drawn.apply(*geometry, at));
         let at = secs(at);
         let fresh = || Pilot::driving(item.clone(), settings, geometry, from, canvas_height, at);
         match self.by_family.get_mut(family) {
@@ -623,16 +669,12 @@ impl Pilots {
                     Some(driving) if &driving.item == item => {
                         driving.handling = vehicle::Handling::of(settings, pilot.px_per_m);
                     }
-                    _ => {
-                        let driver = pilot.driver.take();
-                        *pilot = fresh();
-                        pilot.driver = driver;
-                    }
+                    _ => Self::replace(&mut self.leaving, pilot, fresh(), at),
                 }
                 false
             }
             Some(pilot) => {
-                *pilot = fresh();
+                Self::replace(&mut self.leaving, pilot, fresh(), at);
                 true
             }
             None => {
@@ -654,12 +696,7 @@ impl Pilots {
         }
         // It glides from where it is drawn now, standing still.
         if let Some(driving) = pilot.vehicle.as_mut() {
-            let pose = driving.drawn.pose_at(at);
-            driving.drawn = VehicleDrawn {
-                from: (at, pose),
-                to: (at, pose),
-                released: Some(at),
-            };
+            driving.release(at);
         }
         let pose = pilot.drawn.pose_at(at);
         pilot.drawn = Drawn {
@@ -787,7 +824,10 @@ impl Pilots {
                 .released
                 .is_none_or(|start| at - start < RELEASE_SECS)
         });
-        let mut changed = self.by_family.len() != before;
+        let leaving = self.leaving.len();
+        self.leaving
+            .retain(|_, drawn| drawn.released.is_none_or(|start| at - start < RELEASE_SECS));
+        let mut changed = self.by_family.len() != before || self.leaving.len() != leaving;
         for (family, pilot) in &mut self.by_family {
             if pilot.enabled() {
                 let world = match pilot.mode {
@@ -810,13 +850,17 @@ impl Pilots {
             .collect()
     }
 
-    /// What the render thread draws each driven vehicle from, by its item.
+    /// What the render thread draws each driven vehicle from, by its item, and each one
+    /// gliding home: one a pilot drives wins over one it got out of.
     pub(crate) fn vehicles(&self) -> BTreeMap<ItemId, VehicleDrawn> {
-        self.by_family
-            .values()
-            .filter_map(|pilot| pilot.vehicle.as_ref())
-            .map(|driving| (driving.item.clone(), driving.drawn))
-            .collect()
+        let mut vehicles = self.leaving.clone();
+        vehicles.extend(
+            self.by_family
+                .values()
+                .filter_map(|pilot| pilot.vehicle.as_ref())
+                .map(|driving| (driving.item.clone(), driving.drawn)),
+        );
+        vehicles
     }
 
     /// What `scene.pilot` answers for `family`, with `canvas_height` for a pilot that is

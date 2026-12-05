@@ -470,6 +470,31 @@ fn a_vehicle_pilot_drives_an_item_and_lets_it_go_home() {
     };
     let refused = block_on(control.call(drive(Some(missing), None))).expect_err("no item");
     assert_eq!(code(&refused), Some("not_found"));
+    // An item of another scene isn't the family's to drive.
+    batch(
+        &control,
+        super::edits(vec![
+            create("b"),
+            Edit::ItemAdd {
+                scene_id: SceneId::new("b"),
+                item_id: ItemId::new("elsewhere"),
+                source_id: jstream_protocol::SourceId::new("cube"),
+                transform: None,
+                geometry: Some(
+                    jstream_protocol::ItemGeometry::covering_canvas(1920, 1080).expect("canvas"),
+                ),
+                opacity: None,
+                blend: None,
+            },
+        ]),
+    )
+    .expect("scene b");
+    let elsewhere = PilotVehicle {
+        item_id: ItemId::new("elsewhere"),
+        ..ship.clone()
+    };
+    let refused = block_on(control.call(drive(Some(elsewhere), None))).expect_err("not a's");
+    assert_eq!(code(&refused), Some("not_found"));
 
     block_on(control.call(drive(Some(ship), None))).expect("aboard");
     let aboard = pilot(&control, "a");
