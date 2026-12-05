@@ -3034,6 +3034,10 @@ source: crates/jstream-protocol/src/fixtures.rs
           },
           "type": "array"
         },
+        "muted": {
+          "description": "Whether it is muted (since 0.228): a show that runs skips its clips, as if\nthe track were empty, while they stay where they are. Default `false`; omitted\nwhen it is.",
+          "type": "boolean"
+        },
         "name": {
           "description": "Its display name, at most 256 bytes. Omitted means empty.",
           "type": "string"
@@ -13603,6 +13607,10 @@ source: crates/jstream-protocol/src/fixtures.rs
           },
           "type": "array"
         },
+        "muted": {
+          "description": "Whether it is muted (since 0.228): a show that runs skips its clips, as if\nthe track were empty, while they stay where they are. Default `false`; omitted\nwhen it is.",
+          "type": "boolean"
+        },
         "name": {
           "description": "Its display name, at most 256 bytes. Omitted means empty.",
           "type": "string"
@@ -19169,6 +19177,10 @@ source: crates/jstream-protocol/src/fixtures.rs
           },
           "type": "array"
         },
+        "muted": {
+          "description": "Whether it is muted (since 0.228): a show that runs skips its cues, as if\nthe track were empty, while they stay where they are. Default `false`; omitted\nwhen it is.",
+          "type": "boolean"
+        },
         "name": {
           "description": "Its display name, at most 256 bytes. Omitted means empty.",
           "type": "string"
@@ -22428,5 +22440,5 @@ source: crates/jstream-protocol/src/fixtures.rs
     }
   ],
   "description": "Any message on a JStream control connection: client to server, or server to client.",
-  "title": "JStream protocol 0.227"
+  "title": "JStream protocol 0.228"
 }
