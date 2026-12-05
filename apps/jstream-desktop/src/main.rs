@@ -19,6 +19,10 @@ fn main() -> ExitCode {
     use std::ffi::OsString;
     use std::path::Path;
 
+    // A media-file host serves one file and nothing else (`host::media_host`).
+    if jstream_platform::media_host::is_host() {
+        return jstream_desktop::host::media_host();
+    }
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     let exe_dir = std::env::current_exe()
         .ok()
