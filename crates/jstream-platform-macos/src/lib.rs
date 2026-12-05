@@ -66,6 +66,7 @@ mod media_file;
 mod pixel_buffer;
 #[cfg(any(target_os = "macos", test))]
 mod process;
+mod sandbox;
 mod unbuilt;
 mod version;
 mod video_device;
@@ -118,6 +119,8 @@ pub use media_file::{
 };
 #[cfg(target_os = "macos")]
 pub use process::{MacosProcessCpu, MacosThreadCpu};
+#[cfg(target_os = "macos")]
+pub use sandbox::confine_media_host;
 pub use unbuilt::NoGpuInterop;
 pub use version::{Arch, Feature, MacosVersion, SupportTier, check_floor, support_tier};
 #[cfg(target_os = "macos")]
