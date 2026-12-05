@@ -249,7 +249,7 @@ impl ModelKind {
                         },
                         json!(""),
                     ),
-                    "The file's animation to play, by its name; empty plays none and stands it at rest. A name the file lacks is refused with the names it has.",
+                    "The file's animation to play, by its name; empty plays none and stands it at rest. A name the file lacks is refused with the names it has. Animation number, when it is set, picks the clip instead.",
                 )),
                 live(described(
                     param(
@@ -274,6 +274,41 @@ impl ModelKind {
                         json!(true),
                     ),
                     "Whether it plays again from its start; if not, it holds its last frame.",
+                )),
+                live(described(
+                    param(
+                        "animation_clip",
+                        "Animation number",
+                        ParamType::Int {
+                            min: Some(0),
+                            max: Some(MAX_CLIP_NUMBER),
+                            step: Some(1),
+                            unit: None,
+                        },
+                        json!(0),
+                    ),
+                    "The file's animation to play by its number, from 1 in the order the \
+                     file lists them, in place of Animation's name; 0 plays the one \
+                     Animation names, and a number past the file's last stands it at rest. \
+                     A value binding drives it, so a channel, a MIDI control or an action \
+                     that sets a channel picks the clip. A new clip plays on from where the \
+                     last one had got to: `source.restart` starts it.",
+                )),
+                live(described(
+                    param(
+                        "animation_position",
+                        "Animation position",
+                        ParamType::Float {
+                            min: Some(0.0),
+                            max: Some(1.0),
+                            step: Some(0.001),
+                            unit: None,
+                        },
+                        json!(0.0),
+                    ),
+                    "Where the clip stands, as a share of its length, added to how far it \
+                     has played: at Animation speed 0 it holds the clip there, so a value \
+                     binding from a channel scrubs it.",
                 )),
                 ParamDescriptor {
                     group: Some("Objects".to_owned()),
@@ -739,7 +774,12 @@ struct Play {
     clip: Option<usize>,
     speed: f64,
     looped: bool,
+    /// Where the clip stands before it plays on, as a share of its length.
+    position: f64,
 }
+
+/// The highest `animation_clip` number.
+const MAX_CLIP_NUMBER: i64 = 1024;
 
 impl Play {
     fn of(settings: &Settings, base: Option<&Base>) -> Result<Self, SourceError> {
@@ -767,7 +807,32 @@ impl Play {
                 .as_bool()
                 .ok_or_else(|| bad("animation_loop", "must be true or false".into()))?,
         };
+        // Settings saved before these existed have neither: the named clip, from its start.
+        let number = match settings.get("animation_clip") {
+            None => 0,
+            Some(value) => value
+                .as_u64()
+                .filter(|n| i64::try_from(*n).is_ok_and(|n| n <= MAX_CLIP_NUMBER))
+                .ok_or_else(|| {
+                    bad(
+                        "animation_clip",
+                        format!("must be a whole number from 0 to {MAX_CLIP_NUMBER}"),
+                    )
+                })?,
+        };
+        let position = match settings.get("animation_position") {
+            None => 0.0,
+            Some(value) => value
+                .as_f64()
+                .filter(|v| (0.0..=1.0).contains(v))
+                .ok_or_else(|| bad("animation_position", "must be a number from 0 to 1".into()))?,
+        };
+        let numbered = |model: &Model| {
+            let count = model.rig().map_or(0, |r| r.clips().len());
+            usize::try_from(number - 1).ok().filter(|i| *i < count)
+        };
         let clip = match (name, base) {
+            (_, Some(Base::File(model))) if number > 0 => numbered(model),
             ("", _) | (_, None | Some(Base::Shape(_))) => None,
             (name, Some(Base::File(model))) => {
                 let clips = model.rig().map(|r| r.clips()).unwrap_or_default();
@@ -793,13 +858,14 @@ impl Play {
             clip,
             speed,
             looped,
+            position,
         })
     }
 
     /// The time into the clip `played` seconds after it started: that times the speed,
-    /// looped over the clip's length or held at its end.
+    /// on from its position, looped over the clip's length or held at its end.
     fn seconds(&self, played: f64, duration: f64) -> f64 {
-        let t = played.max(0.0) * self.speed;
+        let t = played.max(0.0) * self.speed + self.position * duration;
         if duration <= 0.0 {
             0.0
         } else if self.looped {

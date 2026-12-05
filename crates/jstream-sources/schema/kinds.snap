@@ -3432,7 +3432,7 @@ source: crates/jstream-sources/tests/kinds.rs
         "max_len": 256,
         "default": "",
         "label": "Animation",
-        "description": "The file's animation to play, by its name; empty plays none and stands it at rest. A name the file lacks is refused with the names it has.",
+        "description": "The file's animation to play, by its name; empty plays none and stands it at rest. A name the file lacks is refused with the names it has. Animation number, when it is set, picks the clip instead.",
         "live": true
       },
       {
@@ -3452,6 +3452,28 @@ source: crates/jstream-sources/tests/kinds.rs
         "default": true,
         "label": "Loop the animation",
         "description": "Whether it plays again from its start; if not, it holds its last frame.",
+        "live": true
+      },
+      {
+        "id": "animation_clip",
+        "type": "int",
+        "min": 0,
+        "max": 1024,
+        "step": 1,
+        "default": 0,
+        "label": "Animation number",
+        "description": "The file's animation to play by its number, from 1 in the order the file lists them, in place of Animation's name; 0 plays the one Animation names, and a number past the file's last stands it at rest. A value binding drives it, so a channel, a MIDI control or an action that sets a channel picks the clip. A new clip plays on from where the last one had got to: `source.restart` starts it.",
+        "live": true
+      },
+      {
+        "id": "animation_position",
+        "type": "float",
+        "min": 0.0,
+        "max": 1.0,
+        "step": 0.001,
+        "default": 0.0,
+        "label": "Animation position",
+        "description": "Where the clip stands, as a share of its length, added to how far it has played: at Animation speed 0 it holds the clip there, so a value binding from a channel scrubs it.",
         "live": true
       },
       {
