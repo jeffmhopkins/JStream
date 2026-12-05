@@ -138,8 +138,9 @@ the camera or microphone; probing the LAN.
   folder or below, compared by name and again after resolving links. Popups are not shown.
 - A public origin is refused loopback, private, link-local and local-name targets, redirects included, unless it is
   the source's own origin and the source opts in with `local_network`. It is decided per requesting origin, so the
-  opt-in never covers a third-party frame, nor an opaque frame one made (judged by the frames above it). A page given
-  as HTML loads from an `https` origin of its own under a reserved domain the helper answers itself.
+  opt-in never covers a third-party frame, nor an opaque frame one made (judged by the frames above it); in a file or
+  blank page a frame from the web can't become a `data:` or `about:` document. A page given as HTML loads from an
+  `https` origin of its own under a reserved domain the helper answers itself.
 - Chromium's Local Network Access checks back that up at the network layer, catching public names that resolve locally
   and DNS rebinding. The Linux helper's end-to-end tests check it for fetches, frames, service workers and `ws://`
   (`crates/jstream-browser/tests/linux_page/local_network.rs`).

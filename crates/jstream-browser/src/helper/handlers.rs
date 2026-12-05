@@ -439,6 +439,35 @@ wrap_request_handler! {
     }
 
     impl RequestHandler {
+        fn on_before_browse(
+            &self,
+            _browser: Option<&mut Browser>,
+            frame: Option<&mut Frame>,
+            request: Option<&mut Request>,
+            _user_gesture: c_int,
+            _is_redirect: c_int,
+        ) -> c_int {
+            // A navigation of a frame inside the page, `about:` ones included, which never
+            // reach `on_before_resource_load`: a frame from the web inside a file or blank
+            // page may not become an opaque document (#2082). Returning 1 cancels it.
+            let (Some(frame), Some(request)) = (frame, request) else {
+                return 0;
+            };
+            if frame.is_main() == 1 {
+                return 0;
+            }
+            let url = CefString::from(&request.url()).to_string();
+            let current = CefString::from(&frame.url()).to_string();
+            let page = &self.page.0;
+            match page.policy.check_frame_navigation(&url, None, &current) {
+                crate::Verdict::Allow => 0,
+                crate::Verdict::Deny(reason) => {
+                    page.denied(resource_kind(request.resource_type()), &url, reason);
+                    1
+                }
+            }
+        }
+
         fn resource_request_handler(
             &self,
             _browser: Option<&mut Browser>,
@@ -502,7 +531,7 @@ wrap_resource_request_handler! {
         fn on_before_resource_load(
             &self,
             _browser: Option<&mut Browser>,
-            _frame: Option<&mut Frame>,
+            frame: Option<&mut Frame>,
             request: Option<&mut Request>,
             _callback: Option<&mut Callback>,
         ) -> ReturnValue {
@@ -520,6 +549,14 @@ wrap_resource_request_handler! {
                 self.own_load.store(own_load, Ordering::Release);
                 page.policy
                     .check_main_frame_from(&url, self.initiator.as_deref(), own_load)
+            } else if request.resource_type() == ResourceType::SUB_FRAME {
+                // The document the frame holds now, which this navigation would replace.
+                let current = frame.map(|frame| CefString::from(&frame.url()).to_string());
+                page.policy.check_subframe_from(
+                    &url,
+                    self.initiator.as_deref(),
+                    current.as_deref().unwrap_or_default(),
+                )
             } else {
                 page.policy.check_from(&url, self.initiator.as_deref())
             };

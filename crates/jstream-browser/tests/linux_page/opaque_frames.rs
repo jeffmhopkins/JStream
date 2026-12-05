@@ -201,3 +201,106 @@ fn an_opaque_frame_a_third_party_frame_makes_in_a_file_page_is_the_third_party_s
     assert!(denied >= 1, "the request policy refused it");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// #2082: a third-party frame in a file page can't become a `data:` document (an opaque
+/// document with only the file page above it), whether it navigates itself there or a
+/// frame from its site makes it `about:blank` and then `data:`. So nothing such a
+/// document would run reaches this computer.
+#[test]
+#[ignore = "needs the helper (JSTREAM_BROWSER_HELPER) and CEF's runtime beside it"]
+fn a_third_party_frame_in_a_file_page_cant_become_a_data_document() {
+    let dir = temp_dir("become-data");
+    let (target, target_port) = listen();
+    let target = serve(target, "pong".into());
+    let (third, third_port) = listen();
+    let third_url = format!("http://third.test:{third_port}");
+    // A data: document that would reach the target as `path`. `<\/` keeps its own
+    // `</script>` from closing the script it is written in.
+    let data = |path: &str| {
+        format!("data:text/html,<script>fetch('http://127.0.0.1:{target_port}/{path}');<\\/script>")
+    };
+    // Three frames from the third party's site, told apart by path: `/self` navigates
+    // itself to data: and says so if it is still there afterwards; `/sibling` makes
+    // `/victim` (frame 1) about:blank, then data:, and says when it has tried.
+    let third = serve(
+        third,
+        format!(
+            "<!doctype html><script>\
+             if (location.pathname === '/self') {{\
+               setTimeout(() => {{ location = \"{self_data}\"; }}, 500);\
+               setTimeout(() => fetch('/self-stayed'), 3000);\
+             }} else if (location.pathname === '/sibling') {{\
+               const victim = parent.frames[1];\
+               setTimeout(() => {{ victim.location = 'about:blank'; }}, 500);\
+               setTimeout(() => {{ victim.location = \"{victim_data}\"; }}, 1500);\
+               setTimeout(() => fetch('/sibling-done'), 3000);\
+             }}</script>",
+            self_data = data("from-self"),
+            victim_data = data("from-victim"),
+        ),
+    );
+    let page = dir.join("index.html");
+    std::fs::write(
+        &page,
+        format!(
+            "<!doctype html><html><body><iframe src=\"{third_url}/self\"></iframe>\
+             <iframe src=\"{third_url}/victim\"></iframe>\
+             <iframe src=\"{third_url}/sibling\"></iframe></body></html>"
+        ),
+    )
+    .expect("the page");
+    std::fs::set_permissions(&page, std::fs::Permissions::from_mode(0o644)).expect("readable");
+    let backend = CefBackend::new(
+        CefConfig {
+            helper: wrapper(&dir),
+            cache_root: dir.join("cef"),
+            log_file: Some(dir.join("cef.log")),
+        },
+        Arc::new(FakeClock::new(Timebase::MILLIS)),
+    );
+    backend.use_device(None);
+    let opened = backend
+        .open(&PageSpec {
+            location: PageLocation::File(page),
+            size: FrameSize::new(32, 32).expect("a size"),
+            fps: 30,
+            css: DEFAULT_CSS.into(),
+            script: String::new(),
+            local_network: false,
+            page_api: None,
+        })
+        .unwrap_or_else(|error| {
+            let log = std::fs::read_to_string(dir.join("cef.log")).unwrap_or_default();
+            panic!("the page didn't open: {error}\nCEF's log:\n{log}");
+        });
+    let deadline = Instant::now() + REPORT_TIMEOUT;
+    let settled =
+        |stayed: &str, reached: &str| was_asked(&third, stayed) || was_asked(&target, reached);
+    while !(settled("/self-stayed", "/from-self") && settled("/sibling-done", "/from-victim")) {
+        if Instant::now() >= deadline {
+            let log = std::fs::read_to_string(dir.join("cef.log")).unwrap_or_default();
+            panic!(
+                "no report within {REPORT_TIMEOUT:?}: target {:?}, third party {:?}\nCEF's log:\n{log}",
+                target.lock().unwrap_or_else(PoisonError::into_inner),
+                third.lock().unwrap_or_else(PoisonError::into_inner),
+            );
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    // A data: document the sibling made would have run by now.
+    std::thread::sleep(Duration::from_secs(1));
+    let denied = opened.denied_requests();
+    drop(opened);
+    drop(backend);
+    assert!(
+        !was_asked(&target, "/from-self"),
+        "a frame that made itself a data: document reached this computer"
+    );
+    assert!(
+        !was_asked(&target, "/from-victim"),
+        "a frame its sibling made about:blank, then data:, reached this computer"
+    );
+    assert!(was_asked(&third, "/self-stayed"), "the frame stayed");
+    assert!(denied >= 2, "the request policy refused both");
+    let _ = std::fs::remove_dir_all(&dir);
+}
