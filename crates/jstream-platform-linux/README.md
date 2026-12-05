@@ -58,7 +58,7 @@ rustdoc: `cargo doc -p jstream-platform-linux --document-private-items --open`.
   anywhere else is never loaded (`openh264` tests).
 - A secret never goes to the fallback file while a Secret Service answers
   ([R-SEC-001](../../docs/RULES.md#R-SEC-001)); the file is refused if anyone else could
-  read it (`secrets` tests). Keyring only, it is never written.
+  read it (`secrets` tests). Keyring only, no secret is ever written to it.
 - D-Bus replies and portal answers are untrusted input; a dialog answer is taken only from
   the portal's own bus connection.
 

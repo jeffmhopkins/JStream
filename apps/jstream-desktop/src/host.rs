@@ -1014,8 +1014,8 @@ const CAPTURE_TOKEN_DIR: &str = "capture-tokens";
 
 /// The stream key store on Linux, the daemon's: the Secret Service, else
 /// `secrets` in the config folder, `0600`, with a warning logged while that
-/// file holds a secret. Keyring only ([`keyring_only`] in `data`), it never writes
-/// that file.
+/// file holds a secret. Keyring only ([`keyring_only`] in `data`), it never writes a
+/// secret to that file.
 ///
 /// # Errors
 /// When there is no config folder (no absolute `XDG_CONFIG_HOME` or `HOME`).
