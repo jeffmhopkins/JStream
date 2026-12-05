@@ -9,7 +9,7 @@
 
 use crate::store::Collection;
 use jstream_control::protocol::{
-    Action, CameraMotionModifier, CameraProperty, Chord, Edit, ItemId, MotionKind,
+    Action, CameraMotionModifier, CameraProperty, Chord, Edit, ItemId, MappingMode, MotionKind,
     MotionMidiControl, MotionModifier, MotionProperty, SceneId, TimelineId, TimelineInfo,
     TimelineTrigger, Trigger, ValueTarget,
 };
@@ -864,8 +864,8 @@ fn container_edit(work: &Collection, holder: &Holder) -> Option<Edit> {
     })
 }
 
-/// How a reader drives its target today: a motion row adds to the stored value, a value
-/// binding replaces it, and a channel's input sets the channel.
+/// How a reader drives its target: a motion row or a value binding adds to the stored
+/// value or replaces it, and a channel's input sets the channel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
     /// Adds to the stored value.
@@ -876,13 +876,142 @@ pub enum Mode {
     Input,
 }
 
-/// How the reader at `holder` drives its target.
-pub fn mode_of(holder: &Holder) -> Mode {
-    match holder {
-        Holder::ChannelInput { .. } => Mode::Input,
-        Holder::Binding { .. } => Mode::Override,
-        Holder::ItemMotion { .. } | Holder::CameraMotion { .. } => Mode::Offset,
+/// How the reader at `holder` drives its target, as the collection holds it; one that
+/// is gone counts as its kind's first mode (a binding overrides, a motion row offsets).
+pub fn mode_of(collection: &Collection, holder: &Holder) -> Mode {
+    let replace = match holder {
+        Holder::ChannelInput { .. } => return Mode::Input,
+        Holder::Binding { binding_id } => collection
+            .value_bindings
+            .iter()
+            .find(|b| &b.binding_id == binding_id)
+            .is_none_or(|b| b.mode.is_replace()),
+        Holder::ItemMotion {
+            scene_id,
+            item_id,
+            modifier_id,
+        } => item_motion(collection, scene_id, item_id)
+            .and_then(|all| all.into_iter().find(|m| &m.modifier_id == modifier_id))
+            .is_some_and(|m| m.mode.is_replace()),
+        Holder::CameraMotion {
+            scene_id,
+            modifier_id,
+        } => collection
+            .scene(scene_id)
+            .and_then(|s| {
+                s.camera_motion
+                    .iter()
+                    .find(|m| &m.modifier_id == modifier_id)
+            })
+            .is_some_and(|m| m.mode.is_replace()),
+    };
+    if replace {
+        Mode::Override
+    } else {
+        Mode::Offset
     }
+}
+
+/// What `target` stores now, where the UI knows it: a source's own number setting or
+/// fader, or an item's placement property. An override switched to from an offset
+/// starts here.
+pub fn stored_value(collection: &Collection, target: &Target) -> Option<f32> {
+    match target {
+        Target::Value(ValueTarget::SourceSetting { source_id, param }) => collection
+            .source(source_id)?
+            .settings
+            .0
+            .get(param)
+            .and_then(|v| {
+                v.as_f64()
+                    .or_else(|| v.as_bool().map(|b| f64::from(u8::from(b))))
+            })
+            .map(|v| v as f32),
+        Target::Value(ValueTarget::SourceGain { source_id }) => {
+            Some(collection.source(source_id)?.audio.as_ref()?.gain_db.get())
+        }
+        Target::Item {
+            scene_id,
+            item_id,
+            property,
+            setting: None,
+        } => collection
+            .item_in(Some(scene_id), item_id)
+            .and_then(|(_, i)| crate::panels::map_target::stored(i, *property))
+            .map(|v| v as f32),
+        _ => None,
+    }
+}
+
+/// The ends a reader gets when its mode changes to `mode`: an override's run becomes an
+/// offset's travel from nothing; an offset becomes an override about `base`, what the
+/// target stores, or keeps its numbers where that isn't known.
+pub fn ends_for_mode(range: (f32, f32), mode: Mode, base: Option<f32>) -> (f32, f32) {
+    let (from, to) = range;
+    match mode {
+        Mode::Offset => (0.0, to - from),
+        Mode::Override => base.map_or(range, |b| (b + from, b + to)),
+        Mode::Input => range,
+    }
+}
+
+/// The edit that makes the reader at `holder` an offset or an override, its ends turned
+/// as [`ends_for_mode`] says; none for a channel's input, or when it is that already.
+pub fn set_mode(
+    collection: &Collection,
+    holder: &Holder,
+    mode: Mode,
+    base: Option<f32>,
+) -> Option<Edit> {
+    let blend = match mode {
+        Mode::Offset => MappingMode::Add,
+        Mode::Override => MappingMode::Replace,
+        Mode::Input => return None,
+    };
+    if mode_of(collection, holder) == mode {
+        return None;
+    }
+    let mut work = collection.clone();
+    put(&mut work, holder, |kind| {
+        if let Some(range) = range_of(kind) {
+            let (from, to) = ends_for_mode(range, mode, base);
+            if let Some(next) = with_range(kind, from, to) {
+                *kind = next;
+            }
+        }
+    })?;
+    match holder {
+        Holder::ChannelInput { .. } => return None,
+        Holder::Binding { binding_id } => {
+            work.value_bindings
+                .iter_mut()
+                .find(|b| &b.binding_id == binding_id)?
+                .mode = blend;
+        }
+        Holder::ItemMotion {
+            scene_id,
+            item_id,
+            modifier_id,
+        } => {
+            item_motion_mut(&mut work, scene_id, item_id)?
+                .iter_mut()
+                .find(|m| &m.modifier_id == modifier_id)?
+                .mode = blend;
+        }
+        Holder::CameraMotion {
+            scene_id,
+            modifier_id,
+        } => {
+            work.scenes
+                .iter_mut()
+                .find(|s| &s.scene_id == scene_id)?
+                .camera_motion
+                .iter_mut()
+                .find(|m| &m.modifier_id == modifier_id)?
+                .mode = blend;
+        }
+    }
+    container_edit(&work, holder)
 }
 
 /// Whether the reader at `holder` applies, where it can be bypassed: a motion row's or a
@@ -1343,6 +1472,48 @@ mod tests {
         };
         assert_eq!(enabled_of(&c, &input), None);
         assert_eq!(set_enabled(&c, &input, false), None);
+    }
+
+    #[test]
+    fn a_value_binding_switches_between_override_and_offset() {
+        let c = studio();
+        let holder = Holder::Binding {
+            binding_id: "b".into(),
+        };
+        assert_eq!(mode_of(&c, &holder), Mode::Override);
+        let (from, to) = c
+            .value_bindings
+            .iter()
+            .find(|b| b.binding_id == "b")
+            .and_then(|b| range_of(&b.input))
+            .expect("a range");
+        let Some(Edit::BindingSetValue { binding }) = set_mode(&c, &holder, Mode::Offset, None)
+        else {
+            panic!("a binding edit");
+        };
+        assert_eq!(binding.mode, MappingMode::Add);
+        assert_eq!(range_of(&binding.input), Some((0.0, to - from)));
+        // Already an override: nothing to send. A channel's input has no mode to switch.
+        assert_eq!(set_mode(&c, &holder, Mode::Override, None), None);
+        let input = Holder::ChannelInput {
+            channel_id: "key".into(),
+            index: 0,
+        };
+        assert_eq!(mode_of(&c, &input), Mode::Input);
+        assert_eq!(set_mode(&c, &input, Mode::Offset, None), None);
+    }
+
+    #[test]
+    fn an_offset_becomes_an_override_about_the_stored_value() {
+        assert_eq!(ends_for_mode((-60.0, 6.0), Mode::Offset, None), (0.0, 66.0));
+        assert_eq!(
+            ends_for_mode((0.0, 20.0), Mode::Override, Some(-10.0)),
+            (-10.0, 10.0)
+        );
+        assert_eq!(
+            ends_for_mode((0.0, 20.0), Mode::Override, None),
+            (0.0, 20.0)
+        );
     }
 
     fn cc(n: u8, input: Option<&str>) -> MotionKind {

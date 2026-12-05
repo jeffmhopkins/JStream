@@ -1,7 +1,7 @@
 // The Mappings panel: a channel shows as a group in the Mappings tab, opening it from
 // there shows its card, the Sources tab says where a sender's Mods come from while none
 // is sending, and the Automation tab lists what changes a scene by itself.
-import { test, expect, connect, rev, liveSources } from '../fixtures.js';
+import { test, expect, connect, rev, liveSources, showPanel } from '../fixtures.js';
 
 async function showFromView(page, name) {
   await page.locator('header.app-header').getByRole('button', { name: 'View' }).click();
@@ -133,4 +133,34 @@ test('the Automation tab, the Inspector and the Sources row show a motion modifi
   await expect(inspector.getByRole('tablist', { name: 'Inspector' }).getByRole('tab', { name: /^Motion/ }))
     .toHaveAttribute('aria-selected', 'true');
   await page.screenshot({ path: test.info().outputPath('automation-tab.png') });
+});
+
+test('a mapping switches between Override and Offset in place', async ({ page, daemon }) => {
+  const live = await liveSources(page);
+  live({ senders: { Bitwig: { params: { values: Array(32).fill(0), names: Array(32).fill('') } } } });
+  await connect(page, daemon);
+  // The master fader, mapped to Mod 20: a binding overrides at first.
+  await showPanel(page, 'Audio mixer');
+  await page.locator('.mixer-panel').getByRole('button', { name: /^Master Program output/ }).click();
+  await page.locator('.mix-row').first().locator('input.fader').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Map control…' }).click();
+  const dialog = page.getByRole('dialog', { name: /^Map control/ });
+  await dialog.getByRole('button', { name: /^Mod 20/ }).click();
+  const before = await rev(page);
+  await dialog.locator('button[data-primary]').click();
+  await expect.poll(() => rev(page)).toBe(before + 1);
+
+  await showFromView(page, 'Mappings');
+  const row = page.locator('.mp-panel .mp-target').first();
+  const mode = row.getByRole('combobox', { name: 'Mode' });
+  await expect(mode).toHaveValue('Override');
+  await expect(row.getByRole('textbox', { name: 'From' })).toBeVisible();
+  // As an offset, its run from From to To becomes how far it moves the fader.
+  await mode.selectOption('Offset');
+  await expect.poll(() => rev(page)).toBe(before + 2);
+  await expect(mode).toHaveValue('Offset');
+  await expect(row.getByRole('textbox', { name: 'Amount' })).toHaveValue('66');
+  await mode.selectOption('Override');
+  await expect.poll(() => rev(page)).toBe(before + 3);
+  await expect(row.getByRole('textbox', { name: 'From' })).toBeVisible();
 });
