@@ -77,7 +77,7 @@ Each module's rustdoc says what it does in detail. Start at `lib.rs`.
 - `audio_read.rs`, `data_read.rs`: what an audio or data reader hears.
 - `channels.rs`, `channel_path.rs`: the Channels panel.
 - `mappings.rs`, `automation.rs`: the Mappings panel and its Automation tab.
-- `sequence.rs`, `events.rs`, `lane_offers.rs`, `seq_layout.rs`, `seq_zoom.rs`: the Sequence panel.
+- `sequence.rs`, `events.rs`, `lane_offers.rs`, `seq_edit.rs`, `seq_layout.rs`, `seq_zoom.rs`: the Sequence panel.
 - `triggers.rs`: Settings › Keys & MIDI's components.
 - `ptz.rs`: the PTZ panel; `agent.rs`: the Agent activity panel.
 - `show/`: the Show panel's Edit and Run views, its model and edits, and the Inspector's Show page.

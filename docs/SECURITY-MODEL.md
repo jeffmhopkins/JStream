@@ -144,8 +144,9 @@ the camera or microphone; probing the LAN.
   and DNS rebinding. The Linux helper's end-to-end tests check it for fetches, frames, service workers and `ws://`
   (`crates/jstream-browser/tests/linux_page/local_network.rs`).
 - Permission requests (camera, microphone, screen, prompts) are refused, except local network access the policy
-  already allows. The helper never focuses a page, though Chromium grants some permissions without asking (a gap). The
-  control server refuses a page's WebSocket upgrade by its `Origin`, and no page is ever handed the control token.
+  already allows. Of Chromium's silent grants the helper blocks what CEF can, and a test pins the rest and shows a
+  page can't use the clipboard. The control server refuses a page's WebSocket upgrade by its `Origin`, and no page is
+  ever handed the control token.
 - The engine learns only a load's error code and HTTP status from the helper, never page text.
 - The only scripts JStream runs in a page are its custom CSS and a kind's built-in script compiled into JStream, which
   no setting, call or page can set.
@@ -330,7 +331,6 @@ Each is a GitHub issue; the area names the section. Severity is this model's est
 | [#2074](https://github.com/jeffmhopkins/JStream/issues/2074) | Files | Media files are parsed by native OS code inside the engine | Medium |
 | [#2107](https://github.com/jeffmhopkins/JStream/issues/2107) | Plugins | A WGSL shader can still reset the GPU where the GPU-time guard doesn't reach | Medium |
 | [#2082](https://github.com/jeffmhopkins/JStream/issues/2082) | Browser | An opaque frame made by a third-party frame in a local file page gets the page's access | Low |
-| [#2108](https://github.com/jeffmhopkins/JStream/issues/2108) | Browser | Permissions Chromium grants without a prompt bypass the helper's handler | Low |
 | [#2076](https://github.com/jeffmhopkins/JStream/issues/2076) | Secrets | No keyring-only setting on Linux | Low |
 | [#2078](https://github.com/jeffmhopkins/JStream/issues/2078) | Cast | No Cast device authentication | Low |
 

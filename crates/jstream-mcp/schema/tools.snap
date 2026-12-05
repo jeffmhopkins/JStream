@@ -11562,6 +11562,10 @@ source: crates/jstream-mcp/src/tests.rs
                 },
                 "type": "array"
               },
+              "muted": {
+                "description": "Whether it is muted (since 0.229): a show that runs skips its clips, as if\nthe track were empty, while they stay where they are. Default `false`; omitted\nwhen it is.",
+                "type": "boolean"
+              },
               "name": {
                 "description": "Its display name, at most 256 bytes. Omitted means empty.",
                 "type": "string"
@@ -11716,6 +11720,10 @@ source: crates/jstream-mcp/src/tests.rs
                 },
                 "type": "array"
               },
+              "muted": {
+                "description": "Whether it is muted (since 0.229): a show that runs skips its clips, as if\nthe track were empty, while they stay where they are. Default `false`; omitted\nwhen it is.",
+                "type": "boolean"
+              },
               "name": {
                 "description": "Its display name, at most 256 bytes. Omitted means empty.",
                 "type": "string"
@@ -11785,6 +11793,10 @@ source: crates/jstream-mcp/src/tests.rs
                   "$ref": "#/$defs/ShowCue"
                 },
                 "type": "array"
+              },
+              "muted": {
+                "description": "Whether it is muted (since 0.229): a show that runs skips its cues, as if\nthe track were empty, while they stay where they are. Default `false`; omitted\nwhen it is.",
+                "type": "boolean"
               },
               "name": {
                 "description": "Its display name, at most 256 bytes. Omitted means empty.",
