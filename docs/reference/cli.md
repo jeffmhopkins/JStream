@@ -114,8 +114,10 @@ Commands:
                                    program's rate; 5 when a run couldn't finish.
                                    <file> is JSON naming other limits (see the
                                    README)
-  mcp                              serve MCP on stdin/stdout (one JSON-RPC message
-                                   per line) over this connection, until stdin ends
+  mcp [--tools full|compact]       serve MCP on stdin/stdout (one JSON-RPC message
+                                   per line) over this connection, until stdin ends.
+                                   `compact` offers a dozen tools instead of one per
+                                   protocol noun, for a small local model
   help                             print this help
 
 Edits (each is its protocol command name followed by its arguments):
