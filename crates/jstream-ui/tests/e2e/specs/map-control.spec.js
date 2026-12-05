@@ -272,3 +272,23 @@ test('an item property is mapped by offsets, one per source, from the Inspector'
   await expect.poll(() => rev(page)).toBe(before + 4);
   await expect(tag('rotation')).not.toHaveAttribute('data-map-amount');
 });
+
+test('Copy value and Paste value carry a setting\'s value through its menu', async ({ page, daemon }) => {
+  await connect(page, daemon);
+  await fader(page);
+  const number = page.locator('.mix-row').first().getByRole('textbox').first();
+  const was = await number.inputValue();
+  await number.click({ button: 'right' });
+  const menu = page.getByRole('menu', { name: 'Control' });
+  // Nothing copied yet: Paste value waits.
+  await expect(menu.getByRole('menuitem', { name: /^Paste value/ })).toBeDisabled();
+  await menu.getByRole('menuitem', { name: 'Copy value' }).click();
+  await expect(menu).toBeHidden();
+
+  await number.fill('-12');
+  await number.press('Enter');
+  await expect(number).toHaveValue(/12/);
+  await number.click({ button: 'right' });
+  await menu.getByRole('menuitem', { name: /^Paste value/ }).click();
+  await expect(number).toHaveValue(was);
+});
