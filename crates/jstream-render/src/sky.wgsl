@@ -39,7 +39,8 @@ struct Sky {
     // The pictures pinned in the sky, four vec4s each, bottom first. 0, xyz:
     // its centre's direction in the sky's frame, unit length; w: the tangent of half its
     // width, 0 for none. 1, xyz: its right axis; w: the tangent of half its height.
-    // 2, xyz: its down axis; w: how opaque it is, 0 to 1. 3, x: how it stores alpha.
+    // 2, xyz: its down axis; w: how opaque it is, 0 to 1. 3, x: how it stores alpha;
+    // y: 1 where it is drawn without the deep sky's fade.
     pictures: array<vec4<f32>, 16>,
 }
 
@@ -124,23 +125,30 @@ fn pinned(d: vec3<f32>, i: u32, tex: texture_2d<f32>) -> vec4<f32> {
     return vec4<f32>(c.rgb * u.stars.z, c.a) * clamp(y.w, 0.0, 1.0);
 }
 
-// `c` with the pinned pictures over it along `d`, bottom first, `deep` of each.
+// How much of picture `i` shows of its own opacity: `deep` of it where it fades with the
+// deep sky, all of it where it doesn't (its mode's y).
+fn picture_fade(i: u32, deep: f32) -> f32 {
+    return select(deep, 1.0, u.pictures[i * 4u + 3u].y > 0.5);
+}
+
+// `c` with the pinned pictures over it along `d`, bottom first, each faded by
+// `picture_fade`.
 fn with_pictures(c: vec3<f32>, d: vec3<f32>, deep: f32) -> vec3<f32> {
     var out = c;
     if u.pictures[0].w > 0.0 {
-        let p = pinned(d, 0u, pinned_0) * deep;
+        let p = pinned(d, 0u, pinned_0) * picture_fade(0u, deep);
         out = out * (1.0 - p.a) + p.rgb;
     }
     if u.pictures[4].w > 0.0 {
-        let p = pinned(d, 1u, pinned_1) * deep;
+        let p = pinned(d, 1u, pinned_1) * picture_fade(1u, deep);
         out = out * (1.0 - p.a) + p.rgb;
     }
     if u.pictures[8].w > 0.0 {
-        let p = pinned(d, 2u, pinned_2) * deep;
+        let p = pinned(d, 2u, pinned_2) * picture_fade(2u, deep);
         out = out * (1.0 - p.a) + p.rgb;
     }
     if u.pictures[12].w > 0.0 {
-        let p = pinned(d, 3u, pinned_3) * deep;
+        let p = pinned(d, 3u, pinned_3) * picture_fade(3u, deep);
         out = out * (1.0 - p.a) + p.rgb;
     }
     return out;
@@ -532,8 +540,10 @@ fn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
     // the way. Coming out it returns sooner, squeezed toward straight ahead, and rushes
     // back out to its place as the warp collapses: a zoom, blurred along its rush. The
     // two blend by how much it is dropping, so arriving at a cruise, or at rest, doesn't
-    // snap.
-    let deep = mix(1.0 - smoothstep(0.0, 0.25, warp), 1.0 - smoothstep(0.15, 0.55, warp), dropping);
+    // snap: toward where going in settles at the warp's setting, 0.15 of dropping below
+    // it, so the blend never dips below both on the way down.
+    let settled = 1.0 - smoothstep(0.0, 0.25, max(warp - 0.15 * dropping, 0.0));
+    let deep = mix(settled, 1.0 - smoothstep(0.15, 0.55, warp), dropping);
     let zoom = 3.0 * smoothstep(0.0, 0.55, warp) * dropping;
     let rushing = dropping > 0.0;
     if (u.nebula.w > 0.0 || u.nebula_2.w > 0.0) && deep > 0.0 {
@@ -567,11 +577,9 @@ fn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
     if amount > 0.0 || u.nebula.w > 0.0 || u.nebula_2.w > 0.0 {
         c += radiation(d) * u.stars.z;
     }
-    // The pictures pinned in the sky cover what is behind them, and go as the deep sky
-    // does at warp.
-    if deep > 0.0 {
-        c = with_pictures(c, d, deep);
-    }
+    // The pictures pinned in the sky cover what is behind them, and those that fade with
+    // the deep sky go as it does at warp.
+    c = with_pictures(c, d, deep);
     let a = clamp(u.sky.w, 0.0, 1.0);
     return vec4<f32>(c * a, a);
 }
