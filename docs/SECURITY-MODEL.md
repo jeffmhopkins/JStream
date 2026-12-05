@@ -203,8 +203,8 @@ disabled until a person re-enables it. No grant lets a plugin create or retarget
 
 **WGSL.** Validation doesn't bound run time. The engine survives a lost GPU device (outputs repeat their last frame
 meanwhile) and quarantines the effects blamed for it, by shader digest, until a person re-enables them. Where the GPU
-has timestamp queries, an effect over half the frame budget on the program stage is quarantined before a reset.
-Without timestamp queries, for a shader that hangs at once, and on the preview, only the loss guard holds (a gap).
+has timestamp queries, an effect over half the frame budget on the program stage or in a preview is quarantined before a
+reset. Without timestamp queries, and for a shader that hangs at once, only the loss guard holds (a gap).
 
 <a id="mcp"></a>
 ## MCP agents

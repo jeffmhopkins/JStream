@@ -9470,7 +9470,7 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "object"
         },
         {
-          "description": "An effect-pack kind ran too long on the program stage's GPU (0.102): its\npass took more than half the frame budget in 30 frames running, as timestamp\nqueries measure it where the GPU has them. The engine quarantines it before the\nOS resets a device it hangs, as after a device loss (`gpu.device_lost`): its\nfilters are bypassed until a person re-enables it (`effect.enable`), and a kind\nblamed a second time in a run quarantines its whole pack. Runtime state: a client\nthat misses it sees the quarantine in `kind.list`.",
+          "description": "An effect-pack kind ran too long on the GPU, drawn by the program stage or for a\npreview stream (0.102): its pass took more than half the frame budget in 30\nframes running, as timestamp queries measure it where the GPU has them. The engine quarantines it before the\nOS resets a device it hangs, as after a device loss (`gpu.device_lost`): its\nfilters are bypassed until a person re-enables it (`effect.enable`), and a kind\nblamed a second time in a run quarantines its whole pack. Runtime state: a client\nthat misses it sees the quarantine in `kind.list`.",
           "properties": {
             "kind_id": {
               "description": "The kind that ran too long.",
