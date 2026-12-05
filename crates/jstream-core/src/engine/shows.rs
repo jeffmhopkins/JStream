@@ -168,9 +168,11 @@ pub(super) fn plan(info: &ShowInfo, graph: &Graph) -> Plan<Keys> {
             timed: !media_sources(graph.state(), &clip.scene_id).is_empty(),
         })
         .collect();
+    // A muted track plays as if it were empty.
     let mut overlays: Vec<OverlayClip<Keys>> = info
         .overlays
         .iter()
+        .filter(|track| !track.muted)
         .flat_map(|track| {
             track.clips.iter().map(|clip| OverlayClip {
                 track: track.track_id.clone(),
@@ -187,6 +189,7 @@ pub(super) fn plan(info: &ShowInfo, graph: &Graph) -> Plan<Keys> {
     let mut audio: Vec<AudioClip<Keys>> = info
         .audio
         .iter()
+        .filter(|track| !track.muted)
         .flat_map(|track| {
             track.clips.iter().map(|clip| AudioClip {
                 track: track.track_id.clone(),
@@ -211,7 +214,12 @@ pub(super) fn plan(info: &ShowInfo, graph: &Graph) -> Plan<Keys> {
         .collect();
     let mut sequences = Vec::new();
     let mut events = Vec::new();
-    for cue in info.sequences.iter().flat_map(|track| track.cues.iter()) {
+    for cue in info
+        .sequences
+        .iter()
+        .filter(|track| !track.muted)
+        .flat_map(|track| track.cues.iter())
+    {
         let action = cue.action();
         if let Some(Action::TimelinePlay { timeline_id, .. }) = &action {
             let length_ms = graph
