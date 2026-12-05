@@ -3033,6 +3033,17 @@ body.mapping-mode :has(> button.learn):hover { outline: 1px solid var(--accent);
 body.mapping-mode :has(> button.learn) * { cursor: ns-resize; }
 body.mapping-mode button.learn { border-color: var(--accent); }
 button.learn.amount { color: var(--accent); border-color: var(--accent); padding: 0 6px; font-variant-numeric: tabular-nums; font-size: 12px; width: auto; }
+/* What the amount reaches along the setting's range, as a band on the button's foot. */
+button.learn.banded { position: relative; }
+button.learn.banded::after {
+  content: ""; position: absolute; bottom: 2px; height: 2px; border-radius: 1px;
+  left: var(--band-lo); width: max(2px, calc(var(--band-hi) - var(--band-lo)));
+  background: var(--accent); pointer-events: none;
+}
+button.learn.banded::before {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 2px; height: 2px;
+  background: var(--border); pointer-events: none;
+}
 /* A field a control can be mapped onto: its mappings' offset as a tag on its top
    edge, and a drag target in mapping mode. */
 .number-field[data-map] .stepper { position: relative; }
