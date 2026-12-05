@@ -138,6 +138,7 @@ fn clips_on_a_track_do_not_overlap_and_their_fades_fit() {
     };
     let track = |clips| ShowInfo {
         overlays: vec![OverlayTrack {
+            muted: false,
             track_id: "v2".into(),
             name: String::new(),
             clips,
@@ -162,6 +163,7 @@ fn clips_on_a_track_do_not_overlap_and_their_fades_fit() {
 fn a_cue_runs_what_a_timeline_cue_runs_but_never_switches_program() {
     let track = |action: &Action| ShowInfo {
         sequences: vec![SequenceTrack {
+            muted: false,
             track_id: "s1".into(),
             name: String::new(),
             cues: vec![ShowCue::new("c", 0, action)],

@@ -2213,7 +2213,7 @@ pub enum Action {
         /// when that is given, and one already on keeps its mode.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         mode: Option<crate::pilot::PilotMode>,
-        /// The vehicle to drive, for the vehicle mode (since 0.229). `invalid_argument` with
+        /// The vehicle to drive, for the vehicle mode (since 0.230). `invalid_argument` with
         /// another mode, and for the vehicle mode without it; `not_found` for an item the
         /// scene doesn't place, and `action_failed` for one placed without a geometry.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2515,7 +2515,8 @@ pub enum Action {
         scene_id: SceneId,
     },
     /// Restarts a source from its beginning (since 0.87): a `browser` page
-    /// loads again, a `media` file plays from its start, and a `timer` countdown or
+    /// loads again, a `media` file plays from its start, a `model` plays its
+    /// `animation` from its start, and a `timer` countdown or
     /// stopwatch starts its count again (since 0.183), as it does when the
     /// program shows it again. Other kinds, a `timer` clock among them, have nothing to
     /// restart, so for them it succeeds and does nothing, as it does for a source no mix
@@ -2531,7 +2532,8 @@ pub enum Action {
     /// from its start. On a looping file a point past the end lands where that many
     /// plays would reach; on one that doesn't loop, on its last frame. A kind with
     /// nothing to seek starts over as `source.restart` starts it (a `browser` page loads
-    /// again), a `timer` counts on as if it had started `at_ms` ago (since 0.183), and a
+    /// again), a `model`'s `animation` plays on from that point of its clock (`at_ms` times its
+    /// `animation_speed` into the clip), a `timer` counts on as if it had started `at_ms` ago (since 0.183), and a
     /// kind with nothing to restart does nothing. A seek made before the
     /// program shows the source holds: being shown doesn't start it again from its
     /// start, as `restart_on_show` or a `timer` would, so a switch and a seek may come in either

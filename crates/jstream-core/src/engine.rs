@@ -2400,6 +2400,15 @@ impl Engine {
         })
     }
 
+    /// Test support, not a product option: Cast discovery asks `to` instead of the mDNS
+    /// group, for a fake device that answers on loopback where the system's multicast
+    /// is not open to the test (macOS's Local Network privacy). A cast it finds opens
+    /// as one found on the network does.
+    #[doc(hidden)]
+    pub fn discover_cast_at(&self, to: std::net::SocketAddrV4) {
+        self.shared.casting.discover_at(to);
+    }
+
     /// Replaces the Cast scan and opener with fakes.
     #[cfg(test)]
     pub(crate) fn replace_casting(&self, scan: crate::cast::ScanFn, open: crate::cast::OpenFn) {
@@ -8167,6 +8176,10 @@ impl State {
                     });
                 }
                 self.live.restart(&source_id, self.action_now());
+                // Plans again now: a source held still, such as a `model` holding its
+                // clip's end, is asked for a frame only when a plan is made, and moves
+                // again from this one on.
+                self.publish_render();
                 return Ok(CallResult::action());
             }
             Action::SourceSeek { source_id, at_ms } => {
@@ -8181,6 +8194,8 @@ impl State {
                     jstream_media::Timebase::MILLIS,
                 );
                 self.live.seek(&source_id, self.action_now(), to);
+                // As for a restart: a source held still moves from the next plan.
+                self.publish_render();
                 return Ok(CallResult::action());
             }
             other @ (Action::PairingStart

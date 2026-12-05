@@ -50,14 +50,14 @@ pub enum PilotMode {
     /// Flying free, in the first person (since 0.227): forward goes the way it looks, up
     /// and down go straight up and down, and nothing pulls or blocks it.
     Fly,
-    /// Driving an item of the scene, a vehicle (since 0.229): the controls move and turn
+    /// Driving an item of the scene, a vehicle (since 0.230): the controls move and turn
     /// the item `pilot.set_enabled`'s `vehicle` names, and the camera is left to the
     /// scene, so a camera anchored to the vehicle rides it (a seat in a cockpit, or a
     /// chase view behind it). Turned off, the item glides back to where it is stored.
     Vehicle,
 }
 
-/// How a vehicle handles (since 0.229).
+/// How a vehicle handles (since 0.230).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum PilotHandling {
@@ -71,7 +71,7 @@ pub enum PilotHandling {
     Ground,
 }
 
-/// The vehicle a pilot drives, and how (since 0.229).
+/// The vehicle a pilot drives, and how (since 0.230).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct PilotVehicle {
     /// The item it drives: one of the scene's own items, or one inside a 3D group the scene
@@ -126,7 +126,7 @@ pub struct PilotControls {
     /// time it lands while this is held. Default `false`.
     #[serde(default, skip_serializing_if = "is_false")]
     pub jump: bool,
-    /// The roll axis, -1 to 1, positive clockwise as the pilot sees it (since 0.229): a
+    /// The roll axis, -1 to 1, positive clockwise as the pilot sees it (since 0.230): a
     /// vehicle in free flight rolls by it. Held until the next input. Default 0.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub roll: Finite32,
@@ -179,7 +179,7 @@ pub struct PilotInfo {
     /// for a flyer.
     #[serde(default)]
     pub grounded: bool,
-    /// The item a vehicle pilot drives (since 0.229). Omitted on foot, flying and off.
+    /// The item a vehicle pilot drives (since 0.230). Omitted on foot, flying and off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vehicle: Option<ItemId>,
     /// Where the pilot's eye is, in scene pixels; a vehicle's centre, in the space it is
