@@ -3161,6 +3161,7 @@ dependencies = [
  "jstream-media",
  "jstream-mux",
  "rcgen",
+ "ring",
  "rustls",
  "rustls-native-certs",
  "serde_json",
