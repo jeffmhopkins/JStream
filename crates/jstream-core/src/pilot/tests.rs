@@ -48,7 +48,7 @@ fn family() -> SceneId {
 
 fn on(at: f64) -> Pilots {
     let mut pilots = Pilots::default();
-    assert!(pilots.enable(&family(), PilotMode::Walk, &camera(), 1080, t(at)));
+    assert!(pilots.enable(&family(), Some(PilotMode::Walk), &camera(), 1080, t(at)));
     pilots
 }
 
@@ -285,11 +285,11 @@ fn turned_on_while_gliding_back_it_starts_again_from_the_camera_drawn() {
         position: Vec3::new(0.0, 540.0, 500.0).expect("finite"),
         ..camera()
     };
-    assert!(pilots.enable(&family(), PilotMode::Walk, &elsewhere, 1080, t(1.1)));
+    assert!(pilots.enable(&family(), Some(PilotMode::Walk), &elsewhere, 1080, t(1.1)));
     assert!(pilots.enabled(&family()));
     assert_eq!(eye(&pilots), [0.0, 540.0, 500.0]);
     assert!(
-        !pilots.enable(&family(), PilotMode::Walk, &camera(), 1080, t(1.2)),
+        !pilots.enable(&family(), Some(PilotMode::Walk), &camera(), 1080, t(1.2)),
         "already on"
     );
 }
@@ -471,7 +471,7 @@ fn a_jump_lifts_a_walker_onto_what_it_could_not_step_up() {
 #[test]
 fn a_flyer_goes_where_it_looks_and_up_through_anything() {
     let mut pilots = Pilots::default();
-    pilots.enable(&family(), PilotMode::Fly, &camera(), 1080, t(0.0));
+    pilots.enable(&family(), Some(PilotMode::Fly), &camera(), 1080, t(0.0));
     let me = ClientId::new("me");
     let rise = PilotControls {
         moves: [Finite32::ZERO, Finite32::ONE, Finite32::ZERO],

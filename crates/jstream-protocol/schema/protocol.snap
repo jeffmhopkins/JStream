@@ -1389,7 +1389,7 @@ source: crates/jstream-protocol/src/fixtures.rs
                   "type": "null"
                 }
               ],
-              "description": "How it moves once on. Omitted for walking."
+              "description": "How it moves once on (since 0.227: an `on` naming another mode switches a pilot\nthat is already on to it). Omitted, a pilot turned on walks and one already on\nkeeps its mode."
             },
             "scene_id": {
               "anyOf": [
@@ -14285,7 +14285,7 @@ source: crates/jstream-protocol/src/fixtures.rs
       "oneOf": [
         {
           "const": "on",
-          "description": "Turns it on. Already on, it stays as it is.",
+          "description": "Turns it on. Already on, it stays as it is, switching to the `mode` named if one is.",
           "type": "string"
         },
         {

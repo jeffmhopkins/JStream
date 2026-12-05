@@ -347,12 +347,14 @@ impl Pilots {
     }
 
     /// Turns pilot mode on for `family` at `at`, starting from `from`, the camera last
-    /// drawn for it, with a canvas `canvas_height` pixels tall. A pilot gliding back
-    /// starts again from where it is. Returns whether it was off.
+    /// drawn for it, with a canvas `canvas_height` pixels tall, moving as `mode` says, or
+    /// walking when `None`. A pilot already on switches to `mode`, and keeps the mode it
+    /// has when `None`; one gliding back starts again from where it is. Returns whether it
+    /// was off.
     pub(crate) fn enable(
         &mut self,
         family: &SceneId,
-        mode: PilotMode,
+        mode: Option<PilotMode>,
         from: &SceneCamera,
         canvas_height: u32,
         at: MediaTime,
@@ -360,6 +362,7 @@ impl Pilots {
         let at = secs(at);
         match self.by_family.get_mut(family) {
             Some(pilot) if pilot.enabled() => {
+                let mode = mode.unwrap_or(pilot.mode);
                 if pilot.mode != mode {
                     // Landing from flight, or taking off, starts from rest.
                     pilot.mode = mode;
@@ -370,12 +373,14 @@ impl Pilots {
             }
             Some(pilot) => {
                 // Gliding back: it picks up from the camera drawn now.
-                *pilot = Pilot::new(mode, from, canvas_height, at);
+                *pilot = Pilot::new(mode.unwrap_or_default(), from, canvas_height, at);
                 true
             }
             None => {
-                self.by_family
-                    .insert(family.clone(), Pilot::new(mode, from, canvas_height, at));
+                self.by_family.insert(
+                    family.clone(),
+                    Pilot::new(mode.unwrap_or_default(), from, canvas_height, at),
+                );
                 true
             }
         }
@@ -402,8 +407,8 @@ impl Pilots {
         true
     }
 
-    /// Takes `controls` from `client` for `family`'s pilot at `at`. Returns whether
-    /// `client` became its driver.
+    /// Takes `controls` from `client` for `family`'s pilot at `at`: they apply from its
+    /// next step, at most one step after `at`. Returns whether `client` became its driver.
     pub(crate) fn input(
         &mut self,
         family: &SceneId,

@@ -365,3 +365,29 @@ fn a_keyframe_with_its_own_camera_keeps_its_pilot() {
         "then it goes"
     );
 }
+
+/// `on` with no mode leaves a pilot that is on as it is: a bound "on" key pressed while
+/// someone flies doesn't drop them to the ground. Naming a mode switches it.
+#[test]
+fn on_with_no_mode_keeps_the_mode_of_a_pilot_that_is_on() {
+    let engine = Engine::new().with_cpu_compositor();
+    let control = connected(&engine);
+    batch(&control, scenes()).expect("scenes");
+    let on = |mode: Option<PilotMode>| Call::Action {
+        action: Action::PilotSetEnabled {
+            scene_id: Some(SceneId::new("a")),
+            enabled: PilotSwitch::On,
+            mode,
+        },
+    };
+    block_on(control.call(on(Some(PilotMode::Fly)))).expect("fly");
+    block_on(control.call(on(None))).expect("on again");
+    assert_eq!(pilot(&control, "a").mode, Some(PilotMode::Fly));
+    block_on(control.call(on(Some(PilotMode::Walk)))).expect("walk");
+    assert_eq!(pilot(&control, "a").mode, Some(PilotMode::Walk));
+    // Turned off and on with no mode, it walks.
+    block_on(control.call(on(Some(PilotMode::Fly)))).expect("fly");
+    block_on(control.call(set(Some("a"), PilotSwitch::Off))).expect("off");
+    block_on(control.call(on(None))).expect("on");
+    assert_eq!(pilot(&control, "a").mode, Some(PilotMode::Walk));
+}

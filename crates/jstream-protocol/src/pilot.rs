@@ -27,7 +27,7 @@ pub const MAX_PILOT_LOOK_DEG: f32 = 180.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum PilotSwitch {
-    /// Turns it on. Already on, it stays as it is.
+    /// Turns it on. Already on, it stays as it is, switching to the `mode` named if one is.
     On,
     /// Turns it off.
     Off,

@@ -9784,8 +9784,7 @@ impl State {
                         reason: format!("scene `{named}` draws through no camera"),
                     })?;
             let height = self.graph.state().canvas().height;
-            self.pilots
-                .enable(&family, mode.unwrap_or_default(), &from, height, now)
+            self.pilots.enable(&family, mode, &from, height, now)
         } else {
             self.pilots.disable(&family, now)
         };

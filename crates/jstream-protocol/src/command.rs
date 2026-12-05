@@ -2206,7 +2206,9 @@ pub enum Action {
         scene_id: Option<SceneId>,
         /// On, off or toggle.
         enabled: crate::pilot::PilotSwitch,
-        /// How it moves once on. Omitted for walking.
+        /// How it moves once on (since 0.227: an `on` naming another mode switches a pilot
+        /// that is already on to it). Omitted, a pilot turned on walks and one already on
+        /// keeps its mode.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         mode: Option<crate::pilot::PilotMode>,
     },

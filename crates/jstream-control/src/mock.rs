@@ -1380,8 +1380,15 @@ impl State {
         let was = self.pilots.get(&family).cloned();
         match action {
             Action::PilotSetEnabled { mode, .. } => {
-                self.pilot_modes
-                    .insert(family.clone(), mode.unwrap_or_default());
+                // A pilot that is on keeps its mode when none is named.
+                let mode = mode.unwrap_or_else(|| {
+                    self.pilot_modes
+                        .get(&family)
+                        .copied()
+                        .filter(|_| was.is_some())
+                        .unwrap_or_default()
+                });
+                self.pilot_modes.insert(family.clone(), mode);
                 if was.is_some() {
                     return Ok(CallResult::action());
                 }
