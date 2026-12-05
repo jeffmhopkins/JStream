@@ -245,6 +245,7 @@ frame rate**, and every mix runs at the base rate divided by an integer.
 | Encode (one per session) | Encodes, then fans packets out to outputs | [R-RT-002](RULES.md#R-RT-002). Bounded queues; drops are counted ([R-RT-004](RULES.md#R-RT-004)) |
 | Preview | Encodes and sends preview streams of frames the render thread drew | Not real-time; a slow client loses frames, not the engine's time |
 | Capture (per source) | Platform callbacks into a single-slot "latest frame" mailbox | [R-UNSAFE-005](RULES.md#R-UNSAFE-005) |
+| Pilot | Steps the pilots (`pilot.*`) at a fixed 120 Hz while one is on, and publishes their poses as live values | Not real-time; the render thread draws between the last two steps and steps nothing itself |
 | Collector | Frees what a real-time thread released | [R-RT-003](RULES.md#R-RT-003) |
 
 **State to the real-time threads.** Each subsystem (render, audio) gets its own immutable

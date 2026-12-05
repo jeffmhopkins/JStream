@@ -27,7 +27,7 @@ const SHOWN: &[(&str, &str, &str)] = &[
          [item.trigger_motion] [live.cancel] [live.set] [output.clear_key] \
          [output.set_key] [output.start] [output.stop] [output.toggle] \
          [overlay.hide] [overlay.show] [overlay.toggle] [pack.delete] \
-         [pack.write] [pairing.answer] [pairing.start] [plugin.clap_rescan] \
+         [pack.write] [pairing.answer] [pairing.start] [pilot.input] [pilot.set_enabled] [plugin.clap_rescan] \
          [plugin.enable] [plugin.grant] [plugin.install] [plugin.uninstall] \
          [preview.report] [preview.request_keyframe] [preview.set_view] \
          [preview.show] \

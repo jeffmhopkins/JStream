@@ -2210,6 +2210,32 @@ pub(crate) fn actions() -> Vec<Action> {
             },
             speed: Some(12),
         },
+        // Pilot mode.
+        Action::PilotSetEnabled {
+            scene_id: None,
+            enabled: crate::PilotSwitch::Toggle,
+            mode: None,
+        },
+        Action::PilotSetEnabled {
+            scene_id: Some(SceneId::new("scn_1")),
+            enabled: crate::PilotSwitch::On,
+            mode: Some(crate::PilotMode::Walk),
+        },
+        Action::PilotInput {
+            scene_id: SceneId::new("scn_1"),
+            controls: crate::PilotControls {
+                moves: [
+                    crate::Finite32::ZERO,
+                    crate::Finite32::ZERO,
+                    crate::Finite32::ONE,
+                ],
+                look: [
+                    crate::Finite32::new(2.5).expect("finite"),
+                    crate::Finite32::new(-1.0).expect("finite"),
+                ],
+                run: true,
+            },
+        },
         // PTZ heads.
         Action::PtzDrive {
             camera: "close".into(),
@@ -2917,6 +2943,9 @@ pub(crate) fn queries() -> Vec<Query> {
             scene_id: SceneId::new("scn_1"),
         },
         Query::SceneDrawnCamera {
+            scene_id: SceneId::new("scn_1"),
+        },
+        Query::ScenePilot {
             scene_id: SceneId::new("scn_1"),
         },
         Query::JtunnelSenders,
@@ -4290,6 +4319,30 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
             camera: Some(SceneCamera::framing(CameraCanvas::DEFAULT)),
         },
         QueryResult::SceneDrawnCamera { camera: None },
+        QueryResult::ScenePilot {
+            pilot: crate::PilotInfo {
+                enabled: true,
+                mode: Some(crate::PilotMode::Walk),
+                driven: true,
+                position: crate::Vec3::new(960.0, 300.0, 1200.0),
+                yaw_deg: crate::Finite32::new(30.0).expect("finite"),
+                pitch_deg: crate::Finite32::new(-5.0).expect("finite"),
+                speed_mps: crate::Finite32::new(1.4).expect("finite"),
+                px_per_m: crate::Finite32::new(360.0).expect("finite"),
+            },
+        },
+        QueryResult::ScenePilot {
+            pilot: crate::PilotInfo {
+                enabled: false,
+                mode: None,
+                driven: false,
+                position: None,
+                yaw_deg: crate::Finite32::ZERO,
+                pitch_deg: crate::Finite32::ZERO,
+                speed_mps: crate::Finite32::ZERO,
+                px_per_m: crate::Finite32::new(360.0).expect("finite"),
+            },
+        },
         QueryResult::JtunnelSenders {
             on: true,
             senders: vec![
@@ -5056,6 +5109,11 @@ pub(crate) fn events() -> Vec<Event> {
         });
     }
     events.push(Event::JtunnelSendersChanged {});
+    events.push(Event::PilotChanged {
+        scene_id: SceneId::new("scn_1"),
+        enabled: true,
+        driven: false,
+    });
     events.push(Event::CastDevicesChanged {});
     events.push(Event::CameraKeyframe {
         source_id: SourceId::new("src_phone"),

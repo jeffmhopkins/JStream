@@ -2187,6 +2187,45 @@ pub enum Action {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         speed: Option<u8>,
     },
+    /// Turns pilot mode on or off for a scene family (since 0.226): its camera becomes the eyes
+    /// of a person walking the scene in the first person, driven by `pilot.input`. It isn't tied
+    /// to the session that sends it, so a hotkey, a binding, a show step or a deck key can turn
+    /// it on while an operator drives, and turning it off ends it whoever drives. Turned on, the
+    /// pilot starts where the family's camera was last drawn and walks at that height; turned
+    /// off, the camera glides back to the scene's own over 0.6 s. Not an edit: nothing is stored
+    /// or undone. A keyframe scene turns on its family's. A pilot whose family is deleted, loses
+    /// its camera or starts following a pointer is turned off at once. Off always turns off a pilot
+    /// that is on, and does nothing where none is. `not_found` for a scene that doesn't
+    /// exist, `action_failed` for turning on one that draws through no camera or follows a
+    /// pointer, and for no `scene_id` while no scene is on program.
+    #[serde(rename = "pilot.set_enabled")]
+    PilotSetEnabled {
+        /// The scene to pilot: a keyframe scene pilots its family. Omitted for the scene on
+        /// program.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        scene_id: Option<SceneId>,
+        /// On, off or toggle.
+        enabled: crate::pilot::PilotSwitch,
+        /// How it moves once on. Omitted for walking.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mode: Option<crate::pilot::PilotMode>,
+    },
+    /// Drives a scene family's pilot (since 0.226): the move axes held from now until the next
+    /// input, and the look to turn once. The first session to send it while pilot mode is on
+    /// drives it, until that session ends or pilot mode is turned off; another session's input
+    /// is refused with `action_failed`. Input that stops coming for a second stops the pilot
+    /// where it is, as letting the keys go does. Send it when the controls change, and at least
+    /// four times a second while an axis is held. Not an edit: nothing is stored or undone.
+    /// `not_found` for a scene that doesn't exist, `action_failed` while pilot mode is off, and
+    /// `invalid_argument` for controls `PilotControls::problem` refuses.
+    #[serde(rename = "pilot.input")]
+    PilotInput {
+        /// The scene being piloted: a keyframe scene drives its family's pilot.
+        scene_id: SceneId,
+        /// What the controls want now.
+        #[serde(flatten)]
+        controls: crate::pilot::PilotControls,
+    },
     /// Fires an item's motion modifiers on the `triggered` clock,
     /// since 0.84: the one `modifier_id` names, or every one on the item when it is
     /// omitted. Each starts again from its beginning, so firing one while it runs
@@ -2853,6 +2892,8 @@ impl Action {
             Action::SceneZoomCamera { .. } => "scene.zoom_camera",
             Action::SceneDriveCamera { .. } => "scene.drive_camera",
             Action::SceneAimCamera { .. } => "scene.aim_camera",
+            Action::PilotSetEnabled { .. } => "pilot.set_enabled",
+            Action::PilotInput { .. } => "pilot.input",
             Action::PtzDrive { .. } => "ptz.drive",
             Action::PtzAim { .. } => "ptz.aim",
             Action::PtzHome { .. } => "ptz.home",
@@ -2940,9 +2981,14 @@ impl Action {
             | Action::SceneCool { scene_id }
             | Action::SceneZoomCamera { scene_id, .. }
             | Action::SceneDriveCamera { scene_id, .. }
-            | Action::SceneAimCamera { scene_id, .. } => {
+            | Action::SceneAimCamera { scene_id, .. }
+            | Action::PilotInput { scene_id, .. } => {
                 vec![(EntityKind::Scene, scene_id.as_str())]
             }
+            Action::PilotSetEnabled { scene_id, .. } => scene_id
+                .iter()
+                .map(|id| (EntityKind::Scene, id.as_str()))
+                .collect(),
             Action::ItemShow { item_id, scene_id }
             | Action::ItemHide { item_id, scene_id }
             | Action::ItemToggle { item_id, scene_id } => {
@@ -3139,6 +3185,11 @@ impl Action {
                 "`scene.drive_camera` can't be bound: a binding fires only on press, so \
                  nothing would stop the move; bind `scene.aim_camera`",
             )),
+            Action::PilotInput { .. } => Some((
+                "type",
+                "`pilot.input` can't be bound: a binding fires only on press, so nothing \
+                 would stop the move; bind `pilot.set_enabled`",
+            )),
             Action::PluginClapRescan => Some((
                 "type",
                 "`plugin.clap_rescan` can't be bound: a person rescans the CLAP plugins \
@@ -3194,6 +3245,7 @@ impl Action {
             | Action::ItemHide { .. }
             | Action::ItemToggle { .. }
             | Action::SceneZoomCamera { .. }
+            | Action::PilotSetEnabled { .. }
             | Action::SceneAimCamera { .. }
             | Action::PtzAim { .. }
             | Action::PtzHome { .. }
@@ -3277,6 +3329,8 @@ impl Action {
             | Action::OverlayToggle { .. }
             | Action::SceneDriveCamera { .. }
             | Action::SceneAimCamera { .. }
+            | Action::PilotSetEnabled { .. }
+            | Action::PilotInput { .. }
             | Action::PtzDrive { .. }
             | Action::PtzAim { .. }
             | Action::PtzHome { .. }

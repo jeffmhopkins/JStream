@@ -5,6 +5,9 @@ The number is `PROTOCOL_VERSION` in `src/version.rs`; how versions are numbered 
 [branches › Protocol versions](../../docs/process/branches.md#protocol). A bump adds its line at the top,
 and the test `the_changelog_opens_on_the_current_version` holds the top line to the number.
 
+- **0.226**: pilot mode, a person walking a 3D scene in the first person: `pilot.set_enabled`
+  turns it on or off for a scene family, `pilot.input` drives it, `scene.pilot` reads it and
+  `pilot.changed` tells when it is turned on or off or someone starts or stops driving.
 - **0.225**: `capture.targets` lists the Spout senders running on Windows
   (`CaptureTargetKind::Spout`, with `primary` for the active sender), which the `spout`
   source kind receives.

@@ -38,6 +38,7 @@ mod pack;
 mod pairing_ask;
 #[cfg(feature = "fixtures")]
 pub mod parity;
+mod pilot;
 mod plugin;
 mod preview;
 mod profile;
@@ -157,6 +158,10 @@ pub use pack::{
     PackFileInfo, PackInfo,
 };
 pub use pairing_ask::{PairingAsk, PairingAskOutcome};
+pub use pilot::{
+    MAX_PILOT_LOOK_DEG, PilotControls, PilotInfo, PilotMode, PilotSwitch, is_pilot_action,
+    pilot_check, pilot_scene,
+};
 pub use plugin::{
     PLUGIN_SCOPES, PluginClass, PluginDenial, PluginDisabledReason, PluginGrant, PluginInfo,
     PluginRequest, PluginScope, PluginState, Reach, plugin_classes, plugin_may_bind, plugin_scope,

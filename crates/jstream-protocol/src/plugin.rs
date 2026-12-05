@@ -94,6 +94,8 @@ pub const PLUGIN_SCOPES: &[(&str, PluginScope)] = &[
     // live data and channels drive: it would tell what the person plays, as
     // `channel.values` would.
     ("scene.drawn_camera", N),
+    // A pilot is runtime state of the scene's camera, as its live aim is.
+    ("scene.pilot", Class(R)),
     // LAN addresses of the senders on the person's network.
     ("jtunnel.senders", N),
     // The Cast devices on the person's network, with their addresses and names, and
@@ -244,6 +246,8 @@ pub const PLUGIN_SCOPES: &[(&str, PluginScope)] = &[
     ("scene.zoom_camera", Class(L)),
     ("scene.drive_camera", Class(L)),
     ("scene.aim_camera", Class(L)),
+    ("pilot.set_enabled", Class(L)),
+    ("pilot.input", Class(L)),
     // They move a physical head on the LAN, which no plugin scope covers.
     ("ptz.drive", N),
     ("ptz.aim", N),
