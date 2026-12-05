@@ -56,6 +56,10 @@ in MP4, Matroska and WebM. AAC plays as AAC-LC, so a file with HE-AAC plays with
 While a stream key sits in that file, unencrypted, the output shows a warning naming it.
 Start a keyring and JStream moves the key into it.
 
+To never have stream keys written to that file, put `{"keyring_only": true}` in
+`secrets.json` in the settings folder (`--keyring-only` for the daemon): setting a key
+then fails until a keyring runs.
+
 <a id="vcam"></a>
 ## The virtual camera
 

@@ -61,7 +61,8 @@
 //! custom CSS is applied when the main frame finishes loading and again on each change.
 //! Every request a page makes, navigations included, goes through its `RequestPolicy`
 //! in `OnBeforeResourceLoad`, as the origin `GetResourceRequestHandler` names for it
-//! (each request gets a handler that holds it), and is cancelled when refused; an
+//! (each request gets a handler that holds it; an opaque one is judged by the URLs of
+//! the frames above, `RequestPolicy::initiator_in`), and is cancelled when refused; an
 //! allowed main-frame navigation updates where the main frame is. A redirect's target
 //! goes through it too, in `OnResourceRedirect`, which can't cancel: a refused one is pointed at
 //! `about:jstream-refused`, which loads nothing. The engine logs the first refusal per
