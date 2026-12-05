@@ -10,7 +10,9 @@
 //! closes a projector that isn't full screen. A projector opened full screen in the
 //! desktop app opens as a full-screen window (`apps/jstream-desktop`); a browser only
 //! lets a page fill the screen after a click on it, so there it opens as a window as big
-//! as the screen and says so.
+//! as the screen and says so. When the desktop app has more than one monitor
+//! ([`crate::host::monitors`]), each full-screen menu entry becomes one per monitor, and
+//! the page's `monitor=N` query tells the app which one to fill.
 
 use crate::app::SessionContext;
 use crate::canvas::screen::Screen;
@@ -45,13 +47,17 @@ pub enum Target {
     Multiview,
 }
 
-/// A projector page's query: what it shows, and whether it was opened full screen.
+/// A projector page's query: what it shows, whether it was opened full screen, and on
+/// which of the desktop app's monitors.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Request {
     /// What it shows.
     pub target: Target,
     /// Opened full screen.
     pub full: bool,
+    /// The desktop app's monitor it opens on, by its place in
+    /// [`crate::host::monitors`]; `None` for the one the app picks.
+    pub monitor: Option<u32>,
 }
 
 impl Request {
@@ -64,7 +70,11 @@ impl Request {
             Target::Source(id) => format!("source:{}", encode(id.as_str())),
         };
         let full = if self.full { "&full=1" } else { "" };
-        format!("?{KEY}={target}{full}")
+        let monitor = self
+            .monitor
+            .map(|n| format!("&monitor={n}"))
+            .unwrap_or_default();
+        format!("?{KEY}={target}{full}{monitor}")
     }
 
     /// The request a page's query string (`location.search`, with or without its `?`)
@@ -72,6 +82,7 @@ impl Request {
     pub fn parse(search: &str) -> Option<Request> {
         let mut target = None;
         let mut full = false;
+        let mut monitor = None;
         for pair in search.trim_start_matches('?').split('&') {
             let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
             match key {
@@ -94,24 +105,49 @@ impl Request {
                     });
                 }
                 "full" => full = value == "1",
+                "monitor" => monitor = value.parse().ok(),
                 _ => {}
             }
         }
         Some(Request {
             target: target?,
             full,
+            monitor,
         })
     }
 
     /// The window name it opens under, so opening the same projector again brings that
-    /// window back instead of opening another.
+    /// window back instead of opening another. The same picture on another monitor is
+    /// another window.
     pub fn window_name(&self) -> String {
-        match &self.target {
+        let name = match &self.target {
             Target::Program => "jstream-projector-program".to_owned(),
             Target::Multiview => "jstream-projector-multiview".to_owned(),
             Target::Scene(id) => format!("jstream-projector-scene-{}", encode(id.as_str())),
             Target::Source(id) => format!("jstream-projector-source-{}", encode(id.as_str())),
+        };
+        match self.monitor {
+            Some(n) => format!("{name}-on-{n}"),
+            None => name,
         }
+    }
+
+    /// The ways to show this request's picture full screen: one, on the monitor the app
+    /// picks, unless the desktop app has more than one in `monitors`; then one on each,
+    /// with the words to add to the menu entry (` on Name (1920×1080)`).
+    pub fn full_screens(&self, monitors: &[crate::host::Monitor]) -> Vec<(String, Request)> {
+        let full = |monitor| Request {
+            full: true,
+            monitor,
+            ..self.clone()
+        };
+        if monitors.len() < 2 {
+            return vec![(String::new(), full(None))];
+        }
+        (0..)
+            .zip(monitors)
+            .map(|(n, monitor)| (format!(" on {}", monitor.label()), full(Some(n))))
+            .collect()
     }
 }
 
@@ -202,18 +238,17 @@ pub fn pop_out(studio: Studio, scene_id: Option<SceneId>) -> crate::menu::Entry 
             let windowed = Request {
                 target: Target::Scene(scene_id),
                 full: false,
+                monitor: None,
             };
-            let full = Request {
-                full: true,
-                ..windowed.clone()
-            };
-            vec![
+            let full = full_screen_entries(studio, "Scene", &windowed);
+            let mut entries = vec![
                 Entry::item("Scene in a window", move || {
                     open_and_report(studio, &windowed)
                 }),
                 Entry::Head("FULL SCREEN".into()),
-                Entry::item("Scene full screen", move || open_and_report(studio, &full)),
-            ]
+            ];
+            entries.extend(full);
+            entries
         })
         .unwrap_or_default();
     Entry::submenu("Pop out", entries)
@@ -226,21 +261,31 @@ pub fn pop_out_source(studio: Studio, source_id: SourceId) -> crate::menu::Entry
     let windowed = Request {
         target: Target::Source(source_id),
         full: false,
+        monitor: None,
     };
-    let full = Request {
-        full: true,
-        ..windowed.clone()
-    };
-    Entry::submenu(
-        "Pop out",
-        vec![
-            Entry::item("Source in a window", move || {
-                open_and_report(studio, &windowed)
-            }),
-            Entry::Head("FULL SCREEN".into()),
-            Entry::item("Source full screen", move || open_and_report(studio, &full)),
-        ],
-    )
+    let full = full_screen_entries(studio, "Source", &windowed);
+    let mut entries = vec![
+        Entry::item("Source in a window", move || {
+            open_and_report(studio, &windowed)
+        }),
+        Entry::Head("FULL SCREEN".into()),
+    ];
+    entries.extend(full);
+    Entry::submenu("Pop out", entries)
+}
+
+/// The Pop out entries that show `request`'s picture, called `what`, full screen: one
+/// per monitor when the desktop app has more than one ([`Request::full_screens`]).
+fn full_screen_entries(studio: Studio, what: &str, request: &Request) -> Vec<crate::menu::Entry> {
+    request
+        .full_screens(&crate::host::monitors())
+        .into_iter()
+        .map(|(on, full)| {
+            crate::menu::Entry::item(format!("{what} full screen{on}"), move || {
+                open_and_report(studio, &full)
+            })
+        })
+        .collect()
 }
 
 /// `target[key]`, or `undefined`.
@@ -787,7 +832,11 @@ mod tests {
     };
 
     fn request(target: Target, full: bool) -> Request {
-        Request { target, full }
+        Request {
+            target,
+            full,
+            monitor: None,
+        }
     }
 
     /// #2044: Esc in the desktop app closes a projector by navigating to the path the
@@ -822,6 +871,51 @@ mod tests {
             request(Target::Scene(SceneId::new("a b")), false).query(),
             "?projector=scene:a%20b"
         );
+    }
+
+    #[test]
+    fn a_monitor_goes_through_the_query_and_names_another_window() {
+        let on = Request {
+            monitor: Some(1),
+            ..request(Target::Program, true)
+        };
+        assert_eq!(on.query(), "?projector=program&full=1&monitor=1");
+        assert_eq!(Request::parse(&on.query()), Some(on.clone()));
+        assert_eq!(on.window_name(), "jstream-projector-program-on-1");
+        assert_eq!(
+            Request::parse("?projector=program&monitor=x").map(|r| r.monitor),
+            Some(None)
+        );
+    }
+
+    #[test]
+    fn full_screen_is_offered_on_each_monitor_only_when_there_are_several() {
+        let monitor = |name: &str| crate::host::Monitor {
+            name: name.to_owned(),
+            width: 1920,
+            height: 1080,
+            primary: false,
+        };
+        let windowed = request(Target::Multiview, false);
+        for monitors in [vec![], vec![monitor("A")]] {
+            assert_eq!(
+                windowed.full_screens(&monitors),
+                vec![(String::new(), request(Target::Multiview, true))]
+            );
+        }
+        let both = windowed.full_screens(&[monitor("A"), monitor("B")]);
+        let labels: Vec<_> = both
+            .iter()
+            .map(|(on, r)| (on.as_str(), r.monitor))
+            .collect();
+        assert_eq!(
+            labels,
+            [
+                (" on A (1920×1080)", Some(0)),
+                (" on B (1920×1080)", Some(1))
+            ]
+        );
+        assert!(both.iter().all(|(_, r)| r.full));
     }
 
     #[test]

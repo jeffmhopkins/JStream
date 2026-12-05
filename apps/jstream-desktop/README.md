@@ -38,6 +38,7 @@ and [Linux](../../docs/guide/install-linux.md), and building it in
 | `src/updates.rs` | The update check against GitHub's public releases list |
 | `src/links.rs` | Which links open in the system browser |
 | `src/zoom.rs` | Zooming the window for the UI scale |
+| `src/monitors.rs` | The monitors a projector can open on, and which one a projector page asks for |
 | `src/logs.rs` | The log file, user-only, with the last starts' logs kept |
 | `build.rs`, `media_foundation.rs` | The Tauri context, the `webview` cfg, and the Media Foundation delay-load list |
 | `tauri.conf.json`, `capabilities/` | The window's config and the permissions granted to the main window |

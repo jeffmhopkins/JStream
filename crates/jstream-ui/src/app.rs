@@ -155,6 +155,10 @@ pub fn App() -> impl IntoView {
     // and shows the connect form if they aren't enough.
     if let Some(engine) = crate::host::desktop() {
         connect(engine.url, engine.token);
+        // The monitors the Pop out and Projectors menus offer to fill (`projector.rs`).
+        if projector.is_none() {
+            leptos::task::spawn_local(crate::host::load_monitors());
+        }
     } else if projector.is_some() {
         connect(default_engine_url(), String::new());
     }

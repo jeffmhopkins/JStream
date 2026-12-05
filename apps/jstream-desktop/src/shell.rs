@@ -6,7 +6,8 @@
 //!   loaded in a webview that runs the bootstrap script. A new window (`window.open`, a
 //!   link with a target) opens only for one of the UI's own projector pages
 //!   ([`projector`]): a window of the app's own, under the same rules and with the same
-//!   script, full screen when the page asks for it. A link to one of the project's own
+//!   script, full screen when the page asks for it, and on the monitor it names
+//!   ([`crate::monitors`]). A link to one of the project's own
 //!   pages on GitHub, or Cisco's OpenH264 licence ([`links`]), opens in the system
 //!   browser instead (through Explorer on Windows, `open` on macOS, `xdg-open` on Linux).
 //!   Any other is refused.
@@ -14,8 +15,8 @@
 //!   `webkitgtk` feature).
 //! - The page gets the Tauri commands `pick_path` ([`crate::pick`]), `set_network` and
 //!   `set_network_announce` ([`crate::network`]), `set_jtunnel`, `set_ptz_controllers`,
-//!   `set_ptz_cameras`, `save_screenshot`, `open_saved`, `show_saved`, `set_zoom` and
-//!   `answer_close`, and no other. `build.rs` declares them to `tauri-build`, and the
+//!   `set_ptz_cameras`, `save_screenshot`, `open_saved`, `show_saved`, `set_zoom`,
+//!   `list_monitors` and `answer_close`, and no other. `build.rs` declares them to `tauri-build`, and the
 //!   capabilities `tauri.conf.json` lists grant them to the main window only, without
 //!   `core:default`; a projector is granted none. A test
 //!   (`bootstrap::tests::every_invoked_command_is_granted_to_the_page`) fails when a
@@ -78,16 +79,20 @@ fn is_app_page(url: &Url) -> bool {
 }
 
 /// What a new window for `url` is: `None` when it isn't one of the UI's projector
-/// pages, and refused; otherwise whether the page asks to fill the screen.
-fn projector(url: &Url) -> Option<bool> {
+/// pages, and refused; otherwise whether the page asks to fill the screen, and the
+/// monitor it asks for by its place in `list_monitors`' list ([`crate::monitors`]).
+fn projector(url: &Url) -> Option<(bool, Option<usize>)> {
     if !is_app_page(url) {
         return None;
     }
     let mut pairs = url.query_pairs();
-    pairs
-        .clone()
-        .any(|(key, _)| key == PROJECTOR)
-        .then(|| pairs.any(|(key, value)| key == "full" && value == "1"))
+    pairs.clone().any(|(key, _)| key == PROJECTOR).then(|| {
+        let monitor = crate::monitors::asked(pairs.clone());
+        (
+            pairs.any(|(key, value)| key == "full" && value == "1"),
+            monitor,
+        )
+    })
 }
 
 /// Whether a webview may navigate to `url`: the UI's own pages, and, for a projector
@@ -154,7 +159,7 @@ fn open_projector(
         open_in_browser(url);
         return NewWindowResponse::Deny;
     }
-    let Some(full) = projector(url) else {
+    let Some((full, monitor)) = projector(url) else {
         tracing::warn!(scheme = url.scheme(), "a new window refused");
         return NewWindowResponse::Deny;
     };
@@ -162,13 +167,16 @@ fn open_projector(
     let Ok(blank) = Url::parse("about:blank") else {
         return NewWindowResponse::Deny;
     };
+    // The monitor the page asks for: the window opens on its top left corner, and fills
+    // it once there, since a window built full screen fills the monitor it opens on.
+    let on = monitor.and_then(|n| app.available_monitors().ok()?.into_iter().nth(n));
     let closer = app.clone();
     let own = label.clone();
     let mut window = WebviewWindowBuilder::new(app, label, WebviewUrl::External(blank))
         .window_features(features)
         .title("JStream projector")
         .min_inner_size(160.0, 90.0)
-        .fullscreen(full)
+        .fullscreen(full && on.is_none())
         .on_navigation(move |url| {
             if closes_projector(url) {
                 // Closed from another thread, so the close is posted to the event loop
@@ -196,7 +204,17 @@ fn open_projector(
         window = window.data_directory(profile.to_path_buf());
     }
     match window.build() {
-        Ok(window) => NewWindowResponse::Create { window },
+        Ok(window) => {
+            if let Some(monitor) = on {
+                let placed = window
+                    .set_position(*monitor.position())
+                    .and_then(|()| window.set_fullscreen(full));
+                if let Err(error) = placed {
+                    tracing::warn!(%error, "could not move a projector to its monitor");
+                }
+            }
+            NewWindowResponse::Create { window }
+        }
         Err(error) => {
             tracing::warn!(%error, "could not open a projector window");
             NewWindowResponse::Deny
@@ -341,6 +359,7 @@ pub fn run(
             crate::screenshots::open_saved,
             crate::screenshots::show_saved,
             crate::zoom::set_zoom,
+            crate::monitors::list_monitors,
             crate::closing::answer_close
         ])
         // Asynchronous so the update check's request to GitHub doesn't block the
