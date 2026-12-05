@@ -45,6 +45,8 @@ build an `Engine` and put interfaces in front of it:
 Two more binaries are not hosts but helper processes the engine starts:
 `jstream-browser-helper` runs CEF for browser sources in a sandbox, and
 `jstream-plugin-host` runs one CLAP plugin instance. Neither speaks the control protocol.
+Each host also starts its own executable again as a media-file host, one per open media
+file, so the OS's parsers never run in the process that holds the keys and the token.
 
 <a id="principles"></a>
 ## Core principles

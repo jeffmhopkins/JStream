@@ -62,8 +62,7 @@ sends no body, token or version and downloads nothing (`apps/jstream-desktop/src
 - One gate for every request ([R-SEC-002](RULES.md#R-SEC-002)). `Host` must name the listener (loopback with its port,
   or a configured extra), which defeats DNS rebinding. `Origin`, when present, must be that host, so a foreign page's
   WebSocket upgrade is refused. Then the token: the control token, a paired device's token (only on loopback or TLS),
-  or the host UI's in-memory token. The pairing request is the one request answered without a token, and only while a
-  code is open.
+  or the host UI's in-memory token. Only the pairing request, while a code is open, is answered without a token.
 - Tokens are 32 bytes from the OS random source, kept only as a BLAKE3 digest and compared in constant time. Header
   values are never logged; failed tokens are logged up to a rate, then counted.
 - The daemon's listener binds `127.0.0.1`, with no flag to change it. The desktop app serves only its window on an
@@ -173,6 +172,8 @@ root; a recording overwriting a file; a path that makes Windows contact a remote
   `absolute` paths are refused with `..`, and refuse UNC, device and NT object paths.
 - Image formats are sniffed from their bytes; decoders have memory, file-size and dimension limits. The image and font
   decoders are memory-safe Rust.
+- Media files are parsed by the OS in a host process per file, the app's own executable with no token, keys or
+  environment; the engine bounds every reply and kills a host that crashes, hangs or misbehaves (`media_host/`).
 - Recordings must be absolute, local paths that are not a DOS device name, are written to a new `.part` file, and are
   moved into place without ever replacing an existing file (`crates/jstream-outputs/src/record/recorder.rs`).
 - The collection file and the audit log are created user-only; on Windows an existing audit log others can read is
@@ -325,7 +326,6 @@ Each is a GitHub issue; the area names the section. Severity is this model's est
 
 | Issue | Area | Gap | Severity |
 |---|---|---|---|
-| [#2074](https://github.com/jeffmhopkins/JStream/issues/2074) | Files | Media files are parsed by native OS code inside the engine | Medium |
 | [#2107](https://github.com/jeffmhopkins/JStream/issues/2107) | Plugins | A WGSL shader can still reset the GPU where the GPU-time guard doesn't reach | Medium |
 | [#2082](https://github.com/jeffmhopkins/JStream/issues/2082) | Browser | An opaque frame made by a third-party frame in a local file page gets the page's access | Low |
 | [#2108](https://github.com/jeffmhopkins/JStream/issues/2108) | Browser | Permissions Chromium grants without a prompt bypass the helper's handler | Low |
