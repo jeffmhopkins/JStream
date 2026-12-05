@@ -42,8 +42,7 @@ pub enum MapTarget {
 }
 
 /// How a camera number's offset is shown: degrees for its field of view, roll, pan and
-/// tilt, and pixels for the rest; `None` for one that isn't a number to map (its
-/// autofocus switch).
+/// tilt, a switch for its autofocus (on at one half or more), and pixels for the rest.
 pub fn camera_unit(property: CameraProperty) -> Option<ItemUnit> {
     use CameraProperty as C;
     match property {
@@ -56,6 +55,7 @@ pub fn camera_unit(property: CameraProperty) -> Option<ItemUnit> {
         | C::TargetZ
         | C::Focus
         | C::Blur => Some(ItemUnit::Pixels),
+        C::Autofocus => Some(ItemUnit::Switch),
         _ => None,
     }
 }
@@ -66,6 +66,7 @@ pub fn camera_first_ends(property: CameraProperty) -> (f64, f64) {
     match (property, camera_unit(property)) {
         (CameraProperty::Fov, _) => (0.0, 30.0),
         (_, Some(ItemUnit::Degrees)) => (0.0, 90.0),
+        (_, Some(ItemUnit::Switch)) => (0.0, 1.0),
         _ => (0.0, 200.0),
     }
 }
@@ -75,6 +76,7 @@ pub fn camera_limits(property: CameraProperty) -> (f64, f64) {
     match (property, camera_unit(property)) {
         (CameraProperty::Fov, _) => (1.0, 179.0),
         (CameraProperty::Focus | CameraProperty::Blur, _) => (0.0, 100_000.0),
+        (_, Some(ItemUnit::Switch)) => (0.0, 1.0),
         (_, Some(ItemUnit::Degrees)) => (-3600.0, 3600.0),
         _ => (-100_000.0, 100_000.0),
     }
@@ -158,6 +160,8 @@ pub enum ItemUnit {
     Degrees,
     /// A share of the stored value, which is multiplied by one plus it.
     Share,
+    /// A switch, on at one half or more: an offset of +1 turns it on, -1 off.
+    Switch,
 }
 
 impl ItemUnit {
@@ -185,7 +189,7 @@ impl ItemUnit {
         match self {
             ItemUnit::Pixels => 1000.0,
             ItemUnit::Degrees => 360.0,
-            ItemUnit::Share => 1.0,
+            ItemUnit::Share | ItemUnit::Switch => 1.0,
         }
     }
 
@@ -200,12 +204,17 @@ impl ItemUnit {
             (ItemUnit::Pixels, _) => (0.0, 200.0),
             (ItemUnit::Degrees, _) => (0.0, 90.0),
             (ItemUnit::Share, _) => (0.0, 0.5),
+            (ItemUnit::Switch, _) => (0.0, 1.0),
         }
     }
 
-    /// An offset as the field shows it: `+120 px`, `-15°`, `+20 %`.
+    /// An offset as the field shows it: `+120 px`, `-15°`, `+20 %`, or for a switch
+    /// whether it turns it `on` or `off`.
     pub fn label(self, offset: f64) -> String {
         let (value, unit, decimals) = match self {
+            ItemUnit::Switch if offset >= 0.5 => return "on".to_owned(),
+            ItemUnit::Switch if offset <= -0.5 => return "off".to_owned(),
+            ItemUnit::Switch => (offset, "", 1),
             ItemUnit::Pixels => (offset, " px", 0),
             ItemUnit::Degrees => (offset, "°", 1),
             ItemUnit::Share => (offset * 100.0, " %", 0),
@@ -245,6 +254,7 @@ impl ItemUnit {
             (ItemUnit::Pixels, _) => (0.0, 200.0),
             (ItemUnit::Degrees, _) => (0.0, 90.0),
             (ItemUnit::Share, _) => (1.0, 1.5),
+            (ItemUnit::Switch, _) => (0.0, 1.0),
         }
     }
 
@@ -277,6 +287,7 @@ impl ItemUnit {
             (ItemUnit::Pixels, _) => (-100_000.0, 100_000.0),
             (ItemUnit::Degrees, _) => (-3600.0, 3600.0),
             (ItemUnit::Share, _) => (0.0, 100.0),
+            (ItemUnit::Switch, _) => (0.0, 1.0),
         }
     }
 }
@@ -815,6 +826,27 @@ mod tests {
             }
         }
         collection
+    }
+
+    #[test]
+    fn the_autofocus_switch_is_mapped_from_off_to_on() {
+        let target = MapTarget::Camera {
+            scene: SceneId::new("main"),
+            property: CameraProperty::Autofocus,
+        };
+        assert_eq!(
+            camera_unit(CameraProperty::Autofocus),
+            Some(ItemUnit::Switch)
+        );
+        assert_eq!(camera_first_ends(CameraProperty::Autofocus), (0.0, 1.0));
+        assert_eq!(ItemUnit::Switch.reach((0.0, 1.0)), "on");
+        assert_eq!(ItemUnit::Switch.reach((1.0, 0.0)), "off");
+        // An override flips it from what is stored.
+        for (stored, ends) in [(0.0, (0.0, 1.0)), (1.0, (1.0, 0.0))] {
+            let (first, limits) =
+                target.shape(MappingMode::Replace, (0.0, 1.0), (-1.0, 1.0), Some(stored));
+            assert_eq!((first, limits), (ends, (0.0, 1.0)));
+        }
     }
 
     #[test]

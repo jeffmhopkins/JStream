@@ -529,6 +529,10 @@ fn SceneBody(
     // scene draws its parent's motion, so its own camera takes none.
     let mapper = (!keyframe).then(|| {
         crate::panels::camera_map::CameraMapper::new(scene_id.clone(), move |property| {
+            if property == jstream_control::protocol::CameraProperty::Autofocus {
+                return draft
+                    .with_untracked(|d| d.camera.map(|c| f64::from(u8::from(c.autofocus))));
+            }
             let field = CameraField::of(property)?;
             draft.with_untracked(|d| d.camera.map(|c| f64::from(field.get(&c))))
         })
@@ -595,6 +599,10 @@ fn SceneBody(
     // Whether the scene has a camera and depth of field: memos, so a field's drag into
     // the draft doesn't draw its fields again under the pointer.
     let has_camera = Memo::new(move |_| draft.with(|d| d.camera.is_some()));
+    // The autofocus switch takes mappings too: on at one half or more.
+    let autofocus_map = StoredValue::new(
+        mapper.map(|m| m.mark(jstream_control::protocol::CameraProperty::Autofocus)),
+    );
     let has_focus =
         Memo::new(move |_| draft.with(|d| d.camera.is_some_and(|c| c.focus_px.is_some())));
     let camera_fields = move || {
@@ -702,7 +710,7 @@ fn SceneBody(
                     </label>
                     {move || has_focus.get().then(|| view! {
                         <div class="camera-sub">
-                            <label class="camera-check">
+                            <label class="camera-check" data-map=autofocus_map.get_value().map(|m| m.id)>
                                 <input
                                     type="checkbox"
                                     aria-label="Autofocus"
@@ -718,6 +726,9 @@ fn SceneBody(
                                     }
                                 />
                                 <span>"Autofocus"</span>
+                                {autofocus_map.get_value().map(|m| view! {
+                                    <span class="camera-hint">{move || m.amount.get().map(|a| format!("mapped: {a}"))}</span>
+                                })}
                             </label>
                             <label class="camera-check">
                                 <input

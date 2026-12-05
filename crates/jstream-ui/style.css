@@ -3091,6 +3091,8 @@ button.learn.banded::before {
 .stepper[data-map-amount] { border-color: var(--accent); }
 body.mapping-mode .number-field[data-map], body.mapping-mode .number-field[data-map] * { cursor: ns-resize; }
 body.mapping-mode .number-field[data-map]:hover .stepper { outline: 1px solid var(--accent); outline-offset: 1px; }
+body.mapping-mode .camera-check[data-map], body.mapping-mode .camera-check[data-map] * { cursor: ns-resize; }
+body.mapping-mode .camera-check[data-map]:hover { outline: 1px solid var(--accent); outline-offset: 1px; }
 
 /* The PTZ panel (panels/ptz.rs): the camera, the pan and tilt pad, the lens, the
    position with each axis's control button, the presets and the scene's shot. */
