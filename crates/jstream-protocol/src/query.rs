@@ -220,7 +220,7 @@ pub enum Query {
         /// What to delete.
         target: DeleteTarget,
     },
-    /// What a batch of `edits` would change, without applying it (since 0.231): the
+    /// What a batch of `edits` would change, without applying it (since 0.232): the
     /// engine applies them to a copy of the state, as a batch with `expected_rev` would
     /// apply, and answers each field whose value would differ, as `state.get` reads it,
     /// before and after. Nothing changes: no `rev`, no event, no undo step. A batch that
@@ -958,7 +958,7 @@ pub enum QueryResult {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         bindings: Vec<Binding>,
     },
-    /// The result of `state.preview` (since 0.231).
+    /// The result of `state.preview` (since 0.232).
     #[serde(rename = "state.preview")]
     StatePreview {
         /// The revision it was previewed at. Send the edits with this `expected_rev`.

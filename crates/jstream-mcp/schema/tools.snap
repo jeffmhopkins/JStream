@@ -1407,7 +1407,7 @@ source: crates/jstream-mcp/src/tests.rs
             "description": "The number a value binding drives (since 0.168): one setting anywhere in\nthe collection that isn't an item's or a camera's, which their own motion modifiers\ndrive, or since 0.187 a switch: a mute, or whether a placement shows its item,\nand since 0.199 whether a filter runs. Serialized with an internal `type`\ntag.",
             "oneOf": [
               {
-                "description": "A `live` number or `bool` setting of a source, which every place that draws it\nshows.",
+                "description": "A `live` number or `bool` setting of a source, which every place that draws it\nshows, or since 0.231 an `enum` one, which takes the index of an option from 0.",
                 "properties": {
                   "param": {
                     "description": "The setting, by its ID in the kind's descriptor.",
@@ -1430,7 +1430,7 @@ source: crates/jstream-mcp/src/tests.rs
                 "type": "object"
               },
               {
-                "description": "A `live` number or `bool` setting of a filter, on any chain: a source's, a\nscene's, an item's effects, a keyframe's, the master stage's or an output's, video\nor audio.",
+                "description": "A `live` number, `bool` or (since 0.231) `enum` setting of a filter, on any chain:\na source's, a scene's, an item's effects, a keyframe's, the master stage's or an\noutput's, video or audio.",
                 "properties": {
                   "filter_id": {
                     "$ref": "#/$defs/FilterId",
@@ -12999,7 +12999,7 @@ source: crates/jstream-mcp/src/tests.rs
                 "type": "object"
               },
               {
-                "description": "What a batch of `edits` would change, without applying it (since 0.231): the\nengine applies them to a copy of the state, as a batch with `expected_rev` would\napply, and answers each field whose value would differ, as `state.get` reads it,\nbefore and after. Nothing changes: no `rev`, no event, no undo step. A batch that\nwould fail fails here the same way (`rev_conflict`, `empty_batch`, `not_found`,\n`already_exists`, `invalid_argument` with the field `edits.<n>.<field>`). Send the\nsame `edits` as a batch with `expected_rev` set to the result's `rev` to get\nexactly the changes shown: if anything changed since, the batch is refused.",
+                "description": "What a batch of `edits` would change, without applying it (since 0.232): the\nengine applies them to a copy of the state, as a batch with `expected_rev` would\napply, and answers each field whose value would differ, as `state.get` reads it,\nbefore and after. Nothing changes: no `rev`, no event, no undo step. A batch that\nwould fail fails here the same way (`rev_conflict`, `empty_batch`, `not_found`,\n`already_exists`, `invalid_argument` with the field `edits.<n>.<field>`). Send the\nsame `edits` as a batch with `expected_rev` set to the result's `rev` to get\nexactly the changes shown: if anything changed since, the batch is refused.",
                 "properties": {
                   "edits": {
                     "description": "The edits, as a batch carries them.",
