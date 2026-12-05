@@ -88,6 +88,7 @@ mod id;
 mod keys;
 pub mod mailbox;
 mod media_file;
+pub mod media_host;
 pub mod nv12;
 pub mod paths;
 pub mod plugin_host;

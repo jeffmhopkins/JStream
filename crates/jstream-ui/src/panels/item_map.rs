@@ -90,7 +90,18 @@ impl ItemMapper {
                         .and_then(|c| target.mapping_from(c, &armed.reader))
                 });
                 let before = existing.as_ref().and_then(|m| ends(&m.input));
-                let offset = offset_after(before, unit, drag.amount);
+                let offset = if drag.centred {
+                    let span = unit.span();
+                    crate::panels::mapping_mode::centred_after(
+                        before,
+                        0.0,
+                        span,
+                        (-span, span),
+                        drag.amount,
+                    )
+                } else {
+                    offset_after(before, unit, drag.amount)
+                };
                 if !drag.done {
                     mapper.preview.set(Some((property, offset)));
                     return;
@@ -147,7 +158,7 @@ impl ItemMapper {
         let id = target.id();
         let amount = Signal::derive(move || {
             let unit = ItemUnit::of(property)?;
-            let offset = |(from, to): (f32, f32)| unit.label(f64::from(to) - f64::from(from));
+            let offset = |ends: (f32, f32)| unit.reach(ends);
             if let Some((p, reach)) = mapper.preview.get()
                 && p == property
             {
@@ -190,9 +201,11 @@ impl ItemMapper {
                 move |_| {
                     close();
                     if let Some(dialog) = dialog {
-                        // What the item stores, where an override of it starts.
+                        // What the item stores, where an override of it starts. Not
+                        // `current`: a key or a channel made here offsets the item, from
+                        // nothing.
                         let (scene, item) = self.ids.get_value();
-                        let current = studio.collection.with_untracked(|c| {
+                        let stored = studio.collection.with_untracked(|c| {
                             c.as_ref()?
                                 .item_in(Some(&scene), &item)
                                 .and_then(|(_, i)| crate::panels::map_target::stored(i, property))
@@ -202,7 +215,8 @@ impl ItemMapper {
                             range: unit.first_ends(property),
                             limits: (-unit.span(), unit.span()),
                             label: name.to_owned(),
-                            current,
+                            current: None,
+                            stored,
                         }));
                     }
                 }

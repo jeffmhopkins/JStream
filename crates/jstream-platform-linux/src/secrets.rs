@@ -16,14 +16,15 @@
 //!   `secrets` in `$XDG_CONFIG_HOME/jstream`: plaintext, `0600`, in a folder created
 //!   `0700`, and refused if anyone else could read it or owns it. A keyring that refuses,
 //!   is locked or fails is an error, never a reason to use the file.
+//! - **Keyring only** (`LinuxSecrets::keyring_only`, the daemon's `--keyring-only` and the
+//!   desktop app's `secrets.json`): with none reachable, storing a secret fails instead
+//!   of writing the file. A file left from before is still read, cleared and moved.
 //!
 //! The item names, the file's format and the Secret Service's messages are platform
 //! independent and tested everywhere; the store exists only on Linux.
 //!
 //! While the file holds a secret, `unencrypted_file` names it, which `output.status`
 //! reports as `key_unencrypted_file` for a client's lasting warning.
-//!
-//! Not built yet: a setting that turns the fallback off.
 
 use std::collections::BTreeMap;
 
