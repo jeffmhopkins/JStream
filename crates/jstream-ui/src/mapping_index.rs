@@ -1293,6 +1293,49 @@ pub fn name_mods_edits(
     edits
 }
 
+/// The senders whose Mods some reader reads, by name, sorted: a reader of any sender's
+/// Mod names none.
+pub fn mod_senders(collection: &Collection) -> Vec<String> {
+    let mut out: Vec<String> = readers(collection)
+        .iter()
+        .filter_map(|r| crate::live_sources::mod_of(&r.input)?.0.map(str::to_owned))
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// How many readers read a Mod of `sender`.
+pub fn sender_readers(collection: &Collection, sender: &str) -> usize {
+    readers(collection)
+        .iter()
+        .filter(|r| crate::live_sources::mod_of(&r.input).is_some_and(|(s, _)| s == Some(sender)))
+        .count()
+}
+
+/// The edits that make every reader of a Mod of `from` read the same Mod of `to`
+/// instead, as when a DAW's machine is renamed or replaced: its channels' inputs, its
+/// bindings and its motion rows, each place written once. Nothing when `from` is `to`
+/// or nothing reads it.
+pub fn move_sender_edits(collection: &Collection, from: &str, to: &str) -> Vec<Edit> {
+    if from == to || to.is_empty() {
+        return Vec::new();
+    }
+    let changes: Vec<(Holder, MotionKind)> = readers(collection)
+        .into_iter()
+        .filter_map(|r| {
+            let (sender, _) = crate::live_sources::mod_of(&r.input)?;
+            (sender == Some(from)).then_some(())?;
+            let mut input = r.input.clone();
+            if let MotionKind::Data { input: named, .. } = &mut input {
+                *named = Some(to.to_owned());
+            }
+            Some((r.holder, input))
+        })
+        .collect();
+    write_all(collection, changes).unwrap_or_default()
+}
+
 /// The edit that removes the reader at `holder`; `None` if it is gone.
 pub fn remove(collection: &Collection, holder: &Holder) -> Option<Edit> {
     match holder {
@@ -1454,6 +1497,42 @@ mod tests {
     use jstream_control::protocol::{
         ChannelInfo, Finite32, HotkeyBinding, MotionCurve, SourceId, ValueBinding,
     };
+
+    #[test]
+    fn a_senders_mappings_move_to_another_sender() {
+        use crate::live_sources::mod_reader;
+        let mut zoom = ChannelInfo::new("zoom");
+        zoom.inputs = vec![mod_reader(Some("Bitwig"), 3)];
+        let c = Collection {
+            channels: vec![zoom],
+            value_bindings: vec![
+                fader("a", "mic", mod_reader(Some("Bitwig"), 5)),
+                fader("b", "music", mod_reader(Some("Live"), 5)),
+                fader("c", "drums", mod_reader(None, 5)),
+            ],
+            ..Collection::default()
+        };
+        assert_eq!(
+            mod_senders(&c),
+            vec!["Bitwig".to_owned(), "Live".to_owned()]
+        );
+        assert_eq!(sender_readers(&c, "Bitwig"), 2);
+        let edits = move_sender_edits(&c, "Bitwig", "Studio PC");
+        assert_eq!(edits.len(), 2);
+        let Edit::ChannelSet { channel } = &edits[0] else {
+            panic!("the channel first");
+        };
+        assert_eq!(channel.inputs, vec![mod_reader(Some("Studio PC"), 3)]);
+        let Edit::BindingSetValue { binding } = &edits[1] else {
+            panic!("then the binding");
+        };
+        assert_eq!(
+            (binding.binding_id.as_str(), &binding.input),
+            ("a", &mod_reader(Some("Studio PC"), 5))
+        );
+        assert!(move_sender_edits(&c, "Bitwig", "Bitwig").is_empty());
+        assert!(move_sender_edits(&c, "Nobody", "Live").is_empty());
+    }
 
     #[test]
     fn a_value_binding_is_bypassed_where_it_is_held() {

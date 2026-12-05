@@ -337,7 +337,8 @@ behind the same token, `Host` and `Origin` checks as the WebSocket API.
   an agent reads `video.snapshot` and frame sheets as image content, capped in size.
 - **Annotations and outside text.** Every tool carries MCP annotations derived from its
   operations (read-only, destructive, open-world), so a client can ask the person before
-  an agent goes live or loads a web page. Text from outside JStream (window titles,
+  an agent goes live or loads a web page. The steps that change what is on air or replace
+  the project are refused unless the agent sends the `rev` of its latest look. Text from outside JStream (window titles,
   device names, remote errors) is marked as data, never instructions
   ([R-SEC-005](RULES.md#R-SEC-005)).
 - **Access** is full and always authenticated. Every agent call goes to the audit log
