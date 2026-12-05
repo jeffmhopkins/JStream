@@ -62,8 +62,7 @@ sends no body, token or version and downloads nothing (`apps/jstream-desktop/src
 - One gate for every request ([R-SEC-002](RULES.md#R-SEC-002)). `Host` must name the listener (loopback with its port,
   or a configured extra), which defeats DNS rebinding. `Origin`, when present, must be that host, so a foreign page's
   WebSocket upgrade is refused. Then the token: the control token, a paired device's token (only on loopback or TLS),
-  or the host UI's in-memory token. The pairing request is the one request answered without a token, and only while a
-  code is open.
+  or the host UI's in-memory token. Only the pairing request, while a code is open, is answered without a token.
 - Tokens are 32 bytes from the OS random source, kept only as a BLAKE3 digest and compared in constant time. Header
   values are never logged; failed tokens are logged up to a rate, then counted.
 - The daemon's listener binds `127.0.0.1`, with no flag to change it. The desktop app serves only its window on an
@@ -138,14 +137,16 @@ the camera or microphone; probing the LAN.
   folder or below, compared by name and again after resolving links. Popups are not shown.
 - A public origin is refused loopback, private, link-local and local-name targets, redirects included, unless it is
   the source's own origin and the source opts in with `local_network`. It is decided per requesting origin, so the
-  opt-in never covers a third-party frame. A page given as HTML loads from an `https` origin of its own under a
-  reserved domain the helper answers itself.
+  opt-in never covers a third-party frame, nor an opaque frame one made (judged by the frames above it); in a file or
+  blank page a frame from the web can't become a `data:` or `about:` document. A page given as HTML loads from an
+  `https` origin of its own under a reserved domain the helper answers itself.
 - Chromium's Local Network Access checks back that up at the network layer, catching public names that resolve locally
-  and DNS rebinding. The Linux helper's end-to-end tests check it
+  and DNS rebinding. The Linux helper's end-to-end tests check it for fetches, frames, service workers and `ws://`
   (`crates/jstream-browser/tests/linux_page/local_network.rs`).
 - Permission requests (camera, microphone, screen, prompts) are refused, except local network access the policy
-  already allows. The helper never focuses a page, though Chromium grants some permissions without asking (a gap). The
-  control server refuses a page's WebSocket upgrade by its `Origin`, and no page is ever handed the control token.
+  already allows. Of Chromium's silent grants the helper blocks what CEF can, and a test pins the rest and shows a
+  page can't use the clipboard. The control server refuses a page's WebSocket upgrade by its `Origin`, and no page is
+  ever handed the control token.
 - The engine learns only a load's error code and HTTP status from the helper, never page text.
 - The only scripts JStream runs in a page are its custom CSS and a kind's built-in script compiled into JStream, which
   no setting, call or page can set.
@@ -154,7 +155,8 @@ the camera or microphone; probing the LAN.
 visibility, and, each on its own checkbox, the scenes, named shared values, one bus's levels, the tempo, one MIDI
 input's state and a JTunnel sender's DAW state (`crates/jstream-sources/src/page_api.rs`). The engine filters data to
 the grant before it leaves; the API exists only in the main frame while it shows the source's own document; data flows
-one way, and the helper drops every message a renderer sends. The Sources panel badges a granted source.
+one way, and the helper drops every message a renderer sends. A granted page gets a request context of its own, so it
+never shares a renderer with another page (`tests/linux_page/isolation.rs`). The Sources panel badges a granted source.
 
 **Accepted:**
 - Whatever a page is granted, a web page can send off the machine (preview scene names, mic bands, MIDI).
@@ -173,6 +175,8 @@ root; a recording overwriting a file; a path that makes Windows contact a remote
   `absolute` paths are refused with `..`, and refuse UNC, device and NT object paths.
 - Image formats are sniffed from their bytes; decoders have memory, file-size and dimension limits. The image and font
   decoders are memory-safe Rust.
+- Media files are parsed by the OS in a host process per file, holding no token or keys; the engine bounds every reply
+  and kills a host that misbehaves (`media_host/`). It runs as the person with no OS sandbox yet (a gap).
 - Recordings must be absolute, local paths that are not a DOS device name, are written to a new `.part` file, and are
   moved into place without ever replacing an existing file (`crates/jstream-outputs/src/record/recorder.rs`).
 - The collection file and the audit log are created user-only; on Windows an existing audit log others can read is
@@ -203,8 +207,8 @@ disabled until a person re-enables it. No grant lets a plugin create or retarget
 
 **WGSL.** Validation doesn't bound run time. The engine survives a lost GPU device (outputs repeat their last frame
 meanwhile) and quarantines the effects blamed for it, by shader digest, until a person re-enables them. Where the GPU
-has timestamp queries, an effect over half the frame budget on the program stage is quarantined before a reset.
-Without timestamp queries, for a shader that hangs at once, and on the preview, only the loss guard holds (a gap).
+has timestamp queries, an effect over half the frame budget on the program stage or in a preview is quarantined before a
+reset. Without timestamp queries, and for a shader that hangs at once, only the loss guard holds (a gap).
 
 <a id="mcp"></a>
 ## MCP agents
@@ -255,7 +259,8 @@ client.
   rest**. It is written `0600` in a `0700` folder, refused if a symlink, another user's, or readable by others, and
   the daemon warns at startup while it holds a secret; `output.status` names the file (`key_unencrypted_file`), which
   the Outputs panel and the CLI show as a lasting warning. Secrets move to the keyring, and the file is deleted, once
-  one is reachable. A locked keyring fails the call; it never falls back.
+  one is reachable. A locked keyring fails the call; it never falls back. Keyring only (the daemon's `--keyring-only`,
+  the desktop app's `secrets.json`), setting a key fails rather than writing the file.
 
 <a id="vcam"></a>
 ## Virtual camera
@@ -326,13 +331,8 @@ Each is a GitHub issue; the area names the section. Severity is this model's est
 
 | Issue | Area | Gap | Severity |
 |---|---|---|---|
-| [#2074](https://github.com/jeffmhopkins/JStream/issues/2074) | Files | Media files are parsed by native OS code inside the engine | Medium |
+| [#2193](https://github.com/jeffmhopkins/JStream/issues/2193) | Files | The media host runs with the person's own rights, with no OS sandbox | Medium |
 | [#2107](https://github.com/jeffmhopkins/JStream/issues/2107) | Plugins | A WGSL shader can still reset the GPU where the GPU-time guard doesn't reach | Medium |
-| [#2082](https://github.com/jeffmhopkins/JStream/issues/2082) | Browser | An opaque frame made by a third-party frame in a local file page gets the page's access | Low |
-| [#2108](https://github.com/jeffmhopkins/JStream/issues/2108) | Browser | Permissions Chromium grants without a prompt bypass the helper's handler | Low |
-| [#2079](https://github.com/jeffmhopkins/JStream/issues/2079) | Browser | A granted page running alone in its renderer is unchecked | Low |
-| [#2080](https://github.com/jeffmhopkins/JStream/issues/2080) | Browser | Local Network Access for service workers and `ws://` is untested | Low |
-| [#2076](https://github.com/jeffmhopkins/JStream/issues/2076) | Secrets | No keyring-only setting on Linux | Low |
 | [#2078](https://github.com/jeffmhopkins/JStream/issues/2078) | Cast | No Cast device authentication | Low |
 
 <a id="hardware"></a>

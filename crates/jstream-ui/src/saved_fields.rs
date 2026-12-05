@@ -51,8 +51,8 @@ const SHOWN: &[(&str, &str, &str)] = &[
     ("AudioEncoding", "Encoders panel", "codec kbps"),
     (
         "AudioTrack",
-        "Show panel: audio tracks",
-        "clips name track_id",
+        "Show panel: audio tracks, the mute on the head",
+        "clips muted name track_id",
     ),
     (
         "Bezier",
@@ -239,8 +239,8 @@ const SHOWN: &[(&str, &str, &str)] = &[
     ),
     (
         "OverlayTrack",
-        "Show panel: overlay tracks",
-        "clips name track_id",
+        "Show panel: overlay tracks, the mute on the head",
+        "clips muted name track_id",
     ),
     (
         "ProgramClip",
@@ -284,8 +284,8 @@ const SHOWN: &[(&str, &str, &str)] = &[
     ("SendInfo", "Mixer panel: sends", "bus_id gain_db source_id"),
     (
         "SequenceTrack",
-        "Show panel: sequence tracks",
-        "cues name track_id",
+        "Show panel: sequence tracks, the mute on the head",
+        "cues muted name track_id",
     ),
     (
         "ShowBookmark",

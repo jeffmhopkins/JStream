@@ -3677,6 +3677,7 @@ impl Collection {
                 EntityKind::Timeline => self
                     .timeline_at(&jstream_protocol::TimelineId::new(id))
                     .is_some(),
+                EntityKind::Channel => self.channels.contains_key(id),
                 _ => false,
             };
             if !exists {
@@ -6860,6 +6861,33 @@ mod tests {
         )
         .expect("the sequence");
         bind("seq_1").expect("it exists now");
+    }
+
+    /// A key binds a channel's switch, set or nudge once the channel exists, as the graph
+    /// checks it: the channel may come earlier in the same batch.
+    #[test]
+    fn a_key_binds_a_channel_that_exists() {
+        use jstream_protocol::{ChannelInfo, Chord};
+        let engine = MockEngine::new();
+        let control = connected(&engine);
+        let nudge = Edit::HotkeySet {
+            chord: Chord::new("F6"),
+            action: Action::ChannelNudge {
+                channel_id: "glow".into(),
+                by: Finite32::new(0.1).expect("finite"),
+                fade_ms: None,
+            },
+        };
+        let missing = batch(&*control, Batch::single(nudge.clone())).expect_err("no channel");
+        assert!(
+            matches!(missing.protocol(), Some(ProtocolError::NotFound { .. })),
+            "{missing:?}"
+        );
+        let mut both = Batch::single(Edit::ChannelSet {
+            channel: ChannelInfo::new("glow"),
+        });
+        both.edits.push(nudge);
+        batch(&*control, both).expect("the channel comes first in the batch");
     }
 
     #[test]

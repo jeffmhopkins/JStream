@@ -306,7 +306,8 @@
 //! layer covers the canvas flat. Its transition visual never glides, and within a family it
 //! swaps at once rather than crossfading with itself. An item that shows a 3D model (its
 //! source's frame carries the model, from `Source::model`, beside the transparent stand-in)
-//! always has a canvas-sized layer, effects or not. The layer is drawn with
+//! always has a canvas-sized layer, effects or not, but its transition visual does glide:
+//! the layer shows the model drawn at its track's pose. The layer is drawn with
 //! `Chains::model_percent` of the canvas's width and of its height in pixels, rounded up
 //! (`Boxed::pixels`): 100 everywhere but on the program stage's render thread while its GPU
 //! is short of time (see Runtime), which first, at full size, draws it with one sample a

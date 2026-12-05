@@ -2834,6 +2834,14 @@ button.learn.chip { padding: 0 8px; border-radius: 12px; background: var(--selec
 .seq-zoom-row .show-zoom { margin-left: 8px; }
 .seq-zoom-label { padding-left: 10px; font-size: 11px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .seq-head { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--text-soft); }
+/* Where Ctrl+V pastes: the last spot clicked in a lane. */
+.seq-cursor { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px dashed var(--accent); }
+/* The sequence's end while it is dragged, with the length it would take. */
+.seq-stretch { position: absolute; top: 0; bottom: 0; width: 0; border-left: 2px solid var(--accent); }
+.seq-stretch-label { position: absolute; top: 2px; left: 4px; padding: 0 4px; border-radius: 3px; background: var(--accent); color: #fff; font-size: 11px; white-space: nowrap; }
+/* The ruler's right end: a grip that drags the sequence's length. */
+.seq-end-grip { position: absolute; top: 0; bottom: 0; right: -4px; width: 8px; cursor: ew-resize; border-right: 2px solid var(--text-soft); z-index: 1; }
+.seq-end-grip:hover { border-right-color: var(--accent); }
 .seq-lane { border-bottom: 1px solid var(--line); }
 .seq-lane.lane-0 { --lane: var(--accent); }
 .seq-lane.lane-1 { --lane: var(--ok); }
@@ -2849,7 +2857,7 @@ button.learn.chip { padding: 0 8px; border-radius: 12px; background: var(--selec
 .seq-lane-leaf { flex: 0 0 auto; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .seq-group { display: grid; grid-template-columns: var(--seq-names) minmax(0, 1fr); border-bottom: 1px solid var(--line); }
 .seq-lane.hidden, .seq-group.hidden { display: none; }
-.seq-group-head { padding-top: 3px; padding-bottom: 3px; }
+.seq-group-head { flex-direction: row; align-items: center; justify-content: flex-start; gap: 6px; padding-top: 3px; padding-bottom: 3px; }
 .seq-fold { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 0; border: none; background: none; color: var(--text-soft); font-weight: 600; text-align: left; }
 .seq-fold .caret { flex: 0 0 10px; width: 10px; font-size: 9px; color: var(--dim); }
 .seq-group-name { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -2864,6 +2872,17 @@ button.learn.chip { padding: 0 8px; border-radius: 12px; background: var(--selec
 .seq-lanes.compact .seq-lane:not(.seq-events) .seq-lane-head { padding-top: 0; padding-bottom: 0; }
 button.seq-lane-name:hover:not(:disabled) { background: none; color: var(--link); }
 .seq-swatch { flex: 0 0 8px; width: 8px; height: 8px; border-radius: 50%; background: var(--lane); }
+/* A lane's swatch is its grip, and a group's header has one before its fold: dragged,
+   they move the lane or the group's lanes; the row they would land by shows an
+   --accent line on that edge. */
+button.seq-lane-grip { flex: 0 0 auto; min-width: 0; min-height: 0; padding: 0; border: none; cursor: grab; touch-action: none; }
+button.seq-lane-grip.seq-swatch { width: 10px; height: 10px; flex-basis: 10px; background: var(--lane); }
+button.seq-lane-grip.seq-swatch:hover:not(:disabled) { background: var(--lane); box-shadow: 0 0 0 2px var(--border); }
+.seq-group-head button.seq-lane-grip { position: absolute; left: 0; top: 50%; transform: translateY(-50%); width: 10px; height: 18px; background: none; color: var(--dim); font-size: 9px; letter-spacing: -2px; line-height: 18px; opacity: 0; }
+.seq-group-head:hover button.seq-lane-grip, .seq-group-head button.seq-lane-grip:focus-visible { opacity: 1; }
+.seq-lane.drop-above, .seq-group.drop-above { box-shadow: inset 0 2px 0 var(--accent); }
+.seq-lane.drop-below, .seq-group.drop-below { box-shadow: inset 0 -2px 0 var(--accent); }
+.seq-group-head input.seq-name { height: 20px; font-weight: 600; }
 .seq-lane-meta { display: flex; align-items: center; gap: 6px; padding-left: 14px; }
 .seq-lane-meta .hint { flex: 0 0 auto; white-space: nowrap; }
 .seq-level { flex: 0 0 34px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; text-align: right; }
@@ -2890,6 +2909,9 @@ button.seq-lane-name:hover:not(:disabled) { background: none; color: var(--link)
 .seq-dot { position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; border: 2px solid var(--lane); border-radius: 50%; background: var(--panel); cursor: grab; }
 .seq-dot:hover, .seq-dot.dragging, .seq-dot:focus-visible { background: var(--lane); }
 .seq-dot:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.seq-dot.selected { background: var(--lane); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent); }
+/* The box a drag across a lane's empty part draws, selecting the points in it. */
+.seq-marquee { position: absolute; border: 1px dashed var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); pointer-events: none; }
 .seq-events .seq-lane-head { border-bottom: none; }
 .seq-events-name { cursor: default; }
 .seq-events .seq-lane-head .hint { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -3036,6 +3058,17 @@ body.mapping-mode :has(> button.learn):hover { outline: 1px solid var(--accent);
 body.mapping-mode :has(> button.learn) * { cursor: ns-resize; }
 body.mapping-mode button.learn { border-color: var(--accent); }
 button.learn.amount { color: var(--accent); border-color: var(--accent); padding: 0 6px; font-variant-numeric: tabular-nums; font-size: 12px; width: auto; }
+/* What the amount reaches along the setting's range, as a band on the button's foot. */
+button.learn.banded { position: relative; }
+button.learn.banded::after {
+  content: ""; position: absolute; bottom: 2px; height: 2px; border-radius: 1px;
+  left: var(--band-lo); width: max(2px, calc(var(--band-hi) - var(--band-lo)));
+  background: var(--accent); pointer-events: none;
+}
+button.learn.banded::before {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 2px; height: 2px;
+  background: var(--border); pointer-events: none;
+}
 /* A field a control can be mapped onto: its mappings' offset as a tag on its top
    edge, and a drag target in mapping mode. */
 .number-field[data-map] .stepper { position: relative; }
@@ -3173,8 +3206,8 @@ body.mapping-mode .number-field[data-map]:hover .stepper { outline: 1px solid va
 .show-track-icons .show-lock { filter: grayscale(1) brightness(0.7); }
 .show-track-icons .show-lock.on { filter: none; }
 .show-track-icons .show-mute.on { color: var(--danger-text); }
-.show-track-icons button.show-lock { padding: 0; margin: 0; border: none; background: none; min-height: 0; font: inherit; cursor: pointer; }
-.show-track-icons button.show-lock:hover:not(:disabled) { background: none; }
+.show-track-icons button.show-mute, .show-track-icons button.show-lock { padding: 0; margin: 0; border: none; background: none; min-height: 0; font: inherit; cursor: pointer; }
+.show-track-icons button.show-mute:hover:not(:disabled), .show-track-icons button.show-lock:hover:not(:disabled) { background: none; }
 .show-track.muted .show-track-body { opacity: 0.45; }
 .show-track-body { position: relative; flex: 1; overflow: hidden; }
 .show-clip { position: absolute; top: 5px; bottom: 5px; border: 1px solid; border-radius: 5px; padding: 5px 9px; overflow: hidden; white-space: nowrap; display: flex; flex-direction: column; justify-content: center; }

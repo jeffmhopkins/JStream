@@ -50,6 +50,12 @@ wrap_app! {
             // (a visible "New Tab" window) unless told not to, and the helper only ever
             // makes windowless browsers (#1186).
             command_line.append_switch(Some(&"no-startup-window".into()));
+            // No Background Fetch: its downloads are the browser's, made after the page
+            // that asked for them, and its permission is granted without asking (#2108).
+            command_line.append_switch_with_value(
+                Some(&"disable-blink-features".into()),
+                Some(&"BackgroundFetch".into()),
+            );
             // Profiles live in memory and nothing is kept, so on a Linux desktop Chromium
             // has no reason to open the user's keyring, which could prompt to unlock it.
             #[cfg(target_os = "linux")]
@@ -433,22 +439,55 @@ wrap_request_handler! {
     }
 
     impl RequestHandler {
+        fn on_before_browse(
+            &self,
+            _browser: Option<&mut Browser>,
+            frame: Option<&mut Frame>,
+            request: Option<&mut Request>,
+            _user_gesture: c_int,
+            _is_redirect: c_int,
+        ) -> c_int {
+            // A navigation of a frame inside the page, `about:` ones included, which never
+            // reach `on_before_resource_load`: a frame from the web inside a file or blank
+            // page may not become an opaque document (#2082). Returning 1 cancels it.
+            let (Some(frame), Some(request)) = (frame, request) else {
+                return 0;
+            };
+            if frame.is_main() == 1 {
+                return 0;
+            }
+            let url = CefString::from(&request.url()).to_string();
+            let current = CefString::from(&frame.url()).to_string();
+            let page = &self.page.0;
+            match page.policy.check_frame_navigation(&url, None, &current) {
+                crate::Verdict::Allow => 0,
+                crate::Verdict::Deny(reason) => {
+                    page.denied(resource_kind(request.resource_type()), &url, reason);
+                    1
+                }
+            }
+        }
+
         fn resource_request_handler(
             &self,
             _browser: Option<&mut Browser>,
-            _frame: Option<&mut Frame>,
+            frame: Option<&mut Frame>,
             _request: Option<&mut Request>,
-            _is_navigation: c_int,
+            is_navigation: c_int,
             _is_download: c_int,
             request_initiator: Option<&CefString>,
             _disable_default_handling: Option<&mut c_int>,
         ) -> Option<ResourceRequestHandler> {
             // Every request of the page, navigations included, goes past its policy, as
             // the origin that makes it (#721): only this callback names it, so each
-            // request gets a handler that holds it.
+            // request gets a handler that holds it. An opaque one is judged by the frames
+            // it was made in (#2082).
             let initiator = request_initiator
                 .map(|origin| origin.to_string())
                 .filter(|origin| !origin.is_empty());
+            let frames = frame.map_or_else(Vec::new, |frame| frame_urls(frame, is_navigation != 0));
+            let initiator = crate::RequestPolicy::initiator_in(initiator.as_deref(), &frames)
+                .map(str::to_owned);
             Some(PageResources::new(
                 self.page.clone(),
                 initiator,
@@ -456,6 +495,24 @@ wrap_request_handler! {
             ))
         }
     }
+}
+
+/// The URLs of the frames a request was made in, nearest first, up to the main frame
+/// ([`RequestPolicy::initiator_in`](crate::RequestPolicy::initiator_in)): `frame` and the
+/// frames above it, or for a navigation, which `frame` is the target of, only those above.
+fn frame_urls(frame: &Frame, navigation: bool) -> Vec<String> {
+    let mut urls = Vec::new();
+    let mut next = if navigation {
+        frame.parent()
+    } else {
+        Some(frame.clone())
+    };
+    // A frame tree is never this deep; the bound keeps a cycle from hanging the thread.
+    while let Some(frame) = next.filter(|_| urls.len() < 64) {
+        urls.push(CefString::from(&frame.url()).to_string());
+        next = frame.parent();
+    }
+    urls
 }
 
 wrap_resource_request_handler! {
@@ -474,7 +531,7 @@ wrap_resource_request_handler! {
         fn on_before_resource_load(
             &self,
             _browser: Option<&mut Browser>,
-            _frame: Option<&mut Frame>,
+            frame: Option<&mut Frame>,
             request: Option<&mut Request>,
             _callback: Option<&mut Callback>,
         ) -> ReturnValue {
@@ -492,6 +549,14 @@ wrap_resource_request_handler! {
                 self.own_load.store(own_load, Ordering::Release);
                 page.policy
                     .check_main_frame_from(&url, self.initiator.as_deref(), own_load)
+            } else if request.resource_type() == ResourceType::SUB_FRAME {
+                // The document the frame holds now, which this navigation would replace.
+                let current = frame.map(|frame| CefString::from(&frame.url()).to_string());
+                page.policy.check_subframe_from(
+                    &url,
+                    self.initiator.as_deref(),
+                    current.as_deref().unwrap_or_default(),
+                )
             } else {
                 page.policy.check_from(&url, self.initiator.as_deref())
             };

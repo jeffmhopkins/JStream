@@ -262,7 +262,7 @@ test('cuts, audio tracks, media drops, deletes, the lock and the show menu', asy
   await expect(picker.locator('option')).toHaveText(['Show 1']);
 });
 
-// Sequence clips and events are added from a track's menu: "+ Sequence track" from an
+// Sequence clips and events are added from a track's menu, and a track mutes from its head: "+ Sequence track" from an
 // empty spot's menu, then "Add event at…" on it opens the event editor. A track's lock
 // on its head refuses any edit that would change the track.
 test('events are added to a sequence track and a locked track refuses edits', async ({ page, daemon }) => {
@@ -318,4 +318,16 @@ test('events are added to a sequence track and a locked track refuses edits', as
   await editor.getByRole('combobox', { name: 'Scene' }).selectOption({ label: 'Main' });
   await editor.getByRole('button', { name: 'Add' }).click();
   await expect(show.locator('.show-ev')).toHaveCount(2);
+
+  // The mute on its head mutes it in the show itself: the row dims, and the cues stay.
+  const mute = show.locator('.show-track-sequences').getByRole('button', { name: 'Mute S1' });
+  await mute.click();
+  await expect(mute).toHaveAttribute('aria-pressed', 'true');
+  await expect(show.locator('.show-track-sequences')).toHaveClass(/\bmuted\b/);
+  const muted = calls.sent('show.set').at(-1).show.sequences[0];
+  expect(muted.muted).toBe(true);
+  expect(muted.cues).toHaveLength(2);
+  await mute.click();
+  await expect(mute).toHaveAttribute('aria-pressed', 'false');
+  expect(calls.sent('show.set').at(-1).show.sequences[0].muted).toBeUndefined();
 });

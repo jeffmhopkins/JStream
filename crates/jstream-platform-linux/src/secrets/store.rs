@@ -46,6 +46,9 @@ pub struct LinuxSecrets {
     /// Shared with the clones, so their calls take turns too.
     lock: Arc<Mutex<()>>,
     connect: Arc<Connect>,
+    /// Keyring only: with no Secret Service reachable, storing a secret fails rather
+    /// than writing the fallback file.
+    keyring_only: bool,
 }
 
 /// Opens the keyring for one call: `None` when no Secret Service is reachable.
@@ -55,6 +58,7 @@ impl std::fmt::Debug for LinuxSecrets {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("LinuxSecrets")
             .field("file", &self.file)
+            .field("keyring_only", &self.keyring_only)
             .finish_non_exhaustive()
     }
 }
@@ -76,7 +80,19 @@ impl LinuxSecrets {
             file: config_dir.join(FILE_NAME),
             lock: Arc::new(Mutex::new(())),
             connect: Arc::new(connect),
+            keyring_only: false,
         }
+    }
+
+    /// The store made keyring only when `on`: where no Secret Service is reachable, a
+    /// secret is never written to the fallback file, and storing one fails with
+    /// [`PlatformError::MissingComponent`] instead. Reading, checking and clearing still
+    /// reach a file left from before, so its secrets can be used, cleared, or moved into
+    /// a keyring once one is reachable. A host setting, never the control protocol's.
+    #[must_use]
+    pub fn keyring_only(mut self, on: bool) -> Self {
+        self.keyring_only = on;
+        self
     }
 
     /// JStream's config folder: `$XDG_CONFIG_HOME/jstream`, else `~/.config/jstream`.
@@ -132,7 +148,10 @@ impl LinuxSecrets {
                 migrate(&self.file, keyring.as_mut())?;
                 op(keyring.as_mut())
             }
-            None => op(&mut FileVault(&self.file)),
+            None => op(&mut FileVault {
+                file: &self.file,
+                keyring_only: self.keyring_only,
+            }),
         }
     }
 
@@ -232,20 +251,32 @@ fn migrate(file: &Path, keyring: &mut dyn Vault) -> Result<(), PlatformError> {
 }
 
 /// The fallback file as a [`Vault`]: each call reads it and, for a change, replaces it.
-struct FileVault<'a>(&'a Path);
+/// Keyring only, it refuses to store a secret.
+struct FileVault<'a> {
+    file: &'a Path,
+    keyring_only: bool,
+}
 
 impl Vault for FileVault<'_> {
     fn set(&mut self, name: &Name, secret: &Secret) -> Result<(), PlatformError> {
-        let mut contents = load(self.0)?;
+        if self.keyring_only {
+            return Err(PlatformError::MissingComponent {
+                component: "a Secret Service (GNOME Keyring, KWallet)",
+                remedy: "this machine keeps secrets in a keyring only, so the secret was not \
+                         stored; start a keyring in this session and try again"
+                    .into(),
+            });
+        }
+        let mut contents = load(self.file)?;
         contents.insert(
             name.clone(),
             Entry::Set(Secret::new(secret.expose().to_owned())),
         );
-        save(self.0, &contents)
+        save(self.file, &contents)
     }
 
     fn get(&mut self, name: &Name) -> Result<Option<Secret>, PlatformError> {
-        Ok(match load(self.0)?.remove(name) {
+        Ok(match load(self.file)?.remove(name) {
             Some(Entry::Set(secret)) => Some(secret),
             _ => None,
         })
@@ -254,13 +285,13 @@ impl Vault for FileVault<'_> {
     /// Records the clear, so the keyring's copy, if it has one, is deleted when a
     /// keyring is reachable again.
     fn clear(&mut self, name: &Name) -> Result<(), PlatformError> {
-        let mut contents = load(self.0)?;
+        let mut contents = load(self.file)?;
         contents.insert(name.clone(), Entry::Cleared);
-        save(self.0, &contents)
+        save(self.file, &contents)
     }
 
     fn is_set(&mut self, name: &Name) -> Result<bool, PlatformError> {
-        Ok(matches!(load(self.0)?.get(name), Some(Entry::Set(_))))
+        Ok(matches!(load(self.file)?.get(name), Some(Entry::Set(_))))
     }
 }
 

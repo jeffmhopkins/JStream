@@ -289,9 +289,24 @@ pub(crate) struct CastDest {
 /// Opens a cast: `(device_id, title)` to an opened destination, or why not.
 pub(crate) type OpenFn = Arc<dyn Fn(&str, &str) -> Result<CastDest, String> + Send + Sync>;
 
+/// The scan that asks `to` ([`discover::MDNS`] for the network).
+fn real_scan(to: SocketAddrV4) -> ScanFn {
+    Arc::new(move |for_| {
+        discover::scan(to, for_).unwrap_or_else(|err| {
+            tracing::warn!(error = %err, "scanning for Cast devices");
+            Vec::new()
+        })
+    })
+}
+
+/// The opener that finds its device by asking `to`.
+fn real_open(to: SocketAddrV4) -> OpenFn {
+    Arc::new(move |device_id, title| open_real(to, device_id, title))
+}
+
 /// Finds the device, starts the media server toward it and opens the channel.
-fn open_real(device_id: &str, title: &str) -> Result<CastDest, String> {
-    let device = discover::find(device_id, FIND_FOR).map_err(|err| err.to_string())?;
+fn open_real(to: SocketAddrV4, device_id: &str, title: &str) -> Result<CastDest, String> {
+    let device = discover::find(to, device_id, FIND_FOR).map_err(|err| err.to_string())?;
     let addr: SocketAddrV4 = device.addr;
     let bind = local_addr_toward(*addr.ip()).map_err(|err| err.to_string())?;
     let window: SharedWindow = Arc::new(Mutex::new(LiveWindow::new(LISTED_SEGMENTS)));
@@ -345,14 +360,16 @@ impl Casting {
     pub(crate) fn new() -> Self {
         Self {
             state: Mutex::new(ScanState::default()),
-            scan: Mutex::new(Arc::new(|for_| {
-                discover::scan(for_).unwrap_or_else(|err| {
-                    tracing::warn!(error = %err, "scanning for Cast devices");
-                    Vec::new()
-                })
-            })),
-            open: Mutex::new(Arc::new(open_real)),
+            scan: Mutex::new(real_scan(discover::MDNS)),
+            open: Mutex::new(real_open(discover::MDNS)),
         }
+    }
+
+    /// Scans and finds devices by asking `to` instead of the mDNS group: a test's fake
+    /// device on loopback, which needs none of the system's multicast.
+    pub(crate) fn discover_at(&self, to: SocketAddrV4) {
+        *lock(&self.scan) = real_scan(to);
+        *lock(&self.open) = real_open(to);
     }
 
     /// Replaces the scan and the opener (tests).
