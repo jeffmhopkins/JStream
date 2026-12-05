@@ -596,6 +596,14 @@ pub enum QueryResult {
         /// never reported. Missing (from a server older than 0.7) parses as `false`.
         #[serde(default)]
         key_set: bool,
+        /// While `key_set`, the file on the engine's machine that holds the key
+        /// unencrypted at rest, when the credential store keeps it in one: on Linux with
+        /// no Secret Service (GNOME Keyring, KWallet) reachable, the user-only fallback
+        /// file (since 0.228). A client shows it as a lasting warning, naming the file and
+        /// that starting a keyring moves the key into it. Absent when the key is stored
+        /// encrypted, while no key is set, and from an older server.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        key_unencrypted_file: Option<String>,
         /// The encoder session the output uses while it runs: which profile, and which
         /// other running outputs share it. Absent while it isn't running, and from a
         /// server older than 0.13.

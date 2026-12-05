@@ -125,7 +125,7 @@ fn linked_rows(tracks: &[TrackView], collection: &Collection) -> Vec<TrackView> 
                 kind: TrackKind::Linked(n),
                 name: String::new(),
                 clips,
-                muted: false,
+                muted: t.muted,
                 locked: false,
             })
         })
@@ -274,7 +274,7 @@ pub fn view_of(show: &ShowInfo, collection: &Collection) -> ShowView {
             kind: TrackKind::Overlay(u8::try_from(n + 2).unwrap_or(u8::MAX)),
             name: track.name.clone(),
             clips,
-            muted: false,
+            muted: track.muted,
             locked: false,
         });
     }
@@ -391,7 +391,7 @@ pub fn view_of(show: &ShowInfo, collection: &Collection) -> ShowView {
             kind: TrackKind::Sequences(u8::try_from(n + 1).unwrap_or(u8::MAX)),
             name: track.name.clone(),
             clips,
-            muted: false,
+            muted: track.muted,
             locked: false,
         });
     }
@@ -423,7 +423,7 @@ pub fn view_of(show: &ShowInfo, collection: &Collection) -> ShowView {
             kind: TrackKind::Audio(u8::try_from(n + 1).unwrap_or(u8::MAX)),
             name: track.name.clone(),
             clips,
-            muted: false,
+            muted: track.muted,
             locked: false,
         });
     }

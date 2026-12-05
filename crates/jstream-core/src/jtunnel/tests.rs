@@ -566,6 +566,25 @@ fn a_sender_is_subscribed_to_by_name_and_its_frames_play_in_order() {
     assert!(bye, "a bye on stopping");
 }
 
+/// With no address named, the receiver binds the interface that routes to its senders,
+/// not every interface: a sender on loopback is received on loopback alone, and the
+/// subscribe goes out from there.
+#[test]
+fn with_no_address_named_the_route_to_the_senders_is_bound() {
+    let sender = FakeSender::new();
+    let mut setup = setup("Studio", &sender);
+    setup.bind = JtunnelSetup::new(Vec::new()).expect("a setup").bind;
+    assert!(setup.bind.ip().is_unspecified(), "the default names none");
+    let receiver = start(&setup);
+    assert_eq!(receiver.local_addr().ip(), Ipv4Addr::LOCALHOST);
+    let (subscribe, from) = sender.next();
+    assert_eq!(
+        wire::parse(&subscribe),
+        Ok(Packet::Subscribe { name: b"Studio" })
+    );
+    assert_eq!(from, receiver.local_addr());
+}
+
 #[test]
 fn datagrams_from_other_addresses_or_not_jtunnel_are_dropped_and_counted() {
     let sender = FakeSender::new();

@@ -2782,6 +2782,7 @@ button.learn.chip { padding: 0 8px; border-radius: 12px; background: var(--selec
    ruler and one row per lane, a header column beside the lane's area. Points and the play
    head are placed in percent of the area, so the lanes stretch with the panel. */
 .seq-panel { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.seq-panel:focus { outline: none; }
 /* The Sequence panel's bar stays put while its lanes scroll under it. */
 .seq-bar { position: sticky; top: -8px; z-index: 3; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: -8px -8px 0; padding: 8px; border-bottom: 1px solid var(--line); background: var(--panel); color: var(--code-type); }
 .seq-select { height: 28px; max-width: 220px; font-weight: 600; }
@@ -3169,6 +3170,8 @@ body.mapping-mode .number-field[data-map]:hover .stepper { outline: 1px solid va
 .show-track-icons .show-lock { filter: grayscale(1) brightness(0.7); }
 .show-track-icons .show-lock.on { filter: none; }
 .show-track-icons .show-mute.on { color: var(--danger-text); }
+.show-track-icons button.show-mute, .show-track-icons button.show-lock { padding: 0; margin: 0; border: none; background: none; min-height: 0; font: inherit; cursor: pointer; }
+.show-track-icons button.show-mute:hover:not(:disabled), .show-track-icons button.show-lock:hover:not(:disabled) { background: none; }
 .show-track.muted .show-track-body { opacity: 0.45; }
 .show-track-body { position: relative; flex: 1; overflow: hidden; }
 .show-clip { position: absolute; top: 5px; bottom: 5px; border: 1px solid; border-radius: 5px; padding: 5px 9px; overflow: hidden; white-space: nowrap; display: flex; flex-direction: column; justify-content: center; }
