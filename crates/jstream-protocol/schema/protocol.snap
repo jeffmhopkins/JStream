@@ -21415,7 +21415,7 @@ source: crates/jstream-protocol/src/fixtures.rs
       "description": "The number a value binding drives (since 0.168): one setting anywhere in\nthe collection that isn't an item's or a camera's, which their own motion modifiers\ndrive, or since 0.187 a switch: a mute, or whether a placement shows its item,\nand since 0.199 whether a filter runs. Serialized with an internal `type`\ntag.",
       "oneOf": [
         {
-          "description": "A `live` number or `bool` setting of a source, which every place that draws it\nshows.",
+          "description": "A `live` number or `bool` setting of a source, which every place that draws it\nshows, or since 0.231 an `enum` one, which takes the index of an option from 0.",
           "properties": {
             "param": {
               "description": "The setting, by its ID in the kind's descriptor.",
@@ -21438,7 +21438,7 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "object"
         },
         {
-          "description": "A `live` number or `bool` setting of a filter, on any chain: a source's, a\nscene's, an item's effects, a keyframe's, the master stage's or an output's, video\nor audio.",
+          "description": "A `live` number, `bool` or (since 0.231) `enum` setting of a filter, on any chain:\na source's, a scene's, an item's effects, a keyframe's, the master stage's or an\noutput's, video or audio.",
           "properties": {
             "filter_id": {
               "$ref": "#/$defs/FilterId",
@@ -22452,5 +22452,5 @@ source: crates/jstream-protocol/src/fixtures.rs
     }
   ],
   "description": "Any message on a JStream control connection: client to server, or server to client.",
-  "title": "JStream protocol 0.230"
+  "title": "JStream protocol 0.231"
 }
