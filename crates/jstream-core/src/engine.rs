@@ -9680,6 +9680,19 @@ impl State {
         Ok(family)
     }
 
+    /// Whether `family` can still be piloted: it exists and it, or one of its keyframe
+    /// scenes, draws through a camera that doesn't follow a pointer. A keyframe can carry
+    /// a camera of its own in a family whose scene has none.
+    fn pilotable(&self, family: &SceneId) -> bool {
+        let state = self.graph.state();
+        if state.scene(family).is_none() {
+            return false;
+        }
+        std::iter::once(family)
+            .chain(state.variants_of(family).map(|scene| scene.id()))
+            .any(|id| self.pilot_family(id).is_ok())
+    }
+
     /// The camera `family`'s pilot starts from: the one last drawn for the scene
     /// `named`, the program or preview scene when it is of the family, or the family
     /// itself, the first drawn in the last second; else the camera the first of them
@@ -9858,7 +9871,7 @@ impl State {
         let gone: Vec<SceneId> = self
             .pilots
             .families()
-            .filter(|family| self.pilot_family(family).is_err())
+            .filter(|family| !self.pilotable(family))
             .cloned()
             .collect();
         let mut changed = false;

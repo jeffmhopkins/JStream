@@ -414,7 +414,9 @@ struct State {
     ptz_cameras: Vec<jstream_protocol::PtzCameraInfo>,
     ptz_actions: Vec<Action>,
     /// The scene families pilot mode is on for, with the session driving each, if one
-    /// does. The mock moves no pilot: it stays where it started.
+    /// does. The mock moves no pilot: it stays where it started. Nor does it turn a pilot
+    /// off when its family loses its camera or is deleted, as the engine does at its next
+    /// step with a `pilot.changed`: here it stays on until turned off.
     pilots: BTreeMap<SceneId, Option<ClientId>>,
     /// Each MIDI input's latest control change, which `midi.last_controls` reports and
     /// [`MockEngine::move_control`] sets.

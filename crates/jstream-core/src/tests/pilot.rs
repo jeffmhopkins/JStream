@@ -222,8 +222,10 @@ fn a_pilot_goes_when_its_family_loses_its_camera_and_off_always_answers() {
         }),
     )
     .expect("the camera goes");
-    std::thread::sleep(std::time::Duration::from_millis(100));
-    assert!(hub.load_live().pilots().is_empty(), "the pilot is gone");
+    assert!(
+        until(|| hub.load_live().pilots().is_empty()),
+        "the pilot is gone"
+    );
     assert_eq!(
         changes(drain(&mut events)),
         vec![("a".into(), true, false), ("a".into(), false, false)]
@@ -234,4 +236,53 @@ fn a_pilot_goes_when_its_family_loses_its_camera_and_off_always_answers() {
     assert_eq!(code(&refused), Some("action_failed"));
     let missing = block_on(control.call(set(Some("nope"), PilotSwitch::Off))).expect_err("missing");
     assert_eq!(code(&missing), Some("not_found"));
+}
+
+/// Waits up to two seconds for `done`, as the pilot thread gets to it.
+fn until(done: impl Fn() -> bool) -> bool {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    while std::time::Instant::now() < deadline {
+        if done() {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    done()
+}
+
+/// A keyframe with a camera of its own in a family whose scene has none can be piloted,
+/// and its pilot stays on.
+#[test]
+fn a_keyframe_with_its_own_camera_keeps_its_pilot() {
+    let engine = Engine::new().with_cpu_compositor();
+    let hub = engine.render_hub();
+    let control = connected(&engine);
+    let mut edits = scenes();
+    edits.edits.extend([
+        Edit::SceneSetCamera {
+            scene_id: SceneId::new("a"),
+            camera: None,
+        },
+        Edit::SceneSetCamera {
+            scene_id: SceneId::new("a2"),
+            camera: Some(SceneCamera::framing(Canvas::DEFAULT)),
+        },
+    ]);
+    batch(&control, edits).expect("scenes");
+    block_on(control.call(set(Some("a2"), PilotSwitch::On))).expect("on");
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert!(pilot(&control, "a2").enabled, "still on after many ticks");
+    // Losing the keyframe's camera too, nothing in the family can be piloted.
+    batch(
+        &control,
+        Batch::single(Edit::SceneSetCamera {
+            scene_id: SceneId::new("a2"),
+            camera: None,
+        }),
+    )
+    .expect("the camera goes");
+    assert!(
+        until(|| hub.load_live().pilots().is_empty()),
+        "then it goes"
+    );
 }
