@@ -207,7 +207,8 @@ The property grid, as OBS's Properties lay a source's settings out:
   takes only its width: `--muted` and borderless at rest, `--accent` with a border when
   bound (with its control's short name, `CC 7` or `Mod 20`) or while it is learning. A
   click on it, or a right-click anywhere on the setting's row, opens its one menu (Map
-  control…, Learn, and for a mapped setting what drives it, Edit and Remove). A setting
+  control…, Learn, and for a mapped setting what drives it, Edit and Remove; then Copy
+  value and Paste value, which carry a value between settings, and Add to sequence). A setting
   that follows a channel shows the channel's name as a `--selected` chip in `--link`
   instead. In mapping mode the button shows the armed source's amount on that setting
   in `--accent`: a share of the range (`+15 %`, or `±15 %` for a centred amount from an

@@ -376,6 +376,32 @@ pub fn KeyCapture(
     }
 }
 
+/// The value Copy value took from a setting's control menu, which Paste value gives
+/// another. Held by the page, in the setting's own unit. The shell provides it.
+#[derive(Clone, Copy)]
+pub struct ValueClipboard(pub RwSignal<Option<f64>>);
+
+impl ValueClipboard {
+    /// Nothing copied.
+    pub fn new() -> Self {
+        ValueClipboard(RwSignal::new(None))
+    }
+}
+
+impl Default for ValueClipboard {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// The value Paste value gives a setting over `range` (or within `limits`, for one with
+/// no range of its own): `copied` kept within them, and for a switch (`0` to `1`, `whole`)
+/// rounded to off or on.
+pub fn pasted(copied: f64, limits: (f64, f64), whole: bool) -> f64 {
+    let v = copied.clamp(limits.0.min(limits.1), limits.0.max(limits.1));
+    if whole { v.round() } else { v }
+}
+
 /// A setting with no range of its own (a number with one end, or none): the range its
 /// control button is given is only nominal, what a learned control spans at first and
 /// what a whole mapping-mode drag reaches, so the button tells amounts in the setting's
@@ -493,6 +519,13 @@ pub fn Learn(
     /// The setting's value now, so a channel made from it starts there.
     #[prop(optional, into)]
     current: Option<Signal<Option<f64>>>,
+    /// Sets the setting to a value in its unit, which Paste value calls; without it the
+    /// menu offers no Paste value.
+    #[prop(optional, into)]
+    set: Option<Callback<f64>>,
+    /// Whether the setting takes whole numbers only (a switch, or an integer).
+    #[prop(optional)]
+    whole: bool,
     /// Set for a setting with no range of its own: `range` is then nominal.
     #[prop(optional)]
     open: Option<OpenRange>,
@@ -550,6 +583,30 @@ pub fn Learn(
         }
     };
     let menu_keys = crate::menu::keys(close);
+    // Copy value and Paste value: the page's own clipboard, so a value goes from one
+    // setting to another without asking the browser for the system's.
+    let clipboard = use_context::<ValueClipboard>();
+    let copy_value = move || {
+        menu.set(None);
+        if let (Some(clip), Some(v)) = (clipboard, current.and_then(|c| c.get_untracked())) {
+            clip.0.set(Some(v));
+        }
+    };
+    let paste_value = move || {
+        menu.set(None);
+        if let (Some(clip), Some(set)) = (clipboard, set)
+            && let Some(v) = clip.0.get_untracked()
+        {
+            set.run(pasted(v, limits, whole));
+        }
+    };
+    let can_copy = move || current.is_some_and(|c| c.get().is_some()) && clipboard.is_some();
+    let can_paste = move || set.is_some() && clipboard.is_some_and(|c| c.0.get().is_some());
+    let copied_text = move || {
+        clipboard
+            .and_then(|c| c.0.get())
+            .map(|v| crate::panels::number::format_number(v, 2, false))
+    };
     // Every mapping onto the setting, and the one the button shows: the override, or
     // else the first offset.
     let all = move || {
@@ -1004,6 +1061,19 @@ pub fn Learn(
                     </button>
                 })}
                 <div class="menu-sep"></div>
+                {(clipboard.is_some() && current.is_some()).then(|| view! {
+                    <button type="button" class="menuitem" role="menuitem" disabled=move || !can_copy() on:click=move |_| copy_value()>
+                        <span class="ctx-check"></span>
+                        <span class="ctx-label">"Copy value"</span>
+                    </button>
+                })}
+                {set.is_some().then(|| view! {
+                    <button type="button" class="menuitem" role="menuitem" disabled=move || !can_paste() on:click=move |_| paste_value()>
+                        <span class="ctx-check"></span>
+                        <span class="ctx-label">"Paste value"</span>
+                        <span class="hint">{copied_text}</span>
+                    </button>
+                })}
                 <button type="button" class="menuitem" role="menuitem" on:click=move |_| menu.set(Some(Menu::Sequence(x, y)))>
                     <span class="ctx-check"></span>
                     <span class="ctx-label">"Add to sequence"</span>
@@ -1104,6 +1174,14 @@ pub fn Learn(
 mod tests {
     use super::*;
     use jstream_control::protocol::{BusId, SourceId};
+
+    #[test]
+    fn a_pasted_value_stays_in_range_and_a_switch_takes_off_or_on() {
+        assert_eq!(pasted(-12.0, FADER_THROW, false), -12.0);
+        assert_eq!(pasted(20.0, FADER_THROW, false), 6.0);
+        assert_eq!(pasted(0.7, SWITCH, true), 1.0);
+        assert_eq!(pasted(-3.0, SWITCH, true), 0.0);
+    }
 
     fn control(input: &str, controller: u8, count: u64) -> MidiControlInfo {
         MidiControlInfo {
