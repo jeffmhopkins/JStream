@@ -155,7 +155,8 @@ the camera or microphone; probing the LAN.
 visibility, and, each on its own checkbox, the scenes, named shared values, one bus's levels, the tempo, one MIDI
 input's state and a JTunnel sender's DAW state (`crates/jstream-sources/src/page_api.rs`). The engine filters data to
 the grant before it leaves; the API exists only in the main frame while it shows the source's own document; data flows
-one way, and the helper drops every message a renderer sends. The Sources panel badges a granted source.
+one way, and the helper drops every message a renderer sends. A granted page gets a request context of its own, so it
+never shares a renderer with another page (`tests/linux_page/isolation.rs`). The Sources panel badges a granted source.
 
 **Accepted:**
 - Whatever a page is granted, a web page can send off the machine (preview scene names, mic bands, MIDI).
@@ -332,7 +333,6 @@ Each is a GitHub issue; the area names the section. Severity is this model's est
 |---|---|---|---|
 | [#2193](https://github.com/jeffmhopkins/JStream/issues/2193) | Files | The media host runs with the person's own rights, with no OS sandbox | Medium |
 | [#2107](https://github.com/jeffmhopkins/JStream/issues/2107) | Plugins | A WGSL shader can still reset the GPU where the GPU-time guard doesn't reach | Medium |
-| [#2079](https://github.com/jeffmhopkins/JStream/issues/2079) | Browser | A granted page running alone in its renderer is unchecked | Low |
 | [#2078](https://github.com/jeffmhopkins/JStream/issues/2078) | Cast | No Cast device authentication | Low |
 
 <a id="hardware"></a>
