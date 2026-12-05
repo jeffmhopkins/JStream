@@ -201,7 +201,8 @@ fn reddest_floor(control: &dyn Control) -> Option<i32> {
 
 /// A glossy ground keeps mirroring the scene while a Move runs between two keyframes
 /// of it, as it does at either end: half-way through, the floor in front of the card
-/// is still red with its reflection.
+/// is still red with its reflection, and the floor under a green cube model beside it
+/// still green with the cube's.
 #[test]
 fn a_glossy_ground_mirrors_through_a_move() {
     use jstream_media::Timebase;
@@ -220,10 +221,45 @@ fn a_glossy_ground_mirrors_through_a_move() {
         }),
     );
     stand_back(&control);
+    let finite = |v: f32| Finite32::new(v).expect("finite");
+    // A green cube stood back beside the card, so the Move mirrors a model too.
+    let mut cube = ItemGeometry::covering_canvas(1920, 1080).expect("a canvas");
+    cube.center = Vec2 {
+        x: finite(1500.0),
+        y: finite(880.0),
+    };
+    cube.size.width = finite(200.0);
+    cube.size.height = finite(200.0);
+    cube.depth_px = finite(-1500.0);
+    batch(
+        &control,
+        edits(vec![
+            Edit::SourceCreate {
+                source_id: SourceId::new("cube"),
+                name: "Cube".into(),
+                kind: SourceKind::Builtin {
+                    kind: "model".into(),
+                },
+                settings: Settings(
+                    [
+                        ("shape".to_owned(), json!("cube")),
+                        ("color".to_owned(), json!("#00ff00")),
+                        ("lighting".to_owned(), json!("unlit")),
+                    ]
+                    .into_iter()
+                    .collect(),
+                ),
+                duplicated_from: None,
+            },
+            place("cube", "cube", Some(cube)),
+        ]),
+    )
+    .expect("a cube");
+    assert!(engine.settle_sources(), "the cube was built in time");
     let Some(before) = reddest_floor(&control) else {
         return;
     };
-    let finite = |v: f32| Finite32::new(v).expect("finite");
+    let ((_, _), cube_before) = green_and_mirror(&control, 900).expect("the cube is drawn");
     batch(
         &control,
         edits(vec![
@@ -268,6 +304,12 @@ fn a_glossy_ground_mirrors_through_a_move() {
     assert!(
         during > before / 2,
         "the floor still reflects the red card half-way: {during} against {before}"
+    );
+    // The model path: the cube is drawn again mirrored, posed where its track is.
+    let ((_, _), cube_during) = green_and_mirror(&control, 900).expect("the cube is drawn");
+    assert!(
+        cube_during > cube_before / 2,
+        "the floor still reflects the green cube half-way: {cube_during} against {cube_before}"
     );
 }
 
