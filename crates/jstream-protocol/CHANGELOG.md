@@ -5,6 +5,8 @@ The number is `PROTOCOL_VERSION` in `src/version.rs`; how versions are numbered 
 [branches › Protocol versions](../../docs/process/branches.md#protocol). A bump adds its line at the top,
 and the test `the_changelog_opens_on_the_current_version` holds the top line to the number.
 
+- **0.230**: a binding's `trigger` takes `audio`: the program mix, a bus or a source, measured
+  as an `audio` motion modifier measures it, crossing a level in dBFS (`on`: `rises` or `falls`).
 - **0.229**: a show's overlay, sequence and audio tracks take `muted`: a running show skips a
   muted track's clips and cues as if it were empty, and an edit that mutes or unmutes it takes
   effect at the play head.

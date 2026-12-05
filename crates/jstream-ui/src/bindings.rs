@@ -9,8 +9,8 @@
 
 use crate::store::Collection;
 use jstream_control::protocol::{
-    Action, BusId, ChannelSwitch, Chord, Edit, Finite32, ItemId, MuteTo, OutputId, OutputKind,
-    SceneId, ShowId, SourceId, TimelineId, Trigger,
+    Action, BusId, ChannelSwitch, Chord, Edit, Finite32, ItemId, MotionMeasure, MuteTo, OutputId,
+    OutputKind, SceneId, ShowId, SourceId, TimelineId, Trigger,
 };
 
 /// What fires a row: a key chord, or a MIDI trigger.
@@ -73,8 +73,8 @@ pub fn midi_label(trigger: &Trigger) -> String {
         Trigger::MidiNote { note, .. } => format!("Note {note}"),
         Trigger::MidiCc { controller, .. } => format!("CC {controller}"),
         Trigger::MidiProgram { program, .. } => format!("Program {program}"),
-        // A live-data trigger says what it reads as the protocol writes it.
-        Trigger::Data { .. } => return trigger.to_string(),
+        // A live-data or audio trigger says what it reads as the protocol writes it.
+        Trigger::Data { .. } | Trigger::Audio { .. } => return trigger.to_string(),
     };
     let mut parts = vec![what];
     parts.push(match trigger.channel() {
@@ -1039,6 +1039,131 @@ pub fn data_trigger(input: &str, form: &DataForm) -> Result<Trigger, String> {
     }
 }
 
+/// The audio trigger form, as filled in.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AudioForm {
+    /// What it hears, as Hears offers it ([`crate::panels::audio_read::heard_options`]):
+    /// `""` for the program mix, a bus's ID, or `source:` and a source's ID.
+    pub heard: String,
+    /// What it follows: level, peak, beat or a band.
+    pub measure: MotionMeasure,
+    /// A band's lowest and highest frequency, in hertz.
+    pub band: (u16, u16),
+    /// Whether it fires rising to the level, rather than falling below it.
+    pub rises: bool,
+    /// The level it crosses, in dBFS.
+    pub level_db: f64,
+}
+
+impl Default for AudioForm {
+    /// The program mix's level rising to -24 dBFS, a kick drum's band ready if picked.
+    fn default() -> Self {
+        AudioForm {
+            heard: String::new(),
+            measure: MotionMeasure::Level,
+            band: (40, 120),
+            rises: true,
+            level_db: -24.0,
+        }
+    }
+}
+
+/// The audio trigger a person filled in, or why it isn't one, as the engine would say it.
+pub fn audio_trigger(form: &AudioForm) -> Result<Trigger, String> {
+    use jstream_control::protocol::DataOn;
+    let level = Finite32::new(form.level_db as f32)
+        .ok_or_else(|| "The level must be a number.".to_owned())?;
+    let (audio, audio_source) = match form.heard.strip_prefix("source:") {
+        Some(source) => (None, Some(SourceId::new(source))),
+        None if form.heard.is_empty() => (None, None),
+        None => (Some(BusId::new(&form.heard)), None),
+    };
+    let band = form.measure == MotionMeasure::Band;
+    let trigger = Trigger::Audio {
+        audio,
+        audio_source,
+        measure: form.measure,
+        low_hz: band.then_some(form.band.0),
+        high_hz: band.then_some(form.band.1),
+        on: if form.rises {
+            DataOn::Rises { level }
+        } else {
+            DataOn::Falls { level }
+        },
+    };
+    match trigger.problem() {
+        Some((field, why)) => {
+            let name = match field {
+                "low_hz" => "The band's lowest frequency",
+                "high_hz" => "The band's highest frequency",
+                "on.level" => "The level",
+                _ => "The trigger",
+            };
+            Err(format!("{name}: {why}."))
+        }
+        None => Ok(trigger),
+    }
+}
+
+/// `when` as people read it, naming the bus or source an audio trigger hears from `c`.
+pub fn when_label(c: &Collection, when: &When) -> String {
+    match when {
+        When::Midi(trigger) => audio_label(c, trigger).unwrap_or_else(|| when.label()),
+        When::Key(_) => when.label(),
+    }
+}
+
+/// An audio trigger as people read it: "Music · Level rising to -12 dBFS", with the
+/// bus's or the source's name from `c`.
+pub fn audio_label(c: &Collection, trigger: &Trigger) -> Option<String> {
+    let Trigger::Audio {
+        audio,
+        audio_source,
+        measure,
+        low_hz,
+        high_hz,
+        on,
+    } = trigger
+    else {
+        return None;
+    };
+    let heard = crate::panels::audio_read::heard_name(
+        c,
+        &jstream_control::protocol::MotionKind::Audio {
+            audio: audio.clone(),
+            audio_source: audio_source.clone(),
+            measure: *measure,
+            low_hz: None,
+            high_hz: None,
+            floor_db: jstream_control::protocol::Finite32::ZERO,
+            ceiling_db: jstream_control::protocol::Finite32::ZERO,
+            attack_ms: 0,
+            release_ms: 0,
+            curve: jstream_control::protocol::MotionCurve::Linear,
+            from: jstream_control::protocol::Finite32::ZERO,
+            to: jstream_control::protocol::Finite32::ONE,
+        },
+    );
+    let follows = match (measure, low_hz, high_hz) {
+        (MotionMeasure::Band, Some(low), Some(high)) => format!("Band {low}–{high} Hz"),
+        _ => crate::panels::motion::MEASURES
+            .iter()
+            .find(|(m, _)| m == measure)
+            .map_or("Level", |(_, name)| *name)
+            .to_owned(),
+    };
+    let crossing = match on {
+        jstream_control::protocol::DataOn::Rises { level } => {
+            format!("rising to {} dBFS", level.get())
+        }
+        jstream_control::protocol::DataOn::Falls { level } => {
+            format!("falling below {} dBFS", level.get())
+        }
+        _ => String::new(),
+    };
+    Some(format!("{heard} · {follows} {crossing}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1243,6 +1368,58 @@ mod tests {
             Some("Runs: Start or stop stream yt, Start or stop stream tw")
         );
         assert_eq!(in_use(&c, &When::Key(Chord::new("F9"))), None);
+    }
+
+    #[test]
+    fn an_audio_trigger_is_filled_in_and_named_by_what_it_hears() {
+        let c = collection();
+        let loud = audio_trigger(&AudioForm::default()).expect("a trigger");
+        assert_eq!(
+            audio_label(&c, &loud).as_deref(),
+            Some("Program mix · Level rising to -24 dBFS")
+        );
+        let kick = audio_trigger(&AudioForm {
+            heard: "source:mic".into(),
+            measure: MotionMeasure::Band,
+            rises: false,
+            level_db: -40.0,
+            ..AudioForm::default()
+        })
+        .expect("a trigger");
+        let Trigger::Audio {
+            audio_source,
+            low_hz,
+            high_hz,
+            ..
+        } = &kick
+        else {
+            panic!("an audio trigger");
+        };
+        assert_eq!(
+            (audio_source.clone(), *low_hz, *high_hz),
+            (Some(SourceId::new("mic")), Some(40), Some(120))
+        );
+        assert!(
+            audio_label(&c, &kick)
+                .is_some_and(|l| l.ends_with("Band 40–120 Hz falling below -40 dBFS"))
+        );
+        assert_eq!(
+            audio_trigger(&AudioForm {
+                level_db: 6.0,
+                ..AudioForm::default()
+            }),
+            Err("The level: must be -90 to 0 dBFS.".into())
+        );
+        assert_eq!(
+            audio_trigger(&AudioForm {
+                measure: MotionMeasure::Band,
+                band: (500, 100),
+                ..AudioForm::default()
+            }),
+            Err("The band's highest frequency: must be above `low_hz` and at most 20000.".into())
+        );
+        assert_eq!(audio_label(&c, &pad()), None);
+        assert_eq!(when_label(&c, &When::Midi(pad())), "Note 36 · ch 10 · Pads");
     }
 
     #[test]
