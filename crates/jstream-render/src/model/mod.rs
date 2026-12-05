@@ -4581,10 +4581,11 @@ impl ModelRuntime {
 
     /// Replaces `target`, the depth a model's own layer goes behind, with the
     /// opaque and masked view depth of `draws`, the other models of its scene, drawn
-    /// through `target`'s part of the canvas as [`Self::draw_depth`] draws a model's:
-    /// cleared, then all of them in one pass of one submit, each with its own slot of the
-    /// frame uniform. A draw without a camera, or
-    /// whose placement can't be drawn, adds nothing.
+    /// through `target`'s part of the canvas as [`Self::draw_depth`] draws a model's, but
+    /// of only the faces each one's own layer draws ([`Cull::of`]): a one-sided
+    /// material's back face, which shows nothing, hides nothing either. Cleared, then all
+    /// of them in one pass of one submit, each with its own slot of the frame uniform. A
+    /// draw without a camera, or whose placement can't be drawn, adds nothing.
     pub(crate) fn draw_behind(
         &mut self,
         gpu: &Gpu,
