@@ -347,6 +347,16 @@ pub enum SourceKey {
     },
     /// A channel.
     Channel(String),
+    /// An audio level: the bus it hears (`None` for the program mix) or a source to hear
+    /// instead, and what it follows ("Level", "Peak", "Beat" or "Band").
+    Audio {
+        /// The bus.
+        bus: Option<String>,
+        /// The source.
+        source: Option<String>,
+        /// What it follows, as the Follows field names it.
+        measure: &'static str,
+    },
 }
 
 impl SourceKey {
@@ -356,6 +366,7 @@ impl SourceKey {
             SourceKey::Midi { .. } => SourceKind::Midi,
             SourceKey::Data { .. } => SourceKind::Data,
             SourceKey::Channel(_) => SourceKind::Channel,
+            SourceKey::Audio { .. } => SourceKind::Audio,
         }
     }
 }
@@ -389,6 +400,19 @@ pub fn source_key(kind: &MotionKind) -> Option<SourceKey> {
             field: field.clone(),
         },
         MotionKind::Channel { channel_id, .. } => SourceKey::Channel(channel_id.clone()),
+        MotionKind::Audio {
+            audio,
+            audio_source,
+            measure,
+            ..
+        } => SourceKey::Audio {
+            bus: audio.as_ref().map(|b| b.as_str().to_owned()),
+            source: audio_source.as_ref().map(|s| s.as_str().to_owned()),
+            measure: crate::panels::motion::MEASURES
+                .iter()
+                .find(|(m, _)| m == measure)
+                .map_or("Level", |(_, name)| *name),
+        },
         _ => return None,
     })
 }
@@ -407,6 +431,8 @@ pub enum SourceKind {
     Channel,
     /// Keys.
     Key,
+    /// Audio levels.
+    Audio,
 }
 
 /// The JTunnel Mod a data source reads, 1 to 32: key `params`, field `values.N-1`.
@@ -459,6 +485,24 @@ pub fn source_name(collection: &Collection, key: &SourceKey) -> String {
             None => format!("{k} · {field}{}", from(input)),
         },
         SourceKey::Channel(id) => collection.channel_name(id),
+        SourceKey::Audio {
+            bus,
+            source,
+            measure,
+        } => {
+            let heard = match (source, bus) {
+                (Some(id), _) => {
+                    collection.source_name(&jstream_control::protocol::SourceId::new(id.clone()))
+                }
+                (None, Some(id)) => collection
+                    .buses
+                    .iter()
+                    .find(|b| b.bus_id.as_str() == id)
+                    .map_or_else(|| id.clone(), |b| b.name.clone()),
+                (None, None) => "Program mix".into(),
+            };
+            format!("Audio · {heard} · {measure}")
+        }
     }
 }
 
@@ -707,7 +751,9 @@ pub fn shows(collection: &Collection, row: &Row, filter: &Filter) -> bool {
                     SourceKind::Midi => {
                         has_midi || input_keys.iter().any(|k| k.kind() == SourceKind::Midi)
                     }
-                    SourceKind::Data => input_keys.iter().any(|k| k.kind() == SourceKind::Data),
+                    SourceKind::Data | SourceKind::Audio => {
+                        input_keys.iter().any(|k| k.kind() == filter.kind)
+                    }
                 }
                 && filter
                     .source
@@ -1497,6 +1543,22 @@ mod tests {
     use jstream_control::protocol::{
         ChannelInfo, Finite32, HotkeyBinding, MotionCurve, SourceId, ValueBinding,
     };
+
+    #[test]
+    fn an_audio_level_is_a_source_of_its_own_kind() {
+        use crate::panels::audio_read::audio_reader_of;
+        let c = Collection::default();
+        let program = source_key(&audio_reader_of("")).expect("a source");
+        assert_eq!(program.kind(), SourceKind::Audio);
+        assert_eq!(source_name(&c, &program), "Audio · Program mix · Level");
+        let bus = source_key(&audio_reader_of("music")).expect("a source");
+        assert_eq!(source_name(&c, &bus), "Audio · music · Level");
+        let source = source_key(&audio_reader_of("source:mic")).expect("a source");
+        assert_eq!(source_name(&c, &source), "Audio · mic · Level");
+        assert!(hears(&program, &program));
+        assert!(!hears(&program, &bus));
+        assert!(!hears(&bus, &source));
+    }
 
     #[test]
     fn a_senders_mappings_move_to_another_sender() {

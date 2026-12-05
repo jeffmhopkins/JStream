@@ -144,6 +144,11 @@ pub(super) struct State {
     /// Set when the source goes away; the thread and the feeder stop at their next
     /// check.
     pub(super) stop: bool,
+    /// Set when the source found nothing queued to show: the next frame queued wakes
+    /// the host ([`waker`](Self::waker)) to paint it, whatever its clock says.
+    pub(super) wanted: bool,
+    /// The host's [`PaintWaker`](crate::PaintWaker), once it gave one.
+    pub(super) waker: Option<crate::PaintWaker>,
 }
 
 impl State {
@@ -197,6 +202,8 @@ impl Player {
                 failure: None,
                 length: None,
                 stop: false,
+                wanted: false,
+                waker: None,
             }),
             Condvar::new(),
         ));
@@ -679,13 +686,21 @@ impl Decode {
         Ok(())
     }
 
-    /// Queues a frame, unless a seek has made it stale.
+    /// Queues a frame, unless a seek has made it stale, and wakes the host when the
+    /// source was waiting for one.
     fn queue(&self, shared: &(Mutex<State>, Condvar), decoded: Decoded) {
         let mut state = lock(&shared.0);
         if state.generation == self.generation && state.seek.is_none() {
             state.queue.push_back(decoded);
             state.seeking = false;
             state.video_over = false;
+            let waker = std::mem::take(&mut state.wanted)
+                .then(|| state.waker.clone())
+                .flatten();
+            drop(state);
+            if let Some(waker) = waker {
+                waker();
+            }
         }
     }
 
