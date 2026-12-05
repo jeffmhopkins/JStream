@@ -74,7 +74,9 @@ asking off.
 
 Then ask the agent to build a scene and watch the window. **Agent activity** lists each
 change it makes. An agent may ask before going live, changing a stream key, or another
-step undo can't take back. It can undo its own edits; your **Undo** steps through yours. Before a change you care
+step undo can't take back. It can undo its own edits; your **Undo** steps through yours, and neither undo
+overwrites a later change by the other. Give each agent its own connection: two agents on one
+connection share one undo history, and can undo each other's edits. Before a change you care
 about, such as the minute before a show, ask it to dry-run the change first: it can show
 you each setting the change would alter, before and after, and then apply exactly that.
 
