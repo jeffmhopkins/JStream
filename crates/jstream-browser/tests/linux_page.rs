@@ -31,11 +31,17 @@
 //! `failed_loads_say_why_and_keep_it` checks a page answered 404, and one whose
 //! connection is refused, report why they didn't load and keep it (#1918).
 //!
+//! `isolation` (in `linux_page/`, Linux only) checks that a page granted the page API
+//! never shares a renderer process with another page (#2079).
+//!
 //! `local_network` (in `linux_page/`) checks what pages reach on this computer through
 //! Chromium's own Local Network Access checks (#347, #1035).
 
 #![cfg(all(any(target_os = "linux", target_os = "macos"), feature = "cef"))]
 
+#[cfg(target_os = "linux")]
+#[path = "linux_page/isolation.rs"]
+mod isolation;
 #[path = "linux_page/local_network.rs"]
 mod local_network;
 
