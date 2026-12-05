@@ -19,9 +19,11 @@
 //! with an error naming the host, as a decoder that can't go on does. Dropping a decoder
 //! kills its host; a host whose input closes (the engine went away) exits.
 //!
-//! The process boundary is the isolation: a host runs with the person's own rights and
-//! no OS sandbox yet, so a parser taken over can still reach what that person can, such
-//! as the credential store and the data folder.
+//! The process boundary is the isolation, and a host's `main` can narrow it further: a
+//! host confines itself with [`run_host_confined`]'s `confine` once it knows its file and
+//! before it parses it (on Linux, `jstream_platform_linux::confine_media_host`). Without
+//! one a host runs with the person's own rights, so a parser taken over can still reach
+//! what that person can, such as the credential store and the data folder.
 //!
 //! Only `std` is used (`std::process`, pipes and threads), so this stays free of OS
 //! APIs like the rest of the crate.
@@ -98,19 +100,37 @@ pub fn serve(
     input: impl Read,
     output: impl Write,
 ) -> Result<(), WireError> {
+    serve_confined(backend, &|_| Ok(()), input, output)
+}
+
+/// [`serve`], with `confine` run on the file's path once the open request is read and
+/// before `backend` opens it: the host's chance to give up for good what reading that
+/// one file doesn't need. If `confine` fails, the open fails with its error and nothing
+/// is parsed.
+///
+/// # Errors
+/// As [`serve`].
+pub fn serve_confined(
+    backend: &dyn MediaDecoders,
+    confine: &dyn Fn(&Path) -> Result<(), PlatformError>,
+    input: impl Read,
+    output: impl Write,
+) -> Result<(), WireError> {
     let mut input = BufReader::new(input);
     let mut output = BufWriter::new(output);
     let mut decoder = match wire::read_request(&mut input)? {
-        Request::Open { path, config } => match backend.open(Path::new(&path), &config) {
-            Ok(decoder) => {
-                wire::write_reply(&mut output, &Reply::Opened(*decoder.info()))?;
-                decoder
+        Request::Open { path, config } => {
+            match confine(Path::new(&path)).and_then(|()| backend.open(Path::new(&path), &config)) {
+                Ok(decoder) => {
+                    wire::write_reply(&mut output, &Reply::Opened(*decoder.info()))?;
+                    decoder
+                }
+                Err(error) => {
+                    wire::write_reply(&mut output, &Reply::Failed(error))?;
+                    return Ok(());
+                }
             }
-            Err(error) => {
-                wire::write_reply(&mut output, &Reply::Failed(error))?;
-                return Ok(());
-            }
-        },
+        }
         _ => return Err(WireError::Malformed("the first request isn't an open")),
     };
     loop {
@@ -144,7 +164,21 @@ pub fn serve(
 /// host's `main` does when its first argument is [`HOST_ARG`], and says how the host
 /// ended. A failure goes to standard error.
 pub fn run_host(backend: &dyn MediaDecoders) -> ExitCode {
-    match serve(backend, std::io::stdin().lock(), std::io::stdout().lock()) {
+    run_host_confined(backend, &|_| Ok(()))
+}
+
+/// [`run_host`], confining the host with `confine` before it opens the file
+/// ([`serve_confined`]).
+pub fn run_host_confined(
+    backend: &dyn MediaDecoders,
+    confine: &dyn Fn(&Path) -> Result<(), PlatformError>,
+) -> ExitCode {
+    match serve_confined(
+        backend,
+        confine,
+        std::io::stdin().lock(),
+        std::io::stdout().lock(),
+    ) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             // Best effort: the exit code reports the failure either way.
