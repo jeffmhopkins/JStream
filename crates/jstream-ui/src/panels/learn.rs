@@ -72,6 +72,10 @@ pub fn param_range(param: &ParamDescriptor) -> Option<(f64, f64)> {
             ..
         } => Some((*min, *max)),
         ParamType::Bool => Some((0.0, 1.0)),
+        // A list takes the index of an option, from 0.
+        ParamType::Enum { options } if !options.is_empty() => {
+            Some((0.0, (options.len() - 1) as f64))
+        }
         _ => None,
     }
 }
@@ -1303,6 +1307,17 @@ mod tests {
         assert_eq!(param_range(&param(float.clone(), true)), Some((0.0, 2.0)));
         assert_eq!(param_range(&param(float, false)), None);
         assert_eq!(param_range(&param(ParamType::Bool, true)), Some((0.0, 1.0)));
+        let list = |n: usize| ParamType::Enum {
+            options: (0..n)
+                .map(|i| jstream_control::protocol::EnumOption {
+                    value: format!("o{i}"),
+                    label: format!("Option {i}"),
+                })
+                .collect(),
+        };
+        assert_eq!(param_range(&param(list(3), true)), Some((0.0, 2.0)));
+        assert_eq!(param_range(&param(list(3), false)), None);
+        assert_eq!(param_range(&param(list(0), true)), None);
         let open = ParamType::Int {
             min: Some(0),
             max: None,

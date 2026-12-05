@@ -91,7 +91,7 @@ pub enum Trigger {
         /// When it fires.
         on: DataOn,
     },
-    /// A level of the sound crossing a level in dBFS (since 0.231): the program mix, a
+    /// A level of the sound crossing a level in dBFS (since 0.232): the program mix, a
     /// bus or one source, measured as an `audio` motion modifier measures it, after a
     /// 10 ms attack and a 250 ms release. Each fires when its level is crossed and
     /// releases when it is crossed back; what it hears when the engine starts following
@@ -530,16 +530,16 @@ pub const MAX_VALUE_BINDINGS: usize = 256;
 #[non_exhaustive]
 pub enum ValueTarget {
     /// A `live` number or `bool` setting of a source, which every place that draws it
-    /// shows.
+    /// shows, or since 0.231 an `enum` one, which takes the index of an option from 0.
     SourceSetting {
         /// The source.
         source_id: SourceId,
         /// The setting, by its ID in the kind's descriptor.
         param: String,
     },
-    /// A `live` number or `bool` setting of a filter, on any chain: a source's, a
-    /// scene's, an item's effects, a keyframe's, the master stage's or an output's, video
-    /// or audio.
+    /// A `live` number, `bool` or (since 0.231) `enum` setting of a filter, on any chain:
+    /// a source's, a scene's, an item's effects, a keyframe's, the master stage's or an
+    /// output's, video or audio.
     FilterSetting {
         /// What owns the filter.
         owner: FilterOwner,
