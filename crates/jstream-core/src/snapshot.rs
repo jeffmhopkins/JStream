@@ -4536,15 +4536,12 @@ impl<'a> Planner<'a, '_> {
     }
 
     /// Plans the effects of item `item_id` as scene `scene_id` draws it, for a
-    /// transition that retargets one with it on screen: whether they still run.
+    /// transition that retargets one with it on screen: whether they still run. The
+    /// item is one of the scene's own or, in a 3D scene, a child of a 3D group it
+    /// places ([`Self::drawn_item`]), whose box is keyed by the 3D scene.
     fn reboxed(&mut self, scene_id: &SceneId, item_id: &ItemId, out: &mut Shot) -> bool {
         let state = self.state;
-        let keyframe = self.keyframe_of(scene_id);
-        let Some(item) = self
-            .items_of(scene_id)
-            .into_iter()
-            .find(|item| item.as_ref().id() == item_id)
-        else {
+        let Some((item, keyframe)) = self.drawn_item(scene_id, item_id) else {
             return false;
         };
         let item = item.as_ref();
@@ -4562,6 +4559,43 @@ impl<'a> Planner<'a, '_> {
             },
         };
         self.boxed(scene_id, item, &image, out).is_some()
+    }
+
+    /// Item `item_id` as scene `scene_id` draws it, with the keyframe of the scene
+    /// that holds it: one of the scene's own items or, when the scene is 3D, a child of
+    /// a 3D group that shares its space, at any depth below `MAX_NESTING`, found
+    /// through the views the scene's keyframes give the groups, as
+    /// [`Self::visuals_into`] finds it.
+    fn drawn_item(
+        &self,
+        scene_id: &SceneId,
+        item_id: &ItemId,
+    ) -> Option<(std::borrow::Cow<'a, GraphItem>, Option<&'a GraphScene>)> {
+        let three_d = self.camera(scene_id).is_some();
+        let mut path = BTreeSet::new();
+        let mut scenes = vec![(scene_id.clone(), 0)];
+        while let Some((id, depth)) = scenes.pop() {
+            if !path.insert(id.clone()) {
+                continue;
+            }
+            let keyframe = self.keyframe_of(&id);
+            for item in self.items_of(&id) {
+                if item.as_ref().id() == item_id {
+                    return Some((item, keyframe));
+                }
+                if three_d
+                    && depth + 1 < MAX_NESTING
+                    && let Some((group, _)) = GroupLink::of(
+                        self.state,
+                        item.as_ref(),
+                        keyframe.and_then(|keyframe| Through::of(keyframe, item.as_ref().id())),
+                    )
+                {
+                    scenes.push((self.nested(keyframe, &group), depth + 1));
+                }
+            }
+        }
+        None
     }
 
     /// Plans the effects of `item`, as scene `scene` draws it over `source`, into `out`:
