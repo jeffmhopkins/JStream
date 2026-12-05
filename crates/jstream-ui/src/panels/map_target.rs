@@ -165,9 +165,14 @@ impl ItemUnit {
     pub fn of(property: MotionProperty) -> Option<Self> {
         use MotionProperty as P;
         match property {
-            P::X | P::Y | P::Depth | P::CropLeft | P::CropTop | P::CropRight | P::CropBottom => {
-                Some(ItemUnit::Pixels)
-            }
+            P::X
+            | P::Y
+            | P::Depth
+            | P::Perspective
+            | P::CropLeft
+            | P::CropTop
+            | P::CropRight
+            | P::CropBottom => Some(ItemUnit::Pixels),
             P::Rotation | P::Tilt | P::Turn => Some(ItemUnit::Degrees),
             P::Scale | P::Opacity | P::Width | P::Height => Some(ItemUnit::Share),
             _ => None,
@@ -186,10 +191,12 @@ impl ItemUnit {
 
     /// The offset a mapping made without a drag gets (Learn, or a source picked in the
     /// dialog): enough to see, in the direction that makes sense for `property`.
-    /// Opacity only goes down from what is stored, so its source fades it in.
+    /// Opacity only goes down from what is stored, so its source fades it in, and the
+    /// perspective shortens, so its source deepens the 3D.
     pub fn first_ends(self, property: MotionProperty) -> (f64, f64) {
         match (self, property) {
             (_, MotionProperty::Opacity) => (-1.0, 0.0),
+            (_, MotionProperty::Perspective) => (0.0, -600.0),
             (ItemUnit::Pixels, _) => (0.0, 200.0),
             (ItemUnit::Degrees, _) => (0.0, 90.0),
             (ItemUnit::Share, _) => (0.0, 0.5),
@@ -226,10 +233,15 @@ impl ItemUnit {
 
     /// The ends an override gets at first, in the property's own unit: opacity from
     /// clear to solid, a size from as stored to half as big again, a turn of 90
-    /// degrees, a move of 200 pixels from the origin.
+    /// degrees, a move of 200 pixels from the origin, a perspective from the one an item
+    /// is drawn with by default to half of it.
     pub fn first_override(self, property: MotionProperty) -> (f64, f64) {
         match (self, property) {
             (_, MotionProperty::Opacity) => (0.0, 1.0),
+            (_, MotionProperty::Perspective) => {
+                let default = f64::from(crate::panels::inspector::DEFAULT_PERSPECTIVE);
+                (default, default / 2.0)
+            }
             (ItemUnit::Pixels, _) => (0.0, 200.0),
             (ItemUnit::Degrees, _) => (0.0, 90.0),
             (ItemUnit::Share, _) => (1.0, 1.5),
@@ -261,6 +273,7 @@ impl ItemUnit {
     pub fn override_limits(self, property: MotionProperty) -> (f64, f64) {
         match (self, property) {
             (_, MotionProperty::Opacity) => (0.0, 1.0),
+            (_, MotionProperty::Perspective) => (1.0, 100_000.0),
             (ItemUnit::Pixels, _) => (-100_000.0, 100_000.0),
             (ItemUnit::Degrees, _) => (-3600.0, 3600.0),
             (ItemUnit::Share, _) => (0.0, 100.0),
@@ -283,6 +296,9 @@ pub fn stored(item: &ItemInfo, property: MotionProperty) -> Option<f64> {
         P::Tilt => g.map_or(0.0, |g| g.tilt_deg.get()),
         P::Turn => g.map_or(0.0, |g| g.turn_deg.get()),
         P::Depth => g.map_or(0.0, |g| g.depth_px.get()),
+        P::Perspective => g
+            .and_then(|g| g.perspective_px)
+            .map_or(crate::panels::inspector::DEFAULT_PERSPECTIVE, |p| p.get()),
         P::Opacity => item.opacity.get(),
         P::CropLeft => return crop(item.crop.left),
         P::CropTop => return crop(item.crop.top),
@@ -711,6 +727,30 @@ mod tests {
         assert_eq!(ItemUnit::Pixels.reach((-120.0, 120.0)), "±120 px");
         assert_eq!(ItemUnit::Degrees.reach((15.0, -15.0)), "±15°");
         assert_eq!(ItemUnit::Pixels.reach((10.0, 130.0)), "+120 px");
+    }
+
+    #[test]
+    fn perspective_maps_in_pixels_and_overrides_from_the_drawn_one() {
+        use crate::panels::inspector::DEFAULT_PERSPECTIVE;
+        let p = MotionProperty::Perspective;
+        assert_eq!(ItemUnit::of(p), Some(ItemUnit::Pixels));
+        assert_eq!(ItemUnit::Pixels.first_ends(p), (0.0, -600.0));
+        assert_eq!(ItemUnit::Pixels.override_limits(p), (1.0, 100_000.0));
+        let mut item = crate::automation::tests::item("i", "s", Vec::new());
+        let mut g = jstream_control::protocol::ItemGeometry::try_new(
+            jstream_control::protocol::Vec2::new(0.0, 0.0).expect("finite"),
+            jstream_control::protocol::Size::try_new(100.0, 100.0).expect("a size"),
+        )
+        .expect("geometry");
+        item.geometry = Some(g);
+        assert_eq!(stored(&item, p), Some(f64::from(DEFAULT_PERSPECTIVE)));
+        g.perspective_px = jstream_control::protocol::Finite32::new(800.0);
+        item.geometry = Some(g);
+        assert_eq!(stored(&item, p), Some(800.0));
+        assert_eq!(
+            ItemUnit::Pixels.first_override_from(p, Some(800.0)),
+            (800.0, 200.0)
+        );
     }
 
     #[test]

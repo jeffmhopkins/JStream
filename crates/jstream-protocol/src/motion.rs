@@ -85,6 +85,10 @@ pub enum MotionProperty {
     Width,
     /// The box's height alone about its centre, since 0.168: as `width`.
     Height,
+    /// The 3D viewing distance (`perspective_px`), in pixels, since 0.230: added, never
+    /// below 1 px. An item with no perspective of its own, drawn orthographic, stays so
+    /// under an added value; a `replace` modifier gives it the value as its perspective.
+    Perspective,
     /// A number or colour setting of one of the item's own effects, which the
     /// modifier's `effect` names, since 0.109: a number has the value added,
     /// kept within the range the effect's kind gives it and rounded for a whole-number
@@ -106,7 +110,7 @@ pub enum MotionProperty {
 
 impl MotionProperty {
     /// Every property, in the order above.
-    pub const ALL: [MotionProperty; 14] = [
+    pub const ALL: [MotionProperty; 15] = [
         MotionProperty::X,
         MotionProperty::Y,
         MotionProperty::Scale,
@@ -121,6 +125,7 @@ impl MotionProperty {
         MotionProperty::CropBottom,
         MotionProperty::Width,
         MotionProperty::Height,
+        MotionProperty::Perspective,
     ];
 }
 

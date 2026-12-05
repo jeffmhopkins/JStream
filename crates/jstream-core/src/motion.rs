@@ -199,8 +199,8 @@ pub(crate) fn offsets_scaled(
 }
 
 /// `placement`, `crop` and `opacity` moved by `by`. A legacy transform moves and turns
-/// about its top-left corner and scales from it, and has no tilt, turn or depth to add
-/// to.
+/// about its top-left corner and scales from it, and has no tilt, turn, depth or
+/// perspective to add to.
 /// A crop edge never goes below 0 and is rounded to whole source pixels.
 pub(crate) fn apply(
     by: &Offsets,
@@ -229,6 +229,12 @@ pub(crate) fn apply(
                     tilt_deg: Finite32::new(by.on(Property::Tilt, geometry.tilt_deg.get()))?,
                     turn_deg: Finite32::new(by.on(Property::Turn, geometry.turn_deg.get()))?,
                     depth_px: Finite32::new(by.on(Property::Depth, geometry.depth_px.get()))?,
+                    perspective_px: match by
+                        .perspective_of(geometry.perspective_px.map(|p| p.get()))
+                    {
+                        Some(p) => Some(Finite32::new(p)?),
+                        None => None,
+                    },
                     ..geometry
                 })
             })();
@@ -514,6 +520,24 @@ mod tests {
             }
         );
         assert!((opacity - 0.4).abs() < 1e-6, "{opacity}");
+    }
+
+    #[test]
+    fn perspective_motion_moves_the_viewing_distance() {
+        let mut g = geometry();
+        g.perspective_px = Finite32::new(1200.0);
+        let motion = [drift(Property::Perspective, -100.0, Clock::Engine)];
+        let by = offsets(&motion, at(2.0), None, None);
+        let (placement, _, _) = apply(&by, Placement::Geometry(g), Crop::NONE, 1.0);
+        let Placement::Geometry(moved) = placement else {
+            panic!("a geometry stays one");
+        };
+        assert_eq!(moved.perspective_px.map(Finite32::get), Some(1000.0));
+        let (flat, _, _) = apply(&by, Placement::Geometry(geometry()), Crop::NONE, 1.0);
+        let Placement::Geometry(flat) = flat else {
+            panic!("a geometry stays one");
+        };
+        assert_eq!(flat.perspective_px, None, "an orthographic item stays so");
     }
 
     #[test]

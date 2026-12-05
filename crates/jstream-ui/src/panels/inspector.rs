@@ -1511,24 +1511,15 @@ fn Placement(
             Depth3::Perspective => ("Perspective", "px", 10.0, 0),
         };
         let (min, max) = which.range();
-        // Tilt, turn and depth take mappings; the perspective is no motion property.
         let property = match which {
-            Depth3::Tilt => Some(jstream_protocol::MotionProperty::Tilt),
-            Depth3::Turn => Some(jstream_protocol::MotionProperty::Turn),
-            Depth3::Depth => Some(jstream_protocol::MotionProperty::Depth),
-            Depth3::Perspective => None,
+            Depth3::Tilt => jstream_protocol::MotionProperty::Tilt,
+            Depth3::Turn => jstream_protocol::MotionProperty::Turn,
+            Depth3::Depth => jstream_protocol::MotionProperty::Depth,
+            Depth3::Perspective => jstream_protocol::MotionProperty::Perspective,
         };
-        match property {
-            Some(property) => view! {
-                <NumberField label unit value step decimals min=f64::from(min)
-                    max=f64::from(max) map=mapper.mark(property) send=commit live=live />
-            }
-            .into_any(),
-            None => view! {
-                <NumberField label unit value step decimals min=f64::from(min)
-                    max=f64::from(max) send=commit live=live />
-            }
-            .into_any(),
+        view! {
+            <NumberField label unit value step decimals min=f64::from(min)
+                max=f64::from(max) map=mapper.mark(property) send=commit live=live />
         }
     };
     // Whether the box turns to face a 3D scene's camera.
