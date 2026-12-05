@@ -3,8 +3,9 @@
 //!
 //! - **Mappings**: every mapping grouped by source: each channel (a named Mod shown as
 //!   its name) with what sets it and everything that follows it or that it scales, then
-//!   every source read directly, with all its readers. Each target's amount, smoothing,
-//!   curve and bypass are edited in place, and × removes it; "+ Target…" arms the source.
+//!   every source read directly, with all its readers. Each target's amount, mode
+//!   (Offset or Override), smoothing, curve and bypass are edited in place, and ×
+//!   removes it; "+ Target…" arms the source.
 //!   A search, "On program now", a kind of source and "Find by moving a control" narrow
 //!   the list. Clicking a channel opens it in the Channels panel.
 //! - **Sources**: each JTunnel sender's 32 Mods, four by eight, to name and arm; what the
@@ -558,13 +559,21 @@ fn MapGroup(
 }
 
 /// One target of a group: its name, amount, mode, smoothing, curve and bypass, edited in
-/// place, and ×.
+/// place, and ×. A switch of mode turns the ends with it ([`mapping_index::set_mode`]).
 #[component]
 fn TargetRow(reader: Reader) -> impl IntoView {
     let studio = expect_context::<Studio>();
     let session = expect_context::<SessionContext>();
     let holder = StoredValue::new(reader.holder.clone());
-    let mode = mapping_index::mode_of(&reader.holder);
+    // Its mode as the collection holds it, so a switch redraws its amount.
+    let mode = Memo::new(move |_| {
+        studio.collection.with(|c| {
+            c.as_ref().map_or(mapping_index::Mode::Override, |c| {
+                holder.with_value(|h| mapping_index::mode_of(c, h))
+            })
+        })
+    });
+    let target = StoredValue::new(reader.target.clone());
     let unit = mapping_index::unit(&reader.target);
     let (name, note) = studio.collection.with_untracked(|c| {
         c.as_ref().map_or_else(
@@ -609,7 +618,7 @@ fn TargetRow(reader: Reader) -> impl IntoView {
         send(edit)
     };
     let range = move || kind.get().as_ref().and_then(mapping_index::range_of);
-    let amount_field = match mode {
+    let amount_field = move || match mode.get() {
         Mode::Offset => {
             let value = Signal::derive(move || {
                 range().map(|(from, to)| {
@@ -713,10 +722,25 @@ fn TargetRow(reader: Reader) -> impl IntoView {
         send(edit);
     };
     let reads = reader.reads_source();
-    let mode_text = match mode {
+    let mode_text = move || match mode.get() {
         Mode::Offset => "Offset",
         Mode::Override => "Override",
         Mode::Input => "Input",
+    };
+    // Offset or Override: the ends turn with it, an override starting from what the
+    // target stores where that is known.
+    let set_mode = move |e: leptos::ev::Event| {
+        let next = match event_target_value(&e).as_str() {
+            "Override" => Mode::Override,
+            _ => Mode::Offset,
+        };
+        let edit = studio.collection.with_untracked(|c| {
+            c.as_ref().and_then(|c| {
+                let base = target.with_value(|t| mapping_index::stored_value(c, t));
+                holder.with_value(|h| mapping_index::set_mode(c, h, next, base))
+            })
+        });
+        send(edit);
     };
     let title = name.clone();
     view! {
@@ -729,7 +753,20 @@ fn TargetRow(reader: Reader) -> impl IntoView {
             {if reads {
                 view! {
                     {amount_field}
-                    <span class="mp-mode hint" role="cell" title="Offset adds to the stored value; Override replaces it; Input sets a channel">{mode_text}</span>
+                    <span class="mp-mode" role="cell">
+                        {move || if mode.get() == Mode::Input {
+                            view! { <span class="hint" title="It sets the channel, as one of its inputs">"Input"</span> }.into_any()
+                        } else {
+                            view! {
+                                <select class="chan-select" aria-label="Mode" on:change=set_mode
+                                    title="Offset adds to the stored value; Override replaces it">
+                                    {["Offset", "Override"].into_iter().map(|m| view! {
+                                        <option value=m selected=move || mode_text() == m>{m}</option>
+                                    }).collect_view()}
+                                </select>
+                            }.into_any()
+                        }}
+                    </span>
                     <span class="mp-smooth" role="cell">
                         <NumberField named=Signal::derive(|| "Smoothing".to_owned()) unit="ms" value=smoothing step=10.0 decimals=0 min=f64::from(floor) max=10000.0 send=send_smoothing />
                     </span>
