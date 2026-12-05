@@ -76,7 +76,7 @@ impl fmt::Display for FrameError {
 
 impl std::error::Error for FrameError {}
 
-fn put_varint(out: &mut Vec<u8>, mut v: u64) {
+pub(crate) fn put_varint(out: &mut Vec<u8>, mut v: u64) {
     while v >= 0x80 {
         out.push((v as u8) | 0x80);
         v >>= 7;
@@ -84,13 +84,13 @@ fn put_varint(out: &mut Vec<u8>, mut v: u64) {
     out.push(v as u8);
 }
 
-fn put_bytes(out: &mut Vec<u8>, field: u32, bytes: &[u8]) {
+pub(crate) fn put_bytes(out: &mut Vec<u8>, field: u32, bytes: &[u8]) {
     put_varint(out, u64::from(field << 3 | 2));
     put_varint(out, bytes.len() as u64);
     out.extend_from_slice(bytes);
 }
 
-fn put_enum(out: &mut Vec<u8>, field: u32, v: u64) {
+pub(crate) fn put_enum(out: &mut Vec<u8>, field: u32, v: u64) {
     put_varint(out, u64::from(field << 3));
     put_varint(out, v);
 }
@@ -213,7 +213,7 @@ impl CastMessage {
     }
 }
 
-fn varint(buf: &mut &[u8]) -> Result<u64, FrameError> {
+pub(crate) fn varint(buf: &mut &[u8]) -> Result<u64, FrameError> {
     let mut v = 0u64;
     for i in 0..10 {
         let (&b, rest) = buf.split_first().ok_or(FrameError::Truncated)?;
