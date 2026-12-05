@@ -2763,6 +2763,9 @@ button.learn.chip { padding: 0 8px; border-radius: 12px; background: var(--selec
 /* The "+ Data" popover: DataReads' fields stacked, then Cancel and Add input. */
 .chan-data { display: flex; flex-direction: column; gap: 6px; }
 .chan-data-actions { display: flex; justify-content: flex-end; gap: 6px; }
+.data-live { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.data-live-sender { height: 22px; padding: 0 8px; border-radius: 11px; font-size: 12px; }
+.data-live-sender.on { background: var(--selected); border-color: var(--accent); }
 .chan-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .chan-row { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 6px 0 10px; border-radius: 5px; background: var(--raised); }
 .chan-row.link { cursor: pointer; }
