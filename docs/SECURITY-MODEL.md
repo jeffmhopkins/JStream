@@ -254,7 +254,8 @@ client.
 - **Linux fallback.** Where no Secret Service is reachable, keys go to `~/.config/jstream/secrets`, **plaintext at
   rest**. It is written `0600` in a `0700` folder, refused if a symlink, another user's, or readable by others, and
   the daemon warns at startup while it holds a secret. Secrets move to the keyring, and the file is deleted, once one
-  is reachable. A locked keyring fails the call; it never falls back.
+  is reachable. A locked keyring fails the call; it never falls back. Keyring only (the daemon's `--keyring-only`,
+  the desktop app's `secrets.json`), setting a key fails rather than writing the file.
 
 <a id="vcam"></a>
 ## Virtual camera
@@ -331,7 +332,6 @@ Each is a GitHub issue; the area names the section. Severity is this model's est
 | [#2079](https://github.com/jeffmhopkins/JStream/issues/2079) | Browser | A granted page running alone in its renderer is unchecked | Low |
 | [#2080](https://github.com/jeffmhopkins/JStream/issues/2080) | Browser | Local Network Access for service workers and `ws://` is untested | Low |
 | [#2075](https://github.com/jeffmhopkins/JStream/issues/2075) | Secrets | No lasting UI warning for Linux's plaintext fallback | Low |
-| [#2076](https://github.com/jeffmhopkins/JStream/issues/2076) | Secrets | No keyring-only setting on Linux | Low |
 | [#2077](https://github.com/jeffmhopkins/JStream/issues/2077) | LAN inputs | The JTunnel socket binds every IPv4 interface | Low |
 | [#2078](https://github.com/jeffmhopkins/JStream/issues/2078) | Cast | No Cast device authentication | Low |
 
