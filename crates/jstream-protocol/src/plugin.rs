@@ -85,6 +85,8 @@ pub const PLUGIN_SCOPES: &[(&str, PluginScope)] = &[
     ("live.list", Class(R)),
     ("bus.list", Class(R)),
     ("delete.plan", Class(R)),
+    // It runs edits, on a copy: only a plugin that may edit previews them.
+    ("state.preview", Class(E)),
     ("capture.targets", Class(R)),
     // LAN addresses of the machine's PTZ heads are the person's.
     ("ptz.list", N),

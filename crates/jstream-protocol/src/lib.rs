@@ -191,9 +191,9 @@ pub use quality::{
 };
 pub use query::{
     AssetLoad, CameraControlInfo, CaptureFormatInfo, CaptureTargetInfo, CaptureTargetKind,
-    DeleteTarget, DeviceInfo, FilterAsset, FontInfo, ItemInfo, MasterInfo, MaterialTexture,
-    ModelObject, PixelSize, Query, QueryResult, SCENE_RESOLUTION_SIDES, SceneInfo, SceneOptions,
-    SceneSummary, SourceInfo, SourceSize, TextureMap,
+    DeleteTarget, DeviceInfo, FilterAsset, FontInfo, ItemInfo, MAX_PREVIEW_CHANGES, MasterInfo,
+    MaterialTexture, ModelObject, PixelSize, Query, QueryResult, SCENE_RESOLUTION_SIDES, SceneInfo,
+    SceneOptions, SceneSummary, SourceInfo, SourceSize, StateChange, TextureMap,
 };
 pub use rendering::{
     MODEL_ANTIALIASING, MODEL_MEMORY_MIB, MODEL_RESOLUTION_RANGE, MODEL_RESOLUTIONS,

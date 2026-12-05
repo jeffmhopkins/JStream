@@ -24,6 +24,7 @@ mod motion;
 mod organise;
 mod persist;
 mod plan;
+mod preview;
 mod read;
 mod record;
 mod show;

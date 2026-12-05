@@ -100,7 +100,7 @@ source: crates/jstream-mcp/src/tests.rs
         "openWorldHint": true,
         "readOnlyHint": false
       },
-      "description": "Applies one or more edits atomically, as one undo step: either all of them apply or none does, and the state `rev` goes up by exactly one. The edits are those the `binding`, `bus`, `canvas`, `channel`, `encoder`, `filter`, `folder`, `hotkey`, `item`, `label`, `output`, `scene`, `send`, `show`, `source`, `timeline`, `transition`, `video_mix` tools take as `op`, except `output.delete` and `output.set_target`, which can remove a stream key and go through the `output` tool, so each edit's fields are in the schema of the tool its noun names (`edits` lists only the `type` tags; `describe_api` with `name` gives one in full). Actions and queries can't be batched. Pass `expected_rev` to apply only if nobody changed the state since you read it, and `idempotency_key` to make a retry safe, and `ends_gesture` to commit a gesture you opened with the `live` tool's `live.set`. Failures come back as a tool error whose `error.code` is stable.",
+      "description": "Applies one or more edits atomically, as one undo step: either all of them apply or none does, and the state `rev` goes up by exactly one. The edits are those the `binding`, `bus`, `canvas`, `channel`, `encoder`, `filter`, `folder`, `hotkey`, `item`, `label`, `output`, `scene`, `send`, `show`, `source`, `timeline`, `transition`, `video_mix` tools take as `op`, except `output.delete` and `output.set_target`, which can remove a stream key and go through the `output` tool, so each edit's fields are in the schema of the tool its noun names (`edits` lists only the `type` tags; `describe_api` with `name` gives one in full). Actions and queries can't be batched. Pass `expected_rev` to apply only if nobody changed the state since you read it, and `idempotency_key` to make a retry safe, and `ends_gesture` to commit a gesture you opened with the `live` tool's `live.set`. Failures come back as a tool error whose `error.code` is stable. With `dry_run`, nothing is applied: the result lists each field the edits would change, `before` and `after`, and the `rev` it was read at, or the error the batch would fail with. Check it, then send the same edits without `dry_run` and with `expected_rev` set to that `rev`, so they apply only as shown.",
       "inputSchema": {
         "$defs": {
           "Edit": {
@@ -228,6 +228,11 @@ source: crates/jstream-mcp/src/tests.rs
         },
         "additionalProperties": false,
         "properties": {
+          "dry_run": {
+            "default": false,
+            "description": "Apply nothing: answer what the edits would change (`state.preview`), each field before and after, and the `rev` to send them with.",
+            "type": "boolean"
+          },
           "edits": {
             "description": "The edits, in order. An empty list is rejected with `empty_batch`.",
             "items": {
@@ -12833,8 +12838,124 @@ source: crates/jstream-mcp/src/tests.rs
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Runs one `state` operation: set `op.type` to one of `state.get` (query). A query only reads. Failures come back as a tool error whose `error.code` is stable.",
+      "description": "Runs one `state` operation: set `op.type` to one of `state.get` (query), `state.preview` (query). A query only reads. Failures come back as a tool error whose `error.code` is stable.",
       "inputSchema": {
+        "$defs": {
+          "Edit": {
+            "description": "One protocol `Edit`, tagged by `type`. Only the tag is listed here, so the tool list stays small: an `Edit` of a noun is the `op` of that noun's tool (`scene.create` is the `scene` tool's), so its fields are in that tool's schema. Call `describe_api` with `name` set to the op (`scene.create`) or to `Edit` for its full schema. The whole shape is checked when the call arrives.",
+            "properties": {
+              "type": {
+                "enum": [
+                  "scene.create",
+                  "scene.create_variant",
+                  "item.clear_override",
+                  "item.set_effects",
+                  "item.set_motion",
+                  "item.set_timing",
+                  "scene.rename",
+                  "scene.set_role",
+                  "scene.delete",
+                  "item.add",
+                  "item.remove",
+                  "item.move",
+                  "item.set_transform",
+                  "item.set_geometry",
+                  "item.set_visible",
+                  "item.set_opacity",
+                  "item.set_blend",
+                  "item.reorder",
+                  "item.set_source",
+                  "item.set_crop",
+                  "source.create",
+                  "source.rename",
+                  "source.set_settings",
+                  "source.duplicate",
+                  "source.delete",
+                  "filter.add",
+                  "filter.remove",
+                  "filter.set_enabled",
+                  "filter.set_settings",
+                  "filter.reorder",
+                  "scene.reorder",
+                  "output.create",
+                  "output.set_target",
+                  "output.set_path",
+                  "canvas.set_size",
+                  "canvas.set_frame_rate",
+                  "canvas.set_blending",
+                  "output.delete",
+                  "output.set_encoder",
+                  "encoder.create",
+                  "encoder.update",
+                  "encoder.delete",
+                  "video_mix.create",
+                  "video_mix.update",
+                  "video_mix.delete",
+                  "output.set_video_mix",
+                  "output.set_audio_buses",
+                  "folder.create",
+                  "folder.rename",
+                  "folder.set_parent",
+                  "folder.reorder",
+                  "folder.delete",
+                  "scene.set_folder",
+                  "scene.set_meta",
+                  "scene.set_options",
+                  "scene.set_camera",
+                  "scene.set_ptz_shots",
+                  "scene.set_camera_anchor",
+                  "scene.set_camera_motion",
+                  "scene.set_camera_follow",
+                  "label.create",
+                  "label.update",
+                  "label.reorder",
+                  "label.delete",
+                  "source.set_meta",
+                  "hotkey.set",
+                  "hotkey.clear",
+                  "hotkey.set_labels",
+                  "binding.set",
+                  "binding.clear",
+                  "binding.set_value",
+                  "binding.clear_value",
+                  "channel.set",
+                  "channel.delete",
+                  "show.set",
+                  "show.delete",
+                  "timeline.set",
+                  "timeline.delete",
+                  "transition.create",
+                  "transition.update",
+                  "transition.delete",
+                  "transition.set_default",
+                  "scene.set_transitions",
+                  "item.set_transition",
+                  "item.set_locked",
+                  "item.set_effects_space",
+                  "source.set_audio",
+                  "bus.create",
+                  "bus.rename",
+                  "bus.set_fader",
+                  "bus.set_monitor",
+                  "bus.delete",
+                  "send.set",
+                  "send.remove"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          "Rev": {
+            "description": "The collection state revision.\n\nEvery applied batch increments it by exactly one. Queries report the revision they\nread, and a batch may name the revision it was computed against (`expected_rev`).",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
         "additionalProperties": false,
         "properties": {
           "op": {
@@ -12850,6 +12971,39 @@ source: crates/jstream-mcp/src/tests.rs
                 },
                 "required": [
                   "type"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "What a batch of `edits` would change, without applying it (since 0.230): the\nengine applies them to a copy of the state, as a batch with `expected_rev` would\napply, and answers each field whose value would differ, as `state.get` reads it,\nbefore and after. Nothing changes: no `rev`, no event, no undo step. A batch that\nwould fail fails here the same way (`rev_conflict`, `empty_batch`, `not_found`,\n`already_exists`, `invalid_argument` with the field `edits.<n>.<field>`). Send the\nsame `edits` as a batch with `expected_rev` set to the result's `rev` to get\nexactly the changes shown: if anything changed since, the batch is refused.",
+                "properties": {
+                  "edits": {
+                    "description": "The edits, as a batch carries them.",
+                    "items": {
+                      "$ref": "#/$defs/Edit"
+                    },
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  "expected_rev": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/Rev"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Preview only if the state is still at this revision, as a batch's\n`expected_rev`. Omitted means the current one."
+                  },
+                  "type": {
+                    "const": "state.preview",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "edits"
                 ],
                 "type": "object"
               }

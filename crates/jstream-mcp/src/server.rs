@@ -646,7 +646,8 @@ impl Server {
         format!(
             "Controls JStream, a live-streaming and recording app, through its protocol. \
              Each of the {} tools runs one command or query on that noun, chosen by \
-             `op.type`. `batch` applies several edits atomically. Edits are undoable per \
+             `op.type`. `batch` applies several edits atomically; with `dry_run` it applies \
+             nothing and lists what would change, each field before and after. Edits are undoable per \
              client and each applied batch raises the state `rev` by one; pass \
              `expected_rev` to make a read-modify-write safe. IDs of new objects are \
              chosen by you. `events` returns what changed since your last read, from \

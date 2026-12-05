@@ -54,8 +54,9 @@ fn is_default_base_fps(fps: &u32) -> bool {
 
 /// A read. Queries change nothing, so they need no classification as edit or action.
 ///
-/// Serialized with an internal `type` tag holding the query name (`noun.verb`).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+/// Serialized with an internal `type` tag holding the query name (`noun.verb`). Not
+/// `Eq`: `state.preview` carries edits, whose numbers are floats.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "type")]
 #[non_exhaustive]
 pub enum Query {
@@ -218,6 +219,24 @@ pub enum Query {
     DeletePlan {
         /// What to delete.
         target: DeleteTarget,
+    },
+    /// What a batch of `edits` would change, without applying it (since 0.230): the
+    /// engine applies them to a copy of the state, as a batch with `expected_rev` would
+    /// apply, and answers each field whose value would differ, as `state.get` reads it,
+    /// before and after. Nothing changes: no `rev`, no event, no undo step. A batch that
+    /// would fail fails here the same way (`rev_conflict`, `empty_batch`, `not_found`,
+    /// `already_exists`, `invalid_argument` with the field `edits.<n>.<field>`). Send the
+    /// same `edits` as a batch with `expected_rev` set to the result's `rev` to get
+    /// exactly the changes shown: if anything changed since, the batch is refused.
+    #[serde(rename = "state.preview")]
+    StatePreview {
+        /// The edits, as a batch carries them.
+        #[schemars(length(min = 1))]
+        edits: Vec<Edit>,
+        /// Preview only if the state is still at this revision, as a batch's
+        /// `expected_rev`. Omitted means the current one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        expected_rev: Option<Rev>,
     },
     /// Lists everything that carries a label (since 0.100): its scenes,
     /// keyframe scenes among them, its sources, its hotkey bindings with their actions,
@@ -539,6 +558,7 @@ impl Query {
             Query::YoutubeStats => "youtube.stats",
             Query::BusList => "bus.list",
             Query::DeletePlan { .. } => "delete.plan",
+            Query::StatePreview { .. } => "state.preview",
             Query::LabelMembers { .. } => "label.members",
             Query::CaptureTargets => "capture.targets",
             Query::PtzList => "ptz.list",
@@ -938,6 +958,18 @@ pub enum QueryResult {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         bindings: Vec<Binding>,
     },
+    /// The result of `state.preview` (since 0.230).
+    #[serde(rename = "state.preview")]
+    StatePreview {
+        /// The revision it was previewed at. Send the edits with this `expected_rev`.
+        rev: Rev,
+        /// What would change, in the order `state.get` lists it: at most
+        /// [`MAX_PREVIEW_CHANGES`](crate::MAX_PREVIEW_CHANGES).
+        changes: Vec<StateChange>,
+        /// How many more changes there are past `changes`. Omitted when none.
+        #[serde(default, skip_serializing_if = "is_zero")]
+        omitted: u32,
+    },
     /// The result of `label.members` (since 0.100).
     #[serde(rename = "label.members")]
     LabelMembers {
@@ -1192,6 +1224,7 @@ impl QueryResult {
             QueryResult::YoutubeStats { .. } => "youtube.stats",
             QueryResult::BusList { .. } => "bus.list",
             QueryResult::DeletePlan { .. } => "delete.plan",
+            QueryResult::StatePreview { .. } => "state.preview",
             QueryResult::LabelMembers { .. } => "label.members",
             QueryResult::SourceSizes { .. } => "source.sizes",
             QueryResult::FilterAssets { .. } => "filter.assets",
@@ -1877,4 +1910,27 @@ pub struct ItemInfo {
 
 fn opaque() -> Finite32 {
     Finite32::ONE
+}
+
+/// The most changes a `state.preview` lists; `omitted` counts the rest.
+pub const MAX_PREVIEW_CHANGES: usize = 256;
+
+/// One field a `state.preview` would change.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct StateChange {
+    /// Where, in `state.get`'s result: field names joined by `.`, and a list element by
+    /// its ID in brackets (`scenes[main].items[logo].geometry.x`), or by its position
+    /// (`[2]`) in a list whose elements carry no ID. A list whose length changes and
+    /// whose elements carry no ID is one change, the whole list.
+    pub path: String,
+    /// The value now. Omitted when the change adds it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<serde_json::Value>,
+    /// The value after the edits. Omitted when the change removes it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<serde_json::Value>,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }

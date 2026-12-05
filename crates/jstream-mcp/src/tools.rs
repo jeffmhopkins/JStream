@@ -459,6 +459,8 @@ struct BatchArgs {
     idempotency_key: Option<IdempotencyKey>,
     #[serde(default)]
     ends_gesture: Option<GestureId>,
+    #[serde(default)]
+    dry_run: bool,
 }
 
 /// The `describe_api` tool's arguments.
@@ -479,6 +481,20 @@ struct EventsArgs {
 
 fn decode_batch(arguments: Value) -> Result<Invocation, ProtocolError> {
     let args: BatchArgs = from_value(arguments, "arguments")?;
+    if args.dry_run {
+        if args.idempotency_key.is_some() || args.ends_gesture.is_some() {
+            return Err(malformed(
+                "a `dry_run` applies nothing, so it takes no `idempotency_key` or \
+                 `ends_gesture`: send those with the real batch",
+            ));
+        }
+        return Ok(Invocation::Call(Call::Query {
+            query: Query::StatePreview {
+                edits: args.edits,
+                expected_rev: args.expected_rev,
+            },
+        }));
+    }
     Ok(Invocation::Call(Call::Batch(Batch {
         edits: args.edits,
         expected_rev: args.expected_rev,
@@ -659,6 +675,18 @@ fn batch_tool(defs: &Map<String, Value>, groups: &BTreeMap<String, Vec<(Op, Valu
     if let Some(object) = schema.as_object_mut() {
         object.remove("description");
         object.insert("additionalProperties".into(), Value::Bool(false));
+        if let Some(properties) = object.get_mut("properties").and_then(Value::as_object_mut) {
+            properties.insert(
+                "dry_run".into(),
+                json!({
+                    "description": "Apply nothing: answer what the edits would change \
+                                    (`state.preview`), each field before and after, and \
+                                    the `rev` to send them with.",
+                    "type": "boolean",
+                    "default": false,
+                }),
+            );
+        }
     }
     let editing_nouns: Vec<&str> = groups
         .iter()
@@ -682,7 +710,11 @@ fn batch_tool(defs: &Map<String, Value>, groups: &BTreeMap<String, Vec<(Op, Valu
          to apply only if nobody changed the state since you read it, and \
          `idempotency_key` to make a retry safe, and `ends_gesture` to commit a gesture \
          you opened with the `live` tool's `live.set`. Failures come back as a tool error whose \
-         `error.code` is stable.",
+         `error.code` is stable. With `dry_run`, nothing is applied: the result lists each \
+         field the edits would change, `before` and `after`, and the `rev` it was read at, \
+         or the error the batch would fail with. Check it, then send the same edits \
+         without `dry_run` and with `expected_rev` set to that `rev`, so they apply only \
+         as shown.",
         editing.join(", ")
     );
     Tool {
@@ -1234,6 +1266,27 @@ mod tests {
         })
         .ending_gesture(GestureId::new("drag"));
         assert_eq!(commit, Ok(Invocation::Call(Call::Batch(expected))));
+        // A dry run is the preview query: nothing applies.
+        let dry = decode(
+            "batch",
+            json!({"edits": [{"type": "scene.create", "scene_id": "s", "name": "Main"}],
+                   "expected_rev": 4, "dry_run": true}),
+        );
+        let expected = Query::StatePreview {
+            edits: vec![Edit::SceneCreate {
+                scene_id: SceneId::new("s"),
+                name: "Main".into(),
+                role: None,
+            }],
+            expected_rev: Some(Rev(4)),
+        };
+        assert_eq!(dry, Ok(Invocation::Call(Call::Query { query: expected })));
+        let keyed = decode(
+            "batch",
+            json!({"edits": [{"type": "scene.create", "scene_id": "s", "name": "Main"}],
+                   "idempotency_key": "k", "dry_run": true}),
+        );
+        assert!(reason(keyed).contains("`dry_run` applies nothing"));
         assert_eq!(
             decode("describe_api", json!({})),
             Ok(Invocation::Describe { name: None })
