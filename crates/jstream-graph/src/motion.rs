@@ -127,6 +127,7 @@ fn property(p: MotionProperty) -> Option<Property> {
         MotionProperty::Width => Property::Width,
         MotionProperty::Height => Property::Height,
         MotionProperty::Perspective => Property::Perspective,
+        MotionProperty::Forward => Property::Forward,
         _ => return None,
     })
 }

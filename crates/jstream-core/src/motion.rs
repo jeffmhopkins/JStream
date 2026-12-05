@@ -198,6 +198,28 @@ pub(crate) fn offsets_scaled(
     jstream_anim::evaluate_scaled(motion, engine_s, shown_s, fired, heard, amount)
 }
 
+/// `geometry` moved `forward` pixels along its heading: where its rotation, turn and tilt
+/// point its front, into the scene (away from the viewer) when they are all 0. `None`
+/// for a move that isn't finite.
+fn along_heading(
+    geometry: jstream_protocol::ItemGeometry,
+    forward: f32,
+) -> Option<jstream_protocol::ItemGeometry> {
+    if forward == 0.0 {
+        return Some(geometry);
+    }
+    let pose = crate::pilot::vehicle::Pose::of(&geometry);
+    let [dx, dy, dz] = pose.turn.rotate([0.0, 0.0, -1.0]);
+    let forward = f64::from(forward);
+    let mut moved = geometry;
+    moved.center = Vec2::new(
+        (f64::from(geometry.center.x.get()) + dx * forward) as f32,
+        (f64::from(geometry.center.y.get()) + dy * forward) as f32,
+    )?;
+    moved.depth_px = Finite32::new((f64::from(geometry.depth_px.get()) + dz * forward) as f32)?;
+    Some(moved)
+}
+
 /// `placement`, `crop` and `opacity` moved by `by`. A legacy transform moves and turns
 /// about its top-left corner and scales from it, and has no tilt, turn, depth or
 /// perspective to add to.
@@ -237,6 +259,7 @@ pub(crate) fn apply(
                     },
                     ..geometry
                 })
+                .and_then(|moved| along_heading(moved, by.heading_of()))
             })();
             // A scale that shrinks it to nothing, a value that isn't finite, or a box the
             // compositor couldn't draw (stacked scales past `MAX_DRAWN_PX`, as
@@ -520,6 +543,63 @@ mod tests {
             }
         );
         assert!((opacity - 0.4).abs() < 1e-6, "{opacity}");
+    }
+
+    #[test]
+    fn forward_motion_moves_along_where_the_item_is_turned() {
+        let moved = |g: ItemGeometry, motion: &[Modifier]| {
+            let by = offsets(motion, at(2.0), None, None);
+            let (placement, _, _) = apply(&by, Placement::Geometry(g), Crop::NONE, 1.0);
+            let Placement::Geometry(moved) = placement else {
+                panic!("a geometry stays one");
+            };
+            moved
+        };
+        let close = |a: f32, b: f32| (a - b).abs() < 1e-3;
+        // Facing into the scene, it goes away from the viewer.
+        let ahead = moved(
+            geometry(),
+            &[drift(Property::Forward, 100.0, Clock::Engine)],
+        );
+        assert!(close(ahead.depth_px.get(), -200.0), "{ahead:?}");
+        assert!(close(ahead.center.x.get(), 100.0) && close(ahead.center.y.get(), 50.0));
+        // Turned a quarter, by its own geometry or by a turn modifier, it goes sideways
+        // the same way the turn swings its front.
+        let mut turned = geometry();
+        turned.turn_deg = Finite32::new(90.0).expect("finite");
+        let side = moved(turned, &[drift(Property::Forward, 100.0, Clock::Engine)]);
+        assert!(close(side.depth_px.get(), 0.0), "{side:?}");
+        assert!(
+            close((side.center.x.get() - 100.0).abs(), 200.0),
+            "{side:?}"
+        );
+        let front = crate::pilot::vehicle::Pose::of(&turned)
+            .turn
+            .rotate([0.0, 0.0, -1.0]);
+        assert_eq!(
+            (side.center.x.get() - 100.0).signum(),
+            front[0].signum() as f32
+        );
+        let by_motion = moved(
+            geometry(),
+            &[
+                drift(Property::Turn, 45.0, Clock::Engine),
+                drift(Property::Forward, 100.0, Clock::Engine),
+            ],
+        );
+        assert!(
+            close(by_motion.center.x.get(), side.center.x.get()),
+            "{by_motion:?}"
+        );
+        // A legacy transform has no heading.
+        let legacy = Placement::Legacy(LegacyTransform::IDENTITY);
+        let by = offsets(
+            &[drift(Property::Forward, 100.0, Clock::Engine)],
+            at(2.0),
+            None,
+            None,
+        );
+        assert_eq!(apply(&by, legacy, Crop::NONE, 1.0).0, legacy);
     }
 
     #[test]
