@@ -87,7 +87,9 @@ play a show only right after it has read where things stand: if anything changed
 the step is refused and the agent has to look again. It can undo its own edits; your
 **Undo** steps through yours, and neither undo overwrites a later change by the other. Give
 each agent its own connection: two agents on one connection share one undo history, and can
-undo each other's edits.
+undo each other's edits. Before a change you care
+about, such as the minute before a show, ask it to dry-run the change first: it can show
+you each setting the change would alter, before and after, and then apply exactly that.
 
 <a id="token"></a>
 ## The token

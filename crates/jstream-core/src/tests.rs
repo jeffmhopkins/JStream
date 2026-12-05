@@ -714,6 +714,76 @@ pub(crate) fn check_stale_expected_rev_is_rejected() {
     assert_eq!(engine.rev(), Rev(2));
 }
 
+/// `state.preview` answers what a batch would change, field by field, and changes
+/// nothing; a batch it would refuse is refused the same way; and the batch sent with the
+/// preview's `rev` makes exactly those changes.
+#[test]
+fn state_preview_shows_the_changes_and_applies_nothing() {
+    let engine = Engine::new();
+    let agent = connected(&engine);
+    let mut events = agent.events();
+    assert_eq!(batch(&agent, Batch::single(create("a"))), Ok(Rev(1)));
+    drain(&mut events);
+
+    let edits = vec![
+        Edit::SceneRename {
+            scene_id: SceneId::new("a"),
+            name: "Wide".into(),
+        },
+        create("b"),
+    ];
+    let preview = Query::StatePreview {
+        edits: edits.clone(),
+        expected_rev: None,
+    };
+    let Ok(QueryResult::StatePreview {
+        rev,
+        changes,
+        omitted,
+    }) = query(&agent, preview)
+    else {
+        panic!("a preview");
+    };
+    assert_eq!((rev, omitted), (Rev(1), 0));
+    let renamed = changes
+        .iter()
+        .find(|c| c.path == "scenes[a].name")
+        .expect("the rename");
+    assert_eq!(
+        (renamed.before.as_ref(), renamed.after.as_ref()),
+        (
+            Some(&serde_json::json!("A")),
+            Some(&serde_json::json!("Wide"))
+        )
+    );
+    let added = changes
+        .iter()
+        .find(|c| c.path == "scenes[b]")
+        .expect("the new scene");
+    assert!(added.before.is_none() && added.after.is_some(), "{added:?}");
+    // Nothing applied, nothing emitted.
+    assert_eq!(engine.rev(), Rev(1));
+    assert_eq!(drain(&mut events), vec![]);
+
+    // A batch that would fail fails here the same way.
+    let bad = Query::StatePreview {
+        edits: vec![create("a")],
+        expected_rev: None,
+    };
+    let error = query(&agent, bad).expect_err("already exists");
+    assert_eq!(code(&error), Some("already_exists"));
+    let stale = Query::StatePreview {
+        edits: edits.clone(),
+        expected_rev: Some(Rev(0)),
+    };
+    let error = query(&agent, stale).expect_err("stale");
+    assert_eq!(code(&error), Some("rev_conflict"));
+
+    let mut send = Batch::single(edits[0].clone()).expecting(rev);
+    send.edits.push(edits[1].clone());
+    assert_eq!(batch(&agent, send), Ok(Rev(2)));
+}
+
 /// An idempotency key and `expected_rev` compose: a keyed batch refused for a stale
 /// `rev` is not remembered, so its retry under the same key at the current `rev`
 /// applies, and a retry after that success gets the success back, applying nothing.
