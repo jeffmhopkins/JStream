@@ -462,6 +462,7 @@ pub fn add_overlay_track(show: &mut ShowInfo) -> Option<String> {
     }
     let id = fresh_id(show, "ov");
     show.overlays.push(OverlayTrack {
+        muted: false,
         track_id: id.clone(),
         name: String::new(),
         clips: Vec::new(),
@@ -476,6 +477,7 @@ pub fn add_audio_track(show: &mut ShowInfo) -> Option<String> {
     }
     let id = fresh_id(show, "au");
     show.audio.push(AudioTrack {
+        muted: false,
         track_id: id.clone(),
         name: String::new(),
         clips: Vec::new(),
@@ -490,6 +492,7 @@ pub fn add_sequence_track(show: &mut ShowInfo) -> Option<String> {
     }
     let id = fresh_id(show, "sq");
     show.sequences.push(SequenceTrack {
+        muted: false,
         track_id: id.clone(),
         name: String::new(),
         cues: Vec::new(),
@@ -520,6 +523,35 @@ pub fn add_cue(
     t.cues.push(ShowCue::new(id.clone(), at_ms, action));
     t.cues.sort_by_key(|c| c.at_ms);
     Some(id)
+}
+
+/// Mutes overlay, sequence or audio track `id`, or unmutes it: a show that runs skips a
+/// muted track's clips. `false` when there is no such track or it is already so.
+pub fn set_muted(show: &mut ShowInfo, id: &str, on: bool) -> bool {
+    let flag = show
+        .overlays
+        .iter_mut()
+        .find(|t| t.track_id == id)
+        .map(|t| &mut t.muted)
+        .or_else(|| {
+            show.sequences
+                .iter_mut()
+                .find(|t| t.track_id == id)
+                .map(|t| &mut t.muted)
+        })
+        .or_else(|| {
+            show.audio
+                .iter_mut()
+                .find(|t| t.track_id == id)
+                .map(|t| &mut t.muted)
+        });
+    match flag {
+        Some(m) if *m != on => {
+            *m = on;
+            true
+        }
+        _ => false,
+    }
 }
 
 /// The tracks whose contents differ between `before` and `after`, by the IDs the Edit
@@ -971,6 +1003,27 @@ mod tests {
         assert_eq!(s.sequences[0].track_id, first);
         assert_eq!(s.sequences[0].cues.len(), 3);
         assert!(s.problem().is_none());
+    }
+
+    #[test]
+    fn a_track_mutes_without_changing_what_it_holds() {
+        let mut s = show();
+        let v2 = add_overlay_track(&mut s).expect("room");
+        let a1 = add_audio_track(&mut s).expect("room");
+        let s1 = add_sequence_track(&mut s).expect("room");
+        let before = s.clone();
+        for id in [&v2, &a1, &s1] {
+            assert!(set_muted(&mut s, id, true));
+            assert!(!set_muted(&mut s, id, true), "already muted");
+        }
+        assert!(s.overlays[0].muted && s.audio[0].muted && s.sequences[0].muted);
+        assert!(!set_muted(&mut s, "program", true), "program has no mute");
+        assert!(
+            changed_tracks(&before, &s).is_empty(),
+            "a locked track still mutes"
+        );
+        assert!(set_muted(&mut s, &v2, false));
+        assert!(!s.overlays[0].muted);
     }
 
     #[test]

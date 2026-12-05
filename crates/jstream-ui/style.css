@@ -2831,6 +2831,14 @@ button.learn.chip { padding: 0 8px; border-radius: 12px; background: var(--selec
 .seq-zoom-row .show-zoom { margin-left: 8px; }
 .seq-zoom-label { padding-left: 10px; font-size: 11px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .seq-head { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--text-soft); }
+/* Where Ctrl+V pastes: the last spot clicked in a lane. */
+.seq-cursor { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px dashed var(--accent); }
+/* The sequence's end while it is dragged, with the length it would take. */
+.seq-stretch { position: absolute; top: 0; bottom: 0; width: 0; border-left: 2px solid var(--accent); }
+.seq-stretch-label { position: absolute; top: 2px; left: 4px; padding: 0 4px; border-radius: 3px; background: var(--accent); color: #fff; font-size: 11px; white-space: nowrap; }
+/* The ruler's right end: a grip that drags the sequence's length. */
+.seq-end-grip { position: absolute; top: 0; bottom: 0; right: -4px; width: 8px; cursor: ew-resize; border-right: 2px solid var(--text-soft); z-index: 1; }
+.seq-end-grip:hover { border-right-color: var(--accent); }
 .seq-lane { border-bottom: 1px solid var(--line); }
 .seq-lane.lane-0 { --lane: var(--accent); }
 .seq-lane.lane-1 { --lane: var(--ok); }
@@ -2887,6 +2895,9 @@ button.seq-lane-name:hover:not(:disabled) { background: none; color: var(--link)
 .seq-dot { position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; border: 2px solid var(--lane); border-radius: 50%; background: var(--panel); cursor: grab; }
 .seq-dot:hover, .seq-dot.dragging, .seq-dot:focus-visible { background: var(--lane); }
 .seq-dot:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.seq-dot.selected { background: var(--lane); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent); }
+/* The box a drag across a lane's empty part draws, selecting the points in it. */
+.seq-marquee { position: absolute; border: 1px dashed var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); pointer-events: none; }
 .seq-events .seq-lane-head { border-bottom: none; }
 .seq-events-name { cursor: default; }
 .seq-events .seq-lane-head .hint { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -3181,8 +3192,8 @@ body.mapping-mode .number-field[data-map]:hover .stepper { outline: 1px solid va
 .show-track-icons .show-lock { filter: grayscale(1) brightness(0.7); }
 .show-track-icons .show-lock.on { filter: none; }
 .show-track-icons .show-mute.on { color: var(--danger-text); }
-.show-track-icons button.show-lock { padding: 0; margin: 0; border: none; background: none; min-height: 0; font: inherit; cursor: pointer; }
-.show-track-icons button.show-lock:hover:not(:disabled) { background: none; }
+.show-track-icons button.show-mute, .show-track-icons button.show-lock { padding: 0; margin: 0; border: none; background: none; min-height: 0; font: inherit; cursor: pointer; }
+.show-track-icons button.show-mute:hover:not(:disabled), .show-track-icons button.show-lock:hover:not(:disabled) { background: none; }
 .show-track.muted .show-track-body { opacity: 0.45; }
 .show-track-body { position: relative; flex: 1; overflow: hidden; }
 .show-clip { position: absolute; top: 5px; bottom: 5px; border: 1px solid; border-radius: 5px; padding: 5px 9px; overflow: hidden; white-space: nowrap; display: flex; flex-direction: column; justify-content: center; }

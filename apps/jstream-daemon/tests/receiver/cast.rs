@@ -4,7 +4,9 @@
 //!
 //! - **Discovery**: it answers the engine's mDNS query for `_googlecast._tcp.local` on the
 //!   mDNS group (224.0.0.251:5353) with PTR, SRV, TXT (`id`, `fn`, `md`) and A records,
-//!   sent straight back to the query's port, as Cast devices do.
+//!   sent straight back to the query's port, as Cast devices do. It answers the same
+//!   query sent to [`FakeCastDevice::loopback`] too, for an engine aimed there
+//!   (`Engine::discover_cast_at`) where the test can't use the system's multicast.
 //! - **Control**: a TLS listener with a self-signed certificate, speaking Cast v2
 //!   (length-prefixed `CastMessage` frames). It plays the Default Media Receiver: a
 //!   `LAUNCH` gets a `RECEIVER_STATUS` listing the app, a `LOAD` starts the player and
@@ -125,6 +127,8 @@ impl Shared {
 pub(crate) struct FakeCastDevice {
     shared: Arc<Shared>,
     threads: Vec<JoinHandle<()>>,
+    /// Where it answers queries sent to it alone, on loopback.
+    loopback: SocketAddrV4,
 }
 
 impl FakeCastDevice {
@@ -151,15 +155,24 @@ impl FakeCastDevice {
             .expect("the mDNS group");
         mdns.set_read_timeout(Some(Duration::from_millis(50)))
             .expect("a read timeout");
+        let unicast = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).expect("a loopback port");
+        unicast
+            .set_read_timeout(Some(Duration::from_millis(50)))
+            .expect("a read timeout");
+        let SocketAddr::V4(loopback) = unicast.local_addr().expect("the loopback port") else {
+            unreachable!("bound to an IPv4 address");
+        };
         let tls = Arc::new(server_config());
         let mut threads = Vec::new();
-        let s = Arc::clone(&shared);
-        threads.push(
-            thread::Builder::new()
-                .name("fake-cast-mdns".into())
-                .spawn(move || answer_mdns(&mdns, port, &s))
-                .expect("the mDNS thread"),
-        );
+        for (name, socket) in [("fake-cast-mdns", mdns), ("fake-cast-unicast", unicast)] {
+            let s = Arc::clone(&shared);
+            threads.push(
+                thread::Builder::new()
+                    .name(name.into())
+                    .spawn(move || answer_mdns(&socket, port, &s))
+                    .expect("the mDNS thread"),
+            );
+        }
         let s = Arc::clone(&shared);
         threads.push(
             thread::Builder::new()
@@ -167,12 +180,22 @@ impl FakeCastDevice {
                 .spawn(move || accept(&listener, &tls, &s))
                 .expect("the accept thread"),
         );
-        Self { shared, threads }
+        Self {
+            shared,
+            threads,
+            loopback,
+        }
     }
 
     /// The device's ID, which a cast output is paired to.
     pub(crate) fn id(&self) -> &str {
         &self.shared.behaviour.id
+    }
+
+    /// Where it answers a query sent to it alone, on loopback: its address there is
+    /// `127.0.0.1`, which the engine then opens the cast to.
+    pub(crate) fn loopback(&self) -> SocketAddrV4 {
+        self.loopback
     }
 
     /// What it has seen so far.

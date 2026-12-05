@@ -72,6 +72,7 @@ fn engine_with_show() -> (Engine, crate::InProcessControl) {
     ];
     show.bookmarks = vec![bookmark("p", 1000, true), bookmark("n", 2000, false)];
     show.sequences = vec![SequenceTrack {
+        muted: false,
         track_id: "s1".into(),
         name: String::new(),
         cues: vec![ShowCue::new(
@@ -349,6 +350,7 @@ fn an_overlay_clip_puts_its_scene_over_program_for_its_span() {
         other => panic!("not state.get: {other:?}"),
     };
     show.overlays = vec![jstream_protocol::OverlayTrack {
+        muted: false,
         track_id: "v2".into(),
         name: String::new(),
         clips: vec![jstream_protocol::OverlayClip {
@@ -410,6 +412,7 @@ fn an_edit_of_the_running_show_takes_a_removed_overlay_down_and_puts_an_added_on
         fade_out_ms: 0,
     };
     show.overlays = vec![jstream_protocol::OverlayTrack {
+        muted: false,
         track_id: "v2".into(),
         name: String::new(),
         clips: vec![overlay("ov-logo", "logo")],
@@ -424,6 +427,45 @@ fn an_edit_of_the_running_show_takes_a_removed_overlay_down_and_puts_an_added_on
     show.overlays.clear();
     apply(&control, vec![Edit::ShowSet { show }]);
     assert!(overlays(&control).is_empty(), "down when its track goes");
+    assert_eq!(running(&control).state, ShowState::Playing);
+}
+
+/// A muted track plays as if it were empty: muting the running show's overlay track
+/// takes its clip down at once, and unmuting it puts the clip back up.
+#[test]
+fn a_muted_track_plays_as_if_it_were_empty() {
+    let (_engine, control) = engine_with_show();
+    apply(&control, vec![create("logo")]);
+    let mut show = match query(&control, Query::StateGet) {
+        Ok(QueryResult::StateGet { shows, .. }) => shows[0].clone(),
+        other => panic!("not state.get: {other:?}"),
+    };
+    show.overlays = vec![jstream_protocol::OverlayTrack {
+        track_id: "v2".into(),
+        name: String::new(),
+        clips: vec![jstream_protocol::OverlayClip {
+            clip_id: "o".into(),
+            scene_id: SceneId::new("logo"),
+            start_ms: 0,
+            length_ms: 3000,
+            fade_in_ms: 0,
+            fade_out_ms: 0,
+        }],
+        muted: true,
+    }];
+    apply(&control, vec![Edit::ShowSet { show: show.clone() }]);
+    act(&control, play()).expect("play");
+    step(&control, 100);
+    assert!(
+        overlays(&control).is_empty(),
+        "a muted track's clip stays down"
+    );
+    show.overlays[0].muted = false;
+    apply(&control, vec![Edit::ShowSet { show: show.clone() }]);
+    assert_eq!(overlays(&control), ["logo"], "up once unmuted");
+    show.overlays[0].muted = true;
+    apply(&control, vec![Edit::ShowSet { show }]);
+    assert!(overlays(&control).is_empty(), "down once muted again");
     assert_eq!(running(&control).state, ShowState::Playing);
 }
 
@@ -483,6 +525,7 @@ fn a_sequence_the_show_starts_fires_its_cues_on_time() {
     let mut show = ShowInfo::new("s");
     show.program = vec![clip("ca", "a", 3000)];
     show.sequences = vec![SequenceTrack {
+        muted: false,
         track_id: "s1".into(),
         name: String::new(),
         cues: vec![ShowCue::new(
@@ -795,6 +838,7 @@ fn an_audio_clip_brings_its_source_up_with_its_fades() {
     // No pausing bookmark, so the show plays through.
     show.bookmarks.clear();
     show.audio = vec![jstream_protocol::AudioTrack {
+        muted: false,
         track_id: "a1".into(),
         name: String::new(),
         clips: vec![jstream_protocol::AudioClip {
@@ -868,6 +912,7 @@ fn a_jump_fades_a_cut_off_audio_clip_down() {
     show.bookmarks.clear();
     let clip =
         |id: &str, track: &str, start_ms: u32, length_ms: u32| jstream_protocol::AudioTrack {
+            muted: false,
             track_id: track.into(),
             name: String::new(),
             clips: vec![jstream_protocol::AudioClip {
@@ -917,6 +962,7 @@ fn a_clip_ending_leaves_its_source_up_while_another_track_holds_it() {
     show.bookmarks.clear();
     let track =
         |track: &str, start_ms: u32, length_ms: u32, gain_db: f32| jstream_protocol::AudioTrack {
+            muted: false,
             track_id: track.into(),
             name: String::new(),
             clips: vec![jstream_protocol::AudioClip {

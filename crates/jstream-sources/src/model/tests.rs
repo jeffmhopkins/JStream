@@ -455,6 +455,45 @@ fn an_animation_plays_on_the_media_clock_loops_or_holds_and_a_wrong_name_is_refu
     assert!(err.to_string().contains("it has slide"), "{err}");
 }
 
+/// `source.restart` plays a clip again from its start, so one that doesn't loop and was
+/// held at its end plays once more; `source.seek` plays it on from a point (#2169).
+#[test]
+fn a_restart_plays_the_clip_again_and_a_seek_plays_it_on_from_a_point() {
+    use jstream_media::{MediaTime, Timebase};
+    let temp = folder("replay");
+    write_sliding(&temp.0);
+    let ctx = Context {
+        assets: AssetRoots {
+            collection: Some(temp.0.clone()),
+            app: None,
+        },
+        ..Context::default()
+    };
+    let ms = |t: i64| MediaTime::new(t, Timebase::MILLIS);
+    let slid = |source: &mut Box<dyn Source>, t: i64| {
+        source.frame(ms(t)).expect("a frame");
+        source.model().expect("a model").pose.expect("posed")[0][12]
+    };
+    let mut source = create(
+        json!({ "file": file("set/slide.gltf"), "animation": "slide", "animation_loop": false }),
+        &ctx,
+    )
+    .expect("loads");
+    // Held at its end long after it played.
+    assert!((slid(&mut source, 10_000) - 4.0).abs() < 1e-5);
+    assert_eq!(source.next_change(ms(10_000)), None);
+    // Restarted at 10 s: at its start, moving again, and half way 1 s later.
+    source.restart(ms(10_000));
+    assert!(slid(&mut source, 10_000).abs() < 1e-5);
+    assert!(source.next_change(ms(10_000)).is_some());
+    assert!((slid(&mut source, 11_000) - 2.0).abs() < 1e-5);
+    assert!((slid(&mut source, 20_000) - 4.0).abs() < 1e-5);
+    // Sought to 0.5 s in at 30 s: a quarter of the way, then on from there.
+    source.seek(ms(30_000), ms(500));
+    assert!((slid(&mut source, 30_000) - 1.0).abs() < 1e-5);
+    assert!((slid(&mut source, 31_000) - 3.0).abs() < 1e-5);
+}
+
 /// `texture_size` is one of its four choices: anything else is refused, naming them.
 #[test]
 fn a_texture_size_must_be_one_of_its_choices() {
