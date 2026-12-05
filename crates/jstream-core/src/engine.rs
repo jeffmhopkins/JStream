@@ -9784,8 +9784,7 @@ impl State {
                         reason: format!("scene `{named}` draws through no camera"),
                     })?;
             let height = self.graph.state().canvas().height;
-            self.pilots
-                .enable(&family, mode.unwrap_or_default(), &from, height, now)
+            self.pilots.enable(&family, mode, &from, height, now)
         } else {
             self.pilots.disable(&family, now)
         };
@@ -9886,7 +9885,12 @@ impl State {
                 wake,
             );
         }
-        changed |= self.pilots.tick(self.live.now());
+        let now = self.live.now();
+        let drawn = self.render.load();
+        let live = self.render.load_live();
+        changed |= self.pilots.tick(now, |family| {
+            crate::snapshot::pilot_world(drawn.shot(), family, now, &live)
+        });
         if changed {
             self.publish_live();
         }

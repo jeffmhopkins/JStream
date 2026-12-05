@@ -1,4 +1,12 @@
 use super::*;
+use world::{Solid, World};
+
+impl Pilots {
+    /// [`Pilots::tick`] in a scene with nothing in it.
+    fn tick_flat(&mut self, at: MediaTime) -> bool {
+        self.tick(at, |_| World::default())
+    }
+}
 
 /// Running pace on a 1080-pixel canvas, in scene pixels a second.
 const RUN_MPS_PX: f64 = walk::RUN_MPS * 360.0;
@@ -30,6 +38,7 @@ fn forward(run: bool) -> PilotControls {
         moves: [Finite32::ZERO, Finite32::ZERO, Finite32::ONE],
         look: [Finite32::ZERO; 2],
         run,
+        jump: false,
     }
 }
 
@@ -39,7 +48,7 @@ fn family() -> SceneId {
 
 fn on(at: f64) -> Pilots {
     let mut pilots = Pilots::default();
-    assert!(pilots.enable(&family(), PilotMode::Walk, &camera(), 1080, t(at)));
+    assert!(pilots.enable(&family(), Some(PilotMode::Walk), &camera(), 1080, t(at)));
     pilots
 }
 
@@ -49,7 +58,7 @@ fn run(pilots: &mut Pilots, from: f64, to: f64) -> bool {
     let mut at = from;
     while at < to {
         at = (at + 0.01).min(to);
-        changed |= pilots.tick(t(at));
+        changed |= pilots.tick_flat(t(at));
     }
     changed
 }
@@ -86,13 +95,14 @@ fn holding_forward_walks_into_the_scene_at_walking_pace() {
     // A tenth of a second at a time, as the input keeps coming.
     for i in 1..=20 {
         let at = f64::from(i) * 0.1;
-        pilots.tick(t(at));
+        pilots.tick_flat(t(at));
         pilots
             .input(&family(), &me, &forward(false), t(at))
             .expect("still driving");
     }
     let [x, y, z] = eye(&pilots);
-    assert_eq!((x, y), (960.0, 540.0), "straight ahead, on the level");
+    assert_eq!(x, 960.0, "straight ahead");
+    assert!((y - 540.0).abs() < 1e-6, "on the level: {y}");
     // Two seconds at 1.4 m/s is 2.8 m, less the moment it takes to reach full pace.
     let walked = (1000.0 - z) / 360.0;
     assert!((2.5..2.8).contains(&walked), "{walked} m");
@@ -140,7 +150,7 @@ fn looking_turns_the_walk_and_holds_the_head_short_of_straight_up() {
     run(&mut pilots, 0.01, 1.0);
     let [x, y, z] = eye(&pilots);
     assert!(x > 960.0 + 300.0, "{x}");
-    assert_eq!(y, 540.0);
+    assert!((y - 540.0).abs() < 1e-6, "{y}");
     assert!((z - 1000.0).abs() < 1e-6, "{z}");
 }
 
@@ -261,9 +271,9 @@ fn turned_off_it_glides_back_and_is_forgotten() {
         back.position.z.get()
     ));
     // The glide over, the pilot is gone.
-    assert!(!pilots.tick(t(1.0 + RELEASE_SECS / 2.0)));
+    assert!(!pilots.tick_flat(t(1.0 + RELEASE_SECS / 2.0)));
     assert!(pilots.any());
-    assert!(pilots.tick(t(1.0 + RELEASE_SECS + 0.01)));
+    assert!(pilots.tick_flat(t(1.0 + RELEASE_SECS + 0.01)));
     assert!(!pilots.any());
 }
 
@@ -275,11 +285,11 @@ fn turned_on_while_gliding_back_it_starts_again_from_the_camera_drawn() {
         position: Vec3::new(0.0, 540.0, 500.0).expect("finite"),
         ..camera()
     };
-    assert!(pilots.enable(&family(), PilotMode::Walk, &elsewhere, 1080, t(1.1)));
+    assert!(pilots.enable(&family(), Some(PilotMode::Walk), &elsewhere, 1080, t(1.1)));
     assert!(pilots.enabled(&family()));
     assert_eq!(eye(&pilots), [0.0, 540.0, 500.0]);
     assert!(
-        !pilots.enable(&family(), PilotMode::Walk, &camera(), 1080, t(1.2)),
+        !pilots.enable(&family(), Some(PilotMode::Walk), &camera(), 1080, t(1.2)),
         "already on"
     );
 }
@@ -292,7 +302,7 @@ fn a_stalled_thread_skips_the_time_it_missed() {
         .input(&family(), &me, &forward(true), t(0.0))
         .expect("on");
     // A wake after half a second steps a quarter of one, and no more.
-    pilots.tick(t(0.5));
+    pilots.tick_flat(t(0.5));
     let z = eye(&pilots)[2];
     let most = RUN_MPS_PX * f64::from(MAX_STEPS) * STEP;
     assert!(1000.0 - z <= most, "{z}");
@@ -313,4 +323,184 @@ fn a_pilot_standing_still_changes_nothing_it_draws() {
         .expect("on");
     run(&mut pilots, 0.7, 1.5);
     assert!(!run(&mut pilots, 1.5, 2.0), "at rest, it publishes nothing");
+}
+
+/// Ticks `pilots` every 10 ms from `from` to `to` seconds in `world`.
+fn run_in(pilots: &mut Pilots, world: &World, from: f64, to: f64) {
+    let mut at = from;
+    while at < to {
+        at = (at + 0.01).min(to);
+        pilots.tick(t(at), |_| world.clone());
+    }
+}
+
+/// A box from `min` to `max`, square to the scene's axes.
+fn block(min: [f64; 3], max: [f64; 3]) -> Solid {
+    let map = |p: [f64; 3]| p;
+    Solid::of(min.map(|v| v as f32), max.map(|v| v as f32), map).expect("a box")
+}
+
+/// The feet of a walker whose eye is at `eye`, on a 1080-pixel canvas.
+fn feet(eye: [f64; 3]) -> f64 {
+    eye[1] + walk::EYE_M * 360.0
+}
+
+fn body(pilots: &Pilots) -> walk::Body {
+    pilots.by_family[&family()].body
+}
+
+#[test]
+fn a_walker_falls_to_the_ground_and_stands_there() {
+    let mut pilots = on(0.0);
+    let ground = 2000.0;
+    let world = World {
+        ground: Some(ground),
+        solids: Vec::new(),
+    };
+    run_in(&mut pilots, &world, 0.0, 2.0);
+    assert!(
+        (feet(eye(&pilots)) - ground).abs() < 1e-6,
+        "{:?}",
+        eye(&pilots)
+    );
+    assert!(body(&pilots).grounded);
+    assert!(pilots.info(&family(), 1080).grounded);
+}
+
+#[test]
+fn a_wall_stops_a_walker_and_it_slides_along_one_met_at_an_angle() {
+    let mut pilots = on(0.0);
+    let me = ClientId::new("me");
+    let floor = feet([0.0, 540.0, 0.0]);
+    // A wall across the way, 2 m ahead.
+    let wall = block([-20000.0, 0.0, 200.0], [20000.0, floor, 280.0]);
+    let world = World {
+        ground: None,
+        solids: vec![wall],
+    };
+    pilots
+        .input(&family(), &me, &forward(true), t(0.0))
+        .expect("on");
+    for i in 0..30 {
+        let from = f64::from(i) * 0.1;
+        run_in(&mut pilots, &world, from, from + 0.1);
+        pilots
+            .input(&family(), &me, &forward(true), t(from + 0.1))
+            .expect("on");
+    }
+    let z = eye(&pilots)[2];
+    // Stopped a body's radius short of the wall's near face.
+    assert!((z - (280.0 + 0.3 * 360.0)).abs() < 1.0, "{z}");
+
+    // Turned 45° to the wall, it slides along it.
+    let mut pilots = on(0.0);
+    let half = PilotControls {
+        look: [f(45.0), Finite32::ZERO],
+        ..forward(true)
+    };
+    pilots.input(&family(), &me, &half, t(0.0)).expect("on");
+    for i in 0..30 {
+        let from = f64::from(i) * 0.1;
+        run_in(&mut pilots, &world, from, from + 0.1);
+        pilots
+            .input(&family(), &me, &forward(true), t(from + 0.1))
+            .expect("on");
+    }
+    let [x, _, z] = eye(&pilots);
+    assert!(z > 280.0, "{z}");
+    assert!(x > 960.0 + 1000.0, "slid along: {x}");
+}
+
+/// Walks forward for `secs` in `world`, from the camera's place.
+fn walk_into(world: &World, secs: f64, jump: bool) -> Pilots {
+    let mut pilots = on(0.0);
+    let me = ClientId::new("me");
+    let go = PilotControls {
+        jump,
+        ..forward(false)
+    };
+    let steps = (secs / 0.1).round() as u32;
+    for i in 0..steps {
+        let from = f64::from(i) * 0.1;
+        pilots.input(&family(), &me, &go, t(from)).expect("on");
+        run_in(&mut pilots, world, from, from + 0.1);
+    }
+    pilots
+}
+
+#[test]
+fn a_walker_climbs_a_low_step_but_not_a_high_one() {
+    let floor = feet([0.0, 540.0, 0.0]);
+    let tread = |rise_m: f64| World {
+        ground: None,
+        solids: vec![block(
+            [0.0, floor - rise_m * 360.0, -4000.0],
+            [2000.0, floor, 600.0],
+        )],
+    };
+    let low = walk_into(&tread(0.2), 3.0, false);
+    assert!(
+        (feet(eye(&low)) - (floor - 0.2 * 360.0)).abs() < 1.0,
+        "on the step: {:?}",
+        eye(&low)
+    );
+    assert!(eye(&low)[2] < 600.0, "and on along it");
+    let high = walk_into(&tread(0.8), 3.0, false);
+    assert!((feet(eye(&high)) - floor).abs() < 1.0, "{:?}", eye(&high));
+    assert!(eye(&high)[2] > 600.0, "stopped before it: {:?}", eye(&high));
+}
+
+#[test]
+fn a_jump_lifts_a_walker_onto_what_it_could_not_step_up() {
+    let floor = feet([0.0, 540.0, 0.0]);
+    let world = World {
+        ground: None,
+        solids: vec![block(
+            [0.0, floor - 0.6 * 360.0, -4000.0],
+            [2000.0, floor, 600.0],
+        )],
+    };
+    let jumped = walk_into(&world, 3.0, true);
+    assert!(
+        feet(eye(&jumped)) < floor - 0.5 * 360.0,
+        "up on the block: {:?}",
+        eye(&jumped)
+    );
+}
+
+#[test]
+fn a_flyer_goes_where_it_looks_and_up_through_anything() {
+    let mut pilots = Pilots::default();
+    pilots.enable(&family(), Some(PilotMode::Fly), &camera(), 1080, t(0.0));
+    let me = ClientId::new("me");
+    let rise = PilotControls {
+        moves: [Finite32::ZERO, Finite32::ONE, Finite32::ZERO],
+        ..PilotControls::default()
+    };
+    pilots.input(&family(), &me, &rise, t(0.0)).expect("on");
+    let floor = feet([0.0, 540.0, 0.0]);
+    let world = World {
+        ground: Some(floor),
+        solids: vec![block([0.0, 0.0, 0.0], [2000.0, 500.0, 2000.0])],
+    };
+    run_in(&mut pilots, &world, 0.0, 0.9);
+    let [x, y, z] = eye(&pilots);
+    assert!(y < 540.0 - 500.0, "it rose: {y}");
+    assert_eq!((x, z), (960.0, 1000.0));
+    assert!(!pilots.info(&family(), 1080).grounded);
+}
+
+#[test]
+fn a_box_pushes_a_sphere_out_through_its_nearest_side() {
+    let b = block([0.0, 0.0, 0.0], [100.0, 100.0, 100.0]);
+    let (n, depth) = b.push([50.0, -5.0, 50.0], 10.0).expect("touching the top");
+    assert_eq!(n, [0.0, -1.0, 0.0]);
+    assert!((depth - 5.0).abs() < 1e-9);
+    let (n, depth) = b.push([95.0, 50.0, 50.0], 10.0).expect("inside");
+    assert_eq!(n, [1.0, 0.0, 0.0]);
+    assert!((depth - 15.0).abs() < 1e-9);
+    assert_eq!(b.push([150.0, 50.0, 50.0], 10.0), None);
+    // A flat box keeps a side to be pushed off.
+    let card = block([0.0, 0.0, 0.0], [100.0, 100.0, 0.0]);
+    assert!(card.push([50.0, 50.0, 5.0], 10.0).is_some());
 }

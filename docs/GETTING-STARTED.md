@@ -73,8 +73,10 @@ click lets the mouse steer, Enter saves the view and Esc leaves. Moving the came
 looks around until you press **Save** on the bar that appears; **Revert** puts it back.
 
 **Pilot** on the canvas toolbar walks the scene in the first person, on every output that
-shows it: click the canvas, then W A S D walk, Shift runs and the mouse looks. Esc frees the
-mouse, and Esc again (or **Pilot**) stops piloting, which glides the camera back to the
+shows it: click the canvas, then W A S D walk, Shift runs, Space jumps and the mouse looks.
+The walker stands on the ground and on models, climbs low steps and can't walk through a
+model. F switches to flying, which passes through everything: Space rises and C sinks. Esc
+frees the mouse, and Esc again (or **Pilot**) stops piloting, which glides the camera back to the
 scene's own. A hotkey, a trigger or a Stream Deck **Run action** key can turn it on and off
 with `pilot.set_enabled`.
 

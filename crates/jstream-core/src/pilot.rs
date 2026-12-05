@@ -15,8 +15,14 @@
 //! position, aim and roll, and only the field of view is kept, so the live aim's zoom
 //! still applies and its pan and tilt don't. Turned off, it glides back to the camera underneath over
 //! [`RELEASE_SECS`] and is forgotten.
+//!
+//! A walker meets the scene as a [`world::World`] built at each step from what is drawn:
+//! the environment light's ground plane, or the floor it started on, and a box around
+//! each visible model as it is placed. It stands on what is under it, steps up low
+//! edges, falls under gravity and jumps; a flyer passes through everything.
 
 mod walk;
+pub(crate) mod world;
 
 use std::collections::BTreeMap;
 
@@ -194,6 +200,9 @@ pub(crate) struct Pilot {
     mode: PilotMode,
     body: walk::Body,
     px_per_m: f64,
+    /// Where a walker's feet stand in a scene with no ground: where they were when it
+    /// started.
+    floor: f64,
     /// The session driving it, once one has sent input.
     driver: Option<ClientId>,
     /// What the driver's controls hold, and when they last said so, in seconds.
@@ -210,13 +219,16 @@ pub(crate) struct Pilot {
 impl Pilot {
     fn new(mode: PilotMode, from: &SceneCamera, canvas_height: u32, at: f64) -> Self {
         let pose = Pose::of(from);
+        let px_per_m = f64::from(canvas_height.max(1)) / CANVAS_METRES;
         Self {
             mode,
             body: walk::Body {
                 pose,
                 velocity: [0.0; 3],
+                grounded: false,
             },
-            px_per_m: f64::from(canvas_height.max(1)) / CANVAS_METRES,
+            px_per_m,
+            floor: pose.eye[1] + walk::EYE_M * px_per_m,
             driver: None,
             held: walk::Held::default(),
             held_at: at,
@@ -235,7 +247,7 @@ impl Pilot {
     }
 
     /// Steps it up to `at` seconds. Returns whether its drawn poses changed.
-    fn advance(&mut self, at: f64) -> bool {
+    fn advance(&mut self, at: f64, world: &world::World) -> bool {
         if !self.enabled() {
             return false;
         }
@@ -249,7 +261,10 @@ impl Pilot {
             let look = std::mem::take(&mut self.look);
             let body = walk::turn(self.body, look);
             self.body = match self.mode {
-                PilotMode::Walk => walk::step(body, self.held, self.px_per_m, STEP),
+                PilotMode::Walk => {
+                    walk::step(body, self.held, (world, self.floor), self.px_per_m, STEP)
+                }
+                PilotMode::Fly => walk::fly(body, self.held, self.px_per_m, STEP),
             };
             self.stepped += STEP;
             steps += 1;
@@ -283,6 +298,7 @@ impl Pilot {
             enabled: true,
             mode: Some(self.mode),
             driven: self.driver.is_some(),
+            grounded: self.body.grounded,
             position: Vec3::new(eye[0] as f32, eye[1] as f32, eye[2] as f32),
             yaw_deg: finite(self.body.pose.yaw_deg.rem_euclid(360.0)),
             pitch_deg: finite(self.body.pose.pitch_deg),
@@ -331,12 +347,14 @@ impl Pilots {
     }
 
     /// Turns pilot mode on for `family` at `at`, starting from `from`, the camera last
-    /// drawn for it, with a canvas `canvas_height` pixels tall. A pilot gliding back
-    /// starts again from where it is. Returns whether it was off.
+    /// drawn for it, with a canvas `canvas_height` pixels tall, moving as `mode` says, or
+    /// walking when `None`. A pilot already on switches to `mode`, and keeps the mode it
+    /// has when `None`; one gliding back starts again from where it is. Returns whether it
+    /// was off.
     pub(crate) fn enable(
         &mut self,
         family: &SceneId,
-        mode: PilotMode,
+        mode: Option<PilotMode>,
         from: &SceneCamera,
         canvas_height: u32,
         at: MediaTime,
@@ -344,17 +362,25 @@ impl Pilots {
         let at = secs(at);
         match self.by_family.get_mut(family) {
             Some(pilot) if pilot.enabled() => {
-                pilot.mode = mode;
+                let mode = mode.unwrap_or(pilot.mode);
+                if pilot.mode != mode {
+                    // Landing from flight, or taking off, starts from rest.
+                    pilot.mode = mode;
+                    pilot.body.velocity = [0.0; 3];
+                    pilot.body.grounded = false;
+                }
                 false
             }
             Some(pilot) => {
                 // Gliding back: it picks up from the camera drawn now.
-                *pilot = Pilot::new(mode, from, canvas_height, at);
+                *pilot = Pilot::new(mode.unwrap_or_default(), from, canvas_height, at);
                 true
             }
             None => {
-                self.by_family
-                    .insert(family.clone(), Pilot::new(mode, from, canvas_height, at));
+                self.by_family.insert(
+                    family.clone(),
+                    Pilot::new(mode.unwrap_or_default(), from, canvas_height, at),
+                );
                 true
             }
         }
@@ -370,7 +396,6 @@ impl Pilots {
         if !pilot.enabled() {
             return false;
         }
-        pilot.advance(at);
         // It glides from where it is drawn now, standing still.
         let pose = pilot.drawn.pose_at(at);
         pilot.drawn = Drawn {
@@ -382,8 +407,8 @@ impl Pilots {
         true
     }
 
-    /// Takes `controls` from `client` for `family`'s pilot at `at`. Returns whether
-    /// `client` became its driver.
+    /// Takes `controls` from `client` for `family`'s pilot at `at`: they apply from its
+    /// next step, at most one step after `at`. Returns whether `client` became its driver.
     pub(crate) fn input(
         &mut self,
         family: &SceneId,
@@ -405,13 +430,13 @@ impl Pilots {
                 true
             }
         };
-        // Stepped to now with the old controls, so new ones take effect from now.
-        pilot.advance(at);
         let get = |v: Finite32| f64::from(v.get());
         pilot.held = walk::Held {
             right: get(controls.moves[0]),
             forward: get(controls.moves[2]),
+            up: get(controls.moves[1]),
             run: controls.run,
+            jump: controls.jump,
         };
         pilot.held_at = at;
         pilot.look[0] += get(controls.look[0]);
@@ -437,9 +462,14 @@ impl Pilots {
         changed
     }
 
-    /// Steps every pilot to `at` and forgets those whose glide back is over. Returns
-    /// whether what the render thread draws changed.
-    pub(crate) fn tick(&mut self, at: MediaTime) -> bool {
+    /// Steps every pilot to `at` in what `world_of` gives for its family, and forgets
+    /// those whose glide back is over. Returns whether what the render thread draws
+    /// changed.
+    pub(crate) fn tick(
+        &mut self,
+        at: MediaTime,
+        world_of: impl Fn(&SceneId) -> world::World,
+    ) -> bool {
         let at = secs(at);
         let before = self.by_family.len();
         self.by_family.retain(|_, pilot| {
@@ -449,8 +479,14 @@ impl Pilots {
                 .is_none_or(|start| at - start < RELEASE_SECS)
         });
         let mut changed = self.by_family.len() != before;
-        for pilot in self.by_family.values_mut() {
-            changed |= pilot.advance(at);
+        for (family, pilot) in &mut self.by_family {
+            if pilot.enabled() {
+                let world = match pilot.mode {
+                    PilotMode::Walk => world_of(family),
+                    PilotMode::Fly => world::World::default(),
+                };
+                changed |= pilot.advance(at, &world);
+            }
         }
         changed
     }
@@ -472,6 +508,7 @@ impl Pilots {
                 enabled: false,
                 mode: None,
                 driven: false,
+                grounded: false,
                 position: None,
                 yaw_deg: Finite32::ZERO,
                 pitch_deg: Finite32::ZERO,

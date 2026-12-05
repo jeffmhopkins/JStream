@@ -27,7 +27,7 @@ pub const MAX_PILOT_LOOK_DEG: f32 = 180.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum PilotSwitch {
-    /// Turns it on. Already on, it stays as it is.
+    /// Turns it on. Already on, it stays as it is, switching to the `mode` named if one is.
     On,
     /// Turns it off.
     Off,
@@ -39,11 +39,17 @@ pub enum PilotSwitch {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum PilotMode {
-    /// On foot, in the first person: the move axes walk on the level, the look turns
-    /// the head, which is held within 89° of level. It walks at the height pilot mode
-    /// started at.
+    /// On foot, in the first person (since 0.226): the move axes walk on the level, the
+    /// look turns the head, which is held within 89° of level. Since 0.227 a walker has a
+    /// body: gravity pulls it to the ground (the scene's ground, or where its feet were
+    /// when pilot mode started in a scene with none), `jump` lifts it, it climbs low steps
+    /// and stands on gentle slopes, and the scene's 3D models block it by the boxes
+    /// around them, as they are drawn. Flat items never block.
     #[default]
     Walk,
+    /// Flying free, in the first person (since 0.227): forward goes the way it looks, up
+    /// and down go straight up and down, and nothing pulls or blocks it.
+    Fly,
 }
 
 /// One `pilot.input`'s controls: what the held keys, sticks or axes want now.
@@ -51,7 +57,7 @@ pub enum PilotMode {
 pub struct PilotControls {
     /// The move axes, each -1 to 1: right (negative left), up (negative down), forward
     /// (negative back), in the pilot's own frame. A key sends 1, a stick what it reads.
-    /// Walking ignores up. Held until the next input. Default all 0.
+    /// Walking ignores up; flying goes straight up and down by it. Held until the next input. Default all 0.
     #[serde(rename = "move", default)]
     pub moves: [Finite32; 3],
     /// How far to turn since the last input, in degrees, each -180 to 180: yaw (positive
@@ -62,6 +68,10 @@ pub struct PilotControls {
     /// Whether to run: faster on foot. Default `false`.
     #[serde(default, skip_serializing_if = "is_false")]
     pub run: bool,
+    /// Whether to jump (since 0.227): a walker on the ground jumps, and keeps jumping each
+    /// time it lands while this is held. Default `false`.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub jump: bool,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -100,6 +110,10 @@ pub struct PilotInfo {
     /// Whether a session drives it: one has sent `pilot.input` since it was turned on,
     /// and is still connected.
     pub driven: bool,
+    /// Whether a walker stands on something (since 0.227). `false` while it is off and
+    /// for a flyer.
+    #[serde(default)]
+    pub grounded: bool,
     /// Where the pilot's eye is, in scene pixels. Omitted while it is off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub position: Option<Vec3>,
@@ -156,6 +170,7 @@ mod tests {
             moves: [f(1.0), f(0.0), f(-1.0)],
             look: [f(180.0), f(-180.0)],
             run: true,
+            jump: false,
         };
         assert_eq!(ok.problem(), None);
         let far = PilotControls {

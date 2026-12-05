@@ -1389,7 +1389,7 @@ source: crates/jstream-protocol/src/fixtures.rs
                   "type": "null"
                 }
               ],
-              "description": "How it moves once on. Omitted for walking."
+              "description": "How it moves once on (since 0.227: an `on` naming another mode switches a pilot\nthat is already on to it). Omitted, a pilot turned on walks and one already on\nkeeps its mode."
             },
             "scene_id": {
               "anyOf": [
@@ -1416,6 +1416,10 @@ source: crates/jstream-protocol/src/fixtures.rs
         {
           "description": "Drives a scene family's pilot (since 0.226): the move axes held from now until the next\ninput, and the look to turn once. The first session to send it while pilot mode is on\ndrives it, until that session ends or pilot mode is turned off; another session's input\nis refused with `action_failed`. Input that stops coming for a second stops the pilot\nwhere it is, as letting the keys go does. Send it when the controls change, and at least\nfour times a second while an axis is held. Not an edit: nothing is stored or undone.\n`not_found` for a scene that doesn't exist, `action_failed` while pilot mode is off, and\n`invalid_argument` for controls `PilotControls::problem` refuses.",
           "properties": {
+            "jump": {
+              "description": "Whether to jump (since 0.227): a walker on the ground jumps, and keeps jumping each\ntime it lands while this is held. Default `false`.",
+              "type": "boolean"
+            },
             "look": {
               "default": [
                 0.0,
@@ -1435,7 +1439,7 @@ source: crates/jstream-protocol/src/fixtures.rs
                 0.0,
                 0.0
               ],
-              "description": "The move axes, each -1 to 1: right (negative left), up (negative down), forward\n(negative back), in the pilot's own frame. A key sends 1, a stick what it reads.\nWalking ignores up. Held until the next input. Default all 0.",
+              "description": "The move axes, each -1 to 1: right (negative left), up (negative down), forward\n(negative back), in the pilot's own frame. A key sends 1, a stick what it reads.\nWalking ignores up; flying goes straight up and down by it. Held until the next input. Default all 0.",
               "items": {
                 "$ref": "#/$defs/Finite32"
               },
@@ -14266,7 +14270,12 @@ source: crates/jstream-protocol/src/fixtures.rs
       "oneOf": [
         {
           "const": "walk",
-          "description": "On foot, in the first person: the move axes walk on the level, the look turns\nthe head, which is held within 89° of level. It walks at the height pilot mode\nstarted at.",
+          "description": "On foot, in the first person (since 0.226): the move axes walk on the level, the\nlook turns the head, which is held within 89° of level. Since 0.227 a walker has a\nbody: gravity pulls it to the ground (the scene's ground, or where its feet were\nwhen pilot mode started in a scene with none), `jump` lifts it, it climbs low steps\nand stands on gentle slopes, and the scene's 3D models block it by the boxes\naround them, as they are drawn. Flat items never block.",
+          "type": "string"
+        },
+        {
+          "const": "fly",
+          "description": "Flying free, in the first person (since 0.227): forward goes the way it looks, up\nand down go straight up and down, and nothing pulls or blocks it.",
           "type": "string"
         }
       ]
@@ -14276,7 +14285,7 @@ source: crates/jstream-protocol/src/fixtures.rs
       "oneOf": [
         {
           "const": "on",
-          "description": "Turns it on. Already on, it stays as it is.",
+          "description": "Turns it on. Already on, it stays as it is, switching to the `mode` named if one is.",
           "type": "string"
         },
         {
@@ -17644,6 +17653,11 @@ source: crates/jstream-protocol/src/fixtures.rs
             },
             "enabled": {
               "description": "Whether pilot mode is on.",
+              "type": "boolean"
+            },
+            "grounded": {
+              "default": false,
+              "description": "Whether a walker stands on something (since 0.227). `false` while it is off and\nfor a flyer.",
               "type": "boolean"
             },
             "mode": {
@@ -22414,5 +22428,5 @@ source: crates/jstream-protocol/src/fixtures.rs
     }
   ],
   "description": "Any message on a JStream control connection: client to server, or server to client.",
-  "title": "JStream protocol 0.226"
+  "title": "JStream protocol 0.227"
 }

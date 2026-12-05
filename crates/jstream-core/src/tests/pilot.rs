@@ -238,6 +238,85 @@ fn a_pilot_goes_when_its_family_loses_its_camera_and_off_always_answers() {
     assert_eq!(code(&missing), Some("not_found"));
 }
 
+/// A walking pilot meets the scene's models by the boxes around them as they are drawn:
+/// it stops in front of a cube in its way, where it would have walked through it before.
+#[test]
+fn a_walker_stops_in_front_of_a_model() {
+    use jstream_protocol::{FitMode, ItemId, SourceId, SourceKind, Vec2};
+    let engine = Engine::new().with_cpu_compositor();
+    let control = connected(&engine);
+    let mut geometry = jstream_protocol::ItemGeometry::covering_canvas(1920, 1080).expect("canvas");
+    geometry.center = Vec2::new(960.0, 540.0).expect("finite");
+    geometry.size.width = Finite32::new(600.0).expect("finite");
+    geometry.size.height = Finite32::new(600.0).expect("finite");
+    geometry.fit_mode = FitMode::Stretch;
+    batch(
+        &control,
+        super::edits(vec![
+            create("a"),
+            Edit::SceneSetCamera {
+                scene_id: SceneId::new("a"),
+                camera: Some(SceneCamera::framing(Canvas::DEFAULT)),
+            },
+            Edit::SourceCreate {
+                source_id: SourceId::new("cube"),
+                name: "Cube".into(),
+                kind: SourceKind::Builtin {
+                    kind: "model".into(),
+                },
+                settings: jstream_protocol::Settings(
+                    [("shape".to_owned(), serde_json::json!("cube"))]
+                        .into_iter()
+                        .collect(),
+                ),
+                duplicated_from: None,
+            },
+            Edit::ItemAdd {
+                scene_id: SceneId::new("a"),
+                item_id: ItemId::new("block"),
+                source_id: SourceId::new("cube"),
+                transform: None,
+                geometry: Some(geometry),
+                opacity: None,
+                blend: None,
+            },
+        ]),
+    )
+    .expect("scene");
+    assert!(engine.settle_sources(), "the sources were built in time");
+    block_on(control.call(switch_call("a"))).expect("program");
+    let hub = engine.render_hub();
+    let family = SceneId::new("a");
+    let mut solids = 0;
+    for _ in 0..100 {
+        let world = crate::snapshot::pilot_world(
+            hub.load().shot(),
+            &family,
+            jstream_media::MediaTime::zero(jstream_media::Timebase::NANOS),
+            &hub.load_live(),
+        );
+        solids = world.solids.len();
+        if solids > 0 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert_eq!(solids, 1, "the cube is a solid");
+
+    block_on(control.call(set(Some("a"), PilotSwitch::On))).expect("on");
+    let start = pilot(&control, "a").position.expect("on").z.get();
+    for _ in 0..30 {
+        block_on(control.call(input("a", 1.0))).expect("walk");
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let stopped = pilot(&control, "a");
+    let z = stopped.position.expect("on").z.get();
+    assert!(z < start - 100.0, "it walked: {start} to {z}");
+    // Three seconds of walking is over four metres: through the cube and out the far side,
+    // had it not stopped a body radius in front of the cube's near face.
+    assert!(z > 400.0 && z < 420.0, "stopped short of the cube: {z}");
+}
+
 /// Waits up to two seconds for `done`, as the pilot thread gets to it.
 fn until(done: impl Fn() -> bool) -> bool {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
@@ -285,4 +364,30 @@ fn a_keyframe_with_its_own_camera_keeps_its_pilot() {
         until(|| hub.load_live().pilots().is_empty()),
         "then it goes"
     );
+}
+
+/// `on` with no mode leaves a pilot that is on as it is: a bound "on" key pressed while
+/// someone flies doesn't drop them to the ground. Naming a mode switches it.
+#[test]
+fn on_with_no_mode_keeps_the_mode_of_a_pilot_that_is_on() {
+    let engine = Engine::new().with_cpu_compositor();
+    let control = connected(&engine);
+    batch(&control, scenes()).expect("scenes");
+    let on = |mode: Option<PilotMode>| Call::Action {
+        action: Action::PilotSetEnabled {
+            scene_id: Some(SceneId::new("a")),
+            enabled: PilotSwitch::On,
+            mode,
+        },
+    };
+    block_on(control.call(on(Some(PilotMode::Fly)))).expect("fly");
+    block_on(control.call(on(None))).expect("on again");
+    assert_eq!(pilot(&control, "a").mode, Some(PilotMode::Fly));
+    block_on(control.call(on(Some(PilotMode::Walk)))).expect("walk");
+    assert_eq!(pilot(&control, "a").mode, Some(PilotMode::Walk));
+    // Turned off and on with no mode, it walks.
+    block_on(control.call(on(Some(PilotMode::Fly)))).expect("fly");
+    block_on(control.call(set(Some("a"), PilotSwitch::Off))).expect("off");
+    block_on(control.call(on(None))).expect("on");
+    assert_eq!(pilot(&control, "a").mode, Some(PilotMode::Walk));
 }
