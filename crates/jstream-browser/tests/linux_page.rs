@@ -34,11 +34,16 @@
 //! `local_network` (in `linux_page/`) checks what pages reach on this computer through
 //! Chromium's own Local Network Access checks, for fetches, frames, service workers and
 //! `ws://` handshakes (#347, #1035, #2080).
+//!
+//! `opaque_frames` (in `linux_page/`) checks an opaque frame in a file page is judged by
+//! the frame that made it (#2082).
 
 #![cfg(all(any(target_os = "linux", target_os = "macos"), feature = "cef"))]
 
 #[path = "linux_page/local_network.rs"]
 mod local_network;
+#[path = "linux_page/opaque_frames.rs"]
+mod opaque_frames;
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;

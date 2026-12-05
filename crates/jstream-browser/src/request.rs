@@ -49,13 +49,15 @@
 //!     opaque main-frame load, such as a sandboxed frame navigating the top, stays
 //!     opaque and is refused local access.
 //!
-//!   Every other origin from the internet is refused. CEF can't tell one opaque origin
-//!   from another, so a sandboxed or `data:` frame that a third-party frame inside a
-//!   file page creates counts as that page's.
+//!   Every other origin from the internet is refused. CEF names every opaque origin
+//!   alike, so the helper judges an opaque initiator by the frames it was made in: one
+//!   inside a frame from the web, such as a sandboxed or `data:` frame that a
+//!   third-party frame inside a file page made, is judged as that frame's origin
+//!   ([`initiator_in`](RequestPolicy::initiator_in)), not the file page's.
 //! - `data:` and `blob:` are allowed: they hold only what the page itself made.
 //! - `about:blank` and `about:srcdoc` are allowed; other `about:` pages are not.
 //! - `file:` is allowed only for a page loaded from a local file, and only for files in
-//!   that file's folder or below it. The path is first compared by name, with `..`
+//!   that file's folder or below it, never for a document from the web inside it. The path is first compared by name, with `..`
 //!   resolved, and only a path inside the folder is ever opened: a URL naming another
 //!   server, a drive-relative path or a device (a reserved name such as `COM1` included)
 //!   is refused without touching it. Then both sides are compared
@@ -391,6 +393,31 @@ impl RequestPolicy {
         verdict
     }
 
+    /// The initiator a request is judged as, given CEF's `initiator` and the URLs of the
+    /// frames it was made in, nearest first, up to the main frame: for a navigation, the
+    /// frames above the one it navigates; for any other request, the frame that makes it
+    /// and those above. CEF names every opaque origin alike (`null`), so an opaque or
+    /// file initiator inside a frame from the web (a sandboxed or `data:` frame that a
+    /// third-party frame made) is judged as that frame's origin, the nearest web frame
+    /// above it, and never as the file or blank page's own. Any other initiator, and one
+    /// with no web frame above it, is kept.
+    #[must_use]
+    pub fn initiator_in<'a>(initiator: Option<&'a str>, frames: &'a [String]) -> Option<&'a str> {
+        let initiator = initiator?;
+        if initiator.is_empty() || Origin::parse(initiator).is_some() {
+            return Some(initiator);
+        }
+        frames
+            .iter()
+            .map(|url| {
+                url.get(..5)
+                    .filter(|scheme| scheme.eq_ignore_ascii_case("blob:"))
+                    .map_or(url.as_str(), |_| &url[5..])
+            })
+            .find(|url| Origin::parse(url).is_some())
+            .or(Some(initiator))
+    }
+
     /// Marks a load of `url` in the main frame as one the helper started: before a
     /// reload, with the page's URL, and when that load is redirected, with the target, as
     /// CEF follows a redirect with a new request. A new web page starts marked with its
@@ -550,6 +577,11 @@ impl RequestPolicy {
             "http" | "https" | "ws" | "wss" => self.network(rest, initiator),
             "data" | "blob" => Verdict::Allow,
             "about" if matches!(before_query(rest), "blank" | "srcdoc") => Verdict::Allow,
+            // A document from the web never loads the folder's files, a web frame inside
+            // the file page included ([`initiator_in`](Self::initiator_in)).
+            "file" if initiator.is_some_and(|origin| Origin::parse(origin).is_some()) => {
+                Verdict::Deny(NOT_A_FILE_PAGE)
+            }
             "file" => self.file(rest),
             _ => Verdict::Deny(URL_KIND),
         }
@@ -1558,6 +1590,82 @@ mod tests {
         assert!(reaches(&local, Some("http://localhost:3000")));
         assert!(!reaches(&local, Some("https://widgets.example.net")));
         assert!(!reaches(&local, Some("null")));
+    }
+
+    /// #2082: an opaque frame that a frame from the web made inside a file page is judged
+    /// as that web frame, not as the file page: no local network, no files. The file
+    /// page's own opaque frames keep its access.
+    #[test]
+    fn an_opaque_frame_a_web_frame_made_inside_a_file_page_is_the_web_s() {
+        let root = tree("opaque-frames");
+        let page = root.join("page/index.html");
+        let file = RequestPolicy::for_location(&PageLocation::File(page.clone()));
+        file.main_frame_to(&file_url(&page));
+        let own_file = file_url(&root.join("page/img/a.png"));
+        let frames = |urls: &[&str]| urls.iter().map(|u| (*u).to_owned()).collect::<Vec<_>>();
+        // The file page's own sandboxed frame, and a `data:` frame inside that.
+        for chain in [
+            frames(&["about:srcdoc", &file_url(&page)]),
+            frames(&["data:text/html,x", "about:srcdoc", &file_url(&page)]),
+            frames(&["blob:null/0d2c", &file_url(&page)]),
+        ] {
+            let initiator = RequestPolicy::initiator_in(Some("null"), &chain);
+            assert_eq!(initiator, Some("null"), "{chain:?}");
+            assert!(reaches(&file, initiator), "{chain:?}");
+            assert_eq!(file.check_from(&own_file, initiator), Verdict::Allow);
+        }
+        // One a third-party frame made, however deep, is that frame's.
+        for chain in [
+            frames(&[
+                "about:srcdoc",
+                "https://widgets.example.net/w",
+                &file_url(&page),
+            ]),
+            frames(&[
+                "data:text/html,x",
+                "about:srcdoc",
+                "https://widgets.example.net/w",
+                "about:srcdoc",
+                &file_url(&page),
+            ]),
+            frames(&[
+                "about:srcdoc",
+                "blob:https://widgets.example.net/0d2c",
+                &file_url(&page),
+            ]),
+        ] {
+            let initiator = RequestPolicy::initiator_in(Some("null"), &chain);
+            assert!(
+                initiator.is_some_and(|i| i.contains("widgets.example.net")),
+                "{chain:?}: {initiator:?}"
+            );
+            assert!(!reaches(&file, initiator), "{chain:?}");
+            assert_eq!(
+                file.check_from(&own_file, initiator),
+                Verdict::Deny(NOT_A_FILE_PAGE)
+            );
+        }
+        // A file initiator is judged the same way; a web one, and none, are kept.
+        let web_chain = frames(&["about:srcdoc", "https://widgets.example.net/", "file:///x"]);
+        assert!(
+            RequestPolicy::initiator_in(Some("file://"), &web_chain)
+                .is_some_and(|i| i.starts_with("https://widgets"))
+        );
+        assert_eq!(
+            RequestPolicy::initiator_in(Some("https://a.example"), &web_chain),
+            Some("https://a.example")
+        );
+        assert_eq!(RequestPolicy::initiator_in(None, &web_chain), None);
+        // A third-party frame never loads the folder's files itself either.
+        assert_eq!(
+            file.check_from(&own_file, Some("https://widgets.example.net")),
+            Verdict::Deny(NOT_A_FILE_PAGE)
+        );
+        // Nor does a local one: the folder is the file page's own.
+        assert_eq!(
+            file.check_from(&own_file, Some("http://localhost:3000")),
+            Verdict::Deny(NOT_A_FILE_PAGE)
+        );
     }
 
     /// #721: a file or blank page is the user's own until its main frame navigates to the
