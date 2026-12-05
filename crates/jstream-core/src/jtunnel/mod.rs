@@ -82,7 +82,11 @@
 //! (`AcceptedSender`: a tunnel name of at most 31 bytes, with no white space at either end,
 //! and the IPv4 LAN address and port it sends from, an address mapped into IPv6 taken as
 //! itself; at most `MAX_SENDERS`, 32, no two at one address and port). It binds one UDP
-//! socket, with a receive buffer of 4 MiB asked of the system so a heavy sender's bursts
+//! socket, on the address of the interface that routes to the accepted senders unless the
+//! host names one (`route.rs`: loopback while none has a route, every interface when they
+//! are on different networks, bound again when the route changes, checked every 10 s), so
+//! a datagram that arrives on another interface with a spoofed LAN source never reaches
+//! it, with a receive buffer of 4 MiB asked of the system so a heavy sender's bursts
 //! wait in it rather than being dropped, and runs a `jstream-jtunnel` thread, raised to the
 //! platform's audio priority as a device's capture thread is, that subscribes to each
 //! sender by name every half second and says bye when it stops (once a datagram comes, it
@@ -168,7 +172,8 @@
 //! `profile.get`'s `network` (`Receiver::profile`) adds each sender's playout as the thread
 //! last published it (`Seen`: whether it records, the held and lead time, the drift, and
 //! the playout's counts), read without a lock. Tests run a fake sender on loopback: the
-//! subscribe and its keepalive, the frames in order with their positions and times, the
+//! subscribe and its keepalive, a loopback sender received on loopback when the host
+//! names no address, the frames in order with their positions and times, the
 //! bye, an unaccepted sender, a datagram that isn't JTunnel, one too long and a receiver's
 //! packet dropped and counted, a rate change failing the input, a second source for a
 //! sender refused until the first closes, a stopped receiver's input told why, an Opus
@@ -192,6 +197,7 @@
 //! `data.get` reading it.
 
 pub(crate) mod names;
+mod route;
 
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV4, UdpSocket};
@@ -384,8 +390,12 @@ impl std::str::FromStr for AcceptedSender {
 pub struct JtunnelSetup {
     /// The accepted senders; a name appears once.
     pub accepted: Vec<AcceptedSender>,
-    /// The address the receive socket binds: any IPv4 interface on a port the system
-    /// picks, unless the host names one.
+    /// The address the receive socket binds, on a port the system picks unless the host
+    /// names one. With the IPv4 address unspecified, the default, the receiver binds the
+    /// address of the interface that routes to the accepted senders (to the `discover`
+    /// group when none is accepted), and binds again when that route changes, so a
+    /// datagram arriving on another interface never reaches the socket (`route.rs`). Any
+    /// other address is bound as it is.
     pub bind: SocketAddr,
     /// Where it asks for senders, the mDNS group (`MDNS`) unless the host names another (a test's
     /// responder); `None` asks nobody. Answers are read from this port. A multicast
@@ -394,7 +404,8 @@ pub struct JtunnelSetup {
 }
 
 impl JtunnelSetup {
-    /// Receives from `accepted` on any interface, on a port the system picks.
+    /// Receives from `accepted` on the interface that routes to them, on a port the
+    /// system picks.
     ///
     /// # Errors
     /// More than [`MAX_SENDERS`], or one name or one address and port twice: the
@@ -602,7 +613,24 @@ impl Receiver {
         changed: Option<SyncSender<()>>,
         priority: Option<Arc<dyn ThreadPriority>>,
     ) -> io::Result<Self> {
-        let socket = receive_socket(setup.bind)?;
+        // Unspecified: the route to the senders, followed as it changes.
+        let follow = match setup.bind {
+            SocketAddr::V4(bind) if bind.ip().is_unspecified() => {
+                let mut targets: Vec<SocketAddr> = setup.accepted.iter().map(|s| s.addr).collect();
+                if targets.is_empty() {
+                    targets.extend(setup.discover);
+                }
+                Some(targets)
+            }
+            SocketAddr::V4(_) | SocketAddr::V6(_) => None,
+        };
+        let bind = match &follow {
+            Some(targets) => {
+                SocketAddr::new(IpAddr::V4(route::bind_for(targets)), setup.bind.port())
+            }
+            None => setup.bind,
+        };
+        let socket = receive_socket(bind)?;
         socket.set_read_timeout(Some(MAX_WAIT))?;
         let local = socket.local_addr()?;
         // Senders answer and announce to the group, so discovery hears them only there.
@@ -636,6 +664,7 @@ impl Receiver {
         let thread = {
             let mut run = Run {
                 socket,
+                follow,
                 listener,
                 senders: Arc::clone(&senders),
                 counters: Arc::clone(&counters),
@@ -948,6 +977,9 @@ impl Stream {
 /// The thread's state.
 struct Run {
     socket: UdpSocket,
+    /// Where the accepted senders are, while the socket follows the route to them;
+    /// `None` when the host named the address.
+    follow: Option<Vec<SocketAddr>>,
     /// The mDNS listener: the group's port, joined to the group, non-blocking. Read only.
     listener: Option<UdpSocket>,
     senders: Arc<[Sender]>,
@@ -988,6 +1020,10 @@ impl Run {
                 next_subscribe = next_subscribe.max(Instant::now());
             }
             if Instant::now() >= next_query {
+                if self.follow_route() {
+                    // Senders learn the new address from the next subscribe.
+                    next_subscribe = Instant::now();
+                }
                 self.query();
                 next_query = Instant::now() + QUERY_EVERY;
             }
@@ -1059,6 +1095,40 @@ impl Run {
             }
             if let Some(ip) = ipv4(from.ip()) {
                 self.discovered(&datagram[..len], ip);
+            }
+        }
+    }
+
+    /// Binds the receive socket again, on the same port where it can, when the route to
+    /// the senders now goes out of another address (a new DHCP lease, another network).
+    /// Returns whether it did. A socket that can't be bound leaves the old one, and the
+    /// next look tries again.
+    fn follow_route(&mut self) -> bool {
+        let Some(targets) = &self.follow else {
+            return false;
+        };
+        let Ok(old) = self.socket.local_addr() else {
+            return false;
+        };
+        let ip = route::bind_for(targets);
+        if old.ip() == IpAddr::V4(ip) {
+            return false;
+        }
+        let rebound = receive_socket(SocketAddr::new(IpAddr::V4(ip), old.port()))
+            .or_else(|_| receive_socket(SocketAddr::new(IpAddr::V4(ip), 0)))
+            .and_then(|socket| {
+                socket.set_read_timeout(Some(MAX_WAIT))?;
+                Ok(socket)
+            });
+        match rebound {
+            Ok(socket) => {
+                tracing::info!(%old, new = ?socket.local_addr().ok(), "the route to the JTunnel senders changed; receiving on the new address");
+                self.socket = socket;
+                true
+            }
+            Err(error) => {
+                tracing::warn!(%error, %ip, "could not receive from JTunnel senders on the new route; staying on the old address");
+                false
             }
         }
     }
@@ -1438,7 +1508,9 @@ impl Run {
 
 /// The receive socket, bound to `bind`, with a buffer of [`RECV_BUFFER`] if the system
 /// allows it: one it refuses leaves the system's own, which is logged, since a heavy
-/// sender then loses packets in bursts.
+/// sender then loses packets in bursts. Bound to one IPv4 interface, its mDNS queries
+/// leave by that interface too. Every interface is logged as a warning: only the source
+/// check then guards the socket.
 ///
 /// # Errors
 /// The socket could not be made or bound.
@@ -1449,6 +1521,16 @@ fn receive_socket(bind: SocketAddr) -> io::Result<UdpSocket> {
         tracing::warn!(%error, "could not enlarge the JTunnel receive buffer; a heavy sender may lose packets");
     }
     socket.bind(&bind.into())?;
+    match bind.ip() {
+        IpAddr::V4(ip) if ip.is_unspecified() => {
+            tracing::warn!(%bind, "the accepted JTunnel senders are on more than one network, so JTunnel receives on every interface");
+        }
+        IpAddr::V4(ip) if !ip.is_loopback() => {
+            // A group query leaves by the bound interface, not the default one.
+            let _ = socket.set_multicast_if_v4(&ip);
+        }
+        IpAddr::V4(_) | IpAddr::V6(_) => {}
+    }
     tracing::debug!(
         asked = RECV_BUFFER,
         got = socket.recv_buffer_size().unwrap_or(0),
