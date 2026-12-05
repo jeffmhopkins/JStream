@@ -313,11 +313,13 @@ media server reaching anything but the stream; a host answering for the device; 
 **Controls** (`crates/jstream-outputs/src/cast`):
 - The media server exists only while a cast is live, takes connections only from the device's address, and serves
   `GET` and `HEAD` of one stream under a fresh 128-bit path token, nothing else. `Host` must name it; it is bounded.
-- The control channel is TLS on rustls. The device's self-made certificate is accepted unchecked, but the handshake's
-  signature is verified with it. It carries no key or token of JStream's; messages are bounded and fuzzed.
+- The control channel is TLS with the device's self-made certificate. First the device must sign a fresh nonce and
+  that certificate with a key chaining to Google's Cast roots (`jstream-cast/src/auth.rs`), or it is sent nothing.
+  The channel carries no key or token of JStream's; messages are bounded and fuzzed.
 - Discovery is a one-shot mDNS query with bounded parsing. Nothing is announced.
 
-**Accepted:** the program crosses the LAN unencrypted while a cast is live, and the device isn't authenticated.
+**Accepted:** the program crosses the LAN unencrypted while a cast is live, and Google's revocation list for device
+certificates isn't checked.
 
 <a id="gaps"></a>
 ## Known gaps
@@ -332,7 +334,6 @@ Each is a GitHub issue; the area names the section. Severity is this model's est
 | [#2108](https://github.com/jeffmhopkins/JStream/issues/2108) | Browser | Permissions Chromium grants without a prompt bypass the helper's handler | Low |
 | [#2079](https://github.com/jeffmhopkins/JStream/issues/2079) | Browser | A granted page running alone in its renderer is unchecked | Low |
 | [#2076](https://github.com/jeffmhopkins/JStream/issues/2076) | Secrets | No keyring-only setting on Linux | Low |
-| [#2078](https://github.com/jeffmhopkins/JStream/issues/2078) | Cast | No Cast device authentication | Low |
 
 <a id="hardware"></a>
 Controls still to be run on real hardware (Windows DACLs, the virtual camera's registration, a forced GPU reset, the
