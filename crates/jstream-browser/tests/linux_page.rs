@@ -35,7 +35,8 @@
 //! never shares a renderer process with another page (#2079).
 //!
 //! `local_network` (in `linux_page/`) checks what pages reach on this computer through
-//! Chromium's own Local Network Access checks (#347, #1035).
+//! Chromium's own Local Network Access checks, for fetches, frames, service workers and
+//! `ws://` handshakes (#347, #1035, #2080).
 
 #![cfg(all(any(target_os = "linux", target_os = "macos"), feature = "cef"))]
 

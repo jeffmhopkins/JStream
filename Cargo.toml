@@ -394,6 +394,13 @@ strip = "symbols"
 [profile.dev.package.jstream-aac]
 opt-level = 3
 
+# The shader translator wgpu runs on every pipeline it makes: the compositor makes dozens
+# as it opens. Unoptimised, it took a lavapipe open from 0.9 s to 3 s, and the macOS
+# runner's paravirtual GPU to 9 to 12.5 s, around the 10 s `output.start` waits for the
+# compositor to open, so the daemon's receiver tests timed out there now and then.
+[profile.dev.package.naga]
+opt-level = 3
+
 # wgpu-core with its command-encoder pool trimmed (#1916): vendor/README.md says what
 # differs from the release `Cargo.lock` pins and how to upgrade it.
 [patch.crates-io]

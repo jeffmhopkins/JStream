@@ -45,6 +45,17 @@ pub trait StreamKeyStore: Send + Sync {
     fn is_set(&self, output_id: &str) -> Result<bool, PlatformError> {
         Ok(self.get(output_id)?.is_some())
     }
+
+    /// The file this store keeps keys in unencrypted, while it holds one there: on Linux
+    /// with no Secret Service reachable, the plaintext fallback file. `None`, the
+    /// default, for a store that keeps every key encrypted at rest. A client shows it as
+    /// a lasting warning; the path names no key.
+    ///
+    /// # Errors
+    /// The store failed.
+    fn unencrypted_file(&self) -> Result<Option<String>, PlatformError> {
+        Ok(None)
+    }
 }
 
 /// Stores one OAuth refresh token per account, keyed by an account ID the caller chooses

@@ -261,3 +261,61 @@ test('cuts, audio tracks, media drops, deletes, the lock and the show menu', asy
   await menu.getByRole('menuitem', { name: 'Delete' }).click();
   await expect(picker.locator('option')).toHaveText(['Show 1']);
 });
+
+// Sequence clips and events are added from a track's menu: "+ Sequence track" from an
+// empty spot's menu, then "Add event at…" on it opens the event editor. A track's lock
+// on its head refuses any edit that would change the track.
+test('events are added to a sequence track and a locked track refuses edits', async ({ page, daemon }) => {
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  const calls = await recordCalls(page);
+  await connect(page, daemon);
+  await openShowPanel(page);
+  await introAndMain(page);
+  const show = panel(page);
+  const menu = page.getByRole('menu', { name: 'Context menu' });
+
+  const v1 = await show.locator('.show-track-program .show-track-body').boundingBox();
+  await page.mouse.click(v1.x + v1.width - 10, v1.y + v1.height / 2, { button: 'right' });
+  await menu.getByRole('menuitem', { name: '+ Sequence track' }).click();
+  const s1 = show.locator('.show-track-sequences .show-track-body');
+  await expect(s1).toHaveCount(1);
+
+  // No sequences in the seed: the clip entry says so.
+  let box = await s1.boundingBox();
+  await page.mouse.click(box.x + 200, box.y + box.height / 2, { button: 'right' });
+  await expect(menu.getByRole('menuitem', { name: 'Add sequence (no sequences yet)' })).toBeDisabled();
+  await menu.getByRole('menuitem', { name: /^Add event at / }).click();
+  const editor = page.getByRole('dialog', { name: 'Event' });
+  // Intro holds no items: Main does.
+  await expect(editor.getByRole('combobox', { name: 'Which' })).toHaveText('Nothing to pick');
+  await editor.getByRole('combobox', { name: 'Scene' }).selectOption({ label: 'Main' });
+  await expect(editor.getByRole('combobox', { name: 'Which' })).not.toHaveText('Nothing to pick');
+  await editor.getByRole('button', { name: 'Add' }).click();
+  await expect(editor).toHaveCount(0);
+  await expect(show.locator('.show-ev')).toHaveCount(1);
+  const cues = calls.sent('show.set').at(-1).show.sequences[0].cues;
+  expect(cues).toHaveLength(1);
+  expect(cues[0].action.type).toBe('item.show');
+
+  // Locked, the track refuses another event; unlocked, it takes it.
+  const lock = show.locator('.show-track-sequences').getByRole('button', { name: 'Lock S1' });
+  await lock.click();
+  await expect(lock).toHaveAttribute('aria-pressed', 'true');
+  const sets = calls.sent('show.set').length;
+  box = await s1.boundingBox();
+  await page.mouse.click(box.x + 400, box.y + box.height / 2, { button: 'right' });
+  await menu.getByRole('menuitem', { name: /^Add event at / }).click();
+  await editor.getByRole('combobox', { name: 'What' }).selectOption({ label: 'Hide an item' });
+  await editor.getByRole('combobox', { name: 'Scene' }).selectOption({ label: 'Main' });
+  await editor.getByRole('button', { name: 'Add' }).click();
+  await expect(page.getByRole('alert')).toContainText('That change would edit a locked track: unlock it first.');
+  expect(calls.sent('show.set')).toHaveLength(sets);
+  await expect(show.locator('.show-ev')).toHaveCount(1);
+  await lock.click();
+  await expect(lock).toHaveAttribute('aria-pressed', 'false');
+  await page.mouse.click(box.x + 400, box.y + box.height / 2, { button: 'right' });
+  await menu.getByRole('menuitem', { name: /^Add event at / }).click();
+  await editor.getByRole('combobox', { name: 'Scene' }).selectOption({ label: 'Main' });
+  await editor.getByRole('button', { name: 'Add' }).click();
+  await expect(show.locator('.show-ev')).toHaveCount(2);
+});
