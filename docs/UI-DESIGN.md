@@ -215,7 +215,8 @@ The property grid, as OBS's Properties lay a source's settings out:
   (`+2.5 dB`). Along the button's foot, a 2 px `--border` track holds an `--accent` band
   over the part of the range the mapping reaches. A bar under the header in `--selected`
   with an `--accent` edge names the armed source; the same bar asks for a setting after
-  "+ Mapping", and the next click on one opens its Map control dialog. An Inspector number that takes mappings has no button:
+  "+ Mapping", and the next click on one opens its Map control dialog. An Inspector
+  number that takes mappings has no button:
   its mappings' offset is a 10 px `--accent` tag on a `--selected` pill over the
   field's top right corner, its border turns `--accent`, and a right-click on the number
   opens its menu. A mapping is an Offset or an Override, chosen on a segmented control
