@@ -858,8 +858,7 @@ pub fn vcam_status(exe_dir: Option<&Path>, enabled: bool) -> VcamStatus {
 #[cfg(windows)]
 fn windows_backends(vcam: bool) -> anyhow::Result<Backends> {
     use jstream_platform_windows::{
-        MfCodecs, MfMediaDecoders, MfVideoDevices, QpcClock, WasapiAudio, WgcCapture, WindowsGpu,
-        WindowsVcam,
+        MfCodecs, MfVideoDevices, QpcClock, WasapiAudio, WgcCapture, WindowsGpu, WindowsVcam,
     };
     Ok(Backends {
         clock: Arc::new(QpcClock::new().context("could not open the QPC media clock")?),
@@ -869,7 +868,7 @@ fn windows_backends(vcam: bool) -> anyhow::Result<Backends> {
         codecs: Arc::new(MfCodecs::new()),
         gpu: Arc::new(WindowsGpu::new()),
         vcam: vcam.then(|| Box::new(WindowsVcam::new()) as Box<dyn jstream_platform::VcamSink>),
-        media: Arc::new(MfMediaDecoders::new()),
+        media: Arc::new(isolated_media()?),
     })
 }
 
@@ -954,8 +953,8 @@ fn handled(live: Live) -> Arc<Engine> {
 #[cfg(target_os = "macos")]
 fn macos_backends() -> anyhow::Result<Backends> {
     use jstream_platform_macos::{
-        AvFoundationVideoDevices, AvMediaDecoders, CoreAudioIo, MachClock, MetalGpu,
-        ScreenCaptureKitCapture, VideoToolboxCodecs,
+        AvFoundationVideoDevices, CoreAudioIo, MachClock, MetalGpu, ScreenCaptureKitCapture,
+        VideoToolboxCodecs,
     };
     Ok(Backends {
         clock: Arc::new(MachClock::new().context("could not open the Mach media clock")?),
@@ -968,7 +967,7 @@ fn macos_backends() -> anyhow::Result<Backends> {
         audio: Arc::new(CoreAudioIo::new().context("could not open Core Audio")?),
         codecs: Arc::new(VideoToolboxCodecs::new()),
         gpu: Arc::new(MetalGpu::new()),
-        media: Arc::new(AvMediaDecoders::new()),
+        media: Arc::new(isolated_media()?),
         vcam: None,
     })
 }
@@ -977,14 +976,14 @@ fn macos_backends() -> anyhow::Result<Backends> {
 /// portal capture with its restore tokens in `data`'s `capture-tokens` folder, V4L2
 /// webcams, PipeWire audio (else ALSA, logged), VA-API and OpenH264 encoding, and the
 /// Vulkan GPU interop. Media files play as far as the platform's decoders are built
-/// (`LinuxMediaDecoders`), and the virtual camera is `LoopbackVcam`, which
+/// (`LinuxMediaDecoders`, in a host process: [`isolated_media`]), and the virtual camera is `LoopbackVcam`, which
 /// looks for its v4l2loopback device only when it starts. Creating them opens no device.
 ///
 /// # Errors
 /// When neither PipeWire nor ALSA can be used, or the media clock can't be read.
 #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
 fn linux_backends(data: &Path) -> anyhow::Result<Backends> {
-    use jstream_platform_linux::{LinuxBackends, LinuxGpu, LinuxMediaDecoders, Session};
+    use jstream_platform_linux::{LinuxBackends, LinuxGpu, Session};
     let session = Session::from_env();
     let set = LinuxBackends::new(session.clone(), Some(data.join(CAPTURE_TOKEN_DIR)))
         .context("could not open the Linux backends")?;
@@ -1004,7 +1003,7 @@ fn linux_backends(data: &Path) -> anyhow::Result<Backends> {
             "PipeWire is unavailable, so audio uses ALSA: no desktop or application audio"
         );
     }
-    Ok(set.into_backends(Arc::new(LinuxGpu::new()), Arc::new(LinuxMediaDecoders)))
+    Ok(set.into_backends(Arc::new(LinuxGpu::new()), Arc::new(isolated_media()?)))
 }
 
 /// The folder in the data folder that keeps the ScreenCast portal's restore tokens, the
@@ -1250,6 +1249,45 @@ fn opener(engine: Arc<OnceLock<Weak<Engine>>>, keys: Arc<dyn StreamKeyStore>) ->
             Box::new(jstream_core::connect_rtmp(&url, key.expose())?);
         Ok(publish)
     })
+}
+
+/// The media-file decoders the engine uses: the platform's own, run in a host process
+/// per open file (the app's executable again, which [`media_host`] serves), so a crafted
+/// file never reaches the process holding the keys and the token.
+///
+/// # Errors
+/// The OS can't say where the app's executable is.
+#[cfg(any(
+    windows,
+    target_os = "macos",
+    all(target_os = "linux", target_pointer_width = "64")
+))]
+fn isolated_media() -> anyhow::Result<jstream_platform::media_host::IsolatedMediaDecoders> {
+    jstream_platform::media_host::IsolatedMediaDecoders::of_this_exe()
+        .context("could not find the app's executable to decode media files in")
+}
+
+/// Runs this process as a media-file host (`main` calls it first when
+/// [`jstream_platform::media_host::is_host`]): serves one file with the platform's own
+/// decoders on standard input and output, and exits.
+#[must_use]
+pub fn media_host() -> std::process::ExitCode {
+    #[cfg(windows)]
+    let code =
+        jstream_platform::media_host::run_host(&jstream_platform_windows::MfMediaDecoders::new());
+    #[cfg(target_os = "macos")]
+    let code =
+        jstream_platform::media_host::run_host(&jstream_platform_macos::AvMediaDecoders::new());
+    #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+    let code = jstream_platform::media_host::run_host(&jstream_platform_linux::LinuxMediaDecoders);
+    // No platform decoders here, so the engine never starts a host.
+    #[cfg(not(any(
+        windows,
+        target_os = "macos",
+        all(target_os = "linux", target_pointer_width = "64")
+    )))]
+    let code = std::process::ExitCode::FAILURE;
+    code
 }
 
 #[cfg(test)]
