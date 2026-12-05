@@ -167,7 +167,13 @@ pub fn engine(
         let backends = linux_backends()?;
         #[cfg(feature = "cef")]
         let clock = Arc::clone(&backends.clock);
-        let engine = live_redacting(engine, backends, linux_keys()?, rtmp(), secrets);
+        let engine = live_redacting(
+            engine,
+            backends,
+            linux_keys(options.keyring_only)?,
+            rtmp(),
+            secrets,
+        );
         // Pages paint in software on Linux and hand the engine CPU frames, so they need
         // no device.
         #[cfg(feature = "cef")]
@@ -357,8 +363,7 @@ fn with_youtube(engine: Engine, client: Option<youtube::Client>, secrets: &Secre
 #[cfg(windows)]
 fn windows_backends() -> anyhow::Result<Backends> {
     use jstream_platform_windows::{
-        MfCodecs, MfMediaDecoders, MfVideoDevices, QpcClock, WasapiAudio, WgcCapture, WindowsGpu,
-        WindowsVcam,
+        MfCodecs, MfVideoDevices, QpcClock, WasapiAudio, WgcCapture, WindowsGpu, WindowsVcam,
     };
     Ok(Backends {
         clock: Arc::new(QpcClock::new().context("could not open the QPC media clock")?),
@@ -367,7 +372,7 @@ fn windows_backends() -> anyhow::Result<Backends> {
         audio: Arc::new(WasapiAudio::new()),
         codecs: Arc::new(MfCodecs::new()),
         gpu: Arc::new(WindowsGpu::new()),
-        media: Arc::new(MfMediaDecoders::new()),
+        media: Arc::new(isolated_media()?),
         vcam: Some(Box::new(WindowsVcam::new())),
     })
 }
@@ -382,8 +387,8 @@ fn windows_backends() -> anyhow::Result<Backends> {
 #[cfg(target_os = "macos")]
 fn macos_backends() -> anyhow::Result<Backends> {
     use jstream_platform_macos::{
-        AvFoundationVideoDevices, AvMediaDecoders, CoreAudioIo, MachClock, MetalGpu,
-        ScreenCaptureKitCapture, VideoToolboxCodecs,
+        AvFoundationVideoDevices, CoreAudioIo, MachClock, MetalGpu, ScreenCaptureKitCapture,
+        VideoToolboxCodecs,
     };
     Ok(Backends {
         clock: Arc::new(MachClock::new().context("could not open the Mach media clock")?),
@@ -396,7 +401,7 @@ fn macos_backends() -> anyhow::Result<Backends> {
         audio: Arc::new(CoreAudioIo::new().context("could not open Core Audio")?),
         codecs: Arc::new(VideoToolboxCodecs::new()),
         gpu: Arc::new(MetalGpu::new()),
-        media: Arc::new(AvMediaDecoders::new()),
+        media: Arc::new(isolated_media()?),
         vcam: None,
     })
 }
@@ -407,7 +412,7 @@ fn macos_backends() -> anyhow::Result<Backends> {
 /// PipeWire audio (else ALSA, with the reason logged), VA-API H.264 and HEVC with Cisco's
 /// OpenH264 as the software H.264 encoder once the user has downloaded it, JStream's
 /// AAC-LC encoder, the Vulkan GPU interop, and media files as far as the platform's
-/// decoders are built (`LinuxMediaDecoders`). The virtual camera writes to a v4l2loopback
+/// decoders are built (`LinuxMediaDecoders`, in a host process: [`isolated_media`]). The virtual camera writes to a v4l2loopback
 /// device the user has loaded (`LoopbackVcam`), looked for only on
 /// `output.start`. Creating
 /// them lists the audio backend's devices and probes the VA-API render nodes, and opens
@@ -422,7 +427,7 @@ fn macos_backends() -> anyhow::Result<Backends> {
 /// to fix them), or the media clock can't be read.
 #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
 fn linux_backends() -> anyhow::Result<Backends> {
-    use jstream_platform_linux::{LinuxBackends, LinuxGpu, LinuxMediaDecoders, Session};
+    use jstream_platform_linux::{LinuxBackends, LinuxGpu, Session};
     let session = Session::from_env();
     let token_dir = jstream_platform::paths::data_dir().map(|dir| dir.join(CAPTURE_TOKEN_DIR));
     let set = LinuxBackends::new(session.clone(), token_dir)
@@ -444,7 +449,45 @@ fn linux_backends() -> anyhow::Result<Backends> {
             "PipeWire is unavailable, so audio uses ALSA: no desktop or application audio"
         );
     }
-    Ok(set.into_backends(Arc::new(LinuxGpu::new()), Arc::new(LinuxMediaDecoders)))
+    Ok(set.into_backends(Arc::new(LinuxGpu::new()), Arc::new(isolated_media()?)))
+}
+
+/// The media-file decoders the engine uses: the platform's own, run in a host process
+/// per open file (the daemon's executable again, which [`media_host`] serves), so a
+/// crafted file never reaches the process holding the keys and the token.
+///
+/// # Errors
+/// The OS can't say where the daemon's executable is.
+#[cfg(any(
+    windows,
+    target_os = "macos",
+    all(target_os = "linux", target_pointer_width = "64")
+))]
+fn isolated_media() -> anyhow::Result<jstream_platform::media_host::IsolatedMediaDecoders> {
+    jstream_platform::media_host::IsolatedMediaDecoders::of_this_exe()
+        .context("could not find the daemon's executable to decode media files in")
+}
+
+/// Runs this process as a media-file host (`main` calls it first when the first argument
+/// is `--jstream-media-host`): serves one file with the platform's own decoders on
+/// standard input and output, and exits.
+pub(crate) fn media_host() -> std::process::ExitCode {
+    #[cfg(windows)]
+    let code =
+        jstream_platform::media_host::run_host(&jstream_platform_windows::MfMediaDecoders::new());
+    #[cfg(target_os = "macos")]
+    let code =
+        jstream_platform::media_host::run_host(&jstream_platform_macos::AvMediaDecoders::new());
+    #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+    let code = jstream_platform::media_host::run_host(&jstream_platform_linux::LinuxMediaDecoders);
+    // No platform decoders here, so the engine never starts a host.
+    #[cfg(not(any(
+        windows,
+        target_os = "macos",
+        all(target_os = "linux", target_pointer_width = "64")
+    )))]
+    let code = std::process::ExitCode::FAILURE;
+    code
 }
 
 /// The folder in the data folder that keeps the ScreenCast portal's restore tokens.
@@ -453,18 +496,19 @@ const CAPTURE_TOKEN_DIR: &str = "capture-tokens";
 
 /// The stream key store on Linux: the Secret Service, else `secrets` in the
 /// config folder, `0600`. While that file holds a secret the daemon logs a
-/// warning once, here, naming the file and never a secret.
+/// warning once, here, naming the file and never a secret. Keyring only
+/// (`--keyring-only`), it never writes a secret to that file.
 ///
 /// # Errors
 /// When there is no config folder: neither `XDG_CONFIG_HOME` nor `HOME` is absolute.
 #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
-fn linux_keys() -> anyhow::Result<Arc<dyn StreamKeyStore>> {
+fn linux_keys(keyring_only: bool) -> anyhow::Result<Arc<dyn StreamKeyStore>> {
     use jstream_platform_linux::LinuxSecrets;
     let dir = LinuxSecrets::config_dir().context(
         "could not find the config folder for the stream key store's fallback file \
          (no absolute XDG_CONFIG_HOME or HOME)",
     )?;
-    let keys = LinuxSecrets::new(dir);
+    let keys = LinuxSecrets::new(dir).keyring_only(keyring_only);
     match keys.fallback_warning() {
         Ok(Some(warning)) => tracing::warn!("{warning}"),
         Ok(None) => {}

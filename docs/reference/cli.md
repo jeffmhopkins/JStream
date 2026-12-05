@@ -246,6 +246,10 @@ Options:
                        run the collection's MIDI action bindings;
                        without it its MIDI is only drawn
                        (repeatable)
+  --keyring-only       Linux: keep stream keys and OAuth tokens in a keyring
+                       (the Secret Service) only. Without one reachable,
+                       setting a key fails instead of writing it NOT ENCRYPTED
+                       to ~/.config/jstream/secrets
   --ui-dir <dir>       serve the web UI's built files from this directory at
                        http://127.0.0.1:<port>/ (the browser asks for the token
                        as a password)
