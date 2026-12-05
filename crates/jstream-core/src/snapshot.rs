@@ -14256,6 +14256,87 @@ fn centre_distance(
     nearest
 }
 
+/// What a walking pilot of scene family `family` collides with at `at`
+/// ([`crate::pilot::world`]): the ground of the family's scene, and a box around each
+/// model its passes draw, placed as it is drawn, through its 3D groups and with its
+/// motion and live values. Flat items don't block.
+pub(crate) fn pilot_world(
+    shot: &Shot,
+    family: &SceneId,
+    at: MediaTime,
+    live: &LiveParams,
+) -> crate::pilot::world::World {
+    let mut world = crate::pilot::world::World::default();
+    let chain_passes = shot.chain_steps.iter().filter_map(|step| match step {
+        ChainStep::Pass(pass) => Some(&**pass),
+        ChainStep::Run(_) | ChainStep::Box(_) => None,
+    });
+    let mut seen = BTreeSet::new();
+    for pass in shot.drawn_passes().chain(chain_passes) {
+        if pass.camera.as_ref().is_none_or(|c| c.family != *family) {
+            continue;
+        }
+        if world.ground.is_none()
+            && let (Some((_, _, sky)), _) = first_environment(shot, &pass.scene)
+            && let Some(plane) = sky.ground_plane
+        {
+            world.ground = Some(f64::from(plane.height_px));
+        }
+        for layer in &pass.layers {
+            if !layer.boxed.is_some_and(|boxed| boxed.model) || !seen.insert(&layer.item) {
+                continue;
+            }
+            let Some(shown) = shot.shown_model(&layer.image) else {
+                continue;
+            };
+            let (placement, crop) = live.apply_to(
+                &layer.item,
+                layer.through.as_ref(),
+                layer.placement,
+                layer.crop,
+            );
+            let (item, modifiers) = &layer.motion.to;
+            let by = shot.motion_at(item, modifiers, at);
+            let (placement, _, opacity) = motion::apply(&by, placement, crop, layer.opacity);
+            let Some((placement, opacity)) =
+                groups::place_placement(&layer.groups, (placement, opacity), shot, at, live)
+            else {
+                continue;
+            };
+            let (Placement::Geometry(geometry) | Placement::Layer(geometry)) = placement else {
+                continue;
+            };
+            // A model faded out isn't there to walk into.
+            if opacity <= 0.0 {
+                continue;
+            }
+            let bounds = shown.model.bounds();
+            let solid_bounds = jstream_protocol::SolidBounds {
+                min: bounds.min,
+                max: bounds.max,
+            };
+            let Ok(solid) = geometry.solid(solid_bounds, None) else {
+                continue;
+            };
+            // Without a view, a solid maps a model point into the scene less the item's
+            // centre in x and y, as `model_distance` reads it.
+            let centre = [
+                f64::from(geometry.center.x.get()),
+                f64::from(geometry.center.y.get()),
+                0.0,
+            ];
+            let map = |p: [f64; 3]| {
+                let seen = solid.in_view(p.map(|v| v as f32));
+                [0, 1, 2].map(|i| seen[i] + centre[i])
+            };
+            if let Some(solid) = crate::pilot::world::Solid::of(bounds.min, bounds.max, map) {
+                world.solids.push(solid);
+            }
+        }
+    }
+    world
+}
+
 /// How far along `view`'s viewing axis the surface the model `shown` draws, placed by
 /// `geometry`, first meets it: the axis carried into the model's own space
 /// through the inverse of the map that places it, met against its triangles as posed

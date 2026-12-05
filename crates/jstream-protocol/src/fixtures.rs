@@ -2219,7 +2219,7 @@ pub(crate) fn actions() -> Vec<Action> {
         Action::PilotSetEnabled {
             scene_id: Some(SceneId::new("scn_1")),
             enabled: crate::PilotSwitch::On,
-            mode: Some(crate::PilotMode::Walk),
+            mode: Some(crate::PilotMode::Fly),
         },
         Action::PilotInput {
             scene_id: SceneId::new("scn_1"),
@@ -2234,6 +2234,7 @@ pub(crate) fn actions() -> Vec<Action> {
                     crate::Finite32::new(-1.0).expect("finite"),
                 ],
                 run: true,
+                jump: true,
             },
         },
         // PTZ heads.
@@ -4324,6 +4325,7 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
                 enabled: true,
                 mode: Some(crate::PilotMode::Walk),
                 driven: true,
+                grounded: true,
                 position: crate::Vec3::new(960.0, 300.0, 1200.0),
                 yaw_deg: crate::Finite32::new(30.0).expect("finite"),
                 pitch_deg: crate::Finite32::new(-5.0).expect("finite"),
@@ -4336,6 +4338,7 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
                 enabled: false,
                 mode: None,
                 driven: false,
+                grounded: false,
                 position: None,
                 yaw_deg: crate::Finite32::ZERO,
                 pitch_deg: crate::Finite32::ZERO,

@@ -46,7 +46,8 @@ use futures_util::StreamExt;
 use group::{GROUP_ROTATE_OFFSET, GroupGesture, GroupKind};
 use jstream_control::protocol::{
     Call, CameraView, Crop, Edit, GestureId, HistoryOp, ItemGeometry, ItemId, PilotControls,
-    PilotSwitch, Placed, Query, QueryResult, Rev, SceneCamera, SceneId, Settings, SourceId,
+    PilotMode, PilotSwitch, Placed, Query, QueryResult, Rev, SceneCamera, SceneId, Settings,
+    SourceId,
 };
 use leptos::ev;
 use leptos::prelude::*;
@@ -469,6 +470,7 @@ pub fn Canvas() -> impl IntoView {
         })
     });
     let piloting = RwSignal::new(false);
+    let pilot_mode = StoredValue::new(PilotMode::Walk);
     let pilot_driving = RwSignal::new(false);
     let pilot_keys = StoredValue::new(pilot::Keys::default());
     let pilot_look = StoredValue::new((0.0_f32, 0.0_f32));
@@ -486,7 +488,13 @@ pub fn Canvas() -> impl IntoView {
         };
         spawn_local(async move {
             let read = query(&s, Query::ScenePilot { scene_id }).await;
-            let on = matches!(read, Ok(QueryResult::ScenePilot { pilot }) if pilot.enabled);
+            let (on, mode) = match read {
+                Ok(QueryResult::ScenePilot { pilot }) => (pilot.enabled, pilot.mode),
+                _ => (false, None),
+            };
+            if let Some(mode) = mode {
+                _ = pilot_mode.try_set_value(mode);
+            }
             _ = piloting.try_set(on);
         });
     });
@@ -2367,14 +2375,25 @@ pub fn Canvas() -> impl IntoView {
         let key = event.key();
         let command = event.ctrl_key() || event.meta_key();
         // While this canvas drives a pilot, its keys walk, before any other key.
-        if pilot_driving.get_untracked()
-            && !command
-            && !event.alt_key()
-            && let Some(key) = pilot::Key::of_code(&event.code())
-        {
-            event.prevent_default();
-            pilot_keys.update_value(|keys| keys.set(key, true));
-            return;
+        if pilot_driving.get_untracked() && !command && !event.alt_key() {
+            if let Some(key) = pilot::Key::of_code(&event.code()) {
+                event.prevent_default();
+                pilot_keys.update_value(|keys| keys.set(key, true));
+                return;
+            }
+            // F switches between walking and flying.
+            if pilot::switches_mode(&event.code()) && !event.repeat() {
+                event.prevent_default();
+                if let Some(scene) = shown_3d.get_untracked() {
+                    let mode = pilot_mode.get_value();
+                    pilot_send(pilot::other_mode(scene, mode));
+                    pilot_mode.set_value(match mode {
+                        PilotMode::Walk => PilotMode::Fly,
+                        PilotMode::Fly => PilotMode::Walk,
+                    });
+                }
+                return;
+            }
         }
         // Esc while pilot mode is on and the pointer free turns it off.
         if key == "Escape" && piloting.get_untracked() && !pilot_driving.get_untracked() && in_3d()
@@ -3625,7 +3644,7 @@ pub fn Canvas() -> impl IntoView {
                         class="canvas-tool canvas-tool-text"
                         aria-label="Pilot"
                         aria-pressed=move || pressed(piloting.get())
-                        title="Pilot · walk the scene in the first person, on every output that shows it: click the canvas to drive, then W A S D walk, Shift runs and the mouse looks · Esc frees the mouse, Esc again stops piloting"
+                        title="Pilot · walk the scene in the first person, on every output that shows it: click the canvas to drive, then W A S D walk, Shift runs, Space jumps and the mouse looks · F flies (Space rises, C sinks) · Esc frees the mouse, Esc again stops piloting"
                         on:click=move |_| {
                             pilot_switch(PilotSwitch::Toggle);
                             if let Some(element) = stage.get_untracked() {

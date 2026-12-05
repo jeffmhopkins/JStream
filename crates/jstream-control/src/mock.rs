@@ -418,6 +418,8 @@ struct State {
     /// off when its family loses its camera or is deleted, as the engine does at its next
     /// step with a `pilot.changed`: here it stays on until turned off.
     pilots: BTreeMap<SceneId, Option<ClientId>>,
+    /// How each pilot that is on moves.
+    pilot_modes: BTreeMap<SceneId, jstream_protocol::PilotMode>,
     /// Each MIDI input's latest control change, which `midi.last_controls` reports and
     /// [`MockEngine::move_control`] sets.
     midi_controls: Vec<jstream_protocol::MidiControlInfo>,
@@ -1361,6 +1363,7 @@ impl State {
                 jstream_protocol::PilotSwitch::Toggle => !self.pilots.contains_key(&loose),
             };
             if !on {
+                self.pilot_modes.remove(&loose);
                 if self.pilots.remove(&loose).is_some() {
                     self.emit(Event::PilotChanged {
                         scene_id: loose,
@@ -1376,7 +1379,9 @@ impl State {
         let family = self.pilot_family(&named)?;
         let was = self.pilots.get(&family).cloned();
         match action {
-            Action::PilotSetEnabled { .. } => {
+            Action::PilotSetEnabled { mode, .. } => {
+                self.pilot_modes
+                    .insert(family.clone(), mode.unwrap_or_default());
                 if was.is_some() {
                     return Ok(CallResult::action());
                 }
@@ -1425,6 +1430,7 @@ impl State {
                 enabled: false,
                 mode: None,
                 driven: false,
+                grounded: false,
                 position: None,
                 yaw_deg: Finite32::ZERO,
                 pitch_deg: Finite32::ZERO,
@@ -1440,8 +1446,9 @@ impl State {
             .and_then(|scene| scene.camera);
         Ok(jstream_protocol::PilotInfo {
             enabled: true,
-            mode: Some(jstream_protocol::PilotMode::Walk),
+            mode: Some(self.pilot_modes.get(&family).copied().unwrap_or_default()),
             driven: driver.is_some(),
+            grounded: false,
             position: camera.map(|camera| camera.position),
             yaw_deg: Finite32::ZERO,
             pitch_deg: Finite32::ZERO,

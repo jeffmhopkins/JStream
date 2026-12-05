@@ -9886,7 +9886,12 @@ impl State {
                 wake,
             );
         }
-        changed |= self.pilots.tick(self.live.now());
+        let now = self.live.now();
+        let drawn = self.render.load();
+        let live = self.render.load_live();
+        changed |= self.pilots.tick(now, |family| {
+            crate::snapshot::pilot_world(drawn.shot(), family, now, &live)
+        });
         if changed {
             self.publish_live();
         }
