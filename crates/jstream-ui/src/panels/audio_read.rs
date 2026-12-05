@@ -29,6 +29,30 @@ pub fn audio_reader() -> MotionKind {
     }
 }
 
+/// What an audio reader can hear, as Hears offers it: the program mix (`""`), each bus
+/// (its ID), then each source with audio (`source:` and its ID), each with its name.
+pub fn heard_options(c: &Collection) -> Vec<(String, String)> {
+    let buses = c
+        .buses
+        .iter()
+        .map(|b| (b.bus_id.as_str().to_owned(), b.name.clone()));
+    let sources = c
+        .sources
+        .iter()
+        .filter(|s| s.audio.is_some())
+        .map(|s| (format!("source:{}", s.source_id.as_str()), s.name.clone()));
+    std::iter::once((String::new(), "Program mix".to_owned()))
+        .chain(buses)
+        .chain(sources)
+        .collect()
+}
+
+/// A level reader, as [`audio_reader`], of what Hears value `heard` names.
+pub fn audio_reader_of(heard: &str) -> MotionKind {
+    let reader = audio_reader();
+    super::motion::with_hears(&reader, heard).unwrap_or(reader)
+}
+
 /// What an audio `kind` hears, in words: "Program mix", a bus's or a source's name.
 pub fn heard_name(collection: &Collection, kind: &MotionKind) -> String {
     match kind {
@@ -100,26 +124,10 @@ pub fn AudioReads(
         }
         true
     };
-    // The program mix, each bus, then each source with audio.
     let options = move || {
-        studio.collection.with(|c| {
-            let Some(c) = c.as_ref() else {
-                return Vec::new();
-            };
-            let buses = c
-                .buses
-                .iter()
-                .map(|b| (b.bus_id.as_str().to_owned(), b.name.clone()));
-            let sources = c
-                .sources
-                .iter()
-                .filter(|s| s.audio.is_some())
-                .map(|s| (format!("source:{}", s.source_id.as_str()), s.name.clone()));
-            std::iter::once((String::new(), "Program mix".to_owned()))
-                .chain(buses)
-                .chain(sources)
-                .collect::<Vec<_>>()
-        })
+        studio
+            .collection
+            .with(|c| c.as_ref().map(heard_options).unwrap_or_default())
     };
     let fields = move || {
         let shown = kind.with(|k| k.as_ref().map(audio_fields)).unwrap_or(&[]);

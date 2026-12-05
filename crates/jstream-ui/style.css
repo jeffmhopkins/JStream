@@ -2962,6 +2962,7 @@ button.seq-lane-grip.seq-swatch:hover:not(:disabled) { background: var(--lane); 
 .mp-chip.data::before, .mp-dot.data { background: var(--code-type); }
 .mp-chip.channel::before, .mp-dot.channel { background: var(--accent); }
 .mp-chip.key::before, .mp-dot.key { background: var(--warn); }
+.mp-chip.audio::before, .mp-dot.audio { background: var(--code-number); }
 .mp-dot { flex: 0 0 7px; width: 7px; height: 7px; border-radius: 50%; }
 .mp-level { padding-top: 7px; }
 .mp-live { display: flex; align-items: center; gap: 6px; }

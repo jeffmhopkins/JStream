@@ -66,7 +66,7 @@ pub fn source_value(
                 .find_map(|s| s.mods.get(usize::from(slot - 1)).copied())
         }
         SourceKey::Channel(id) => channels.get(id).map(|c| c.value.get()),
-        SourceKey::Midi { .. } => None,
+        SourceKey::Midi { .. } | SourceKey::Audio { .. } => None,
     }
 }
 
@@ -298,6 +298,7 @@ fn MappingsTab(
             "data" => SourceKind::Data,
             "channel" => SourceKind::Channel,
             "key" => SourceKind::Key,
+            "audio" => SourceKind::Audio,
             _ => SourceKind::All,
         };
         filter.update(|f| f.kind = kind);
@@ -372,7 +373,7 @@ fn MappingsTab(
                 "On program now"
             </button>
             <select class="chan-select" aria-label="Source" on:change=set_kind>
-                {[("all", "Source: all", SourceKind::All), ("midi", "MIDI", SourceKind::Midi), ("data", "JTunnel and data", SourceKind::Data), ("channel", "Channels", SourceKind::Channel), ("key", "Keys", SourceKind::Key)]
+                {[("all", "Source: all", SourceKind::All), ("midi", "MIDI", SourceKind::Midi), ("data", "JTunnel and data", SourceKind::Data), ("channel", "Channels", SourceKind::Channel), ("key", "Keys", SourceKind::Key), ("audio", "Audio", SourceKind::Audio)]
                     .into_iter()
                     .map(|(v, label, k)| view! { <option value=v selected=move || filter.with(|f| f.kind == k)>{label}</option> })
                     .collect_view()}
@@ -418,6 +419,7 @@ fn kind_class(key: &SourceKey) -> &'static str {
         SourceKind::Midi => "midi",
         SourceKind::Data => "data",
         SourceKind::Channel => "channel",
+        SourceKind::Audio => "audio",
         _ => "",
     }
 }
@@ -1364,6 +1366,17 @@ fn OtherSources(
                 let level = channel_values.get(&ch.channel_id).map(|v| v.value.get());
                 row(armed, "channel", Some("channel".into()), level).into_any()
             }));
+            // Each audio level, as a level reader: its follows and envelope are the
+            // mapping's to change once made.
+            out.extend(crate::panels::audio_read::heard_options(c).into_iter().map(
+                |(heard, _)| {
+                    let reader = crate::panels::audio_read::audio_reader_of(&heard);
+                    let key = mapping_index::source_key(&reader)
+                        .expect("invariant: an audio reader has a source");
+                    let label = mapping_index::source_name(c, &key);
+                    row(Pick { key, reader, label }, "audio", None, None).into_any()
+                },
+            ));
             out.extend(c.hotkeys.iter().filter_map(|h| {
                 let action = h.action()?;
                 let channel = mapping_index::action_channel(&action)?;
