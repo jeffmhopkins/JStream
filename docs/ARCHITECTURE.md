@@ -325,7 +325,8 @@ behind the same token, `Host` and `Origin` checks as the WebSocket API.
 
 - **Tools are grouped by protocol noun**, not one per command, and are generated from the
   protocol. `describe_api` returns detailed schemas on demand, so an agent's context
-  stays small.
+  stays small. A compact profile, for small local models, offers instead the ops a show
+  uses most as tools of their own and one `run` tool for every other op by name.
 - **Some operations are for people only** and get no tool: signing in to accounts,
   installing or granting plugins, re-enabling a quarantined effect pack, downloading a
   codec under its licence, admitting a new agent, and a phone's camera stream.
