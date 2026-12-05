@@ -1024,6 +1024,7 @@ fn v22_graph() -> Graph {
                     name: "Evening".into(),
                     program: vec![clip("open", "a"), clip("close", "b")],
                     sequences: vec![SequenceTrack {
+                        muted: false,
                         track_id: "s1".into(),
                         name: String::new(),
                         cues: vec![ShowCue::new(

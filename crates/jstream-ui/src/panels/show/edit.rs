@@ -18,7 +18,9 @@
 //! media files land on the track under the pointer ([`drops`]). A sequence track's menu
 //! adds a sequence clip ("Add sequence at…") or a one-off event ("Add event at…",
 //! [`super::add_event`]) where it was opened; an empty spot's menu adds them to the first
-//! sequence track, made if there is none, and adds "+ Sequence track". A locked show
+//! sequence track, made if there is none, and adds "+ Sequence track". The ◉ on an
+//! overlay, sequence or audio track's head mutes it: the show skips its clips while they
+//! stay where they are (a linked audio row follows its video track). A locked show
 //! refuses every edit; the lock on a track's head locks that track alone, refusing any
 //! edit that would change what it holds ([`super::edits::changed_tracks`]). Where things are is worked out in [`geom`], as pure functions.
 
@@ -485,7 +487,19 @@ fn track_row(
                 <b><span class="show-tag">{kind.tag()}</span>{title}</b>
                 {rename}
                 <span class="show-track-icons">
-                    <i class="show-mute" class:on=muted title=if muted { "Muted" } else { "Plays" }>"◉"</i>
+                    {if matches!(kind, TrackKind::Overlay(_) | TrackKind::Sequences(_) | TrackKind::Audio(_)) {
+                        view! {
+                            <button type="button" class="show-mute" class:on=muted
+                                data-mute-track=track.id.clone()
+                                aria-pressed=muted.to_string()
+                                aria-label=format!("Mute {}", kind.tag())
+                                title=if muted { "Muted: the show skips this track. Click to unmute" } else { "Click to mute: the show skips this track" }>
+                                "◉"
+                            </button>
+                        }.into_any()
+                    } else {
+                        view! { <i class="show-mute" class:on=muted title=if muted { "Muted" } else { "Plays" }>"◉"</i> }.into_any()
+                    }}
                     {if matches!(kind, TrackKind::Linked(_)) {
                         view! { <i class="show-lock" title="Follows its video track">"🔒"</i> }.into_any()
                     } else {
@@ -1483,6 +1497,20 @@ pub fn EditView() -> impl IntoView {
         panel.preview.set(None);
     };
     let clicked = move |e: leptos::ev::MouseEvent| {
+        // A track head's mute switches the track's mute, in the show itself.
+        if let Some(mute) = target_of(&e).and_then(|t| closest(&t, "[data-mute-track]")) {
+            pending.set_value(None);
+            if locked_now() {
+                panel.refuse("The show is locked: unlock it to edit.");
+                return;
+            }
+            let track = mute.get_attribute("data-mute-track").unwrap_or_default();
+            let on = mute.get_attribute("aria-pressed").as_deref() != Some("true");
+            panel.set_show(&show_id(), |s| {
+                edits::set_muted(s, &track, on);
+            });
+            return;
+        }
         // A track head's lock switches the track's lock.
         if let Some(lock) = target_of(&e).and_then(|t| closest(&t, "[data-lock-track]")) {
             let track = lock.get_attribute("data-lock-track").unwrap_or_default();

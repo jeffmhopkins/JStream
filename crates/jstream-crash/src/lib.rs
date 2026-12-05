@@ -260,6 +260,10 @@ impl<S: StreamKeyStore + ?Sized> StreamKeyStore for Redacting<S> {
     fn is_set(&self, output_id: &str) -> Result<bool, PlatformError> {
         self.inner.is_set(output_id)
     }
+
+    fn unencrypted_file(&self) -> Result<Option<String>, PlatformError> {
+        self.inner.unencrypted_file()
+    }
 }
 
 impl<S: OAuthTokenStore + ?Sized> OAuthTokenStore for Redacting<S> {

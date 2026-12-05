@@ -1926,6 +1926,7 @@ fn output_status_names_the_recording_file_and_folder() {
         output_id: OutputId::new("rec"),
         state: OutputState::Active,
         key_set: false,
+        key_unencrypted_file: None,
         encoder: None,
         encoder_sessions: 0,
         hardware_sessions: 0,
@@ -1944,6 +1945,34 @@ fn output_status_names_the_recording_file_and_folder() {
     );
 }
 
+/// `output status` warns, on a line of its own, while the stream key sits unencrypted in
+/// a file (0.228, #2075), naming it quoted.
+#[test]
+fn output_status_warns_of_an_unencrypted_key_file() {
+    use jstream_control::protocol::{OutputId, OutputState, QueryResult};
+    let result = QueryResult::OutputStatus {
+        output_id: OutputId::new("yt"),
+        state: OutputState::Stopped,
+        key_set: true,
+        key_unencrypted_file: Some("/home/me/.config/jstream/secrets".into()),
+        encoder: None,
+        encoder_sessions: 0,
+        hardware_sessions: 0,
+        cleartext: false,
+        recording_file: None,
+        recordings_folder: None,
+        reason: None,
+    };
+    let mut out = Vec::new();
+    super::write_query(&mut out, &result).expect("writes");
+    assert_eq!(
+        String::from_utf8(out).expect("utf-8"),
+        "yt: stopped, stream key set\n  warning: the stream key is stored unencrypted in \
+         \"/home/me/.config/jstream/secrets\"; start a keyring (GNOME Keyring, KWallet) and \
+         JStream moves it there\n"
+    );
+}
+
 /// `output status` and the events line say why a failed output failed (0.217, #1939),
 /// quoted so a device's or server's text can't write control characters to the terminal.
 #[test]
@@ -1953,6 +1982,7 @@ fn a_failed_output_says_why() {
         output_id: OutputId::new("tv"),
         state: OutputState::Failed,
         key_set: false,
+        key_unencrypted_file: None,
         encoder: None,
         encoder_sessions: 0,
         hardware_sessions: 0,
