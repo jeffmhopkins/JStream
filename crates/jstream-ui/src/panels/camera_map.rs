@@ -1,5 +1,5 @@
 //! Mapping a control onto a scene's 3D camera: the Scene Properties dialog's position,
-//! target, field of view and roll fields as targets of the Map control dialog and of
+//! target, field of view, roll, focus and blur fields, and its autofocus switch, as targets of the Map control dialog and of
 //! mapping mode. A mapping is a camera motion modifier that reads the source and adds
 //! its offset to the number (or, as an override, is the number), one per source.
 //!
@@ -216,7 +216,10 @@ mod tests {
             camera_property_of(&target.id(), &SceneId::new("intro")),
             None
         );
-        assert_eq!(camera_property_of("camera:main:autofocus", &scene), None);
+        assert_eq!(
+            camera_property_of("camera:main:autofocus", &scene),
+            Some(CameraProperty::Autofocus)
+        );
         assert_eq!(camera_property_of("item:main:x", &scene), None);
     }
 }
