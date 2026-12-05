@@ -2,7 +2,7 @@
 // keeps no clock (jstream-control's README): making a sequence, its lanes and points,
 // Play and Stop (and Space), clicks that come before the engine has answered the last one, and the
 // on/off gestures: a switch lane's bars and the Events lane's chips.
-import { test, expect, connect, showPanel } from '../fixtures.js';
+import { test, expect, connect, showPanel, liveSources } from '../fixtures.js';
 
 /** Routes the page's WebSocket: every request it sends is recorded, and every message
  * the engine sends waits `delay` ms first, as a busy engine or a large collection makes
@@ -104,6 +104,33 @@ test.describe('Sequence panel', () => {
     expect(calls.sent('timeline.play')).toHaveLength(1);
     expect(calls.sent('timeline.stop')).toHaveLength(1);
     await expect(play).toHaveText(/Play/);
+  });
+
+  // Learn MIDI binds the next pad played to start the sequence, as a MIDI trigger in
+  // the collection's bindings; its chip lists it beside the sequence's own triggers,
+  // and its ✕ unbinds it.
+  test('Learn MIDI binds the next pad played to start the sequence', async ({ page, daemon }) => {
+    const arriving = await liveSources(page);
+    const pad = (note, count) => ({ input: 'Pads', channel: 10, note, velocity: 100, count });
+    arriving({ notes: [pad(36, 4)] });
+    await connect(page, daemon);
+    const panel = await sequenceWithLane(page, 'Glow');
+    await panel.getByRole('button', { name: 'Learn a MIDI trigger that starts it' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Learn a MIDI trigger that starts it' });
+    const form = dialog.getByRole('group', { name: 'New MIDI trigger' });
+    await form.getByRole('button', { name: 'Learn' }).click();
+    await expect(form.getByRole('button', { name: 'Play a pad or move a control…' })).toBeVisible();
+    arriving({ notes: [pad(38, 6)] });
+    await expect(form.getByRole('textbox', { name: 'Number, 0 to 127' })).toHaveValue('38');
+    await form.getByRole('button', { name: 'Next' }).click();
+    await expect(dialog).toHaveCount(0);
+    const chip = panel.locator('.seq-chip.binding');
+    await expect(chip).toHaveCount(1);
+    await expect(chip).toContainText('Note 38');
+    // Only on the side it was learned for.
+    await expect(panel.locator('.seq-trigger-group').nth(1).locator('.seq-chip.binding')).toHaveCount(0);
+    await chip.getByRole('button', { name: 'Remove this trigger' }).click();
+    await expect(chip).toHaveCount(0);
   });
 
   // Space plays or stops the open sequence while the panel has the focus, but not
