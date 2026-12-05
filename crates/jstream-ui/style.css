@@ -2810,6 +2810,9 @@ button.learn.chip { padding: 0 8px; border-radius: 12px; background: var(--selec
 .seq-plus:hover:not(:disabled) { background: var(--hover); }
 .seq-trigger-editor { width: 320px; padding: 8px; display: flex; flex-direction: column; gap: 8px; }
 .seq-trigger-editor .ctx-head { padding-left: 2px; }
+.seq-learn-midi { width: 360px; padding: 8px; display: flex; flex-direction: column; gap: 8px; }
+.seq-learn-midi .ctx-head { padding-left: 2px; }
+.seq-learn-midi .midi-trigger-form { flex-wrap: wrap; }
 .seq-row { display: grid; grid-template-columns: 88px minmax(0, 1fr); align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
 .seq-row select { height: 28px; }
 .seq-editor-buttons { display: flex; justify-content: flex-end; gap: 6px; }
