@@ -1,7 +1,8 @@
 //! The GPU-time guard of #349: it turns an effect-pack kind off before the OS resets a
 //! GPU the kind hangs (Windows' TDR fires after about 2 s). naga validation bounds a
-//! pack's shader in everything but its loops, so a loop that runs long is caught here,
-//! at run time.
+//! pack's shader in everything but its loops, and the compositor bounds those (a loop
+//! breaks past a fixed count, `filter/bound.rs` in `jstream-render`), so a shader can't
+//! loop forever; one that is heavy within those bounds is caught here, at run time.
 //!
 //! The program stage's render thread asks its compositor to time each pack kind's pass
 //! with timestamp queries, where the GPU has them, and hands the times to a

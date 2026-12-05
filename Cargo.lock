@@ -805,6 +805,8 @@ version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "af491d569909a7e4dee0ad7db7f5341fef5c614d5b8ec8cf765732aba3cff681"
 dependencies = [
+ "serde",
+ "termcolor",
  "unicode-width",
 ]
 
@@ -3298,6 +3300,7 @@ dependencies = [
  "jstream-media",
  "jstream-platform",
  "jstream-protocol",
+ "naga",
  "serde_json",
  "thiserror 2.0.21",
  "tracing",
@@ -7481,6 +7484,7 @@ dependencies = [
  "hashbrown 0.17.1",
  "js-sys",
  "log",
+ "naga",
  "portable-atomic",
  "profiling",
  "raw-window-handle",

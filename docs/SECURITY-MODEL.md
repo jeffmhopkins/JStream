@@ -201,10 +201,11 @@ plain text and capped.
 request; an update that asks for more stays disabled until granted again. A plugin that traps or passes a limit is
 disabled until a person re-enables it. No grant lets a plugin create or retarget an output or touch a key.
 
-**WGSL.** Validation doesn't bound run time. The engine survives a lost GPU device (outputs repeat their last frame
-meanwhile) and quarantines the effects blamed for it, by shader digest, until a person re-enables them. Where the GPU
-has timestamp queries, an effect over half the frame budget on the program stage is quarantined before a reset.
-Without timestamp queries, for a shader that hangs at once, and on the preview, only the loss guard holds (a gap).
+**WGSL.** Validation doesn't bound run time, so the compositor bounds every loop in a pack's shader before building it:
+an invocation runs a fixed number of loop iterations at most. The engine survives a lost GPU device (outputs repeat
+their last frame meanwhile) and quarantines the effects blamed for it, by shader digest, until a person re-enables them.
+Where the GPU has timestamp queries, an effect over half the frame budget on the program stage is quarantined before a
+reset. Without them, for a shader heavy within those bounds, and on the preview, only the loss guard holds (a gap).
 
 <a id="mcp"></a>
 ## MCP agents
