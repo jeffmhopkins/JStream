@@ -1120,6 +1120,36 @@ h2 .h2-sub { margin-left: 14px; color: var(--muted); font-weight: 400; letter-sp
   white-space: nowrap;
 }
 .camera-unsaved-text { color: var(--muted); }
+/* The hint over the canvas while pilot mode is on and this canvas isn't driving it,
+   and the crosshair while it is. */
+.pilot-hint {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: var(--raised);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.pilot-crosshair {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 10px;
+  height: 10px;
+  margin: -5px 0 0 -5px;
+  z-index: 5;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.8);
+  box-shadow: 0 0 2px rgba(0, 0, 0, 0.8);
+  pointer-events: none;
+}
 /* Keyframe rows nest under their scene, with the purple diamond. */
 .row.tree-row.keyframe { padding-left: 22px; }
 .tree-icon { display: inline-flex; }

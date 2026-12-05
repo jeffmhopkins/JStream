@@ -991,6 +991,9 @@ pub struct Studio {
     /// Bumped by each `jtunnel.senders_changed` (0.114), so the JTunnel setting re-reads
     /// the senders heard on the LAN.
     pub jtunnel_changed: RwSignal<u64>,
+    /// Counts `pilot.changed` events: a scene family's pilot was turned on or off, or
+    /// someone started or stopped driving it. The canvas reads `scene.pilot` again.
+    pub pilot_changed: RwSignal<u64>,
     /// The camera controls each Phone camera source's device offers, from
     /// `camera.controls` as a dialog opens and each `camera.controls_changed` after.
     pub phone_controls:
@@ -1104,6 +1107,7 @@ impl Studio {
             toast: RwSignal::new(None),
             keys_changed: RwSignal::new(0),
             jtunnel_changed: RwSignal::new(0),
+            pilot_changed: RwSignal::new(0),
             phone_controls: RwSignal::new(HashMap::new()),
             channel: RwSignal::new(None),
             sequence: RwSignal::new(None),
@@ -1402,6 +1406,8 @@ impl Studio {
             // another client.
             // The JTunnel senders heard on the LAN changed (0.114).
             Event::JtunnelSendersChanged {} => self.jtunnel_changed.update(|n| *n += 1),
+            // A pilot was turned on or off, or its driver changed (0.226).
+            Event::PilotChanged { .. } => self.pilot_changed.update(|n| *n += 1),
             // A phone's camera reported its controls, or its feed ended.
             Event::CameraControlsChanged {
                 source_id,
