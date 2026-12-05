@@ -443,7 +443,8 @@ impl Audit {
     /// and `values.set`, which carries data, not a change to the studio, and may come
     /// many times a second, `preview.report`, a view's counts
     /// once a second, `preview.request_keyframe`, a decoder catching up, and
-    /// `preview.set_view`, an editor's view moving many times a second.
+    /// `preview.set_view`, an editor's view moving many times a second, and `pilot.input`,
+    /// a pilot's controls many times a second (`pilot.set_enabled` is recorded).
     pub(crate) fn records(call: &Call) -> bool {
         match call {
             Call::Action {
@@ -453,7 +454,8 @@ impl Audit {
                     | Action::ValuesSet { .. }
                     | Action::PreviewRequestKeyframe { .. }
                     | Action::PreviewSetView { .. }
-                    | Action::PreviewReport { .. },
+                    | Action::PreviewReport { .. }
+                    | Action::PilotInput { .. },
             } => false,
             Call::Batch(_) | Call::History(_) | Call::Action { .. } => true,
             _ => false,

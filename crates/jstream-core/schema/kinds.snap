@@ -3182,6 +3182,28 @@ source: crates/jstream-core/src/kinds.rs
         "live": true
       },
       {
+        "id": "sky_picture_reveal",
+        "type": "enum",
+        "options": [
+          {
+            "value": "with_stars",
+            "label": "With the stars"
+          },
+          {
+            "value": "at_once",
+            "label": "At once"
+          }
+        ],
+        "default": "with_stars",
+        "label": "Arrival picture reveal",
+        "description": "How an arrival picture comes back as a warp drops out. With the stars it fades in with the nebulae as the stars slow; at once it is there at full strength early in the drop, as though it had been ahead all along.",
+        "visible_if": {
+          "param": "type",
+          "equals": "environment"
+        },
+        "live": true
+      },
+      {
         "id": "ground_surface",
         "type": "enum",
         "options": [

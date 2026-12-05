@@ -472,6 +472,7 @@ mod mute;
 mod nested_3d;
 mod packs;
 mod page_api;
+mod pilot;
 mod preview;
 mod projects;
 mod ptz;

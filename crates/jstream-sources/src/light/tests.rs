@@ -216,6 +216,7 @@ fn an_environment_light_carries_its_deep_sky_and_warp() {
         "sky_pictures": {"type": "scene", "scene_id": "arrivals"},
         "sky_picture_deg": 45.0,
         "sky_picture_light": 2.0,
+        "sky_picture_reveal": "at_once",
     }))
     .light()
     .and_then(|light| light.environment)
@@ -236,6 +237,7 @@ fn an_environment_light_carries_its_deep_sky_and_warp() {
     );
     assert!((sky.sky_picture_deg - 45.0).abs() < 1e-6);
     assert!((sky.sky_picture_light - 2.0).abs() < 1e-6);
+    assert_eq!(sky.sky_picture_reveal, crate::PictureReveal::AtOnce);
     let mut older = settings(json!({"type": "environment"}));
     for id in [
         "nebula",
@@ -250,6 +252,7 @@ fn an_environment_light_carries_its_deep_sky_and_warp() {
         "sky_pictures",
         "sky_picture_deg",
         "sky_picture_light",
+        "sky_picture_reveal",
     ] {
         older.0.remove(id);
     }
@@ -267,6 +270,7 @@ fn an_environment_light_carries_its_deep_sky_and_warp() {
     assert_eq!(sky.warp_aim, crate::WarpAim::Sky);
     assert!((sky.warp_look_deg - 10.0).abs() < 1e-6);
     assert_eq!(sky.sky_pictures, None);
+    assert_eq!(sky.sky_picture_reveal, crate::PictureReveal::WithStars);
     assert!(
         (sky.sky_picture_deg - 30.0).abs() < 1e-6 && (sky.sky_picture_light - 1.0).abs() < 1e-6
     );
@@ -282,6 +286,7 @@ fn an_environment_light_carries_its_deep_sky_and_warp() {
         json!({"type": "environment", "sky_pictures": {"type": "source", "source_id": "a"}}),
         json!({"type": "environment", "sky_picture_deg": 0.5}),
         json!({"type": "environment", "sky_picture_light": 9.0}),
+        json!({"type": "environment", "sky_picture_reveal": "slowly"}),
         json!({"type": "environment", "sky_seed": 10000}),
         json!({"type": "environment", "sky_seed": 1.5}),
         json!({"type": "environment", "nebula_color": "violet"}),

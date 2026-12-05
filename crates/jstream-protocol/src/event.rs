@@ -513,6 +513,18 @@ pub enum Event {
     /// so no `rev`. A client that shows them reads `jtunnel.senders` again.
     #[serde(rename = "jtunnel.senders_changed")]
     JtunnelSendersChanged {},
+    /// A scene family's pilot was turned on or off, or a session started or stopped driving it
+    /// (since 0.226). Runtime state, so no `rev`. Not sent as the pilot moves: a client that
+    /// shows where it is reads `scene.pilot`.
+    #[serde(rename = "pilot.changed")]
+    PilotChanged {
+        /// The scene family whose pilot changed: its parent scene.
+        scene_id: crate::SceneId,
+        /// Whether pilot mode is on now.
+        enabled: bool,
+        /// Whether a session drives it now.
+        driven: bool,
+    },
     /// A scan for Google Cast devices ended (0.210), so `cast.devices` lists
     /// what it found. Runtime state, so no `rev`. A client that shows them reads
     /// `cast.devices` again.
@@ -610,6 +622,7 @@ impl Event {
             Event::PairingAsked { .. } => Some("pairing.asked"),
             Event::PairingAskEnded { .. } => Some("pairing.ask_ended"),
             Event::JtunnelSendersChanged {} => Some("jtunnel.senders_changed"),
+            Event::PilotChanged { .. } => Some("pilot.changed"),
             Event::CastDevicesChanged {} => Some("cast.devices_changed"),
             Event::CameraKeyframe { .. } => Some("camera.keyframe"),
             Event::CameraDetached { .. } => Some("camera.detached"),

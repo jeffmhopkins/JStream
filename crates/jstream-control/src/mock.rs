@@ -355,8 +355,9 @@ impl Control for MockControl {
 }
 
 impl Drop for MockControl {
-    /// Ends this session's event streams, drops its undo history and expires its open
-    /// gestures: the session is gone, as when a socket closes.
+    /// Ends this session's event streams, drops its undo history, expires its open
+    /// gestures and lets go of the pilots it drove: the session is gone, as when a socket
+    /// closes.
     fn drop(&mut self) {
         let mine = std::mem::take(&mut *lock(&self.subscriptions));
         close_all(mine);
@@ -371,6 +372,21 @@ impl Drop for MockControl {
                 .collect();
             for gesture_id in open {
                 state.end_gesture(&client_id, &gesture_id, LiveOutcome::Expired, None);
+            }
+            // A pilot it drove is let go.
+            let driven: Vec<SceneId> = state
+                .pilots
+                .iter()
+                .filter(|(_, driver)| driver.as_ref() == Some(&client_id))
+                .map(|(family, _)| family.clone())
+                .collect();
+            for family in driven {
+                state.pilots.insert(family.clone(), None);
+                state.emit(Event::PilotChanged {
+                    scene_id: family,
+                    enabled: true,
+                    driven: false,
+                });
             }
         }
     }
@@ -397,6 +413,13 @@ struct State {
     /// and `ptz.*` actions move, and the actions they took, in order.
     ptz_cameras: Vec<jstream_protocol::PtzCameraInfo>,
     ptz_actions: Vec<Action>,
+    /// The scene families pilot mode is on for, with the session driving each, if one
+    /// does. The mock moves no pilot: it stays where it started. Nor does it turn a pilot
+    /// off when its family loses its camera or is deleted, as the engine does at its next
+    /// step with a `pilot.changed`: here it stays on until turned off.
+    pilots: BTreeMap<SceneId, Option<ClientId>>,
+    /// How each pilot that is on moves.
+    pilot_modes: BTreeMap<SceneId, jstream_protocol::PilotMode>,
     /// Each MIDI input's latest control change, which `midi.last_controls` reports and
     /// [`MockEngine::move_control`] sets.
     midi_controls: Vec<jstream_protocol::MidiControlInfo>,
@@ -1283,6 +1306,164 @@ impl State {
         Ok(())
     }
 
+    /// The scene family `scene_id` pilots, checked as the engine checks it: as
+    /// [`State::camera_family`], and `action_failed` for a family whose camera follows a
+    /// pointer.
+    fn pilot_family(&self, scene_id: &SceneId) -> Result<SceneId, ProtocolError> {
+        self.camera_family(scene_id)?;
+        let scenes = &self.collection.scenes;
+        let si = self.collection.existing_scene(scene_id)?;
+        let family = scenes[si].variant_of.as_ref().map_or(si, |parent| {
+            scenes.iter().position(|s| &s.id == parent).unwrap_or(si)
+        });
+        if scenes[family].camera_follow.is_some() {
+            return Err(ProtocolError::ActionFailed {
+                reason: format!(
+                    "scene `{}`'s camera follows a pointer, so it can't be piloted",
+                    scenes[family].id
+                ),
+            });
+        }
+        Ok(scenes[family].id.clone())
+    }
+
+    /// `pilot.set_enabled` and `pilot.input`, checked and kept as the engine keeps them,
+    /// with `pilot.changed` when pilot mode or its driver changes. The mock moves no pilot.
+    fn pilot_action(
+        &mut self,
+        client_id: &ClientId,
+        action: &Action,
+    ) -> Result<CallResult, ProtocolError> {
+        if let Some((field, reason)) = jstream_protocol::pilot_check(action) {
+            return Err(invalid(0, field, reason));
+        }
+        let named = match jstream_protocol::pilot_scene(action) {
+            Some(scene_id) => scene_id.clone(),
+            None => self
+                .program
+                .clone()
+                .ok_or_else(|| ProtocolError::ActionFailed {
+                    reason: "no scene is on program".into(),
+                })?,
+        };
+        // A pilot that is on is found by its family alone, so off turns it off whatever
+        // its scene draws now, and off where none is on does nothing.
+        let scenes = &self.collection.scenes;
+        let loose = scenes
+            .iter()
+            .find(|scene| scene.id == named)
+            .map_or(&named, |scene| {
+                scene.variant_of.as_ref().unwrap_or(&scene.id)
+            })
+            .clone();
+        if let Action::PilotSetEnabled { enabled, .. } = action {
+            let on = match enabled {
+                jstream_protocol::PilotSwitch::On => true,
+                jstream_protocol::PilotSwitch::Off => false,
+                jstream_protocol::PilotSwitch::Toggle => !self.pilots.contains_key(&loose),
+            };
+            if !on {
+                self.pilot_modes.remove(&loose);
+                if self.pilots.remove(&loose).is_some() {
+                    self.emit(Event::PilotChanged {
+                        scene_id: loose,
+                        enabled: false,
+                        driven: false,
+                    });
+                } else {
+                    self.collection.existing_scene(&named)?;
+                }
+                return Ok(CallResult::action());
+            }
+        }
+        let family = self.pilot_family(&named)?;
+        let was = self.pilots.get(&family).cloned();
+        match action {
+            Action::PilotSetEnabled { mode, .. } => {
+                // A pilot that is on keeps its mode when none is named.
+                let mode = mode.unwrap_or_else(|| {
+                    self.pilot_modes
+                        .get(&family)
+                        .copied()
+                        .filter(|_| was.is_some())
+                        .unwrap_or_default()
+                });
+                self.pilot_modes.insert(family.clone(), mode);
+                if was.is_some() {
+                    return Ok(CallResult::action());
+                }
+                self.pilots.insert(family.clone(), None);
+                self.emit(Event::PilotChanged {
+                    scene_id: family,
+                    enabled: true,
+                    driven: false,
+                });
+            }
+            Action::PilotInput { .. } => match was {
+                None => {
+                    return Err(ProtocolError::ActionFailed {
+                        reason: format!("pilot mode is off for scene `{family}`"),
+                    });
+                }
+                Some(Some(driver)) if &driver != client_id => {
+                    return Err(ProtocolError::ActionFailed {
+                        reason: format!("another session drives scene `{family}`'s pilot"),
+                    });
+                }
+                Some(Some(_)) => {}
+                Some(None) => {
+                    self.pilots.insert(family.clone(), Some(client_id.clone()));
+                    self.emit(Event::PilotChanged {
+                        scene_id: family,
+                        enabled: true,
+                        driven: true,
+                    });
+                }
+            },
+            _ => {}
+        }
+        Ok(CallResult::action())
+    }
+
+    /// What `scene.pilot` answers: a pilot that is on stands where the family's camera
+    /// is, since the mock moves none.
+    fn pilot_info(&self, scene_id: &SceneId) -> Result<jstream_protocol::PilotInfo, ProtocolError> {
+        use jstream_protocol::Finite32;
+        let family = self.pilot_family(scene_id)?;
+        let px_per_m =
+            Finite32::new(self.collection.canvas.height as f32 / 3.0).unwrap_or(Finite32::ONE);
+        let Some(driver) = self.pilots.get(&family) else {
+            return Ok(jstream_protocol::PilotInfo {
+                enabled: false,
+                mode: None,
+                driven: false,
+                grounded: false,
+                position: None,
+                yaw_deg: Finite32::ZERO,
+                pitch_deg: Finite32::ZERO,
+                speed_mps: Finite32::ZERO,
+                px_per_m,
+            });
+        };
+        let camera = self
+            .collection
+            .scenes
+            .iter()
+            .find(|scene| scene.id == family)
+            .and_then(|scene| scene.camera);
+        Ok(jstream_protocol::PilotInfo {
+            enabled: true,
+            mode: Some(self.pilot_modes.get(&family).copied().unwrap_or_default()),
+            driven: driver.is_some(),
+            grounded: false,
+            position: camera.map(|camera| camera.position),
+            yaw_deg: Finite32::ZERO,
+            pitch_deg: Finite32::ZERO,
+            speed_mps: Finite32::ZERO,
+            px_per_m,
+        })
+    }
+
     /// `item.show`, `item.hide` and `item.toggle`, as the engine runs them: the placement's
     /// `item.set_visible`, one `rev` and a `state.changed`, logged for undo conflicts but
     /// no step of the sender's history. The mock draws nothing, so it plays no effect.
@@ -1451,6 +1632,9 @@ impl State {
                     });
                 }
                 return Ok(CallResult::action());
+            }
+            Action::PilotSetEnabled { .. } | Action::PilotInput { .. } => {
+                return self.pilot_action(client_id, &action);
             }
             // The mock draws no camera, so it checks a live aim's call as the engine
             // does and keeps nothing.
@@ -2095,6 +2279,9 @@ impl State {
                     },
                 }
             }
+            Query::ScenePilot { scene_id } => QueryResult::ScenePilot {
+                pilot: self.pilot_info(&scene_id)?,
+            },
             // The mock draws no pictures, so no scene has been drawn through a camera.
             Query::SceneDrawnCamera { scene_id } => {
                 self.collection.existing_scene(&scene_id)?;

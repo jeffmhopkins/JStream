@@ -135,6 +135,9 @@
 //!   live values, and is `not_found`, `invalid_argument` or `action_failed` as the mock
 //!   answers), `scene.drive_camera` and `scene.aim_camera` (no `rev` and no undo step;
 //!   they move the family's live aim from now, checked as the mock checks them),
+//!   `pilot.set_enabled` and `pilot.input` (no `rev` and no undo step; they turn a scene
+//!   family's pilot on or off and take its driver's controls, `crate::pilot`, checked as the
+//!   mock checks them; `pilot.input` gets no audit entry),
 //!   `timeline.play`, `timeline.seek`, `timeline.stop`, `source.restart` and `source.seek`
 //!   (see Timelines), `scene.set_keyframe` (see Keyframe tracks), `source.mute` and
 //!   `bus.mute` (they apply the `source.set_audio` or `bus.set_fader` mute they stand
@@ -3055,6 +3058,8 @@ impl Engine {
             state.ptz.forget_client(client_id);
             // So does a scene camera's live aim.
             state.forget_aims(client_id);
+            // A pilot it drove stops where it is.
+            state.forget_pilots(client_id, &mut wake);
             for gesture_id in state.gestures.of_client(client_id) {
                 state.end_gesture(
                     client_id,
@@ -6593,6 +6598,13 @@ struct State {
     /// was replaced, which the render thread takes through the parameter channel.
     /// Never stored.
     camera_aims: BTreeMap<SceneId, crate::aim::Aim>,
+    /// Each piloted scene family's pilot (`pilot.set_enabled`), which the
+    /// `jstream-pilot` thread steps and the render thread takes through the parameter
+    /// channel. Never stored.
+    pilots: crate::pilot::Pilots,
+    /// Whether the `jstream-pilot` thread is running: it steps [`State::pilots`] while
+    /// any pilot is on or gliding back.
+    pilot_ticking: bool,
     /// The collection with the open gestures' source settings applied, which
     /// the live sources, the audio mix and the render plan follow instead of `graph`
     /// while any is open. The clone carries the graph's switched keyframes. `None`
@@ -7211,6 +7223,7 @@ impl State {
         self.source_copies.clear();
         self.camera_zooms.clear();
         self.camera_aims.clear();
+        self.pilots.clear();
         self.shown_since = crate::motion::ShownSince::default();
         self.fired = crate::motion::Fired::default();
         self.studio = self.studio.fresh();
@@ -7930,6 +7943,19 @@ impl State {
             self.aim_camera(client_id, &action)?;
             return Ok(CallResult::action());
         }
+        if let Action::PilotSetEnabled {
+            scene_id,
+            enabled,
+            mode,
+        } = &action
+        {
+            self.pilot_set_enabled(scene_id.as_ref(), *enabled, *mode, wake)?;
+            return Ok(CallResult::action());
+        }
+        if let Action::PilotInput { scene_id, controls } = &action {
+            self.pilot_input(client_id, scene_id, controls, wake)?;
+            return Ok(CallResult::action());
+        }
         let (output_id, start) = match action {
             Action::OutputStart { .. } if self.live.clock().lead().is_some() => {
                 let lead = self.live.clock().lead().unwrap_or_default();
@@ -8273,6 +8299,14 @@ impl State {
                 Query::PtzList => QueryResult::PtzList {
                     cameras: self.ptz.list(),
                 },
+                Query::ScenePilot { scene_id } => {
+                    let family = self.pilot_family(scene_id)?;
+                    QueryResult::ScenePilot {
+                        pilot: self
+                            .pilots
+                            .info(&family, self.graph.state().canvas().height),
+                    }
+                }
                 Query::SceneCameraAim { scene_id } => {
                     let family = self.camera_family(scene_id)?;
                     let now = self.live.now();
@@ -9568,7 +9602,8 @@ impl State {
             self.gestures
                 .params()
                 .with_zooms(self.camera_zooms.clone())
-                .with_aims(self.camera_aims.clone()),
+                .with_aims(self.camera_aims.clone())
+                .with_pilots(self.pilots.drawn()),
         );
     }
 
@@ -9632,6 +9667,299 @@ impl State {
         if stopped {
             self.publish_live();
         }
+    }
+
+    /// The scene family `scene_id` pilots: `not_found` for a scene that doesn't exist,
+    /// and `action_failed` for one that draws through no camera or whose family's camera
+    /// follows a pointer, which a pilot can't take over.
+    fn pilot_family(&self, scene_id: &SceneId) -> Result<SceneId, ProtocolError> {
+        let family = self.camera_family(scene_id)?;
+        if self
+            .graph
+            .state()
+            .scene(&family)
+            .is_some_and(|scene| scene.camera_follow().is_some())
+        {
+            return Err(ProtocolError::ActionFailed {
+                reason: format!(
+                    "scene `{family}`'s camera follows a pointer, so it can't be piloted"
+                ),
+            });
+        }
+        Ok(family)
+    }
+
+    /// Whether `family` can still be piloted: it exists and it, or one of its keyframe
+    /// scenes, draws through a camera that doesn't follow a pointer. A keyframe can carry
+    /// a camera of its own in a family whose scene has none.
+    fn pilotable(&self, family: &SceneId) -> bool {
+        let state = self.graph.state();
+        if state.scene(family).is_none() {
+            return false;
+        }
+        std::iter::once(family)
+            .chain(state.variants_of(family).map(|scene| scene.id()))
+            .any(|id| self.pilot_family(id).is_ok())
+    }
+
+    /// The camera `family`'s pilot starts from: the one last drawn for the scene
+    /// `named`, the program or preview scene when it is of the family, or the family
+    /// itself, the first drawn in the last second; else the camera the first of them
+    /// stores.
+    fn pilot_start(
+        &self,
+        family: &SceneId,
+        named: &SceneId,
+    ) -> Option<jstream_protocol::SceneCamera> {
+        let state = self.graph.state();
+        let in_family = |id: &&SceneId| {
+            state
+                .scene(id)
+                .is_some_and(|scene| scene.variant_of().unwrap_or(scene.id()) == family)
+        };
+        let mut candidates: Vec<&SceneId> = vec![named];
+        candidates.extend(self.studio.program().filter(in_family));
+        candidates.extend(self.studio.preview().filter(in_family));
+        candidates.push(family);
+        let now = std::time::Instant::now();
+        if let Some(shared) = self.shared.upgrade()
+            && let Some(camera) = candidates
+                .iter()
+                .find_map(|id| shared.profile.drawn_camera(id, now))
+        {
+            return Some(camera);
+        }
+        candidates.iter().find_map(|id| {
+            state
+                .scene(id)
+                .and_then(|scene| state.effective_camera(scene))
+        })
+    }
+
+    /// `pilot.set_enabled`: turns pilot mode on or off for the scene family named, or the
+    /// program scene's, and tells `pilot.changed` when it changed.
+    fn pilot_set_enabled(
+        &mut self,
+        scene_id: Option<&SceneId>,
+        enabled: jstream_protocol::PilotSwitch,
+        mode: Option<jstream_protocol::PilotMode>,
+        wake: &mut Vec<Waker>,
+    ) -> Result<(), ProtocolError> {
+        use jstream_protocol::PilotSwitch;
+        let named = match scene_id {
+            Some(scene_id) => scene_id.clone(),
+            None => self
+                .studio
+                .program()
+                .cloned()
+                .ok_or_else(|| ProtocolError::ActionFailed {
+                    reason: "no scene is on program".into(),
+                })?,
+        };
+        // A pilot that is on is found by its family alone, so it can be turned off after
+        // its scene lost its camera, began following a pointer or was deleted.
+        let running = {
+            let state = self.graph.state();
+            let family = state
+                .scene(&named)
+                .map_or(&named, |scene| scene.variant_of().unwrap_or(scene.id()))
+                .clone();
+            self.pilots.enabled(&family).then_some(family)
+        };
+        let on = match enabled {
+            PilotSwitch::On => true,
+            PilotSwitch::Off => false,
+            PilotSwitch::Toggle => running.is_none(),
+        };
+        let family = match (&running, on) {
+            (Some(family), false) => family.clone(),
+            // Off with no pilot on has nothing to turn off, whatever the scene draws.
+            (None, false) => {
+                if self.graph.state().scene(&named).is_none() {
+                    return Err(ProtocolError::NotFound {
+                        entity: EntityKind::Scene,
+                        id: named.as_str().to_owned(),
+                    });
+                }
+                return Ok(());
+            }
+            _ => self.pilot_family(&named)?,
+        };
+        let now = self.live.now();
+        let changed = if on {
+            let from =
+                self.pilot_start(&family, &named)
+                    .ok_or_else(|| ProtocolError::ActionFailed {
+                        reason: format!("scene `{named}` draws through no camera"),
+                    })?;
+            let height = self.graph.state().canvas().height;
+            self.pilots.enable(&family, mode, &from, height, now)
+        } else {
+            self.pilots.disable(&family, now)
+        };
+        if changed {
+            self.publish_live();
+            self.wake_pilot();
+            self.subscribers.emit(
+                &Event::PilotChanged {
+                    scene_id: family.clone(),
+                    enabled: on,
+                    driven: self.pilots.driven(&family),
+                },
+                wake,
+            );
+        }
+        Ok(())
+    }
+
+    /// `pilot.input`: takes the controls `client_id` holds for the scene family's pilot.
+    fn pilot_input(
+        &mut self,
+        client_id: &ClientId,
+        scene_id: &SceneId,
+        controls: &jstream_protocol::PilotControls,
+        wake: &mut Vec<Waker>,
+    ) -> Result<(), ProtocolError> {
+        if let Some((field, reason)) = controls.problem() {
+            return Err(ProtocolError::invalid_argument(field, reason));
+        }
+        let family = self.pilot_family(scene_id)?;
+        let now = self.live.now();
+        match self.pilots.input(&family, client_id, controls, now) {
+            Ok(took) => {
+                if took {
+                    self.subscribers.emit(
+                        &Event::PilotChanged {
+                            scene_id: family,
+                            enabled: true,
+                            driven: true,
+                        },
+                        wake,
+                    );
+                }
+                self.wake_pilot();
+                Ok(())
+            }
+            Err(crate::pilot::Refused::Off) => Err(ProtocolError::ActionFailed {
+                reason: format!("pilot mode is off for scene `{family}`"),
+            }),
+            Err(crate::pilot::Refused::Driven) => Err(ProtocolError::ActionFailed {
+                reason: format!("another session drives scene `{family}`'s pilot"),
+            }),
+        }
+    }
+
+    /// Lets go of the pilots `client_id` drove: its session ended. They stop where they
+    /// are and stay on.
+    fn forget_pilots(&mut self, client_id: &ClientId, wake: &mut Vec<Waker>) {
+        for change in self.pilots.forget(client_id) {
+            self.subscribers.emit(
+                &Event::PilotChanged {
+                    scene_id: change.family,
+                    enabled: change.enabled,
+                    driven: change.driven,
+                },
+                wake,
+            );
+        }
+    }
+
+    /// The scene of `family` shown now: the program scene, else the preview scene, when
+    /// it is of the family, else the keyframe placed for it, else the family itself.
+    fn pilot_shown(&self, family: &SceneId) -> SceneId {
+        let state = self.graph.state();
+        let in_family = |id: &&SceneId| {
+            state
+                .scene(id)
+                .is_some_and(|scene| scene.variant_of().unwrap_or(scene.id()) == family)
+        };
+        self.studio
+            .program()
+            .filter(in_family)
+            .or_else(|| self.studio.preview().filter(in_family))
+            .or_else(|| self.graph.placed_keyframes().get(family))
+            .unwrap_or(family)
+            .clone()
+    }
+
+    /// Has each pilot follow a keyframe switch in its family: when the scene shown
+    /// changes to one whose camera differs, the pilot glides from where it is to that
+    /// camera over the transition running, at once when none is, and carries on from
+    /// there. A keyframe that keeps the camera (one that only moves items) leaves the
+    /// pilot where it is. Returns whether a pilot started a glide.
+    fn pilot_follow_keyframes(&mut self, now: MediaTime) -> bool {
+        let families: Vec<SceneId> = self.pilots.families().cloned().collect();
+        let mut changed = false;
+        for family in families {
+            if !self.pilots.enabled(&family) {
+                continue;
+            }
+            let shown = self.pilot_shown(&family);
+            let was = self.pilots.shown(&family).cloned();
+            if was.as_ref() == Some(&shown) {
+                continue;
+            }
+            let state = self.graph.state();
+            let camera_of = |id: &SceneId| {
+                state
+                    .scene(id)
+                    .and_then(|scene| state.effective_camera(scene))
+            };
+            let to = camera_of(&shown);
+            let glide = match &was {
+                Some(was) if camera_of(was) != to => to,
+                _ => None,
+            };
+            let over = self
+                .studio
+                .running()
+                .map_or(0.0, |running| f64::from(running.run.duration_ms) / 1000.0);
+            changed |= self.pilots.go_to(&family, shown, glide.as_ref(), over, now);
+        }
+        changed
+    }
+
+    /// Starts the `jstream-pilot` thread if a pilot needs stepping and it isn't running.
+    fn wake_pilot(&mut self) {
+        if !self.pilot_ticking && self.pilots.any() {
+            self.pilot_ticking = spawn_pilot(self.shared.clone());
+        }
+    }
+
+    /// Steps every pilot to now and publishes what changed. A pilot whose family can no
+    /// longer be piloted (deleted, its camera gone or following a pointer) is forgotten
+    /// at once, with no glide back, and `pilot.changed` says so. Returns whether a pilot
+    /// is left to step.
+    fn pilot_tick(&mut self, wake: &mut Vec<Waker>) -> bool {
+        let gone: Vec<SceneId> = self
+            .pilots
+            .families()
+            .filter(|family| !self.pilotable(family))
+            .cloned()
+            .collect();
+        let mut changed = false;
+        for family in gone {
+            changed |= self.pilots.forget_family(&family);
+            self.subscribers.emit(
+                &Event::PilotChanged {
+                    scene_id: family,
+                    enabled: false,
+                    driven: false,
+                },
+                wake,
+            );
+        }
+        let now = self.live.now();
+        changed |= self.pilot_follow_keyframes(now);
+        let drawn = self.render.load();
+        let live = self.render.load_live();
+        changed |= self.pilots.tick(now, |family| {
+            crate::snapshot::pilot_world(drawn.shot(), family, now, &live)
+        });
+        if changed {
+            self.publish_live();
+        }
+        self.pilots.any()
     }
 
     /// `scene.zoom_camera`: `steps` zoom steps for the follow camera of
@@ -10417,6 +10745,38 @@ fn spawn_values(shared: Weak<Shared>) -> bool {
         });
     if let Err(error) = &started {
         tracing::warn!(%error, "the value bindings could not start");
+    }
+    started.is_ok()
+}
+
+/// Starts the `jstream-pilot` thread: it steps the pilots every
+/// [`crate::pilot::EVERY`] until none is left or the engine is gone. Returns whether it
+/// started; if it didn't, the next pilot call tries again.
+fn spawn_pilot(shared: Weak<Shared>) -> bool {
+    let started = thread::Builder::new()
+        .name("jstream-pilot".into())
+        .spawn(move || {
+            loop {
+                thread::sleep(crate::pilot::EVERY);
+                let Some(engine) = shared.upgrade() else {
+                    return;
+                };
+                let mut wake = Vec::new();
+                let mut state = lock(&engine.state);
+                let more = state.pilot_tick(&mut wake);
+                if !more {
+                    state.pilot_ticking = false;
+                }
+                drop(state);
+                drop(engine);
+                wake_all(wake);
+                if !more {
+                    return;
+                }
+            }
+        });
+    if let Err(error) = &started {
+        tracing::warn!(%error, "the pilot could not start");
     }
     started.is_ok()
 }

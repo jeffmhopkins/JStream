@@ -25,6 +25,7 @@ pub mod live;
 pub mod live_aim;
 pub mod model;
 pub mod monitor;
+pub mod pilot;
 pub mod preview;
 pub mod screen;
 pub mod snap;
@@ -38,14 +39,15 @@ use crate::menu::{Entry, Menus};
 use crate::object_poses::{self, Pose};
 use crate::panels::add_source::AddSourceDialog;
 use crate::panels::filters::{FilterDialogs, scene_owner, show_filters};
-use crate::store::Studio;
+use crate::store::{Studio, query};
 use crate::workspace::DockState;
 use crop::{CropGesture, Picture};
 use futures_util::StreamExt;
 use group::{GROUP_ROTATE_OFFSET, GroupGesture, GroupKind};
 use jstream_control::protocol::{
-    CameraView, Crop, Edit, GestureId, HistoryOp, ItemGeometry, ItemId, Placed, Query, QueryResult,
-    Rev, SceneCamera, SceneId, Settings, SourceId,
+    Call, CameraView, Crop, Edit, GestureId, HistoryOp, ItemGeometry, ItemId, PilotControls,
+    PilotMode, PilotSwitch, Placed, Query, QueryResult, Rev, SceneCamera, SceneId, Settings,
+    SourceId,
 };
 use leptos::ev;
 use leptos::prelude::*;
@@ -453,6 +455,148 @@ pub fn Canvas() -> impl IntoView {
             release_pointer();
         }
     });
+    // The canvas area around the frame: it takes the pointer, so a marquee can start on
+    // the margin and a handle reaching past the frame can still be grabbed.
+    let area = NodeRef::<leptos::html::Div>::new();
+    // Pilot mode (`pilot.rs`): whether it is on for the shown 3D scene's family, as
+    // `scene.pilot` last read; whether this canvas drives it, with the pointer locked for
+    // it; the keys held, the mouse movement not sent yet, the last input sent and when,
+    // whether the pointer has been locked since driving started, and when it started.
+    let shown_3d = Memo::new(move |_| {
+        layout.with(|l| {
+            l.as_ref()
+                .filter(|l| l.camera.is_some())
+                .and_then(|l| shown_scene(l).cloned())
+        })
+    });
+    let piloting = RwSignal::new(false);
+    let pilot_mode = StoredValue::new(PilotMode::Walk);
+    let pilot_driving = RwSignal::new(false);
+    let pilot_keys = StoredValue::new(pilot::Keys::default());
+    let pilot_look = StoredValue::new((0.0_f32, 0.0_f32));
+    let pilot_sent = StoredValue::new(None::<(PilotControls, f64)>);
+    let pilot_locked = StoredValue::new(false);
+    let pilot_since = StoredValue::new(0.0_f64);
+    // Reads whether pilot mode is on for the scene shown, when the scene changes and
+    // after each `pilot.changed`.
+    Effect::new(move |_| {
+        studio.pilot_changed.track();
+        let scene = shown_3d.get();
+        let (Some(s), Some(scene_id)) = (session.and_then(|s| s.get()), scene) else {
+            piloting.set(false);
+            return;
+        };
+        spawn_local(async move {
+            let read = query(&s, Query::ScenePilot { scene_id }).await;
+            let (on, mode) = match read {
+                Ok(QueryResult::ScenePilot { pilot }) => (pilot.enabled, pilot.mode),
+                _ => (false, None),
+            };
+            if let Some(mode) = mode {
+                _ = pilot_mode.try_set_value(mode);
+            }
+            _ = piloting.try_set(on);
+        });
+    });
+    // Sends a pilot action. A refused input stops driving and says why, once.
+    let pilot_send = move |action: jstream_control::protocol::Action| {
+        let Some(s) = session.and_then(|s| s.get()) else {
+            return;
+        };
+        let is_input = matches!(action, jstream_control::protocol::Action::PilotInput { .. });
+        spawn_local(async move {
+            if let Err(error) = s.control.call(Call::Action { action }).await
+                && (!is_input || pilot_driving.get_untracked())
+            {
+                _ = pilot_driving.try_set(false);
+                studio.report(&error);
+            }
+        });
+    };
+    // The shown scene's pilot, turned on, off or toggled.
+    let pilot_switch = move |enabled: PilotSwitch| {
+        if let Some(scene) = shown_3d.get_untracked() {
+            pilot_send(pilot::switch(scene, enabled));
+        }
+    };
+    // Once a frame while this canvas drives: the controls, when they are due.
+    let pilot_tick = move |now: f64| -> bool {
+        if !pilot_driving.get_untracked() {
+            return false;
+        }
+        // The browser frees the pointer on Esc; a lock not taken within a second was
+        // refused.
+        if pointer_locked() {
+            pilot_locked.set_value(true);
+        } else if pilot_locked.get_value() || now - pilot_since.get_value() > 1000.0 {
+            pilot_driving.set(false);
+            return false;
+        }
+        let Some(scene) = shown_3d.get_untracked() else {
+            pilot_driving.set(false);
+            return false;
+        };
+        let next = pilot::controls(pilot_keys.get_value(), pilot_look.get_value());
+        let last = pilot_sent.get_value();
+        if pilot::due(
+            &next,
+            last.as_ref().map(|(sent, _)| sent),
+            now,
+            last.map_or(0.0, |(_, at)| at),
+        ) {
+            pilot_look.set_value((0.0, 0.0));
+            pilot_sent.set_value(Some((next, now)));
+            pilot_send(pilot::input(scene, next));
+        }
+        true
+    };
+    // Starts driving: locks the pointer and runs the frames.
+    let pilot_drive = move || {
+        if pilot_driving.get_untracked() {
+            return;
+        }
+        flying.set(false);
+        pilot_keys.set_value(pilot::Keys::default());
+        pilot_look.set_value((0.0, 0.0));
+        pilot_sent.set_value(None);
+        pilot_locked.set_value(false);
+        pilot_since.set_value(now_ms());
+        pilot_driving.set(true);
+        if let Some(element) = area.get_untracked() {
+            element.request_pointer_lock();
+        }
+        each_frame(pilot_tick);
+    };
+    // Driving stops: the pilot is told to stop where it is, and the pointer goes.
+    Effect::new(move |was: Option<bool>| {
+        let driving = pilot_driving.get();
+        if was == Some(true) && !driving {
+            pilot_keys.set_value(pilot::Keys::default());
+            pilot_look.set_value((0.0, 0.0));
+            if pilot_sent.get_value().is_some()
+                && piloting.get_untracked()
+                && let Some(scene) = shown_3d.get_untracked()
+            {
+                pilot_send(pilot::input(scene, PilotControls::default()));
+            }
+            pilot_sent.set_value(None);
+            release_pointer();
+        }
+        driving
+    });
+    // Pilot mode turned off, or another scene shown, ends driving.
+    Effect::new(move |_| {
+        if !piloting.get() {
+            pilot_driving.set(false);
+        }
+    });
+    Effect::new(move |was: Option<Option<SceneId>>| {
+        let shown = shown_3d.get();
+        if was.is_some_and(|was| was != shown) {
+            pilot_driving.set(false);
+        }
+        shown
+    });
     // Each scene the canvas comes to starts in Select, so an item moves only after a
     // tool that moves it is picked there (`Layout::selects_only`). Camera mode stays,
     // since a camera move is unsaved until Save.
@@ -494,9 +638,6 @@ pub fn Canvas() -> impl IntoView {
     let own_engine = move || crate::host::own_engine(connected);
     // The newest resize's timeout: only it restages, so a long drag opens one stream.
     let resized = StoredValue::new(0_u64);
-    // The canvas area around the frame: it takes the pointer, so a marquee can start on
-    // the margin and a handle reaching past the frame can still be grabbed.
-    let area = NodeRef::<leptos::html::Div>::new();
     let screen = NodeRef::<leptos::html::Canvas>::new();
     // Whether the person turned the live preview off ("Disable live preview" in the
     // canvas menu), kept in this browser. While it is off no stream is open: the engine
@@ -1540,6 +1681,18 @@ pub fn Canvas() -> impl IntoView {
         let Some(current) = layout.get_untracked() else {
             return;
         };
+        // While pilot mode is on for a 3D scene, a press drives it: the pointer locks and
+        // the mouse looks.
+        if piloting.get_untracked() && current.camera.is_some() {
+            event.prevent_default();
+            if let Some(element) = stage.get_untracked() {
+                let _focused = element.focus();
+            }
+            if event.button() == 0 {
+                pilot_drive();
+            }
+            return;
+        }
         // In fly mode a left press locks the pointer, so the mouse turns the camera;
         // where the page may not lock it, a left drag turns it.
         if flying.get_untracked() && current.camera.is_some() {
@@ -1828,6 +1981,14 @@ pub fn Canvas() -> impl IntoView {
     };
 
     let on_move = move |event: ev::PointerEvent| {
+        // While this canvas drives a pilot, the mouse looks.
+        if pilot_driving.get_untracked() {
+            pilot_look.update_value(|(x, y)| {
+                *x += event.movement_x() as f32;
+                *y += event.movement_y() as f32;
+            });
+            return;
+        }
         // In fly mode the mouse turns the camera while the pointer is locked, or while
         // the left button is down where it isn't.
         if flying.get_untracked() {
@@ -2213,6 +2374,33 @@ pub fn Canvas() -> impl IntoView {
     let on_key = move |event: ev::KeyboardEvent| {
         let key = event.key();
         let command = event.ctrl_key() || event.meta_key();
+        // While this canvas drives a pilot, its keys walk, before any other key.
+        if pilot_driving.get_untracked() && !command && !event.alt_key() {
+            if let Some(key) = pilot::Key::of_code(&event.code()) {
+                event.prevent_default();
+                pilot_keys.update_value(|keys| keys.set(key, true));
+                return;
+            }
+            // F switches between walking and flying.
+            if pilot::switches_mode(&event.code()) && !event.repeat() {
+                event.prevent_default();
+                if let Some(scene) = shown_3d.get_untracked() {
+                    let mode = pilot_mode.get_value();
+                    pilot_send(pilot::other_mode(scene, mode));
+                    pilot_mode.set_value(match mode {
+                        PilotMode::Walk => PilotMode::Fly,
+                        PilotMode::Fly => PilotMode::Walk,
+                    });
+                }
+                return;
+            }
+        }
+        // Esc while pilot mode is on and the pointer free turns it off.
+        if key == "Escape" && piloting.get_untracked() && !pilot_driving.get_untracked() && in_3d()
+        {
+            pilot_switch(PilotSwitch::Off);
+            return;
+        }
         // In fly mode the fly keys fly, before any tool's key (D is the Depth tool's),
         // and R levels the camera (not the Turn tool).
         if flying.get_untracked() && in_3d() && !command && !event.alt_key() {
@@ -2355,6 +2543,9 @@ pub fn Canvas() -> impl IntoView {
     // A fly key let go stops its move. Released whatever mode is on, so leaving fly
     // mode with a key held never leaves it held.
     let on_key_up = move |event: ev::KeyboardEvent| {
+        if let Some(key) = pilot::Key::of_code(&event.code()) {
+            pilot_keys.update_value(|keys| keys.set(key, false));
+        }
         if let Some(fly_move) = fly::Move::of_code(&event.code()) {
             fly_key(fly_move, false);
         }
@@ -3287,6 +3478,7 @@ pub fn Canvas() -> impl IntoView {
                 on:keydown=on_key
                 on:keyup=on_key_up
                 on:blur=move |_| {
+                    pilot_keys.set_value(pilot::Keys::default());
                     fly_keys.set_value(fly::Keys::default());
                     fly_shifted.set_value(false);
                     fly_shift_from.set_value(None);
@@ -3448,6 +3640,20 @@ pub fn Canvas() -> impl IntoView {
                             <path d="M3 8h3l2-3h8l2 3h3v11H3zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z" />
                         </svg>
                     </button>
+                    <button
+                        class="canvas-tool canvas-tool-text"
+                        aria-label="Pilot"
+                        aria-pressed=move || pressed(piloting.get())
+                        title="Pilot · walk the scene in the first person, on every output that shows it: click the canvas to drive, then W A S D walk, Shift runs, Space jumps and the mouse looks · F flies (Space rises, C sinks) · Esc frees the mouse, Esc again stops piloting"
+                        on:click=move |_| {
+                            pilot_switch(PilotSwitch::Toggle);
+                            if let Some(element) = stage.get_untracked() {
+                                let _focused = element.focus();
+                            }
+                        }
+                    >
+                        "Pilot"
+                    </button>
                     {move || camera_mode.get().then(|| {
                         let drag_button = move |kind: camera::CameraDrag, title: &'static str| view! {
                             <button
@@ -3534,6 +3740,14 @@ pub fn Canvas() -> impl IntoView {
                     </svg>
                 </button>
             </div>
+            {move || (piloting.get() && !pilot_driving.get()).then(|| view! {
+                <div class="pilot-hint" role="status">
+                    "Pilot mode is on · click the canvas to drive · Esc stops piloting"
+                </div>
+            })}
+            {move || pilot_driving.get().then(|| view! {
+                <div class="pilot-crosshair" aria-hidden="true"></div>
+            })}
             {move || unsaved_shown.get().then(|| view! {
                 <div
                     class="camera-unsaved"

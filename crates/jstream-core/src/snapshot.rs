@@ -223,7 +223,9 @@
 //! the warp builds. Going into warp it is gone by 0.05, as the stars start to move, and
 //! dropping out it comes back with the deep sky (`picture_shown`, passed as each picture's
 //! opacity over the deep sky's fade, `picture_opacity`,
-//! `an_arrival_picture_is_gone_as_the_stars_start_to_move`); `draw_sky_of` passes its
+//! `an_arrival_picture_is_gone_as_the_stars_start_to_move`), or, with the light's
+//! `sky_picture_reveal` at once, in full early in the drop and drawn without that fade
+//! (`SkyPicture::with_deep`, `an_arrival_picture_revealed_at_once_is_there_early_in_the_drop`); `draw_sky_of` passes its
 //! pictures to the backdrop, the upload loop takes the average colour of the shown
 //! arrival's last picture once per version (`note_picture_mean`, kept in
 //! `Chains::picture_means`, and kept while another mix or monitored scene draws without it,
@@ -6712,6 +6714,9 @@ pub(crate) struct LiveParams {
     /// `scene.drive_camera` and `scene.aim_camera` gave its camera, drawn on top of the
     /// camera and its moves. A family without one draws its camera as it is.
     aims: BTreeMap<SceneId, crate::aim::Aim>,
+    /// Each piloted scene family's pilot (`pilot.set_enabled`): it replaces the family's
+    /// camera as everything else places it, the live aim's zoom kept.
+    pilots: BTreeMap<SceneId, crate::pilot::Drawn>,
     /// An editor's view of one scene (`preview.set_view`): that scene's pass
     /// is drawn through this camera as it is, nothing moving it. Only the preview
     /// thread sets it, on its own copy, for the one stream that shows the view.
@@ -6844,6 +6849,7 @@ impl LiveParams {
             cameras,
             zooms: BTreeMap::new(),
             aims: BTreeMap::new(),
+            pilots: BTreeMap::new(),
             view: None,
         }
     }
@@ -6898,6 +6904,33 @@ impl LiveParams {
     /// last: a picture drawn through it changes with time.
     pub(crate) fn aims_move(&self) -> bool {
         self.aims.values().any(crate::aim::Aim::moves)
+    }
+
+    /// With `pilots` as each piloted scene family's pilot.
+    pub(crate) fn with_pilots(mut self, pilots: BTreeMap<SceneId, crate::pilot::Drawn>) -> Self {
+        self.pilots = pilots;
+        self
+    }
+
+    /// Each piloted scene family's pilot, for tests.
+    #[cfg(test)]
+    pub(crate) fn pilots(&self) -> &BTreeMap<SceneId, crate::pilot::Drawn> {
+        &self.pilots
+    }
+
+    /// Whether a pilot moves any scene family's camera, or glides it back: a picture
+    /// drawn through it changes with time.
+    pub(crate) fn pilots_move(&self) -> bool {
+        self.pilots.values().any(crate::pilot::Drawn::moves)
+    }
+
+    /// `camera`, `family`'s camera as everything else places it at `at`, as the family's
+    /// pilot draws it, if it has one.
+    fn piloted(&self, family: &SceneId, camera: SceneCamera, at: MediaTime) -> SceneCamera {
+        match self.pilots.get(family) {
+            Some(pilot) => pilot.apply(camera, at),
+            None => camera,
+        }
     }
 
     /// `camera`, `family`'s camera as it moves at `at`, turned by the family's live aim.
@@ -9619,6 +9652,88 @@ fn nearer_models<'c>(
     nearer
 }
 
+/// The other models a running transition's tracks draw that the model of `own`, drawn
+/// by a track itself and seen through `camera`, is drawn behind: each one whose track
+/// sees it through that same camera, posed where its track is at `at`
+/// ([`tracked_model_geometry`]), that writes depth where it is drawn: where it
+/// occludes, with the `normal` blend at half opacity or more, as [`nearer_models`]
+/// says of a model with a layer of its own. Each track composites its own layer, so
+/// without this a Move would lay one model's layer over another's whatever their
+/// depths. A model of another scene counts too: the tracks of a glide share its
+/// camera, so a 3D group's children are drawn behind the scene that holds them. A
+/// model that failed and one not uploaded yet are left out.
+fn nearer_tracked<'c>(
+    compositor: &Compositor,
+    chains: &'c Chains,
+    (shot, at): (&Shot, MediaTime),
+    own: &ChainOwner,
+    (live, captures, camera): (&LiveParams, &dyn Captures, SceneCamera),
+) -> Vec<jstream_render::ModelDraw<'c>> {
+    let Some(transition) = shot.transition.as_ref() else {
+        return Vec::new();
+    };
+    let cameras = moving_cameras((shot, transition), chains, at, (live, captures));
+    let elapsed = transition::elapsed_ms(transition.start, at);
+    let size = canvas_size(shot.canvas);
+    let mut nearer = Vec::new();
+    for entry in &transition.tracks {
+        let (key, track, seen, moved, groups) = entry;
+        let Some((scene, item)) = key.boxed_item() else {
+            continue;
+        };
+        let owner = ChainOwner::Item(scene.clone(), item.clone());
+        if &owner == own || chains.failed(key) || !shot.is_model_box(key) {
+            continue;
+        }
+        if transition.camera(&cameras, (key, track, *seen), elapsed) != Some(camera) {
+            continue;
+        }
+        let Some(boxed) = shot.boxes.get(&owner) else {
+            continue;
+        };
+        let SourceRef::Frame(source) = &boxed.source else {
+            continue;
+        };
+        let (Some(model), Some(shown)) = (
+            chains.model(source),
+            shot.frames
+                .get(source)
+                .and_then(|frame| frame.model.as_ref()),
+        ) else {
+            continue;
+        };
+        let Some(sampled) =
+            sample_track(shot, (key, track, moved, groups), (elapsed, size), at, live)
+        else {
+            continue;
+        };
+        if sampled.opacity < 0.5 || sampled.blend != BlendMode::Normal || !model_occludes(shot, key)
+        {
+            continue;
+        }
+        let Some(geometry) = tracked_model_geometry(shot, (entry, boxed), (elapsed, at), live)
+        else {
+            continue;
+        };
+        pose((compositor, chains), model, shown);
+        nearer.push(jstream_render::ModelDraw {
+            model,
+            geometry,
+            camera: Some(camera),
+            lighting: shown.lighting,
+            lights: None,
+            shadows: &[],
+            environment: None,
+            floor: None,
+            materials: &[],
+            textures: &[],
+            reflection: None,
+            probe: None,
+        });
+    }
+    nearer
+}
+
 /// Whether the models of scene `scene` share the scene depth, through a
 /// camera that lets them: as [`SceneModels::shares`] says of its models.
 fn scene_shares(shot: &Shot, scene: &SceneId, camera: Option<SceneCamera>) -> bool {
@@ -10386,7 +10501,8 @@ fn draw_model(
             let depth = depth_key.as_ref().and_then(|key| cache.get(key));
             // Seen through its scene's camera, it is drawn behind the scene's other
             // models, so its layer holds only what is in front of them. One a
-            // track draws is seen through the track's camera, not the scene's.
+            // track draws is seen through the track's camera, not the scene's, and
+            // drawn behind the other models tracks show through that camera.
             let nearer = match (camera, &depth, tracked) {
                 (Some(camera), Some(_), None) => nearer_models(
                     compositor,
@@ -10394,6 +10510,13 @@ fn draw_model(
                     (shot, at),
                     (scene_id, item_id),
                     (live, camera),
+                ),
+                (Some(camera), Some(_), Some(_)) => nearer_tracked(
+                    compositor,
+                    &*chains,
+                    (shot, at),
+                    owner,
+                    (live, captures, camera),
                 ),
                 _ => Vec::new(),
             };
@@ -12086,8 +12209,8 @@ fn draw_sky_of(
         environment_at((shot, cache, chains), (placed, light, sky), at, live);
     let colour = |[r, g, b]: [f32; 3]| Color { r, g, b, a: 1.0 };
     // Its arrival's pictures, where their frames were uploaded this
-    // frame, at `shown` over the deep sky's fade.
-    let pinned = |arrival: Option<crate::chain::Arrival>, shown: f32| {
+    // frame, at `shown`, over the deep sky's fade `with_deep`.
+    let pinned = |arrival: Option<crate::chain::Arrival>, (shown, with_deep): (f32, bool)| {
         let mut pictures = [None; jstream_render::MAX_SKY_PICTURES];
         let parts =
             arrival.and_then(|arrival| Some((arrival, arrival_parts(shot, placed, arrival)?)));
@@ -12099,6 +12222,7 @@ fn draw_sky_of(
                         direction: arrival.part(part.offset_deg).map(|v| v as f32),
                         width_deg: (sky.sky_picture_deg * part.scale).clamp(1.0, 120.0),
                         opacity: shown,
+                        with_deep,
                     }
                 });
             }
@@ -12152,7 +12276,14 @@ fn draw_sky_of(
                 // Drawn still, its picture fades by the warp now.
                 (
                     leaving.arrival,
-                    crate::chain::picture_shown(state.warp, state.dropping),
+                    (
+                        crate::chain::picture_shown(
+                            state.warp,
+                            state.dropping,
+                            sky.sky_picture_reveal,
+                        ),
+                        true,
+                    ),
                 ),
             ),
             under,
@@ -12165,7 +12296,14 @@ fn draw_sky_of(
             (shown * faded, state.warp, state.travel, state.dropping),
             (
                 state.arrival,
-                crate::chain::picture_opacity(state.warp, state.dropping),
+                (
+                    crate::chain::picture_opacity(
+                        state.warp,
+                        state.dropping,
+                        sky.sky_picture_reveal,
+                    ),
+                    sky.sky_picture_reveal == jstream_sources::PictureReveal::WithStars,
+                ),
             ),
         ),
         target,
@@ -12388,7 +12526,7 @@ pub(crate) fn arrival_light(
     let source = &part.source;
     let (environment, look, opacity) =
         environment_at((shot, cache, chains), (placed, light, sky), at, live);
-    let shown = crate::chain::picture_shown(state.warp, state.dropping);
+    let shown = crate::chain::picture_shown(state.warp, state.dropping, sky.sky_picture_reveal);
     let intensity = look.intensity * opacity * sky.sky_picture_light * shown;
     if intensity <= 0.0 {
         return None;
@@ -14043,6 +14181,11 @@ fn moved_camera_now(
         Some(anchor) => groups::place_camera_at(anchor, aimed, shot, at, live),
         None => aimed,
     };
+    // A pilot puts it where the pilot's eye is, looking where the pilot looks.
+    let placed = match planned {
+        Some(planned) => live.piloted(&planned.family, placed, at),
+        None => placed,
+    };
     // Then it focuses on what is at the frame's centre, when it autofocuses:
     // measured once per frame time, however many items draw through it.
     Some(match planned {
@@ -14111,6 +14254,87 @@ fn centre_distance(
         }
     }
     nearest
+}
+
+/// What a walking pilot of scene family `family` collides with at `at`
+/// ([`crate::pilot::world`]): the ground of the family's scene, and a box around each
+/// model its passes draw, placed as it is drawn, through its 3D groups and with its
+/// motion and live values. Flat items don't block.
+pub(crate) fn pilot_world(
+    shot: &Shot,
+    family: &SceneId,
+    at: MediaTime,
+    live: &LiveParams,
+) -> crate::pilot::world::World {
+    let mut world = crate::pilot::world::World::default();
+    let chain_passes = shot.chain_steps.iter().filter_map(|step| match step {
+        ChainStep::Pass(pass) => Some(&**pass),
+        ChainStep::Run(_) | ChainStep::Box(_) => None,
+    });
+    let mut seen = BTreeSet::new();
+    for pass in shot.drawn_passes().chain(chain_passes) {
+        if pass.camera.as_ref().is_none_or(|c| c.family != *family) {
+            continue;
+        }
+        if world.ground.is_none()
+            && let (Some((_, _, sky)), _) = first_environment(shot, &pass.scene)
+            && let Some(plane) = sky.ground_plane
+        {
+            world.ground = Some(f64::from(plane.height_px));
+        }
+        for layer in &pass.layers {
+            if !layer.boxed.is_some_and(|boxed| boxed.model) || !seen.insert(&layer.item) {
+                continue;
+            }
+            let Some(shown) = shot.shown_model(&layer.image) else {
+                continue;
+            };
+            let (placement, crop) = live.apply_to(
+                &layer.item,
+                layer.through.as_ref(),
+                layer.placement,
+                layer.crop,
+            );
+            let (item, modifiers) = &layer.motion.to;
+            let by = shot.motion_at(item, modifiers, at);
+            let (placement, _, opacity) = motion::apply(&by, placement, crop, layer.opacity);
+            let Some((placement, opacity)) =
+                groups::place_placement(&layer.groups, (placement, opacity), shot, at, live)
+            else {
+                continue;
+            };
+            let (Placement::Geometry(geometry) | Placement::Layer(geometry)) = placement else {
+                continue;
+            };
+            // A model faded out isn't there to walk into.
+            if opacity <= 0.0 {
+                continue;
+            }
+            let bounds = shown.model.bounds();
+            let solid_bounds = jstream_protocol::SolidBounds {
+                min: bounds.min,
+                max: bounds.max,
+            };
+            let Ok(solid) = geometry.solid(solid_bounds, None) else {
+                continue;
+            };
+            // Without a view, a solid maps a model point into the scene less the item's
+            // centre in x and y, as `model_distance` reads it.
+            let centre = [
+                f64::from(geometry.center.x.get()),
+                f64::from(geometry.center.y.get()),
+                0.0,
+            ];
+            let map = |p: [f64; 3]| {
+                let seen = solid.in_view(p.map(|v| v as f32));
+                [0, 1, 2].map(|i| seen[i] + centre[i])
+            };
+            if let Some(solid) = crate::pilot::world::Solid::of(bounds.min, bounds.max, map) {
+                world.solids.push(solid);
+            }
+        }
+    }
+    world
 }
 
 /// How far along `view`'s viewing axis the surface the model `shown` draws, placed by
@@ -14428,6 +14652,7 @@ fn moving_cameras(
             // the tracks aren't a pass's items.
             Some(family) => {
                 let aimed = live.aimed(family, camera, at);
+                let aimed = live.piloted(family, aimed, at);
                 chains.cameras().autofocus(family, aimed, at, || None)
             }
             None => camera,

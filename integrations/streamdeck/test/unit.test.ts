@@ -120,6 +120,8 @@ test("key images light up in the colour given, and mark offline and unset keys",
 	assert.doesNotMatch(keySvg("scene", "off", "#d93636"), /#d93636/);
 	assert.match(keySvg("eye", "offline"), /#d93636/, "the offline badge is red");
 	assert.match(keySvg("eye", "busy"), /stroke="#e8890c"/);
+	const driven = keySvg("pilot", "on-busy", "#2f9e44");
+	assert.ok(/fill="#2f9e44"/.test(driven) && /stroke="#e8890c"/.test(driven), "lit and ringed");
 	assert.ok(keyImage("bolt", "off").startsWith("data:image/svg+xml;charset=utf8,%3Csvg"));
 });
 

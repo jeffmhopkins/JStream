@@ -58,6 +58,22 @@ const WARP_AIMS: [(WarpAim, &str, &str); 2] = [
     (WarpAim::Ahead, "ahead", "Straight ahead"),
 ];
 
+/// How an arrival picture comes back as a warp drops out.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PictureReveal {
+    /// Fading in with the deep sky, as the stars slow.
+    #[default]
+    WithStars,
+    /// At full strength the moment it is picked, early in the drop: there as the
+    /// warp ends rather than fading in.
+    AtOnce,
+}
+
+const PICTURE_REVEALS: [(PictureReveal, &str, &str); 2] = [
+    (PictureReveal::WithStars, "with_stars", "With the stars"),
+    (PictureReveal::AtOnce, "at_once", "At once"),
+];
+
 /// What an environment's ground is covered with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GroundSurface {
@@ -206,6 +222,8 @@ pub struct ShownEnvironment {
     pub sky_picture_deg: f32,
     /// How much an arrival picture lights the scene, 0 to 8, in its average colour.
     pub sky_picture_light: f32,
+    /// How an arrival picture comes back as a warp drops out.
+    pub sky_picture_reveal: PictureReveal,
     /// The ground a 3D scene lays under its items; `None` for none.
     pub ground_plane: Option<ShownGround>,
 }
@@ -520,6 +538,24 @@ impl LightKind {
                      lights nothing.",
                 )),
                 sky(p(
+                    "sky_picture_reveal",
+                    "Arrival picture reveal",
+                    ParamType::Enum {
+                        options: PICTURE_REVEALS
+                            .iter()
+                            .map(|(_, value, label)| EnumOption {
+                                value: (*value).into(),
+                                label: (*label).into(),
+                            })
+                            .collect(),
+                    },
+                    json!("with_stars"),
+                    "How an arrival picture comes back as a warp drops out. With the \
+                     stars it fades in with the nebulae as the stars slow; at once it is \
+                     there at full strength early in the drop, as though it had been \
+                     ahead all along.",
+                )),
+                sky(p(
                     "ground_surface",
                     "Ground surface",
                     ParamType::Enum {
@@ -805,6 +841,17 @@ fn environment(settings: &Settings) -> Result<ShownEnvironment, SourceError> {
                 })?,
         },
         sky_picture_light: number("sky_picture_light", MAX_SKY_PICTURE_LIGHT as f32, 1.0)?,
+        sky_picture_reveal: match settings.get("sky_picture_reveal") {
+            None => PictureReveal::WithStars,
+            Some(value) => PICTURE_REVEALS
+                .iter()
+                .find(|(_, id, _)| value.as_str() == Some(*id))
+                .map(|(reveal, _, _)| *reveal)
+                .ok_or_else(|| SourceError::Setting {
+                    param: "sky_picture_reveal".into(),
+                    reason: "must be `with_stars` or `at_once`".into(),
+                })?,
+        },
         ground_plane: ground(settings, colour("ground_tint", "#ffffff")?)?,
     })
 }
