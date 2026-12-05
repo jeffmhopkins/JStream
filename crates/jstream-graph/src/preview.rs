@@ -64,7 +64,7 @@ fn diff(path: &str, before: Option<&Value>, after: Option<&Value>, out: &mut Vec
             }
         }
         (Some(Value::Array(a)), Some(Value::Array(b))) => {
-            if let Some(key) = list_key(a, b) {
+            if let Some(key) = list_key(field_name(path), a, b) {
                 let index = |list: &[Value]| -> BTreeMap<String, usize> {
                     list.iter()
                         .enumerate()
@@ -111,6 +111,15 @@ fn change(path: &str, before: Option<&Value>, after: Option<&Value>) -> StateCha
     }
 }
 
+/// The name of the field at the end of `path`, or `""` when it ends in a list element.
+fn field_name(path: &str) -> &str {
+    if path.ends_with(']') {
+        ""
+    } else {
+        path.rsplit('.').next().unwrap_or(path)
+    }
+}
+
 fn join(path: &str, key: &str) -> String {
     if path.is_empty() {
         key.to_owned()
@@ -119,12 +128,21 @@ fn join(path: &str, key: &str) -> String {
     }
 }
 
-/// The field that identifies each element of both lists: the first field of the first
-/// element whose name ends in `_id`, if every element of both is an object with a
-/// string there and no two in one list share it.
-fn list_key<'a>(a: &'a [Value], b: &'a [Value]) -> Option<&'a str> {
+/// The field that identifies each element of both lists, named `field` in their parent:
+/// the singular of `field` plus `_id` (`scenes` → `scene_id`) when the first element has
+/// it, else the first field of the first element whose name ends in `_id`; either only if
+/// every element of both is an object with a string there and no two in one list share it.
+fn list_key<'a>(field: &str, a: &'a [Value], b: &'a [Value]) -> Option<&'a str> {
     let first: &Map<String, Value> = a.iter().chain(b).next()?.as_object()?;
-    let key = first.keys().find(|k| k.ends_with("_id"))?;
+    let singular = field
+        .strip_suffix("ies")
+        .map(|stem| format!("{stem}y"))
+        .or_else(|| field.strip_suffix('s').map(str::to_owned));
+    let named = singular.and_then(|one| first.get_key_value(&format!("{one}_id")));
+    let key = match named {
+        Some((key, _)) => key,
+        None => first.keys().find(|k| k.ends_with("_id"))?,
+    };
     let unique = |list: &[Value]| {
         let mut seen = BTreeSet::new();
         list.iter().all(|v| {
@@ -158,6 +176,23 @@ mod tests {
             paths(before, after),
             ["scenes[a]", "scenes[b].name", "scenes[c]"]
         );
+    }
+
+    /// An element that also names other things by ID is keyed by its own.
+    #[test]
+    fn a_list_is_keyed_by_its_own_kind_of_id() {
+        let before = json!({"items": [
+            {"group_id": "g1", "item_id": "a", "x": 0},
+            {"group_id": "g2", "item_id": "b", "x": 0},
+        ]});
+        let after = json!({"items": [
+            {"group_id": "g1", "item_id": "a", "x": 0},
+            {"group_id": "g2", "item_id": "b", "x": 9},
+        ]});
+        assert_eq!(paths(before, after), ["items[b].x"]);
+        let before = json!({"entries": [{"entry_id": "e", "a_id": "z", "v": 1}]});
+        let after = json!({"entries": [{"entry_id": "e", "a_id": "z", "v": 2}]});
+        assert_eq!(paths(before, after), ["entries[e].v"]);
     }
 
     #[test]

@@ -13,6 +13,7 @@ use crate::command::{Action, Edit};
 use crate::envelope::Call;
 use crate::error::ProtocolError;
 use crate::id::PluginId;
+use crate::query::Query;
 use crate::settings::{AssetRoot, Reference, Settings};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -403,21 +404,22 @@ pub enum PluginDenial {
 }
 
 /// The classes `call` needs: one per command it carries (each edit of a batch, or the
-/// one action, query or history op). A `hotkey.set` or `binding.set` also needs the class
+/// one action, query or history op, plus each edit a `state.preview` shows). A `hotkey.set` or `binding.set` also needs the class
 /// of the action it binds, since that action runs when a person presses the chord or the
 /// pad: with `edit` alone a plugin can't bind `output.start`. Fails for a call no plugin may make.
 pub fn plugin_classes(call: &Call) -> Result<BTreeSet<PluginClass>, PluginDenial> {
     let mut names: Vec<(String, &'static str)> = Vec::new();
-    match call {
-        Call::Batch(batch) => {
-            for edit in &batch.edits {
-                names.push((edit.name().to_owned(), edit.name()));
-                if let Edit::HotkeySet { action, .. } | Edit::BindingSet { action, .. } = edit {
-                    let bound = format!("{} binding {}", edit.name(), action.name());
-                    names.push((bound, action.name()));
-                }
+    let push_edits = |edits: &[Edit], names: &mut Vec<(String, &'static str)>| {
+        for edit in edits {
+            names.push((edit.name().to_owned(), edit.name()));
+            if let Edit::HotkeySet { action, .. } | Edit::BindingSet { action, .. } = edit {
+                let bound = format!("{} binding {}", edit.name(), action.name());
+                names.push((bound, action.name()));
             }
         }
+    };
+    match call {
+        Call::Batch(batch) => push_edits(&batch.edits, &mut names),
         Call::Action { action } => {
             names.push((action.name().to_owned(), action.name()));
             // A live value is a setter edit, so it needs that edit's class too.
@@ -428,7 +430,14 @@ pub fn plugin_classes(call: &Call) -> Result<BTreeSet<PluginClass>, PluginDenial
                 }
             }
         }
-        Call::Query { query } => names.push((query.name().to_owned(), query.name())),
+        Call::Query { query } => {
+            names.push((query.name().to_owned(), query.name()));
+            // A preview applies its edits to a copy, but it still reveals what they would
+            // do, so it needs every class the same edits need in a batch.
+            if let Query::StatePreview { edits, .. } = query {
+                push_edits(edits, &mut names);
+            }
+        }
         Call::History(history) => names.push((history.op.name().to_owned(), history.op.name())),
     }
     if names.is_empty() {
@@ -515,6 +524,12 @@ impl PluginGrant {
             Call::Action {
                 action: Action::LiveSet { values, .. },
             } => edits.extend(values),
+            Call::Query {
+                query:
+                    Query::StatePreview {
+                        edits: previewed, ..
+                    },
+            } => edits.extend(previewed),
             _ => {}
         }
         for edit in edits {
@@ -1085,6 +1100,49 @@ mod tests {
                 .is_ok()
         );
         assert!(edit.check(&create("browser", json!({}))).is_ok());
+    }
+
+    /// The same edits as `call`'s batch, previewed instead of applied.
+    fn preview(call: Call) -> Call {
+        let Call::Batch(batch) = call else {
+            panic!("a batch")
+        };
+        Call::Query {
+            query: Query::StatePreview {
+                edits: batch.edits,
+                expected_rev: None,
+            },
+        }
+    }
+
+    /// A preview shows what its edits would do, so it is checked like the batch itself.
+    #[test]
+    fn a_preview_needs_what_its_edits_need() {
+        let color = create("color", json!({"color": "#112233"}));
+        assert!(forbidden(&grant(&[]), &preview(color.clone())));
+        let edit = grant(&[PluginClass::Edit]);
+        assert!(edit.check(&preview(color)).is_ok());
+        // A never-granted command inside stays never granted.
+        let all = grant(&[PluginClass::Edit, PluginClass::Live, PluginClass::Outputs]);
+        let clear = preview(bind(Action::OutputClearKey {
+            output_id: OutputId::new("main"),
+        }));
+        assert_eq!(
+            plugin_classes(&clear),
+            Err(PluginDenial::Never {
+                command: "hotkey.set binding output.clear_key".into()
+            })
+        );
+        assert!(forbidden(&all, &clear));
+        // So does a file or host out of reach.
+        assert!(forbidden(
+            &edit,
+            &preview(set(json!({"file": file("/etc/passwd.png")})))
+        ));
+        assert!(forbidden(
+            &edit,
+            &preview(set(json!({"url": "https://attacker.example/"})))
+        ));
     }
 
     #[test]
