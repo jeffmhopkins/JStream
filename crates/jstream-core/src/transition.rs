@@ -166,10 +166,11 @@ pub(crate) struct Visual {
     /// The size of the image in pixels, which bounds its crop, when known.
     pub(crate) size: Option<[u32; 2]>,
     pub(crate) settings: ItemTransition,
-    /// Whether its effects run over the canvas, as a model's layer does, so it can't
-    /// glide. Within a family it swaps to its other side at once rather than
-    /// crossfading with it: two copies of one opaque layer, each part faded, show
-    /// through.
+    /// Whether its effects run over the canvas, so it can't glide. Within a family it
+    /// swaps to its other side at once rather than crossfading with it: two copies of
+    /// one opaque layer, each part faded, show through. A model's layer covers the
+    /// canvas too, but it is transparent away from the model, so a model is not one of
+    /// these: it glides, and where its halves don't pair it crossfades as a card does.
     pub(crate) covers_canvas: bool,
     /// Its effects' kinds and settings in order, empty without: two items
     /// pair only when theirs are the same kinds in the same order, with settings a Move
@@ -773,7 +774,9 @@ pub(crate) fn plan(
 /// Within a family, an item whose effects cover the canvas goes and comes back rather
 /// than gliding: each of its halves in `tracks` swaps at once, at the start,
 /// rather than crossfading with the other. Two copies of one opaque layer, the one
-/// fading out under the one fading in, would show what is behind them half-way.
+/// fading out under the one fading in, would show what is behind them half-way. A
+/// model's halves crossfade like a card's: only the model's own pixels are in its
+/// layer, so only they dip, as a card's do.
 fn swap_what_covers_the_canvas(tracks: &mut [(Visual, Track)]) {
     let swapped: BTreeSet<ItemId> = tracks
         .iter()
@@ -1194,5 +1197,42 @@ mod tests {
             kinds(&planned),
             [("cam".into(), "appear"), ("cam".into(), "pair")]
         );
+    }
+
+    /// Within a family, an item whose halves don't pair (a Fade, or `glide: never`)
+    /// crossfades them over the run, a model included (its visual doesn't cover the
+    /// canvas); only an item whose effects cover the canvas swaps them at once.
+    #[test]
+    fn within_a_family_only_what_covers_the_canvas_swaps_its_unpaired_halves_at_once() {
+        let timings = |covers_canvas: bool| {
+            let side = |x: f32| Visual {
+                covers_canvas,
+                ..item("a", "cam", x)
+            };
+            let planned = plan(&[side(0.0)], &[side(50.0)], &run(false), true);
+            assert_eq!(
+                kinds(&planned),
+                [("cam".into(), "disappear"), ("cam".into(), "appear")]
+            );
+            planned
+                .tracks
+                .iter()
+                .map(|(_, track)| match track {
+                    Track::Appear { effect, timing, .. }
+                    | Track::Disappear { effect, timing, .. } => (*effect, timing.duration_ms),
+                    other => panic!("not unpaired: {other:?}"),
+                })
+                .collect::<Vec<_>>()
+        };
+        // A card or a model: both halves fade over the run's 500 ms.
+        for (effect, duration_ms) in timings(false) {
+            assert_eq!(effect, Effect::Scale, "the run's unmatched effect");
+            assert_eq!(duration_ms, 500.0);
+        }
+        // Effects over the canvas: both halves swap at once.
+        for (effect, duration_ms) in timings(true) {
+            assert_eq!(effect, Effect::None);
+            assert_eq!(duration_ms, 0.0);
+        }
     }
 }
