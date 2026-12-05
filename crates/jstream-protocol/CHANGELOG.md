@@ -5,6 +5,9 @@ The number is `PROTOCOL_VERSION` in `src/version.rs`; how versions are numbered 
 [branches › Protocol versions](../../docs/process/branches.md#protocol). A bump adds its line at the top,
 and the test `the_changelog_opens_on_the_current_version` holds the top line to the number.
 
+- **0.231**: a value binding's `source_setting` or `filter_setting` target may name a `live`
+  `enum` setting: the binding's value is the index of an option, from 0, rounded and kept within
+  the list.
 - **0.230**: a motion modifier's `property` takes `perspective`, the item's 3D viewing distance
   (`perspective_px`): added, never below 1 px; a `replace` modifier sets it, also on an item drawn
   orthographic.

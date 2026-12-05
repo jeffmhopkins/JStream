@@ -330,21 +330,37 @@ fn Field(
         let current = {
             let param = param.clone();
             Signal::derive(move || {
-                settings.with(|s| match value_of(&param, s) {
-                    Value::Bool(b) => Some(if *b { 1.0 } else { 0.0 }),
-                    v => v.as_f64(),
+                settings.with(|s| match (value_of(&param, s), &param.ty) {
+                    (Value::Bool(b), _) => Some(if *b { 1.0 } else { 0.0 }),
+                    // A list's value is the index of its option.
+                    (Value::String(v), ParamType::Enum { options }) => options
+                        .iter()
+                        .position(|o| &o.value == v)
+                        .map(|i| i as f64),
+                    (v, _) => v.as_f64(),
                 })
             })
         };
         // Paste value: the copied number as the parameter's type, checked as a typed
         // value is.
-        let whole = matches!(param.ty, ParamType::Bool | ParamType::Int { .. });
+        let whole = matches!(
+            param.ty,
+            ParamType::Bool | ParamType::Int { .. } | ParamType::Enum { .. }
+        );
         let set = {
             let (param, source_id) = (param.clone(), source_id.clone());
             Callback::new(move |v: f64| {
-                let value = match param.ty {
+                let value = match &param.ty {
                     ParamType::Bool => Value::Bool(v >= 0.5),
                     ParamType::Int { .. } => Value::from(v.round() as i64),
+                    // The option at that index, kept within the list.
+                    ParamType::Enum { options } => {
+                        let last = options.len().saturating_sub(1);
+                        let i = v.round().clamp(0.0, last as f64) as usize;
+                        options
+                            .get(i)
+                            .map_or(Value::Null, |o| Value::String(o.value.clone()))
+                    }
                     _ => Value::from(v),
                 };
                 match param.check(&value) {
