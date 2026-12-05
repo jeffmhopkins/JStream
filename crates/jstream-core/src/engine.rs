@@ -8163,6 +8163,10 @@ impl State {
                     });
                 }
                 self.live.restart(&source_id, self.action_now());
+                // Plans again now: a source held still, such as a `model` holding its
+                // clip's end, is asked for a frame only when a plan is made, and moves
+                // again from this one on.
+                self.publish_render();
                 return Ok(CallResult::action());
             }
             Action::SourceSeek { source_id, at_ms } => {
@@ -8177,6 +8181,8 @@ impl State {
                     jstream_media::Timebase::MILLIS,
                 );
                 self.live.seek(&source_id, self.action_now(), to);
+                // As for a restart: a source held still moves from the next plan.
+                self.publish_render();
                 return Ok(CallResult::action());
             }
             other @ (Action::PairingStart
