@@ -32,7 +32,8 @@
 //! connection is refused, report why they didn't load and keep it (#1918).
 //!
 //! `local_network` (in `linux_page/`) checks what pages reach on this computer through
-//! Chromium's own Local Network Access checks (#347, #1035).
+//! Chromium's own Local Network Access checks, for fetches, frames, service workers and
+//! `ws://` handshakes (#347, #1035, #2080).
 //!
 //! `silent_grants` (in `linux_page/`) checks what Chromium grants a page without asking
 //! the helper: no permission beyond a pinned list, and no clipboard (#2108).

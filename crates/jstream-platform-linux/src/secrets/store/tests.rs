@@ -119,6 +119,11 @@ fn without_a_keyring_secrets_go_to_a_private_file() {
     );
     assert!(StreamKeyStore::is_set(&store, "out_1").expect("is_set"));
     assert!(!StreamKeyStore::is_set(&store, "out_2").expect("is_set"));
+    assert_eq!(
+        StreamKeyStore::unencrypted_file(&store).expect("reads"),
+        Some(store.file_path().display().to_string()),
+        "clients are told the file while it holds a secret"
+    );
     let warning = store.fallback_warning().expect("reads").expect("a warning");
     assert!(
         warning.contains(&store.file_path().display().to_string()),
@@ -135,6 +140,10 @@ fn without_a_keyring_secrets_go_to_a_private_file() {
         store.fallback_warning().expect("reads"),
         None,
         "cleared entries hold no secret"
+    );
+    assert_eq!(
+        StreamKeyStore::unencrypted_file(&store).expect("reads"),
+        None
     );
     assert!(memory.ids().is_empty(), "the keyring was never reached");
     assert!(StreamKeyStore::set(&store, "out_1", &Secret::new("")).is_err());
@@ -254,6 +263,11 @@ fn a_reachable_keyring_takes_the_files_secrets_and_clears() {
     // Back: the file moves into the keyring, and the cleared key doesn't come back.
     *reachable.lock().expect("lock") = true;
     assert_eq!(store.fallback_warning().expect("moves"), None);
+    assert_eq!(
+        StreamKeyStore::unencrypted_file(&store).expect("reads"),
+        None,
+        "nothing unencrypted once moved"
+    );
     assert!(!store.file_path().exists(), "the empty file is deleted");
     assert_eq!(
         memory.ids(),

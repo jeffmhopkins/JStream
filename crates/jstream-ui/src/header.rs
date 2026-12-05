@@ -1257,6 +1257,7 @@ mod tests {
             },
             state,
             key_set: true,
+            key_unencrypted_file: None,
             cleartext: false,
             recording_file: None,
             recordings_folder: None,
