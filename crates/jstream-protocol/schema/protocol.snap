@@ -1415,7 +1415,7 @@ source: crates/jstream-protocol/src/fixtures.rs
                   "type": "null"
                 }
               ],
-              "description": "The vehicle to drive, for the vehicle mode (since 0.231). `invalid_argument` with\nanother mode, and for the vehicle mode without it; `not_found` for an item the\nscene doesn't place, and `action_failed` for one placed without a geometry."
+              "description": "The vehicle to drive, for the vehicle mode (since 0.232). `invalid_argument` with\nanother mode, and for the vehicle mode without it; `not_found` for an item the\nscene doesn't place, and `action_failed` for one placed without a geometry."
             }
           },
           "required": [
@@ -1460,7 +1460,7 @@ source: crates/jstream-protocol/src/fixtures.rs
             },
             "roll": {
               "$ref": "#/$defs/Finite32",
-              "description": "The roll axis, -1 to 1, positive clockwise as the pilot sees it (since 0.231): a\nvehicle in free flight rolls by it. Held until the next input. Default 0."
+              "description": "The roll axis, -1 to 1, positive clockwise as the pilot sees it (since 0.232): a\nvehicle in free flight rolls by it. Held until the next input. Default 0."
             },
             "run": {
               "description": "Whether to run: faster on foot. Default `false`.",
@@ -14294,7 +14294,7 @@ source: crates/jstream-protocol/src/fixtures.rs
       "type": "object"
     },
     "PilotHandling": {
-      "description": "How a vehicle handles (since 0.231).",
+      "description": "How a vehicle handles (since 0.232).",
       "oneOf": [
         {
           "const": "free_flight",
@@ -14323,7 +14323,7 @@ source: crates/jstream-protocol/src/fixtures.rs
         },
         {
           "const": "vehicle",
-          "description": "Driving an item of the scene, a vehicle (since 0.231): the controls move and turn\nthe item `pilot.set_enabled`'s `vehicle` names, and the camera is left to the\nscene, so a camera anchored to the vehicle rides it (a seat in a cockpit, or a\nchase view behind it). Turned off, the item glides back to where it is stored.",
+          "description": "Driving an item of the scene, a vehicle (since 0.232): the controls move and turn\nthe item `pilot.set_enabled`'s `vehicle` names, and the camera is left to the\nscene, so a camera anchored to the vehicle rides it (a seat in a cockpit, or a\nchase view behind it). Turned off, the item glides back to where it is stored.",
           "type": "string"
         }
       ]
@@ -14349,7 +14349,7 @@ source: crates/jstream-protocol/src/fixtures.rs
       ]
     },
     "PilotVehicle": {
-      "description": "The vehicle a pilot drives, and how (since 0.231).",
+      "description": "The vehicle a pilot drives, and how (since 0.232).",
       "properties": {
         "handling": {
           "$ref": "#/$defs/PilotHandling",
@@ -17796,7 +17796,7 @@ source: crates/jstream-protocol/src/fixtures.rs
                   "type": "null"
                 }
               ],
-              "description": "The item a vehicle pilot drives (since 0.231). Omitted on foot, flying and off."
+              "description": "The item a vehicle pilot drives (since 0.232). Omitted on foot, flying and off."
             },
             "yaw_deg": {
               "$ref": "#/$defs/Finite32",
@@ -21495,7 +21495,7 @@ source: crates/jstream-protocol/src/fixtures.rs
       "description": "The number a value binding drives (since 0.168): one setting anywhere in\nthe collection that isn't an item's or a camera's, which their own motion modifiers\ndrive, or since 0.187 a switch: a mute, or whether a placement shows its item,\nand since 0.199 whether a filter runs. Serialized with an internal `type`\ntag.",
       "oneOf": [
         {
-          "description": "A `live` number or `bool` setting of a source, which every place that draws it\nshows.",
+          "description": "A `live` number or `bool` setting of a source, which every place that draws it\nshows, or since 0.231 an `enum` one, which takes the index of an option from 0.",
           "properties": {
             "param": {
               "description": "The setting, by its ID in the kind's descriptor.",
@@ -21518,7 +21518,7 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "object"
         },
         {
-          "description": "A `live` number or `bool` setting of a filter, on any chain: a source's, a\nscene's, an item's effects, a keyframe's, the master stage's or an output's, video\nor audio.",
+          "description": "A `live` number, `bool` or (since 0.231) `enum` setting of a filter, on any chain:\na source's, a scene's, an item's effects, a keyframe's, the master stage's or an\noutput's, video or audio.",
           "properties": {
             "filter_id": {
               "$ref": "#/$defs/FilterId",
@@ -22532,5 +22532,5 @@ source: crates/jstream-protocol/src/fixtures.rs
     }
   ],
   "description": "Any message on a JStream control connection: client to server, or server to client.",
-  "title": "JStream protocol 0.231"
+  "title": "JStream protocol 0.232"
 }
