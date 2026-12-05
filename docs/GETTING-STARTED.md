@@ -120,8 +120,9 @@ another with **+ Add output** › **Record**.
 
 - **Projectors.** **Pop out** on a scene's or a source's right-click menu, or a projector
   under **View**, opens it in its own window. Double-click to fill a screen; Esc closes.
-  In the desktop app with more than one monitor, the full-screen entries name each
-  monitor, so you pick the one it fills.
+  In the desktop app on Windows or macOS with more than one monitor, the full-screen
+  entries name each monitor, so you pick the one it fills. On Linux the desktop decides
+  which monitor a window opens on, so there is no choice.
   A multiview tiles the scenes with **Show in multiview** checked.
 - **Cast to a TV.** **+ Add output** › **Cast** lists the Google Cast devices on your
   network. The picture arrives a few seconds late and crosses the network unencrypted,

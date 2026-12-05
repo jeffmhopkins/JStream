@@ -7,7 +7,7 @@
 //!   link with a target) opens only for one of the UI's own projector pages
 //!   ([`projector`]): a window of the app's own, under the same rules and with the same
 //!   script, full screen when the page asks for it, and on the monitor it names
-//!   ([`crate::monitors`]). A link to one of the project's own
+//!   ([`crate::monitors`]; Windows and macOS only, since Wayland places windows itself). A link to one of the project's own
 //!   pages on GitHub, or Cisco's OpenH264 licence ([`links`]), opens in the system
 //!   browser instead (through Explorer on Windows, `open` on macOS, `xdg-open` on Linux).
 //!   Any other is refused.

@@ -1,5 +1,5 @@
 //! The screens a projector can fill: `list_monitors` answers the machine's monitors, in
-//! the order the system lists them, and a projector page that asks for one by its place
+//! the order the system lists them (none on Linux, see [`PLACES_WINDOWS`]), and a projector page that asks for one by its place
 //! in that list (`monitor=N` in its query, `jstream-ui`'s `projector.rs`) opens on it.
 //!
 //! The page reaches the list through `monitors` on `__JSTREAM_DESKTOP__`
@@ -10,6 +10,11 @@
 //! Docs: apps/jstream-desktop/README.md#map
 
 use serde::Serialize;
+
+/// Whether the app can open a window on a monitor of its choosing: not on Linux, where
+/// it runs on Wayland and the compositor places windows. There `list_monitors` answers
+/// no monitors, so the page offers no choice.
+pub const PLACES_WINDOWS: bool = cfg!(not(target_os = "linux"));
 
 /// One monitor, as the page reads it.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -46,6 +51,11 @@ pub fn asked<'a>(
 #[cfg(webview)]
 #[tauri::command]
 pub(crate) fn list_monitors(window: tauri::WebviewWindow) -> Vec<MonitorInfo> {
+    // A Wayland client can't place its own window, so the projector would fill the
+    // monitor the compositor picks whichever one the menu named: offer none.
+    if !PLACES_WINDOWS {
+        return Vec::new();
+    }
     let primary = window
         .primary_monitor()
         .ok()

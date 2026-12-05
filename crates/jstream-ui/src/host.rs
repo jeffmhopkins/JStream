@@ -369,14 +369,15 @@ pub struct Monitor {
 }
 
 impl Monitor {
-    /// The monitors in `json`, the desktop app's `monitors()` answer, in its order; an
-    /// entry without a name or size is skipped, and anything but an array is none.
+    /// The monitors in `json`, the desktop app's `monitors()` answer, in its order. A
+    /// monitor is named by its place in that list, so a list with any entry lacking a
+    /// name or size is none at all, as is anything but an array.
     pub fn parse_list(json: &str) -> Vec<Monitor> {
         let Ok(serde_json::Value::Array(list)) = serde_json::from_str(json) else {
             return Vec::new();
         };
         list.iter()
-            .filter_map(|entry| {
+            .map(|entry| {
                 let size = |key: &str| u32::try_from(entry.get(key)?.as_u64()?).ok();
                 Some(Monitor {
                     name: entry.get("name")?.as_str()?.to_owned(),
@@ -386,7 +387,8 @@ impl Monitor {
                         == Some(true),
                 })
             })
-            .collect()
+            .collect::<Option<Vec<_>>>()
+            .unwrap_or_default()
     }
 
     /// How a menu names it: `Name (1920×1080)`.
@@ -1040,12 +1042,14 @@ mod tests {
     fn the_monitor_list_is_read_from_the_app_answer() {
         let list = super::Monitor::parse_list(
             r#"[{"name":"DELL","width":2560,"height":1440,"primary":true},
-                {"name":"bad"},
-                {"name":"Screen 3","width":1920,"height":1080,"primary":false}]"#,
+                {"name":"Screen 2","width":1920,"height":1080,"primary":false}]"#,
         );
         assert_eq!(list.len(), 2);
         assert_eq!(list[0].label(), "DELL (2560×1440)");
         assert!(list[0].primary && !list[1].primary);
+        // One bad entry would shift every later monitor's place: none at all instead.
+        let bad = r#"[{"name":"A","width":1,"height":1},{"name":"bad"}]"#;
+        assert!(super::Monitor::parse_list(bad).is_empty());
         assert!(super::Monitor::parse_list("{}").is_empty());
         assert!(super::Monitor::parse_list("nope").is_empty());
         assert!(super::monitors().is_empty());
