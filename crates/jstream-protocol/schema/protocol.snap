@@ -13031,6 +13031,11 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "string"
         },
         {
+          "const": "forward",
+          "description": "Distance along the item's heading, in pixels, since 0.234: added. The heading is\nwhere the item's turn, tilt and rotation, after their own modifiers, point its\nfront, which is into the scene when they are all 0; it moves the centre and the\ndepth together. A `drift` flies an item forward at a steady speed however it is\nturned. A legacy transform has no heading and doesn't move.",
+          "type": "string"
+        },
+        {
           "const": "effect",
           "description": "A number or colour setting of one of the item's own effects, which the\nmodifier's `effect` names, since 0.109: a number has the value added,\nkept within the range the effect's kind gives it and rounded for a whole-number\none; a colour has it added to each of its red, green and blue as a fraction of\nfull. Not in\n[`MotionProperty::ALL`], which lists the placement properties.",
           "type": "string"
@@ -22616,5 +22621,5 @@ source: crates/jstream-protocol/src/fixtures.rs
     }
   ],
   "description": "Any message on a JStream control connection: client to server, or server to client.",
-  "title": "JStream protocol 0.233"
+  "title": "JStream protocol 0.234"
 }
