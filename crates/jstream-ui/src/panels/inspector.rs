@@ -1412,9 +1412,12 @@ fn Placement(
         let commit = move |v: f64| edit_for(v, false).map(|edit| drag.send(edit)).is_some();
         let live = move |scrubbing| drag.follow(scrubbing, move |v| edit_for(v, true));
         let (label, caption) = if across { ("W %", "W") } else { ("H %", "H") };
+        // Both take the item's scale, which a mapping changes about its centre, in
+        // both directions at once; W and H in pixels take each side alone.
+        let map = mapper.mark(jstream_protocol::MotionProperty::Scale);
         view! {
             <NumberField label caption inline=true unit="%" value step=1.0 decimals=1 min=f64::from(MIN_PERCENT)
-                max=f64::from(MAX_PERCENT) send=commit live=live />
+                max=f64::from(MAX_PERCENT) map send=commit live=live />
         }
     };
 
