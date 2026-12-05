@@ -362,3 +362,33 @@ test('the Hotkey tab maps a key that nudges the setting by a step', async ({ pag
   expect(set.action.fade_ms).toBe(300);
   await expect(button).toHaveClass(/bound/);
 });
+
+test('an audio level is armed from the Sources tab and mapped by a drag', async ({ page, daemon }) => {
+  await liveSources(page);
+  await connect(page, daemon);
+  const { button, x, y } = await fader(page);
+  await page.locator('header.app-header').getByRole('button', { name: 'View' }).click();
+  await page.getByRole('menu', { name: 'View' }).getByRole('menuitemcheckbox', { name: 'Mappings', exact: true }).click();
+  await page.keyboard.press('Escape');
+  const panel = page.locator('.mp-panel');
+  await panel.getByRole('tab', { name: 'Sources' }).click();
+  await panel.locator('.chan-row', { hasText: 'Audio · Program mix · Level' }).click();
+  await expect(page.locator('.mapping-bar')).toContainText('Audio · Program mix · Level');
+
+  const before = await rev(page);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y - 10, { steps: 3 });
+  await page.mouse.move(x, y - 20, { steps: 3 });
+  await page.mouse.up();
+  await expect.poll(() => rev(page)).toBe(before + 1);
+  await expect(button).toHaveText('+10 %');
+  await page.keyboard.press('Escape');
+
+  // The Mappings tab lists it under its source, and the Audio filter keeps it.
+  await panel.getByRole('tab', { name: 'Mappings' }).click();
+  await panel.getByRole('combobox', { name: 'Source' }).selectOption('audio');
+  await expect(panel.locator('.mp-table')).toContainText('Audio · Program mix · Level');
+  await panel.getByRole('combobox', { name: 'Source' }).selectOption('midi');
+  await expect(panel.locator('.mp-table')).not.toContainText('Audio · Program mix · Level');
+});
