@@ -2854,7 +2854,7 @@ button.learn.chip { padding: 0 8px; border-radius: 12px; background: var(--selec
 .seq-lane-leaf { flex: 0 0 auto; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .seq-group { display: grid; grid-template-columns: var(--seq-names) minmax(0, 1fr); border-bottom: 1px solid var(--line); }
 .seq-lane.hidden, .seq-group.hidden { display: none; }
-.seq-group-head { padding-top: 3px; padding-bottom: 3px; }
+.seq-group-head { flex-direction: row; align-items: center; justify-content: flex-start; gap: 6px; padding-top: 3px; padding-bottom: 3px; }
 .seq-fold { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 0; border: none; background: none; color: var(--text-soft); font-weight: 600; text-align: left; }
 .seq-fold .caret { flex: 0 0 10px; width: 10px; font-size: 9px; color: var(--dim); }
 .seq-group-name { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -2869,6 +2869,17 @@ button.learn.chip { padding: 0 8px; border-radius: 12px; background: var(--selec
 .seq-lanes.compact .seq-lane:not(.seq-events) .seq-lane-head { padding-top: 0; padding-bottom: 0; }
 button.seq-lane-name:hover:not(:disabled) { background: none; color: var(--link); }
 .seq-swatch { flex: 0 0 8px; width: 8px; height: 8px; border-radius: 50%; background: var(--lane); }
+/* A lane's swatch is its grip, and a group's header has one before its fold: dragged,
+   they move the lane or the group's lanes; the row they would land by shows an
+   --accent line on that edge. */
+button.seq-lane-grip { flex: 0 0 auto; min-width: 0; min-height: 0; padding: 0; border: none; cursor: grab; touch-action: none; }
+button.seq-lane-grip.seq-swatch { width: 10px; height: 10px; flex-basis: 10px; background: var(--lane); }
+button.seq-lane-grip.seq-swatch:hover:not(:disabled) { background: var(--lane); box-shadow: 0 0 0 2px var(--border); }
+.seq-group-head button.seq-lane-grip { position: absolute; left: 0; top: 50%; transform: translateY(-50%); width: 10px; height: 18px; background: none; color: var(--dim); font-size: 9px; letter-spacing: -2px; line-height: 18px; opacity: 0; }
+.seq-group-head:hover button.seq-lane-grip, .seq-group-head button.seq-lane-grip:focus-visible { opacity: 1; }
+.seq-lane.drop-above, .seq-group.drop-above { box-shadow: inset 0 2px 0 var(--accent); }
+.seq-lane.drop-below, .seq-group.drop-below { box-shadow: inset 0 -2px 0 var(--accent); }
+.seq-group-head input.seq-name { height: 20px; font-weight: 600; }
 .seq-lane-meta { display: flex; align-items: center; gap: 6px; padding-left: 14px; }
 .seq-lane-meta .hint { flex: 0 0 auto; white-space: nowrap; }
 .seq-level { flex: 0 0 34px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; text-align: right; }
