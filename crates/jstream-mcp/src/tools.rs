@@ -74,7 +74,62 @@ enum ToolKind {
     Group(Vec<Op>),
     Describe,
     Events,
+    /// A [`HOT_TOOLS`] tool: one op, its fields as the tool's own arguments.
+    Hot(Op),
+    /// The compact profile's [`RUN_TOOL`]: any op without a tool of its own, by name.
+    Run,
 }
+
+/// Which tools `tools/list` offers.
+///
+/// `Full`, the default, is one tool per protocol noun: every op, with its schema, in the
+/// list, about 100k tokens of it. That suits a hosted model with a large context, and
+/// costs a small local one minutes of prompt processing before its first call, and
+/// accuracy in choosing among nearly fifty tools. `Compact` offers the ops a show runs on
+/// most as tools of their own ([`HOT_TOOLS`]), `run` for every other op by name, and
+/// `batch`, `describe_api` and `events`: a few thousand tokens. In it each op reaches one
+/// tool too: `run` refuses an op that has its own tool and names that tool.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum ToolProfile {
+    /// Every op through the tool of its noun.
+    #[default]
+    Full,
+    /// The [`HOT_TOOLS`], `run`, `batch`, `describe_api` and `events`.
+    Compact,
+}
+
+impl ToolProfile {
+    /// The profile named `name` (`full` or `compact`), as a host's option takes it.
+    pub fn from_name(name: &str) -> Option<ToolProfile> {
+        match name {
+            "full" => Some(ToolProfile::Full),
+            "compact" => Some(ToolProfile::Compact),
+            _ => None,
+        }
+    }
+}
+
+/// The compact profile's tools of one op each, `(tool, op)`: what an agent reads and does
+/// most while a show runs. Looking (`studio.get`, `scene.list`, `item.list`,
+/// `video.snapshot`), switching the program scene, showing and hiding an item, and undoing
+/// its own last edit. Every other op goes through [`RUN_TOOL`].
+pub(crate) const HOT_TOOLS: [(&str, &str); 8] = [
+    ("item_hide", "item.hide"),
+    ("item_list", "item.list"),
+    ("item_show", "item.show"),
+    ("scene_list", "scene.list"),
+    ("scene_switch", "scene.switch"),
+    ("studio_get", "studio.get"),
+    ("undo", "history.undo"),
+    ("video_snapshot", "video.snapshot"),
+];
+
+/// The compact profile's tool for every op without a tool of its own.
+pub(crate) const RUN_TOOL: &str = "run";
+
+/// The `describe_api` name that returns the design guidance instead of a schema, for a
+/// profile whose instructions leave it out.
+pub(crate) const DESIGN_GUIDE: &str = "design";
 
 #[derive(Debug)]
 struct Tool {
@@ -89,6 +144,10 @@ struct Tool {
 pub(crate) enum Invocation {
     /// A protocol call, for [`Control::call`](jstream_control::Control::call).
     Call(Call),
+    /// A [`GUARDED_ACTIONS`] call, sent only while the state is still at `expected_rev`:
+    /// the server reads the current `rev` first and refuses with `rev_conflict` if it
+    /// moved on.
+    Guarded { call: Call, expected_rev: Rev },
     /// The protocol schema, or with `name` one definition or op of it, which needs no
     /// engine.
     Describe { name: Option<String> },
@@ -102,6 +161,8 @@ pub(crate) struct Tools {
     tools: Vec<Tool>,
     /// Which group tool owns each op name, for pointing a misrouted op to the right tool.
     owners: BTreeMap<String, String>,
+    /// Every op a tool carries, by noun, for [`RUN_TOOL`].
+    nouns: BTreeMap<String, Vec<Op>>,
     /// The protocol's definitions, whole.
     defs: Map<String, Value>,
     /// The definitions as the tools carry them: [`SHARED_UNIONS`] are stubs.
@@ -194,6 +255,48 @@ pub(crate) const REVERSIBLE_ACTIONS: [&str; 39] = [
     "studio.set_warm",
 ];
 
+/// The actions an agent sends only with `expected_rev`, the `rev` of its latest look at
+/// the state: each changes what is on air or throws work away, and undo can't take it back.
+/// Going live, stopping and toggling an output, opening, creating or reverting the project
+/// (which stops every output and clears every client's undo), and playing a show on
+/// program (`show.play` with `rehearse` is exempt: it leaves program alone). The server
+/// refuses one without `expected_rev`, and one whose `expected_rev` is not the current
+/// `rev`, with `rev_conflict`, before it reaches the engine. So an agent acts on what it
+/// last saw, not on a guess: a hint in the tool's annotations is advice a model may skip,
+/// and this is not. The reads an agent looks with carry `rev` ([`READS_WITH_REV`]).
+pub(crate) const GUARDED_ACTIONS: [&str; 7] = [
+    "collection.new",
+    "collection.open",
+    "collection.revert",
+    "output.start",
+    "output.stop",
+    "output.toggle",
+    "show.play",
+];
+
+/// The calls whose tool result the server gives a top-level `rev`, read just before the
+/// call, so an agent that looked has the `rev` a [`GUARDED_ACTIONS`] call needs: the
+/// studio and output state, the project's, and the pictures of program. `state.get` and
+/// every edit's result carry `rev` already. Read before, so it is never newer than what
+/// the agent saw: a change in between makes the guarded call fail, never pass.
+pub(crate) const READS_WITH_REV: [&str; 7] = [
+    "collection.info",
+    "output.list",
+    "output.status",
+    "scene.switch_and_watch",
+    "studio.get",
+    "video.frames",
+    "video.snapshot",
+];
+
+/// Whether `action` is one of [`GUARDED_ACTIONS`] as sent: a rehearsal is not.
+fn is_guarded(action: &Action) -> bool {
+    match action {
+        Action::ShowPlay { rehearse, .. } => !rehearse,
+        other => GUARDED_ACTIONS.contains(&other.name()),
+    }
+}
+
 /// The edits the `batch` tool refuses, because undo can't fully take them back: each can
 /// remove an output's stream key from the credential store. They go through
 /// the `output` tool, which is `destructiveHint`, so `batch`, whose other edits undo
@@ -229,9 +332,15 @@ pub(crate) const PEOPLE_ONLY: [&str; 6] =
 pub(crate) const DEPRECATED: [&str; 1] = ["privacy"];
 
 impl Tools {
-    /// Generates the tools from the protocol schema, without the [`PEOPLE_ONLY`] and
-    /// [`DEPRECATED`] ops.
+    /// Generates the [`ToolProfile::Full`] tools from the protocol schema, without the
+    /// [`PEOPLE_ONLY`] and [`DEPRECATED`] ops.
     pub(crate) fn generate() -> Tools {
+        Tools::generate_for(ToolProfile::Full)
+    }
+
+    /// Generates the tools of `profile` from the protocol schema, without the
+    /// [`PEOPLE_ONLY`] and [`DEPRECATED`] ops.
+    pub(crate) fn generate_for(profile: ToolProfile) -> Tools {
         let schema = json_schema();
         let empty = Map::new();
         let full = schema
@@ -274,16 +383,30 @@ impl Tools {
 
         let mut tools = vec![batch_tool(defs, &groups), describe_tool(), events_tool()];
         let mut owners = BTreeMap::new();
+        let mut nouns = BTreeMap::new();
         for (noun, ops) in &groups {
             for (op, _) in ops {
                 owners.insert(op.name.clone(), noun.clone());
             }
-            tools.push(group_tool(defs, noun, ops));
+            nouns.insert(noun.clone(), ops.iter().map(|(op, _)| op.clone()).collect());
+            if profile == ToolProfile::Full {
+                tools.push(group_tool(defs, noun, ops));
+            }
+        }
+        if profile == ToolProfile::Compact {
+            let ops = || groups.values().flatten();
+            for (tool, name) in HOT_TOOLS {
+                if let Some((op, schema)) = ops().find(|(op, _)| op.name == name) {
+                    tools.push(hot_tool(defs, tool, op, schema));
+                }
+            }
+            tools.push(run_tool(defs, ops().map(|(op, _)| op)));
         }
         tools.sort_by(|a, b| a.name.cmp(&b.name));
         Tools {
             tools,
             owners,
+            nouns,
             withheld,
             defs: full.clone(),
             stubbed,
@@ -297,6 +420,9 @@ impl Tools {
         let Some(name) = name else {
             return json_schema();
         };
+        if name == DESIGN_GUIDE {
+            return json!({ "guide": crate::design::DESIGN });
+        }
         if self.defs.contains_key(name) {
             let mut defs = self.stubbed.clone();
             if let Some(def) = self.defs.get(name) {
@@ -322,6 +448,7 @@ impl Tools {
     fn decode_describe(&self, arguments: Value) -> Result<Invocation, ProtocolError> {
         let args: DescribeArgs = from_value(arguments, "arguments")?;
         if let Some(name) = &args.name
+            && name != DESIGN_GUIDE
             && !self.defs.contains_key(name)
             && self.op_schema(name).is_none()
         {
@@ -355,8 +482,11 @@ impl Tools {
         arguments: Value,
     ) -> Option<Result<Invocation, ProtocolError>> {
         let tool = self.tools.iter().find(|t| t.name == name)?;
-        let nested =
-            matches!(tool.kind, ToolKind::Batch | ToolKind::Group(_)).then(|| arguments.clone());
+        let nested = matches!(
+            tool.kind,
+            ToolKind::Batch | ToolKind::Group(_) | ToolKind::Hot(_) | ToolKind::Run
+        )
+        .then(|| arguments.clone());
         Some(
             match &tool.kind {
                 ToolKind::Batch => decode_batch(arguments).and_then(refuse_output_only_edits),
@@ -364,6 +494,8 @@ impl Tools {
                 ToolKind::Events => from_value::<EventsArgs>(arguments, "arguments")
                     .map(|args| Invocation::Events { after: args.after }),
                 ToolKind::Group(ops) => self.decode_op(&tool.name, ops, arguments),
+                ToolKind::Hot(op) => self.decode_hot(&tool.name, op, arguments),
+                ToolKind::Run => self.decode_run(arguments),
             }
             .and_then(refuse_youtube_targets)
             .and_then(|invocation| match &nested {
@@ -373,6 +505,53 @@ impl Tools {
                 None => Ok(invocation),
             }),
         )
+    }
+
+    /// A [`HOT_TOOLS`] call: its arguments are the op's fields.
+    fn decode_hot(
+        &self,
+        tool: &str,
+        op: &Op,
+        arguments: Value,
+    ) -> Result<Invocation, ProtocolError> {
+        let Value::Object(mut fields) = arguments else {
+            return Err(malformed("the arguments must be an object"));
+        };
+        if fields.contains_key("type") {
+            return Err(malformed(format!(
+                "`{tool}` runs `{}` only, and takes no `type`",
+                op.name
+            )));
+        }
+        fields.insert("type".into(), Value::String(op.name.clone()));
+        self.decode_op(tool, std::slice::from_ref(op), json!({ "op": fields }))
+    }
+
+    /// A [`RUN_TOOL`] call: any op without a tool of its own, as a group tool takes it.
+    fn decode_run(&self, arguments: Value) -> Result<Invocation, ProtocolError> {
+        let tag = arguments
+            .pointer("/op/type")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        if let Some((tool, _)) = HOT_TOOLS.iter().find(|(_, op)| *op == tag) {
+            return Err(malformed(format!(
+                "`{tag}` has a tool of its own: call `{tool}` with its fields as arguments"
+            )));
+        }
+        let Some(ops) = self.owners.get(&tag).and_then(|noun| self.nouns.get(noun)) else {
+            return Err(malformed(if tag.is_empty() {
+                "`op.type` is missing: name the op to run, such as `source.list`; \
+                 `describe_api` with that name gives its fields"
+                    .to_owned()
+            } else {
+                format!(
+                    "unknown op `{tag}`; `run`'s `op.type` lists every op it takes, and \
+                     `describe_api` with a name gives its fields"
+                )
+            }));
+        };
+        self.decode_op(RUN_TOOL, ops, arguments)
     }
 
     fn decode_op(
@@ -400,7 +579,17 @@ impl Tools {
                 None => format!("unknown op `{tag}`; expected one of {}", expected()),
             }));
         };
-        if !op.class.takes_rev() && (args.expected_rev.is_some() || args.idempotency_key.is_some())
+        let tag = op.name.as_str();
+        let guarded = op.class == OpClass::Action && GUARDED_ACTIONS.contains(&tag);
+        if guarded && args.idempotency_key.is_some() {
+            return Err(malformed(format!(
+                "`idempotency_key` applies to edits and history calls only, and `{tag}` is \
+                 an action; it takes `expected_rev` alone"
+            )));
+        }
+        if !guarded
+            && !op.class.takes_rev()
+            && (args.expected_rev.is_some() || args.idempotency_key.is_some())
         {
             return Err(malformed(format!(
                 "`expected_rev` and `idempotency_key` apply to edits and history calls only, \
@@ -420,9 +609,27 @@ impl Tools {
                 idempotency_key: args.idempotency_key,
                 ends_gesture: None,
             }),
-            OpClass::Action => Call::Action {
-                action: from_value::<Action>(args.op, "op")?,
-            },
+            OpClass::Action => {
+                let action = from_value::<Action>(args.op, "op")?;
+                // A rehearsal needs no `expected_rev`, but one it carries is checked.
+                if is_guarded(&action) || (guarded && args.expected_rev.is_some()) {
+                    let call = Call::Action { action };
+                    let Some(expected_rev) = args.expected_rev else {
+                        return Err(ProtocolError::invalid_argument(
+                            "expected_rev",
+                            format!(
+                                "`{tag}` changes what is on air or drops work, and undo \
+                                 can't take it back, so it needs `expected_rev`: the `rev` \
+                                 of your latest look. Read `studio.get` (or `output.status`, \
+                                 `video.snapshot`), check it is what you expect, then call \
+                                 again with its `rev`"
+                            ),
+                        ));
+                    };
+                    return Ok(Invocation::Guarded { call, expected_rev });
+                }
+                Call::Action { action }
+            }
             OpClass::Query => Call::Query {
                 query: from_value::<Query>(args.op, "op")?,
             },
@@ -682,7 +889,9 @@ fn batch_tool(defs: &Map<String, Value>, groups: &BTreeMap<String, Vec<(Op, Valu
          to apply only if nobody changed the state since you read it, and \
          `idempotency_key` to make a retry safe, and `ends_gesture` to commit a gesture \
          you opened with the `live` tool's `live.set`. Failures come back as a tool error whose \
-         `error.code` is stable.",
+         `error.code` is stable. A batch that points a source or filter at a file applies \
+         before the file loads: always check the result's `warnings`, and tell the user \
+         about each.",
         editing.join(", ")
     );
     Tool {
@@ -700,6 +909,95 @@ fn batch_tool(defs: &Map<String, Value>, groups: &BTreeMap<String, Vec<(Op, Valu
     }
 }
 
+/// A [`HOT_TOOLS`] tool: `op`'s schema, without its `type` tag, as the tool's own.
+fn hot_tool(defs: &Map<String, Value>, name: &str, op: &Op, schema: &Value) -> Tool {
+    let mut schema = schema.clone();
+    let summary = schema
+        .as_object_mut()
+        .and_then(|o| o.remove("description"))
+        .and_then(|d| d.as_str().map(str::to_owned))
+        .unwrap_or_default();
+    if let Some(properties) = schema.get_mut("properties").and_then(Value::as_object_mut) {
+        properties.remove("type");
+    }
+    if let Some(required) = schema.get_mut("required").and_then(Value::as_array_mut) {
+        required.retain(|r| r != "type");
+    }
+    if let Some(object) = schema.as_object_mut() {
+        object.insert("type".into(), json!("object"));
+        object.insert("additionalProperties".into(), json!(false));
+    }
+    let mut description = format!("`{}`: {summary}", op.name);
+    if op.name == "video.snapshot" {
+        // The schema says `png` is base64; over MCP it is moved out.
+        description.push_str(
+            " The result leads with the PNG as an image content block; its JSON `png` \
+             field only names that block.",
+        );
+    }
+    let ops = [(op.clone(), Value::Null)];
+    Tool {
+        name: name.into(),
+        kind: ToolKind::Hot(op.clone()),
+        definition: definition(
+            name,
+            &description,
+            with_defs(schema, defs),
+            annotations(effect(&ops), false),
+        ),
+    }
+}
+
+/// The compact profile's [`RUN_TOOL`]: every op without a tool of its own, by name.
+fn run_tool<'a>(defs: &Map<String, Value>, ops: impl Iterator<Item = &'a Op>) -> Tool {
+    let names: Vec<&str> = ops
+        .map(|op| op.name.as_str())
+        .filter(|name| !HOT_TOOLS.iter().any(|(_, hot)| hot == name))
+        .collect();
+    let mut properties = Map::new();
+    properties.insert(
+        "op".into(),
+        json!({
+            "description": "The operation: `type` names it, and its fields go beside \
+                            `type`, as `describe_api` with that name shows them.",
+            "type": "object",
+            "properties": {"type": {"type": "string", "enum": names}},
+            "required": ["type"],
+        }),
+    );
+    for name in ["expected_rev", "idempotency_key"] {
+        properties.insert(name.into(), batch_property(defs, name));
+    }
+    let schema = json!({
+        "type": "object",
+        "properties": properties,
+        "required": ["op"],
+        "additionalProperties": false,
+    });
+    let description = "Runs any JStream operation that has no tool of its own, by its \
+                       `noun.verb` name in `op.type`, with its fields beside `type` in `op`. \
+                       Before you run one for the first time, call `describe_api` with its \
+                       name to see its fields. An edit (creating, changing or deleting \
+                       something) is undoable, raises the state `rev` by one and takes \
+                       `expected_rev` and `idempotency_key`; an action has effects undo \
+                       doesn't reach; a query only reads. Some operations can't be undone: \
+                       going live or stopping (`output.*`), opening or replacing the project \
+                       (`collection.*`), playing a show (`show.play`), moving a physical \
+                       camera (`ptz.*`). Ask the user before those. Going live, stopping, \
+                       replacing the project and a live `show.play` also need \
+                       `expected_rev`: the `rev` from `studio_get`, read just before.";
+    Tool {
+        name: RUN_TOOL.into(),
+        kind: ToolKind::Run,
+        definition: definition(
+            RUN_TOOL,
+            description,
+            with_defs(schema, defs),
+            annotations(Effect::Destructive, true),
+        ),
+    }
+}
+
 fn describe_tool() -> Tool {
     let description = "Returns the JSON Schema of the JStream control protocol. With no \
                        arguments, the whole of it: every command, query, result, event \
@@ -708,7 +1006,8 @@ fn describe_tool() -> Tool {
                        refers to. Use it for details the other tools' schemas leave out: \
                        where a tool takes an action or an edit inside its op (a hotkey's \
                        action, a cue's, a batch's edits), its schema lists only the `type` \
-                       tags.";
+                       tags. With `name` `design`, the guidance for building graphics that \
+                       look finished.";
     Tool {
         name: DESCRIBE_TOOL.into(),
         kind: ToolKind::Describe,
@@ -720,8 +1019,9 @@ fn describe_tool() -> Tool {
                 "properties": {
                     "name": {
                         "description": "A definition of the protocol schema (`Action`, \
-                                        `Edit`, `Query`, `SceneId`, ...) or an op \
-                                        (`scene.create`). Omit for the whole schema.",
+                                        `Edit`, `Query`, `SceneId`, ...), an op \
+                                        (`scene.create`), or `design` for the design \
+                                        guidance. Omit for the whole schema.",
                         "type": "string",
                     }
                 },
@@ -812,9 +1112,29 @@ fn group_tool(defs: &Map<String, Value>, noun: &str, ops: &[(Op, Value)]) -> Too
              Gestures this session leaves open expire when it ends.",
         );
     }
+    let guarded: Vec<String> = ops
+        .iter()
+        .filter(|(op, _)| GUARDED_ACTIONS.contains(&op.name.as_str()))
+        .map(|(op, _)| format!("`{}`", op.name))
+        .collect();
     if has(OpClass::Edit) || has(OpClass::History) {
         for name in ["expected_rev", "idempotency_key"] {
             properties.insert(name.into(), batch_property(defs, name));
+        }
+    } else if !guarded.is_empty() {
+        properties.insert("expected_rev".into(), batch_property(defs, "expected_rev"));
+    }
+    if !guarded.is_empty() {
+        description.push_str(&format!(
+            " {} can't be undone, so each needs `expected_rev`: the `rev` from your \
+             latest look (`studio.get`, `output.status`, `collection.info` and \
+             `video.snapshot` carry it). Look, check it is what you expect, then send it; \
+             if anything changed since, it fails with `rev_conflict` and nothing happens.",
+            guarded.join(", ")
+        ));
+        if guarded.iter().any(|name| name == "`show.play`") {
+            description
+                .push_str(" A `show.play` with `rehearse` leaves program alone and needs none.");
         }
     }
     if has(OpClass::Edit) {
@@ -832,6 +1152,17 @@ fn group_tool(defs: &Map<String, Value>, noun: &str, ops: &[(Op, Value)]) -> Too
     }
     if has(OpClass::Query) {
         description.push_str(" A query only reads.");
+    }
+    if ops
+        .iter()
+        .any(|(op, _)| op.name == "source.create" || op.name == "filter.add")
+    {
+        description.push_str(
+            " An edit that points at a file (an image, video, font, model, LUT) applies \
+             before the file loads: always check its result's `warnings`, which lists in \
+             plain words each file that failed or is still loading. If there are any, \
+             tell the user; don't carry on as if it loaded.",
+        );
     }
     if ops.iter().any(|(op, _)| op.name == "video.snapshot") {
         // The schema says `png` is base64; over MCP it is moved out.
@@ -1137,6 +1468,37 @@ pub(crate) fn check_tool_names_are_valid() {
         names.len() - people_only - deprecated,
         "an op has no tool, or two"
     );
+
+    // The compact profile: valid, unique names, and every op the full profile carries
+    // reaches exactly one tool, its own hot tool or `run`.
+    let compact = Tools::generate_for(ToolProfile::Compact);
+    let mut names = BTreeSet::new();
+    let mut reached: Vec<String> = Vec::new();
+    for tool in &compact.tools {
+        assert!(is_valid_tool_name(&tool.name), "`{}` is invalid", tool.name);
+        assert!(names.insert(tool.name.clone()), "`{}` twice", tool.name);
+        match &tool.kind {
+            ToolKind::Hot(op) => reached.push(op.name.clone()),
+            ToolKind::Run => reached.extend(
+                tool.definition
+                    .pointer("/inputSchema/properties/op/properties/type/enum")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|name| name.as_str().map(str::to_owned)),
+            ),
+            ToolKind::Group(_) => panic!("`{}`: no group tool is compact", tool.name),
+            ToolKind::Batch | ToolKind::Describe | ToolKind::Events => {}
+        }
+    }
+    let unique: BTreeSet<&String> = reached.iter().collect();
+    assert_eq!(
+        unique.len(),
+        reached.len(),
+        "an op reaches two compact tools"
+    );
+    let all: BTreeSet<&String> = tools.owners.keys().collect();
+    assert_eq!(unique, all, "the compact tools don't reach every op");
 }
 
 #[cfg(test)]
@@ -1180,14 +1542,28 @@ mod tests {
 
         let action = decode(
             "output",
-            json!({"op": {"type": "output.start", "output_id": "o"}}),
+            json!({"op": {"type": "output.start", "output_id": "o"}, "expected_rev": 3}),
         );
         let expected = Call::Action {
             action: Action::OutputStart {
                 output_id: OutputId::new("o"),
             },
         };
-        assert_eq!(action, Ok(Invocation::Call(expected)));
+        assert_eq!(
+            action,
+            Ok(Invocation::Guarded {
+                call: expected,
+                expected_rev: Rev(3)
+            })
+        );
+        let unguarded = decode(
+            "source",
+            json!({"op": {"type": "source.restart", "source_id": "s"}}),
+        );
+        assert!(matches!(
+            unguarded,
+            Ok(Invocation::Call(Call::Action { .. }))
+        ));
 
         let query = decode("scene", json!({"op": {"type": "scene.list"}}));
         let expected = Call::Query {
@@ -1252,6 +1628,32 @@ mod tests {
             decode("events", json!({"after": 12})),
             Ok(Invocation::Events { after: 12 })
         );
+    }
+
+    #[test]
+    fn guarded_actions_name_actions() {
+        let tools = Tools::generate();
+        let actions: BTreeSet<&str> = tools
+            .tools
+            .iter()
+            .filter_map(|t| match &t.kind {
+                ToolKind::Group(ops) => Some(ops),
+                _ => None,
+            })
+            .flatten()
+            .filter(|op| op.class == OpClass::Action)
+            .map(|op| op.name.as_str())
+            .collect();
+        for name in super::GUARDED_ACTIONS {
+            assert!(actions.contains(name), "{name} is not an action");
+            assert!(
+                !super::REVERSIBLE_ACTIONS.contains(&name),
+                "{name} is reversible"
+            );
+        }
+        for name in super::READS_WITH_REV {
+            assert!(tools.owners.contains_key(name), "{name} is not an op");
+        }
     }
 
     #[test]

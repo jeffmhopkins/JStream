@@ -1,7 +1,7 @@
 // The Mappings panel: a channel shows as a group in the Mappings tab, opening it from
 // there shows its card, the Sources tab says where a sender's Mods come from while none
 // is sending, and the Automation tab lists what changes a scene by itself.
-import { test, expect, connect, rev, liveSources } from '../fixtures.js';
+import { test, expect, connect, rev, liveSources, showPanel } from '../fixtures.js';
 
 async function showFromView(page, name) {
   await page.locator('header.app-header').getByRole('button', { name: 'View' }).click();
@@ -133,4 +133,34 @@ test('the Automation tab, the Inspector and the Sources row show a motion modifi
   await expect(inspector.getByRole('tablist', { name: 'Inspector' }).getByRole('tab', { name: /^Motion/ }))
     .toHaveAttribute('aria-selected', 'true');
   await page.screenshot({ path: test.info().outputPath('automation-tab.png') });
+});
+
+test('a sender\'s mappings move to another sender in one go', async ({ page, daemon }) => {
+  const live = await liveSources(page);
+  const mods = { values: Array(32).fill(0), names: Array(32).fill('') };
+  live({ senders: { Bitwig: { params: mods }, 'Studio PC': { params: mods } } });
+  await connect(page, daemon);
+  await showPanel(page, 'Audio mixer');
+  await page.locator('.mixer-panel').getByRole('button', { name: /^Master Program output/ }).click();
+  await page.locator('.mix-row').first().locator('input.fader').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Map control…' }).click();
+  const dialog = page.getByRole('dialog', { name: /^Map control/ });
+  // Bitwig's own Mod 20, not the live sender's.
+  const any = dialog.getByRole('checkbox', { name: /Follow the live sender/ });
+  if (await any.isChecked()) await any.uncheck();
+  await dialog.locator('.map-sender', { hasText: 'Bitwig' }).getByRole('button', { name: /^Mod 20/ }).click();
+  const before = await rev(page);
+  await dialog.locator('button[data-primary]').click();
+  await expect.poll(() => rev(page)).toBe(before + 1);
+
+  await showFromView(page, 'Mappings');
+  const panel = page.locator('.mp-panel');
+  await panel.getByRole('tab', { name: 'Sources' }).click();
+  const sender = (name) => panel.locator('.mp-sender').filter({ has: page.locator('.eyebrow', { hasText: new RegExp(`^${name}$`) }) });
+  const from = sender('Bitwig');
+  await expect(from.locator('.mp-move')).toContainText('1 mapping');
+  await from.getByRole('combobox', { name: 'Move these mappings to another sender' }).selectOption('Studio PC');
+  await expect.poll(() => rev(page)).toBe(before + 2);
+  await expect(from.locator('.mp-move')).toHaveCount(0);
+  await expect(sender('Studio PC').locator('.mp-move')).toContainText('1 mapping');
 });

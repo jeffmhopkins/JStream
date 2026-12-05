@@ -128,8 +128,10 @@ Commands:
                                    program's rate; 5 when a run couldn't finish.
                                    <file> is JSON naming other limits (see the
                                    README)
-  mcp                              serve MCP on stdin/stdout (one JSON-RPC message
-                                   per line) over this connection, until stdin ends
+  mcp [--tools full|compact]       serve MCP on stdin/stdout (one JSON-RPC message
+                                   per line) over this connection, until stdin ends.
+                                   `compact` offers a dozen tools instead of one per
+                                   protocol noun, for a small local model
   help                             print this help
 
 Edits (each is its protocol command name followed by its arguments):
@@ -239,7 +241,10 @@ pub enum Command {
         count: Option<u64>,
     },
     /// Serve MCP on stdin and stdout over the session, until stdin ends.
-    Mcp,
+    Mcp {
+        /// Offer the compact tool profile (`--tools compact`) instead of the full one.
+        compact: bool,
+    },
     /// Run the load bench and judge it against its gates.
     Bench(BenchOptions),
 }
@@ -447,7 +452,8 @@ fn parse_command(args: &[String]) -> Result<Command, CliError> {
         ["edit", rest @ ..] => Command::Edit(parse_batch(rest)?),
         ["events", rest @ ..] => parse_events(rest)?,
         ["bench", rest @ ..] => parse_bench(rest)?,
-        ["mcp"] => Command::Mcp,
+        ["mcp"] | ["mcp", "--tools", "full"] => Command::Mcp { compact: false },
+        ["mcp", "--tools", "compact"] => Command::Mcp { compact: true },
         [word, ..] => {
             let known = [
                 "help",
@@ -1718,7 +1724,7 @@ mod tests {
                     url: Some("ws://127.0.0.1:4455".into()),
                     token_file: Some("/t".into()),
                 },
-                command: Command::Mcp,
+                command: Command::Mcp { compact: false },
             }
         );
         assert_eq!(
@@ -1728,8 +1734,16 @@ mod tests {
                 connection: Connection::Mock {
                     outputs: vec![OutputId::new("o")]
                 },
-                command: Command::Mcp,
+                command: Command::Mcp { compact: false },
             }
+        );
+        assert_eq!(
+            ok(&["--mock", "mcp", "--tools", "compact"]).command,
+            Command::Mcp { compact: true }
+        );
+        assert_eq!(
+            err(&["mcp", "--tools", "tiny"]),
+            "wrong arguments for `mcp`; try `jstream-cli help`"
         );
         assert_eq!(
             err(&["mcp", "--stdio"]),

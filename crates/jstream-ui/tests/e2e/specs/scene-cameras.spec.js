@@ -250,3 +250,34 @@ test('the 3D camera section fits the settings column', async ({ page, daemon }) 
   const rollWidth = await dialog.locator('input[aria-label="Roll"]').evaluate((el) => el.clientWidth);
   expect(rollWidth).toBeGreaterThan(28);
 });
+
+test('a camera number takes a mapping from the scene properties, sent at once', async ({ page, daemon }) => {
+  const calls = await recordCalls(page);
+  await connect(page, daemon);
+  await expect(outline(page)).toBeVisible();
+  const dialog = await sceneProperties(page);
+  await dialog.getByRole('checkbox', { name: '3D camera' }).check();
+  const fov = dialog.getByLabel('Field of view', { exact: true });
+  await expect(fov).toBeVisible();
+
+  // A right-click on the number opens the Map control dialog over this one.
+  await fov.click({ button: 'right' });
+  const map = page.getByRole('dialog', { name: 'Map control' });
+  await expect(map).toContainText('Map control: Camera field of view');
+  await map.getByRole('button', { name: /^Mod 20/ }).click();
+  await map.locator('button[data-primary]').click();
+  await expect(map).toBeHidden();
+  await expect.poll(() => calls.sent('scene.set_camera_motion').length).toBe(1);
+  const [sent] = calls.sent('scene.set_camera_motion');
+  expect(sent.scene_id).toBe('main');
+  expect(sent.motion).toHaveLength(1);
+  expect(sent.motion[0].property).toBe('fov');
+  expect(sent.motion[0].key).toBe('params');
+  await expect(dialog.locator('[data-map="camera:main:fov"] .stepper')).toHaveAttribute('data-map-amount', '+30°');
+
+  // OK keeps the mapping: the dialog's draft followed it.
+  await dialog.getByRole('button', { name: 'OK' }).click();
+  await expect(dialog).toBeHidden();
+  await expect.poll(() => calls.sent('scene.set_camera').length).toBe(1);
+  expect(calls.sent('scene.set_camera_motion')).toHaveLength(1);
+});

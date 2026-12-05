@@ -2272,6 +2272,65 @@ fn mcp_stateless_requests_share_one_server() {
     assert_eq!(reply.json()["error"]["code"], -32602, "{}", reply.body);
 }
 
+/// `?tools=compact` serves the compact tool profile, to a session and to stateless
+/// requests alike; the default is the full one, and an unknown profile is `400`.
+#[test]
+fn mcp_tools_query_picks_the_profile() {
+    let harness = start_with(&MockEngine::new(), mcp_on());
+    let bearer = format!("Bearer {TOKEN}");
+    let headers = [
+        ("Host", harness.authority.as_str()),
+        ("Authorization", bearer.as_str()),
+        ("Content-Type", "application/json"),
+        ("Accept", "application/json, text/event-stream"),
+    ];
+    let post = |path: &str, message: &serde_json::Value| {
+        let addr = harness.authority.clone();
+        let body = message.to_string();
+        harness.run(async {
+            let mut stream = match tokio::net::TcpStream::connect(&addr).await {
+                Ok(stream) => stream,
+                Err(error) => panic!("connect: {error}"),
+            };
+            http_to(&mut stream, "POST", path, &headers, &body).await
+        })
+    };
+    let list = serde_json::json!({
+        "jsonrpc": "2.0", "id": 2, "method": "tools/list",
+        "params": {"_meta": modern_meta()}
+    });
+    let names = |reply: &HttpReply| -> Vec<String> {
+        reply.json()["result"]["tools"]
+            .as_array()
+            .map(|tools| {
+                tools
+                    .iter()
+                    .filter_map(|t| t["name"].as_str().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let compact = names(&post("/mcp?tools=compact", &list));
+    assert!(compact.iter().any(|n| n == "scene_switch"), "{compact:?}");
+    assert!(!compact.iter().any(|n| n == "scene"), "{compact:?}");
+    let full = names(&post("/mcp", &list));
+    assert!(full.iter().any(|n| n == "scene"), "{full:?}");
+    let full = names(&post("/mcp?tools=full", &list));
+    assert!(!full.iter().any(|n| n == "scene_switch"), "{full:?}");
+    assert_eq!(post("/mcp?tools=tiny", &list).status, 400);
+
+    // A session keeps the profile its `initialize` asked for.
+    let init = post("/mcp?tools=compact", &mcp_initialize("small-agent"));
+    assert_eq!(init.status, 200, "{}", init.body);
+    let Some(id) = init.header("mcp-session-id").map(str::to_owned) else {
+        panic!("no Mcp-Session-Id");
+    };
+    let legacy_list = serde_json::json!({"jsonrpc": "2.0", "id": 3, "method": "tools/list"});
+    let listed = harness.mcp(Some(&id), &legacy_list);
+    let tools = names(&listed);
+    assert!(tools.iter().any(|n| n == "run"), "{tools:?}");
+}
+
 /// `DELETE` ends a session, an unknown ID is 404, `GET` is 405, and a failed
 /// `initialize` keeps no session.
 #[test]

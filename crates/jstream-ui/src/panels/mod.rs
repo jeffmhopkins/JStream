@@ -11,6 +11,7 @@ pub mod add_source;
 pub mod agent;
 pub mod audio_read;
 pub mod automation;
+pub mod camera_map;
 pub mod camera_moves;
 pub mod channel_path;
 pub mod channels;

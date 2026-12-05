@@ -224,7 +224,17 @@ impl Mcp {
 
     /// Runs an `output` tool operation.
     pub fn output(&mut self, op: Value) -> Result<Value> {
-        self.call("output", json!({ "op": op }))
+        // Going live and stopping need the `rev` of a fresh look; other ops go as they are.
+        let guarded = matches!(
+            op.get("type").and_then(Value::as_str),
+            Some("output.start" | "output.stop" | "output.toggle")
+        );
+        if !guarded {
+            return self.call("output", json!({ "op": op }));
+        }
+        let look = self.call("studio", json!({"op": {"type": "studio.get"}}))?;
+        let rev = look.get("rev").cloned().unwrap_or(Value::Null);
+        self.call("output", json!({ "op": op, "expected_rev": rev }))
     }
 
     /// Switches the program to `scene`, cutting.
