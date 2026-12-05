@@ -79,12 +79,47 @@ pub fn data_name(kind: &MotionKind) -> String {
     }
 }
 
+/// The Reads select's name for Mod `n` (1 to [`MOD_SLOTS`]) as `sender` streams it
+/// now: "Mod 3 · Cutoff · 62%", or plain "Mod 3" with no live sender.
+pub fn mod_option(n: u8, sender: Option<&crate::live_sources::Sender>) -> String {
+    let at = usize::from(n.max(1) - 1);
+    let mut line = format!("Mod {n}");
+    let Some(sender) = sender else {
+        return line;
+    };
+    if let Some(name) = sender
+        .mod_names
+        .get(at)
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+    {
+        line.push_str(" · ");
+        line.push_str(name);
+    }
+    if let Some(v) = sender.mods.get(at) {
+        line.push_str(&format!(" · {}%", (f64::from(*v) * 100.0).round()));
+    }
+    line
+}
+
+/// The live sender a reader naming `input` reads: that one, or for any sender the first.
+pub fn live_sender<'a>(
+    live: &'a crate::live_sources::LiveSources,
+    input: Option<&str>,
+) -> Option<&'a crate::live_sources::Sender> {
+    match input {
+        Some(name) => live.senders.iter().find(|s| s.input == name),
+        None => live.senders.first(),
+    }
+}
+
 /// The Reads select's value for Other data.
 const OTHER: &str = "other";
 
 /// The fields that say what a data reader reads: Sender, Reads (Mod 1 to Mod 32, or
 /// Other data), and for other data its Key and Field. Each change goes to `send` as the
-/// whole new kind.
+/// whole new kind. The senders streaming now are offered as buttons under Sender, and
+/// each Mod option shows its name and value on the sender it reads ([`mod_option`]).
 #[component]
 pub fn DataReads(
     /// The reader, `None` while there is none.
@@ -104,6 +139,25 @@ pub fn DataReads(
     };
     let text = move |get: fn(&MotionKind) -> Option<String>| {
         move || kind.with(|k| k.as_ref().and_then(get)).unwrap_or_default()
+    };
+    let live = crate::live_sources::live_sources();
+    let input = move || {
+        kind.with(|k| match k {
+            Some(MotionKind::Data { input, .. }) => input.clone(),
+            _ => None,
+        })
+    };
+    let live_names = Memo::new(move |_| {
+        live.with(|l| {
+            l.senders
+                .iter()
+                .map(|s| s.input.clone())
+                .collect::<Vec<_>>()
+        })
+    });
+    let option = move |n: u8| {
+        let input = input();
+        live.with(|l| mod_option(n, live_sender(l, input.as_deref())))
     };
     let reads = move || {
         if other.get() {
@@ -131,6 +185,28 @@ pub fn DataReads(
                 }
             />
         </label>
+        {move || {
+            let names = live_names.get();
+            (!names.is_empty()).then(|| view! {
+                <div class="data-live" role="group" aria-label="Senders streaming now">
+                    <span class="field-label">"Live"</span>
+                    {names.into_iter().map(|name| {
+                        let on = {
+                            let name = name.clone();
+                            move || input().as_deref() == Some(name.as_str())
+                        };
+                        let pick = name.clone();
+                        view! {
+                            <button type="button" class="data-live-sender" class:on=on.clone()
+                                aria-pressed=move || on().to_string()
+                                on:click=move |_| edit(&|k| with_input(k, &pick))>
+                                {name}
+                            </button>
+                        }
+                    }).collect_view()}
+                </div>
+            })
+        }}
         <label class="select-field">
             <span class="field-label">"Reads"</span>
             <select
@@ -149,7 +225,7 @@ pub fn DataReads(
                 }
             >
                 {(1..=MOD_SLOTS)
-                    .map(|n| view! { <option value=n.to_string()>{format!("Mod {n}")}</option> })
+                    .map(|n| view! { <option value=n.to_string()>{move || option(n)}</option> })
                     .collect_view()}
                 <option value=OTHER>"Other data"</option>
             </select>
@@ -221,6 +297,40 @@ mod tests {
         assert!(with_mod(&eleven, 33).is_none());
         let from_bitwig = with_input(&eleven, "Bitwig").expect("a sender");
         assert_eq!(data_name(&from_bitwig), "Mod 11 · Bitwig");
+    }
+
+    #[test]
+    fn a_mod_option_shows_its_live_name_and_value() {
+        use crate::live_sources::{LiveSources, Sender};
+        let bitwig = Sender {
+            input: "Bitwig".into(),
+            keys: vec!["params".into()],
+            mods: vec![0.0, 0.0, 0.625],
+            mod_names: vec![String::new(), String::new(), "Cutoff".into()],
+        };
+        let live = LiveSources {
+            senders: vec![
+                bitwig.clone(),
+                Sender {
+                    input: "Live".into(),
+                    ..Sender::default()
+                },
+            ],
+            ..LiveSources::default()
+        };
+        assert_eq!(mod_option(3, Some(&bitwig)), "Mod 3 · Cutoff · 63%");
+        assert_eq!(mod_option(1, Some(&bitwig)), "Mod 1 · 0%");
+        assert_eq!(mod_option(9, Some(&bitwig)), "Mod 9");
+        assert_eq!(mod_option(3, None), "Mod 3");
+        assert_eq!(
+            live_sender(&live, None).map(|s| s.input.as_str()),
+            Some("Bitwig")
+        );
+        assert_eq!(
+            live_sender(&live, Some("Live")).map(|s| s.input.as_str()),
+            Some("Live")
+        );
+        assert!(live_sender(&live, Some("Gone")).is_none());
     }
 
     #[test]
