@@ -580,8 +580,9 @@ fn MapControl(request: MapControlRequest) -> impl IntoView {
             .map_or_else(|| request.with_value(|r| r.target.first_mode()), |b| b.mode),
     );
     // The ends a new mapping gets and the limits of its ends, for the mode chosen.
-    let shape_of =
-        move |mode: MappingMode| request.with_value(|r| r.target.shape(mode, range, limits));
+    let shape_of = move |mode: MappingMode| {
+        request.with_value(|r| r.target.shape(mode, range, limits, r.current))
+    };
     let tab = RwSignal::new(
         existing
             .as_ref()

@@ -190,12 +190,19 @@ impl ItemMapper {
                 move |_| {
                     close();
                     if let Some(dialog) = dialog {
+                        // What the item stores, where an override of it starts.
+                        let (scene, item) = self.ids.get_value();
+                        let current = studio.collection.with_untracked(|c| {
+                            c.as_ref()?
+                                .item_in(Some(&scene), &item)
+                                .and_then(|(_, i)| crate::panels::map_target::stored(i, property))
+                        });
                         dialog.0.set(Some(MapControlRequest {
                             target: target.clone(),
                             range: unit.first_ends(property),
                             limits: (-unit.span(), unit.span()),
                             label: name.to_owned(),
-                            current: None,
+                            current,
                         }));
                     }
                 }

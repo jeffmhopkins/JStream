@@ -272,3 +272,27 @@ test('an item property is mapped by offsets, one per source, from the Inspector'
   await expect.poll(() => rev(page)).toBe(before + 4);
   await expect(tag('rotation')).not.toHaveAttribute('data-map-amount');
 });
+
+test('an override on an item property starts from what the item stores, and Scale takes mappings', async ({ page, daemon }) => {
+  const live = await liveSources(page);
+  live({ senders: { Bitwig: { params: mods({ 20: 0.62 }) } } });
+  await connect(page, daemon);
+  await page.locator('.sources-panel li.row').first().click();
+  const inspector = page.locator('.panel-inspector');
+  // Both Scale fields take the item's scale.
+  await expect(inspector.locator('[data-map="item:box:scale"]')).toHaveCount(2);
+
+  const x = inspector.getByRole('textbox', { name: 'X' });
+  // An override sets the centre; the X field shows the left edge.
+  const stored = Number(await x.inputValue()) + Number(await inspector.getByRole('textbox', { name: 'W', exact: true }).inputValue()) / 2;
+  await x.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Map control…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Map control' });
+  await dialog.getByRole('button', { name: /^Mod 20/ }).click();
+  await dialog.getByRole('radio', { name: 'Override' }).click();
+  // From where the item is, 200 px along.
+  const from = dialog.getByRole('textbox', { name: 'From' });
+  await expect.poll(async () => Number(await from.inputValue())).toBeCloseTo(stored, 1);
+  const to = Number(await dialog.getByRole('textbox', { name: 'To' }).inputValue());
+  expect(to).toBeCloseTo(stored + 200, 1);
+});
