@@ -1,8 +1,10 @@
 //! Mapping mode: one source is armed, and a drag up or down on any
 //! mappable setting maps the source onto it by an amount, as a modulation source is
 //! mapped in a synth. The source moves the setting from where it is now by up to the
-//! amount dragged; Shift drags finely; a click without a drag maps nothing. Any number
-//! of settings can be mapped while the source stays armed, until Escape or Done.
+//! amount dragged; Shift drags finely; Alt makes the amount centred, so the source
+//! moves the setting either way from where it is, by up to the amount; a click without a
+//! drag maps nothing. Any number of settings can be mapped while the source stays armed,
+//! until Escape or Done.
 //!
 //! [`MappingMode`] is the app-wide state: whatever lists sources arms one by setting
 //! `armed`, and [`MappingBar`] shows it and turns pointer drags on a setting's row
@@ -50,6 +52,9 @@ pub struct Drag {
     pub amount: f64,
     /// Whether the pointer has been let go, so the amount is to be written.
     pub done: bool,
+    /// Whether Alt was held as the drag began, so the amount is centred (±) on where
+    /// the setting is.
+    pub centred: bool,
 }
 
 /// Mapping mode's state, shared by everything that arms a source or takes a drag.
@@ -98,15 +103,17 @@ pub fn dragged(amount: f64, dy: f64, fine: bool) -> f64 {
 
 /// The ends a mapping gets from a drag of `amount`: it starts where the setting is
 /// (`current`, or the low end when that isn't known) and reaches `amount` of the range
-/// from there, kept inside the range. A setting the armed source maps already
-/// (`existing`, its ends) keeps its start, and the drag moves its far end.
+/// from there, kept inside `limits` (for most settings, the range itself). A setting
+/// the armed source maps already (`existing`, its ends) keeps its start, and the drag
+/// moves its far end.
 pub fn ends_after(
     existing: Option<(f32, f32)>,
     current: Option<f64>,
     range: (f64, f64),
+    limits: (f64, f64),
     amount: f64,
 ) -> (f32, f32) {
-    let (low, high) = (range.0.min(range.1), range.0.max(range.1));
+    let (low, high) = (limits.0.min(limits.1), limits.0.max(limits.1));
     let span = range.1 - range.0;
     let (from, reach) = match existing {
         Some((from, to)) => (f64::from(from), f64::from(to)),
@@ -120,26 +127,119 @@ pub fn ends_after(
     (from as f32, to as f32)
 }
 
+/// The ends a centred (Alt) drag of `amount` leaves: the source moves the setting either
+/// way from a centre, by as much each way as the drag has reached. A mapping the source
+/// has already (`existing`) keeps its centre and grows or shrinks; a new one is centred
+/// on `centre` (where the setting is, for an override; nothing, for an offset). The
+/// reach each way is at most `span`, and each end stays inside `limits`.
+pub fn centred_after(
+    existing: Option<(f32, f32)>,
+    centre: f64,
+    span: f64,
+    limits: (f64, f64),
+    amount: f64,
+) -> (f32, f32) {
+    let (low, high) = (limits.0.min(limits.1), limits.0.max(limits.1));
+    let (centre, half) = existing.map_or((centre, 0.0), |(from, to)| {
+        let (from, to) = (f64::from(from), f64::from(to));
+        ((from + to) / 2.0, (to - from) / 2.0)
+    });
+    let half = (half + amount * span.abs()).clamp(-span.abs(), span.abs());
+    let from = (centre - half).clamp(low, high);
+    let to = (centre + half).clamp(low, high);
+    (from as f32, to as f32)
+}
+
+/// Whether an offset's ends are centred: they reach as far below nothing as above it.
+pub fn is_centred(ends: (f32, f32)) -> bool {
+    ends.0 != 0.0 && (ends.0 + ends.1).abs() <= ends.0.abs().max(ends.1.abs()) * 1e-4
+}
+
+/// How a mapping's amount is told: as a share of the setting's range, or, for a setting
+/// with no range of its own, in its unit (`dB`, or nothing for a plain number).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Scale {
+    /// A share of this range.
+    Share((f64, f64)),
+    /// A difference in this unit.
+    Unit(String),
+}
+
 /// How far a mapping moves its setting, as the setting's row shows it: a signed share
 /// of the range, `+15 %`.
 pub fn amount_label(ends: (f32, f32), range: (f64, f64)) -> String {
+    reach_label(ends, &Scale::Share(range), false)
+}
+
+/// How far a mapping moves its setting, told on `scale`: signed (`+15 %`, `-2.5 dB`), or,
+/// for a centred mapping, as its reach either way (`±15 %`).
+pub fn reach_label(ends: (f32, f32), scale: &Scale, centred: bool) -> String {
+    let travel = f64::from(ends.1) - f64::from(ends.0);
+    let travel = if centred { travel / 2.0 } else { travel };
+    let (value, unit, share) = match scale {
+        Scale::Share(range) => {
+            let span = range.1 - range.0;
+            if span.abs() < f64::EPSILON {
+                return "0 %".into();
+            }
+            (travel / span * 100.0, " %".to_owned(), true)
+        }
+        Scale::Unit(unit) if unit.is_empty() || unit == "°" => (travel, unit.clone(), false),
+        Scale::Unit(unit) => (travel, format!(" {unit}"), false),
+    };
+    // Whole numbers from 10, a tenth below that, and a hundredth below 1 in a unit.
+    let decimals = if value.abs() >= 10.0 {
+        0
+    } else if value.abs() >= 1.0 || share {
+        1
+    } else {
+        2
+    };
+    let scale = 10_f64.powi(decimals);
+    let rounded = (value * scale).round() / scale;
+    if rounded == 0.0 {
+        return format!("0{unit}");
+    }
+    let digits = format!("{:.*}", decimals as usize, rounded.abs());
+    let digits = if digits.contains('.') {
+        digits
+            .trim_end_matches('0')
+            .trim_end_matches('.')
+            .to_owned()
+    } else {
+        digits
+    };
+    let sign = if centred {
+        "±"
+    } else if rounded > 0.0 {
+        "+"
+    } else {
+        "-"
+    };
+    format!("{sign}{digits}{unit}")
+}
+
+/// Where a mapping's band sits along the setting's range, as shares from its low end to
+/// its high end: what its ends reach (`overrides`), or what they add to `current`.
+/// `None` when the range is empty.
+pub fn band(
+    ends: (f32, f32),
+    overrides: bool,
+    current: Option<f64>,
+    range: (f64, f64),
+) -> Option<(f64, f64)> {
     let span = range.1 - range.0;
     if span.abs() < f64::EPSILON {
-        return "0 %".into();
+        return None;
     }
-    let share = (f64::from(ends.1) - f64::from(ends.0)) / span * 100.0;
-    let rounded = if share.abs() < 10.0 {
-        (share * 10.0).round() / 10.0
+    let base = if overrides {
+        0.0
     } else {
-        share.round()
+        current.unwrap_or(range.0)
     };
-    if rounded == 0.0 {
-        "0 %".into()
-    } else if rounded.fract() == 0.0 {
-        format!("{rounded:+.0} %")
-    } else {
-        format!("{rounded:+.1} %")
-    }
+    let at = |v: f32| ((base + f64::from(v) - range.0) / span).clamp(0.0, 1.0);
+    let (a, b) = (at(ends.0), at(ends.1));
+    Some((a.min(b), a.max(b)))
 }
 
 /// The Mod `by` slots along from the armed one, on the same sender, stopping at the
@@ -315,6 +415,7 @@ pub fn MappingBar() -> impl IntoView {
                 setting,
                 amount: 0.0,
                 done: false,
+                centred: e.alt_key(),
             }));
         });
         let moving = Captured::add("pointermove", move |e: web_sys::PointerEvent| {
@@ -425,7 +526,7 @@ pub fn MappingBar() -> impl IntoView {
                 <span class="mapping-bar-dot" aria-hidden="true"></span>
                 <span class="mapping-bar-name">"Mapping " {armed.name}</span>
                 <span class="mapping-bar-help">
-                    "Drag up or down on a setting to set how far this moves it. Shift drags finely."
+                    "Drag up or down on a setting to set how far this moves it. Shift drags finely; Alt drags a centred amount."
                 </span>
                 <button type="button" class="secondary" title="Leave mapping mode (Esc)" on:click=move |_| mode.disarm()>
                     "Done"
@@ -452,25 +553,40 @@ mod tests {
     fn a_new_mapping_starts_where_the_setting_is_and_stays_in_range() {
         // A fader at -10 dB over -60 to +6: a quarter of the range up is 16.5 dB.
         assert_eq!(
-            ends_after(None, Some(-10.0), (-60.0, 6.0), 0.25),
+            ends_after(None, Some(-10.0), (-60.0, 6.0), (-60.0, 6.0), 0.25),
             (-10.0, 6.0)
         );
         assert_eq!(
-            ends_after(None, Some(-10.0), (-60.0, 6.0), -0.25),
+            ends_after(None, Some(-10.0), (-60.0, 6.0), (-60.0, 6.0), -0.25),
             (-10.0, -26.5)
         );
         // No value known: from the low end.
-        assert_eq!(ends_after(None, None, (0.0, 100.0), 0.5), (0.0, 50.0));
+        assert_eq!(
+            ends_after(None, None, (0.0, 100.0), (0.0, 100.0), 0.5),
+            (0.0, 50.0)
+        );
     }
 
     #[test]
     fn a_setting_the_source_maps_already_keeps_its_start() {
         assert_eq!(
-            ends_after(Some((20.0, 40.0)), Some(33.0), (0.0, 100.0), 0.1),
+            ends_after(
+                Some((20.0, 40.0)),
+                Some(33.0),
+                (0.0, 100.0),
+                (0.0, 100.0),
+                0.1
+            ),
             (20.0, 50.0)
         );
         assert_eq!(
-            ends_after(Some((20.0, 40.0)), Some(33.0), (0.0, 100.0), -0.5),
+            ends_after(
+                Some((20.0, 40.0)),
+                Some(33.0),
+                (0.0, 100.0),
+                (0.0, 100.0),
+                -0.5
+            ),
             (20.0, 0.0)
         );
     }
@@ -482,6 +598,101 @@ mod tests {
         assert_eq!(amount_label((10.0, 12.5), (0.0, 100.0)), "+2.5 %");
         assert_eq!(amount_label((10.0, 10.0), (0.0, 100.0)), "0 %");
         assert_eq!(amount_label((1.0, 2.0), (5.0, 5.0)), "0 %");
+    }
+
+    #[test]
+    fn a_setting_with_no_range_goes_past_its_nominal_one_to_its_limits() {
+        // A nominal range of 0 to 1 on a number limited only below, at 0.
+        assert_eq!(
+            ends_after(None, Some(0.5), (0.0, 1.0), (0.0, 1e9), 2.0),
+            (0.5, 2.5)
+        );
+        assert_eq!(
+            ends_after(None, Some(0.5), (0.0, 1.0), (0.0, 1e9), -1.0),
+            (0.5, 0.0)
+        );
+    }
+
+    #[test]
+    fn a_centred_drag_reaches_either_way_from_the_setting() {
+        // An override on a setting at 40 of 0 to 100: a fifth of the range either way.
+        assert_eq!(
+            centred_after(None, 40.0, 100.0, (0.0, 100.0), 0.2),
+            (20.0, 60.0)
+        );
+        // An offset: centred on nothing.
+        assert_eq!(
+            centred_after(None, 0.0, 66.0, (-66.0, 66.0), 0.25),
+            (-16.5, 16.5)
+        );
+        // A centred mapping keeps its centre and grows; the ends stay in the limits.
+        assert_eq!(
+            centred_after(Some((20.0, 60.0)), 0.0, 100.0, (0.0, 100.0), 0.3),
+            (0.0, 90.0)
+        );
+        // A drag down turns it over.
+        assert_eq!(
+            centred_after(None, 50.0, 100.0, (0.0, 100.0), -0.1),
+            (60.0, 40.0)
+        );
+        assert!(is_centred((-16.5, 16.5)));
+        assert!(!is_centred((0.0, 16.5)));
+        assert!(!is_centred((-5.0, 16.5)));
+    }
+
+    #[test]
+    fn a_centred_amount_reads_as_its_reach_either_way() {
+        let share = Scale::Share((0.0, 100.0));
+        assert_eq!(reach_label((-15.0, 15.0), &share, true), "±15 %");
+        assert_eq!(reach_label((60.0, 40.0), &share, true), "±10 %");
+    }
+
+    #[test]
+    fn a_setting_with_no_range_reads_its_amount_in_its_unit() {
+        assert_eq!(
+            reach_label((0.0, 2.5), &Scale::Unit("dB".into()), false),
+            "+2.5 dB"
+        );
+        assert_eq!(
+            reach_label((0.0, -12.0), &Scale::Unit("px".into()), false),
+            "-12 px"
+        );
+        assert_eq!(
+            reach_label((0.0, 0.25), &Scale::Unit(String::new()), false),
+            "+0.25"
+        );
+        assert_eq!(
+            reach_label((-0.5, 0.5), &Scale::Unit(String::new()), true),
+            "±0.5"
+        );
+        assert_eq!(
+            reach_label((0.0, 30.0), &Scale::Unit("°".into()), false),
+            "+30°"
+        );
+        assert_eq!(
+            reach_label((1.0, 1.0), &Scale::Unit("dB".into()), false),
+            "0 dB"
+        );
+    }
+
+    #[test]
+    fn the_band_covers_what_the_mapping_reaches() {
+        // An override from 20 to 60 of 0 to 100.
+        assert_eq!(
+            band((20.0, 60.0), true, None, (0.0, 100.0)),
+            Some((0.2, 0.6))
+        );
+        // An offset of -10 to +10 on a setting at 50, drawn from low to high.
+        assert_eq!(
+            band((10.0, -10.0), false, Some(50.0), (0.0, 100.0)),
+            Some((0.4, 0.6))
+        );
+        // Kept on the track.
+        assert_eq!(
+            band((0.0, 80.0), false, Some(50.0), (0.0, 100.0)),
+            Some((0.5, 1.0))
+        );
+        assert_eq!(band((0.0, 1.0), true, None, (5.0, 5.0)), None);
     }
 
     #[test]

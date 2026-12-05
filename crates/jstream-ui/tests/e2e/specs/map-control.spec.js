@@ -195,6 +195,40 @@ test('mapping mode maps the armed source by the amount dragged on a setting', as
   await expect(row.filter({ hasText: 'Offset' })).toContainText('Mod 20');
 });
 
+test('mapping mode maps a centred amount with Alt, and draws what it reaches on the button', async ({ page, daemon }) => {
+  const live = await liveSources(page);
+  live({ senders: { Bitwig: { params: mods({ 20: 0.62 }) } } });
+  await connect(page, daemon);
+  const { button, x, y } = await fader(page);
+  const before = await rev(page);
+
+  await page.mouse.click(x, y, { button: 'right' });
+  await page.getByRole('menuitem', { name: 'Map control…' }).click();
+  const dialog = page.getByRole('dialog', { name: /^Map control/ });
+  await dialog.getByRole('button', { name: /^Mod 20/ }).click();
+  await dialog.getByRole('button', { name: 'Map by dragging' }).click();
+  await expect(page.locator('.mapping-bar')).toContainText('Alt drags a centred amount');
+
+  // Alt held as the drag begins: the Mod moves the fader a tenth either way.
+  await page.mouse.move(x, y);
+  await page.keyboard.down('Alt');
+  await page.mouse.down();
+  await page.keyboard.up('Alt');
+  await page.mouse.move(x, y - 10, { steps: 3 });
+  await page.mouse.move(x, y - 20, { steps: 3 });
+  await expect(button).toHaveText('±10 %');
+  await expect(button).toHaveClass(/banded/);
+  await page.mouse.up();
+  await expect.poll(() => rev(page)).toBe(before + 1);
+  await expect(button).toHaveText('±10 %');
+  // The band covers a fifth of the fader's travel, around where the fader is.
+  const width = await button.evaluate((b) => {
+    const style = getComputedStyle(b);
+    return parseFloat(style.getPropertyValue('--band-hi')) - parseFloat(style.getPropertyValue('--band-lo'));
+  });
+  expect(width).toBeCloseTo(20, 0);
+});
+
 test('the Audio tab maps a level of the sound onto a setting', async ({ page, daemon }) => {
   await liveSources(page);
   await connect(page, daemon);
