@@ -50,6 +50,10 @@ pub struct OutputRow {
     /// Whether the engine's credential store holds a stream key for it. The key itself
     /// never reaches the UI.
     pub key_set: bool,
+    /// The file on the engine's machine that holds the stream key unencrypted at rest
+    /// (`output.status`'s `key_unencrypted_file`, from 0.228): Linux with no keyring
+    /// running. `None` when the key is stored encrypted, or none is set.
+    pub key_unencrypted_file: Option<String>,
     /// Whether the engine says publishing sends the stream key unencrypted
     /// (`output.status`'s `cleartext`, from 0.37).
     pub cleartext: bool,
@@ -74,6 +78,8 @@ pub struct Status {
     pub state: OutputState,
     /// Whether a stream key is set.
     pub key_set: bool,
+    /// The file that holds the key unencrypted, if one does.
+    pub key_unencrypted_file: Option<String>,
     /// Whether publishing sends the stream key unencrypted.
     pub cleartext: bool,
     /// The file a running recording writes.
@@ -123,6 +129,7 @@ pub async fn load(control: &dyn Control) -> Result<Snapshot, String> {
         let Status {
             state,
             key_set,
+            key_unencrypted_file,
             cleartext,
             recording_file,
             recordings_folder,
@@ -132,6 +139,7 @@ pub async fn load(control: &dyn Control) -> Result<Snapshot, String> {
             info,
             state,
             key_set,
+            key_unencrypted_file,
             cleartext,
             recording_file,
             recordings_folder,
@@ -163,6 +171,7 @@ pub async fn status(control: &dyn Control, output_id: &OutputId) -> Result<Statu
         QueryResult::OutputStatus {
             state,
             key_set,
+            key_unencrypted_file,
             cleartext,
             recording_file,
             recordings_folder,
@@ -171,6 +180,7 @@ pub async fn status(control: &dyn Control, output_id: &OutputId) -> Result<Statu
         } => Ok(Status {
             state,
             key_set,
+            key_unencrypted_file,
             cleartext,
             recording_file,
             recordings_folder,
@@ -671,6 +681,18 @@ pub const CLEARTEXT_WARNING: &str = "This server is plain rtmp://, so the stream
 /// The warning a cast output shows, which the engine always reports as `cleartext`:
 /// the device fetches the stream over plain HTTP on the local network.
 pub const CAST_CLEARTEXT_WARNING: &str = "The picture and sound go to the device unencrypted over your local network, so others on it could watch.";
+
+/// The warning an output's row and settings show while the engine keeps its stream key
+/// unencrypted in a file (`output.status`'s `key_unencrypted_file`): on Linux with no
+/// keyring running. It names the file and how to have the key moved into a keyring.
+pub fn unencrypted_key_warning(row: &OutputRow) -> Option<String> {
+    row.key_unencrypted_file.as_ref().map(|file| {
+        format!(
+            "The stream key is stored unencrypted in {file}, because no keyring is running. \
+             Start one (GNOME Keyring or KWallet) and JStream moves the key into it."
+        )
+    })
+}
 
 /// The cleartext warning for an output that needs it ([`CLEARTEXT_WARNING`], or
 /// [`CAST_CLEARTEXT_WARNING`] for a cast), else `None`.
@@ -1469,6 +1491,7 @@ impl Panel {
         let Status {
             state,
             key_set,
+            key_unencrypted_file,
             cleartext,
             recording_file,
             recordings_folder,
@@ -1478,6 +1501,7 @@ impl Panel {
             if let Some(row) = rows.get_mut(&output_id) {
                 row.state = state;
                 row.key_set = key_set;
+                row.key_unencrypted_file = key_unencrypted_file;
                 row.cleartext = cleartext;
                 row.recording_file = recording_file;
                 row.recordings_folder = recordings_folder;
@@ -1908,7 +1932,15 @@ fn OutputLine(panel: Panel, output_id: OutputId) -> impl IntoView {
         })
     };
     let full = move || row.with(|row| row.as_ref().map(describe_row));
-    let warning = move || row.with(|row| row.as_ref().and_then(cleartext_warning));
+    let warning = move || {
+        row.with(|row| {
+            row.as_ref().and_then(|row| {
+                cleartext_warning(row)
+                    .map(str::to_owned)
+                    .or_else(|| unencrypted_key_warning(row))
+            })
+        })
+    };
     let failure = move || row.with(|row| row.as_ref().and_then(failure_note));
     let count = move || row.with(|r| r.as_ref().map_or(0, |r| fx_count(&r.info.filters)));
     let live = {
@@ -1961,7 +1993,13 @@ fn OutputLine(panel: Panel, output_id: OutputId) -> impl IntoView {
                                     <span
                                         class="output-row-warning"
                                         role="img"
-                                        aria-label="Stream key sent unencrypted"
+                                        aria-label=move || {
+                                            if row.with(|row| row.as_ref().is_some_and(|row| row.cleartext)) {
+                                                "Stream key sent unencrypted"
+                                            } else {
+                                                "Stream key stored unencrypted"
+                                            }
+                                        }
                                         title=warning
                                     >
                                         "⚠"
@@ -2602,7 +2640,20 @@ fn OutputDialog(panel: Panel, editing: Editing) -> impl IntoView {
                                                 </button>
                                             </Show>
                                         </Show>
-                                        <p class="help">"Stored securely in the engine; never shown again."</p>
+                                        {move || {
+                                            match row.with(|row| row.as_ref().and_then(unencrypted_key_warning)) {
+                                                Some(warning) => view! {
+                                                    <p class="callout warn output-warning" role="note">
+                                                        <Icon name="info" size=14 />{warning}
+                                                    </p>
+                                                }
+                                                .into_any(),
+                                                None => view! {
+                                                    <p class="help">"Stored securely in the engine; never shown again."</p>
+                                                }
+                                                .into_any(),
+                                            }
+                                        }}
                                     </div>
                                 </div>
                             </Show>
@@ -2867,7 +2918,7 @@ mod tests {
         CLEARTEXT_WARNING, Health, NO_CAMERA_HINT, NewKind, OutputRow, REGISTER_HINT, UPDATE_HINT,
         Vcam, cleartext_warning, create_edit, describe_kind, explain_start_failure, failure_note,
         go_live_targets, live_outputs, load, next_output_id, start_blocker, start_or_stop_all,
-        status, take_key, vcam_feeding,
+        status, take_key, unencrypted_key_warning, vcam_feeding,
     };
     use jstream_control::protocol::{
         Action, DropCounts, Edit, OutputId, OutputInfo, OutputKind, OutputState, RtmpTarget,
@@ -2900,6 +2951,7 @@ mod tests {
             },
             state,
             key_set,
+            key_unencrypted_file: None,
             cleartext: true,
             recording_file: None,
             recordings_folder: None,
@@ -3220,6 +3272,7 @@ mod tests {
             },
             state: OutputState::Stopped,
             key_set: false,
+            key_unencrypted_file: None,
             cleartext: false,
             recording_file: None,
             recordings_folder: None,
@@ -3301,6 +3354,22 @@ mod tests {
             },
         };
         assert_eq!(explain_start_failure(&stream, reason.clone()), reason);
+    }
+
+    /// A key the engine keeps unencrypted in a file gets a warning that names the file
+    /// and how to have it moved into a keyring (#2075); one stored encrypted gets none.
+    #[test]
+    fn a_key_stored_unencrypted_warns_and_names_the_file() {
+        let mut row = rtmp("yt", OutputState::Stopped, true);
+        row.cleartext = false;
+        assert_eq!(unencrypted_key_warning(&row), None);
+        row.key_unencrypted_file = Some("/home/me/.config/jstream/secrets".into());
+        let warning = unencrypted_key_warning(&row).expect("a warning");
+        assert!(
+            warning.contains("/home/me/.config/jstream/secrets"),
+            "{warning}"
+        );
+        assert!(warning.contains("keyring"), "{warning}");
     }
 
     /// The card warns when the engine reports `cleartext`, whatever the URL says: the

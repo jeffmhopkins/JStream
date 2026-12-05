@@ -1,6 +1,6 @@
 // The Sequence panel against the mock engine, which stores and plays timelines but
 // keeps no clock (jstream-control's README): making a sequence, its lanes and points,
-// Play and Stop, clicks that come before the engine has answered the last one, and the
+// Play and Stop (and Space), clicks that come before the engine has answered the last one, and the
 // on/off gestures: a switch lane's bars and the Events lane's chips.
 import { test, expect, connect, showPanel } from '../fixtures.js';
 
@@ -104,6 +104,32 @@ test.describe('Sequence panel', () => {
     expect(calls.sent('timeline.play')).toHaveLength(1);
     expect(calls.sent('timeline.stop')).toHaveLength(1);
     await expect(play).toHaveText(/Play/);
+  });
+
+  // Space plays or stops the open sequence while the panel has the focus, but not
+  // while a field in it has the focus, where it types.
+  test('Space plays and stops the sequence while the panel has the focus', async ({ page, daemon }) => {
+    const calls = await slowEngine(page, 0);
+    await connect(page, daemon);
+    const panel = await sequenceWithLane(page, 'Glow');
+    const play = panel.locator('.seq-play');
+    await expect(play).toHaveText(/Play/);
+    // A click on the bar's empty middle gives the panel the focus.
+    const gap = await panel.locator('.seq-spacer').boundingBox();
+    const bar = await panel.locator('.seq-bar').boundingBox();
+    await page.mouse.click(gap.x + gap.width / 2, bar.y + bar.height / 2);
+    await page.keyboard.press('Space');
+    await expect(play).toHaveText(/Stop/);
+    await page.keyboard.press('Space');
+    await expect(play).toHaveText(/Play/);
+    expect(calls.sent('timeline.play')).toHaveLength(1);
+    expect(calls.sent('timeline.stop')).toHaveLength(1);
+    // In the Length field, Space is the field's.
+    await panel.getByRole('textbox', { name: 'Length' }).focus();
+    await page.keyboard.press('Space');
+    await page.waitForTimeout(300);
+    await expect(play).toHaveText(/Play/);
+    expect(calls.sent('timeline.play')).toHaveLength(1);
   });
 
   // A trigger can't watch a channel the sequence's own lanes drive: the engine refuses

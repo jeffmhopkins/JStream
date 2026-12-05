@@ -11563,7 +11563,7 @@ source: crates/jstream-mcp/src/tests.rs
                 "type": "array"
               },
               "muted": {
-                "description": "Whether it is muted (since 0.228): a show that runs skips its clips, as if\nthe track were empty, while they stay where they are. Default `false`; omitted\nwhen it is.",
+                "description": "Whether it is muted (since 0.229): a show that runs skips its clips, as if\nthe track were empty, while they stay where they are. Default `false`; omitted\nwhen it is.",
                 "type": "boolean"
               },
               "name": {
@@ -11721,7 +11721,7 @@ source: crates/jstream-mcp/src/tests.rs
                 "type": "array"
               },
               "muted": {
-                "description": "Whether it is muted (since 0.228): a show that runs skips its clips, as if\nthe track were empty, while they stay where they are. Default `false`; omitted\nwhen it is.",
+                "description": "Whether it is muted (since 0.229): a show that runs skips its clips, as if\nthe track were empty, while they stay where they are. Default `false`; omitted\nwhen it is.",
                 "type": "boolean"
               },
               "name": {
@@ -11795,7 +11795,7 @@ source: crates/jstream-mcp/src/tests.rs
                 "type": "array"
               },
               "muted": {
-                "description": "Whether it is muted (since 0.228): a show that runs skips its cues, as if\nthe track were empty, while they stay where they are. Default `false`; omitted\nwhen it is.",
+                "description": "Whether it is muted (since 0.229): a show that runs skips its cues, as if\nthe track were empty, while they stay where they are. Default `false`; omitted\nwhen it is.",
                 "type": "boolean"
               },
               "name": {

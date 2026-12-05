@@ -588,6 +588,7 @@ fn write_query(out: &mut dyn Write, result: &QueryResult) -> Result<(), CliError
             output_id,
             state,
             key_set,
+            key_unencrypted_file,
             encoder,
             cleartext,
             recording_file,
@@ -615,6 +616,14 @@ fn write_query(out: &mut dyn Write, result: &QueryResult) -> Result<(), CliError
                 )?;
             }
             writeln!(out)?;
+            // Where the key sits unencrypted at rest (0.228).
+            if let Some(file) = key_unencrypted_file {
+                writeln!(
+                    out,
+                    "  warning: the stream key is stored unencrypted in {file:?}; start a \
+                     keyring (GNOME Keyring, KWallet) and JStream moves it there"
+                )?;
+            }
             // A recording's file and the engine's own recordings folder (0.201).
             if let Some(file) = recording_file {
                 writeln!(out, "  recording to {file}")?;

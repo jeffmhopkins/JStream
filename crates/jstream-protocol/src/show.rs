@@ -153,7 +153,7 @@ pub struct OverlayTrack {
     /// none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub clips: Vec<OverlayClip>,
-    /// Whether it is muted (since 0.228): a show that runs skips its clips, as if
+    /// Whether it is muted (since 0.229): a show that runs skips its clips, as if
     /// the track were empty, while they stay where they are. Default `false`; omitted
     /// when it is.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -213,7 +213,7 @@ pub struct SequenceTrack {
     /// Its cues, in time order. At most 1024. Omitted for none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cues: Vec<ShowCue>,
-    /// Whether it is muted (since 0.228): a show that runs skips its cues, as if
+    /// Whether it is muted (since 0.229): a show that runs skips its cues, as if
     /// the track were empty, while they stay where they are. Default `false`; omitted
     /// when it is.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -272,7 +272,7 @@ pub struct AudioTrack {
     /// none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub clips: Vec<AudioClip>,
-    /// Whether it is muted (since 0.228): a show that runs skips its clips, as if
+    /// Whether it is muted (since 0.229): a show that runs skips its clips, as if
     /// the track were empty, while they stay where they are. Default `false`; omitted
     /// when it is.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

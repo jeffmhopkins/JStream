@@ -2782,6 +2782,7 @@ button.learn.chip { padding: 0 8px; border-radius: 12px; background: var(--selec
    ruler and one row per lane, a header column beside the lane's area. Points and the play
    head are placed in percent of the area, so the lanes stretch with the panel. */
 .seq-panel { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.seq-panel:focus { outline: none; }
 /* The Sequence panel's bar stays put while its lanes scroll under it. */
 .seq-bar { position: sticky; top: -8px; z-index: 3; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: -8px -8px 0; padding: 8px; border-bottom: 1px solid var(--line); background: var(--panel); color: var(--code-type); }
 .seq-select { height: 28px; max-width: 220px; font-weight: 600; }
