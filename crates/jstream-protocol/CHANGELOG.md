@@ -5,8 +5,11 @@ The number is `PROTOCOL_VERSION` in `src/version.rs`; how versions are numbered 
 [branches › Protocol versions](../../docs/process/branches.md#protocol). A bump adds its line at the top,
 and the test `the_changelog_opens_on_the_current_version` holds the top line to the number.
 
-- **0.234**: a binding's `trigger` takes `audio`: the program mix, a bus or a source, measured
+- **0.235**: a binding's `trigger` takes `audio`: the program mix, a bus or a source, measured
   as an `audio` motion modifier measures it, crossing a level in dBFS (`on`: `rises` or `falls`).
+- **0.234**: a motion modifier's `property` takes `forward`, a distance along the item's
+  heading (where its turn, tilt and rotation point its front): a `drift` flies an item ahead
+  however it is turned.
 - **0.233**: pilot mode drives vehicles: `PilotMode::Vehicle` with `pilot.set_enabled`'s
   `vehicle` (`PilotVehicle`: the item, its `PilotHandling` of free flight or ground, its top
   speed and which way its nose points) moves and turns an item of the scene, a camera

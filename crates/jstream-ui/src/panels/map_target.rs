@@ -173,6 +173,7 @@ impl ItemUnit {
             | P::Y
             | P::Depth
             | P::Perspective
+            | P::Forward
             | P::CropLeft
             | P::CropTop
             | P::CropRight

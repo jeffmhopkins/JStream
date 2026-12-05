@@ -932,7 +932,7 @@ source: crates/jstream-mcp/src/tests.rs
                 "type": "object"
               },
               {
-                "description": "A level of the sound crossing a level in dBFS (since 0.234): the program mix, a\nbus or one source, measured as an `audio` motion modifier measures it, after a\n10 ms attack and a 250 ms release. Each fires when its level is crossed and\nreleases when it is crossed back; what it hears when the engine starts following\nit is where it starts from and fires nothing.",
+                "description": "A level of the sound crossing a level in dBFS (since 0.235): the program mix, a\nbus or one source, measured as an `audio` motion modifier measures it, after a\n10 ms attack and a 250 ms release. Each fires when its level is crossed and\nreleases when it is crossed back; what it hears when the engine starts following\nit is where it starts from and fires nothing.",
                 "properties": {
                   "audio": {
                     "anyOf": [
@@ -6215,6 +6215,11 @@ source: crates/jstream-mcp/src/tests.rs
               {
                 "const": "perspective",
                 "description": "The 3D viewing distance (`perspective_px`), in pixels, since 0.230: added, never\nbelow 1 px. An item with no perspective of its own, drawn orthographic, stays so\nunder an added value; a `replace` modifier gives it the value as its perspective.",
+                "type": "string"
+              },
+              {
+                "const": "forward",
+                "description": "Distance along the item's heading, in pixels, since 0.234: added. The heading is\nwhere the item's turn, tilt and rotation, after their own modifiers, point its\nfront, which is into the scene when they are all 0; it moves the centre and the\ndepth together. A `drift` flies an item forward at a steady speed however it is\nturned. A legacy transform has no heading and doesn't move.",
                 "type": "string"
               },
               {
