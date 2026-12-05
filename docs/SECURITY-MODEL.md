@@ -172,8 +172,8 @@ root; a recording overwriting a file; a path that makes Windows contact a remote
   `absolute` paths are refused with `..`, and refuse UNC, device and NT object paths.
 - Image formats are sniffed from their bytes; decoders have memory, file-size and dimension limits. The image and font
   decoders are memory-safe Rust.
-- Media files are parsed by the OS in a host process per file, the app's own executable with no token, keys or
-  environment; the engine bounds every reply and kills a host that crashes, hangs or misbehaves (`media_host/`).
+- Media files are parsed by the OS in a host process per file, holding no token or keys; the engine bounds every reply
+  and kills a host that misbehaves (`media_host/`). It runs as the person with no OS sandbox yet (a gap).
 - Recordings must be absolute, local paths that are not a DOS device name, are written to a new `.part` file, and are
   moved into place without ever replacing an existing file (`crates/jstream-outputs/src/record/recorder.rs`).
 - The collection file and the audit log are created user-only; on Windows an existing audit log others can read is
@@ -327,6 +327,7 @@ Each is a GitHub issue; the area names the section. Severity is this model's est
 
 | Issue | Area | Gap | Severity |
 |---|---|---|---|
+| [#2193](https://github.com/jeffmhopkins/JStream/issues/2193) | Files | The media host runs with the person's own rights, with no OS sandbox | Medium |
 | [#2107](https://github.com/jeffmhopkins/JStream/issues/2107) | Plugins | A WGSL shader can still reset the GPU where the GPU-time guard doesn't reach | Medium |
 | [#2082](https://github.com/jeffmhopkins/JStream/issues/2082) | Browser | An opaque frame made by a third-party frame in a local file page gets the page's access | Low |
 | [#2108](https://github.com/jeffmhopkins/JStream/issues/2108) | Browser | Permissions Chromium grants without a prompt bypass the helper's handler | Low |

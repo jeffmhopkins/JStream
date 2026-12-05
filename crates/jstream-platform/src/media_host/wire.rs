@@ -423,7 +423,7 @@ fn read_frame(input: &mut impl Read) -> Result<Vec<u8>, WireError> {
     if len == 0 || len > MAX_MESSAGE {
         return Err(WireError::Malformed("message length"));
     }
-    let mut bytes = Vec::new();
+    let mut bytes = Vec::with_capacity(len);
     input.take(len as u64).read_to_end(&mut bytes)?;
     if bytes.len() != len {
         return Err(io::Error::from(io::ErrorKind::UnexpectedEof).into());

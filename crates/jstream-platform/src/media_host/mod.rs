@@ -1,8 +1,9 @@
 //! Media files decoded out of process: [`IsolatedMediaDecoders`] runs a platform's
 //! [`MediaDecoders`] in a host process of its own, one per open file, so a crafted file
 //! that crashes or takes over the OS's parsers (Media Foundation, AVFoundation,
-//! VideoToolbox, OpenH264) reaches a process holding none of the engine's stream keys,
-//! control token or collection.
+//! VideoToolbox, OpenH264) reaches a process holding none of the engine's memory: no
+//! stream keys, control token or collection held there, and a crash ends only that
+//! source.
 //!
 //! The host is the app's own executable started again with [`HOST_ARG`]: a host's
 //! `main` checks for it first and hands its standard input and output to [`serve`] with
@@ -19,7 +20,8 @@
 //! kills its host; a host whose input closes (the engine went away) exits.
 //!
 //! The process boundary is the isolation: a host runs with the person's own rights and
-//! no OS sandbox yet.
+//! no OS sandbox yet, so a parser taken over can still reach what that person can, such
+//! as the credential store and the data folder.
 //!
 //! Only `std` is used (`std::process`, pipes and threads), so this stays free of OS
 //! APIs like the rest of the crate.
@@ -48,7 +50,11 @@ pub const REPLY_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// The environment variables a host keeps on this platform, by default; every other one
 /// is dropped, so a host never sees the engine's tokens or configuration. These are what
-/// the OS's media stack and the data folder (where OpenH264 is kept on Linux) need.
+/// the OS's media stack and the data folder (where OpenH264 is kept on Linux) need. On
+/// Linux, `LIBVA_DRIVER_NAME` and `LIBVA_DRIVERS_PATH` choose and find the VA-API driver,
+/// and `LD_LIBRARY_PATH` finds libva itself where it isn't installed system-wide; without
+/// them a host could pick another driver than the engine's encoder does. None holds a
+/// secret.
 pub const KEPT_ENV: &[&str] = if cfg!(windows) {
     &[
         "SystemRoot",
@@ -74,6 +80,9 @@ pub const KEPT_ENV: &[&str] = if cfg!(windows) {
         "XDG_RUNTIME_DIR",
         "LANG",
         "LC_ALL",
+        "LIBVA_DRIVER_NAME",
+        "LIBVA_DRIVERS_PATH",
+        "LD_LIBRARY_PATH",
     ]
 };
 
