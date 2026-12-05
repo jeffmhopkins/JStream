@@ -11,7 +11,9 @@
 //! extra (`ambient_occlusion`, `volumetric_fog`, `screen_space_reflections`) is timed
 //! too, under its kind, which has no `/`: one reported is not quarantined, but taken by
 //! the render thread ([`PassGuard::take_built_in`]), which holds the 3D extras at their
-//! cheapest for the rest of the run. On a GPU without timestamp queries
+//! cheapest for the rest of the run. The preview hub guards its pictures the same way,
+//! each picture a tick, and hands a pack kind it finds to the engine
+//! (`PreviewSource::slow_pass`); a built-in one it drops. On a GPU without timestamp queries
 //! nothing is timed, and a device loss is the only guard.
 
 use std::time::Duration;

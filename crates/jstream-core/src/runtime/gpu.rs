@@ -54,8 +54,8 @@
 //! again.
 //!
 //! The GPU-time guard (`runtime/pass_guard.rs`) turns a pack kind off before it hangs the
-//! device. The program stage's meter carries a `PassGuard` (`DrawMeter::guard_passes`; a
-//! preview's doesn't), and while it does, the draw asks its compositor to time each pack
+//! device. The program stage's meter carries a `PassGuard` (`DrawMeter::guard_passes`; the
+//! preview hub's does too, see below), and while it does, the draw asks its compositor to time each pack
 //! kind's pass with timestamp queries (`Compositor::time_passes`, where the GPU has them).
 //! At the start of each tick it hands the guard the times that came back, a tick or two
 //! late and without waiting (`Compositor::gpu_times`). A kind whose longest pass in a tick
@@ -70,7 +70,11 @@
 //! load or a fixed size (`Governor::hold_economy`,
 //! `a_built_in_kind_is_taken_apart_from_a_packs`,
 //! `a_held_economy_stays_whatever_the_load_and_size`). A GPU without timestamp queries
-//! times nothing, and only a device loss guards it. Each tick then takes the units' GPU
+//! times nothing, and only a device loss guards it. The preview hub's meter carries a
+//! guard too: its draw (`preview::gpu_draw`) times its own compositor's pack passes the
+//! same way, each picture a tick, drops a built-in kind it reports, and after each pass
+//! over its streams hands a pack kind to the engine (`PreviewSource::slow_pass`), which
+//! quarantines it as it does the stage's. Each tick then takes the units' GPU
 //! times that came back and, one tick in four, times its own (`DrawMeter::begin_gpu`,
 //! closed with `end_gpu` once the tick has drawn), for `profile.get`'s `gpu_ms` (the
 //! Profile paragraph in Contents).
