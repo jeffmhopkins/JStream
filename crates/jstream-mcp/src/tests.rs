@@ -159,7 +159,12 @@ impl Fixture {
 /// The structured result of a tool call that succeeded.
 fn ok(result: &Value) -> &Value {
     assert_eq!(result["isError"], false, "{result}");
-    let text = result["content"][0]["text"].as_str().expect("a text block");
+    // The JSON is the last block: an image or a warning may come first.
+    let blocks = result["content"].as_array().expect("content blocks");
+    let text = blocks
+        .last()
+        .and_then(|block| block["text"].as_str())
+        .expect("a text block");
     let parsed: Value = serde_json::from_str(text).expect("the text is the JSON");
     assert_eq!(parsed, result["structuredContent"]);
     &result["structuredContent"]
@@ -277,7 +282,7 @@ fn handshake_list_and_call_round_trip() {
     );
     assert_eq!(
         ok(&created),
-        &json!({"id": "req_1", "result": {"kind": "batch", "rev": 1}})
+        &json!({"id": "req_1", "result": {"kind": "batch", "rev": 1}, "client_id": "mock_1"})
     );
     assert_eq!(f.engine.rev().0, 1);
     let listed = f.call_tool("scene", json!({"op": {"type": "scene.list"}}));
@@ -1310,11 +1315,21 @@ fn a_file_that_fails_to_load_is_in_the_calls_result() {
                        "kind": {"type": "builtin", "kind": "image"},
                        "settings": {"file": file}}}),
     );
+    // The first text block says it in plain words, before the JSON.
+    let first = result["content"][0]["text"].as_str().expect("a text block");
+    assert!(first.starts_with("WARNING:"), "{first}");
+    assert!(first.contains("source `ship` failed to load"), "{first}");
     let result = ok(&result);
     assert_eq!(
         result["source_loads"],
         json!([{"source_id": "ship", "error": error}]),
         "{result}"
+    );
+    assert_eq!(
+        result["warnings"],
+        json!([format!(
+            "source `ship` failed to load and shows nothing: {error}"
+        )])
     );
     // An edit that names no file doesn't wait or report.
     let renamed = f.call_tool(
@@ -1322,6 +1337,8 @@ fn a_file_that_fails_to_load_is_in_the_calls_result() {
         json!({"op": {"type": "source.rename", "source_id": "ship", "name": "Ship 2"}}),
     );
     assert!(ok(&renamed).get("source_loads").is_none());
+    assert!(ok(&renamed).get("warnings").is_none());
+    assert!(!renamed.to_string().contains("WARNING"));
 }
 
 /// A call that points a video filter at a file that fails to load says so in its own
@@ -1357,6 +1374,11 @@ fn a_filter_file_that_fails_to_load_is_in_the_calls_result() {
         json!([{"path": "/luts/grade.cube", "error": error}]),
         "{result}"
     );
+    let warning = result["warnings"][0].as_str().expect("a warning");
+    assert!(
+        warning.starts_with("filter file `/luts/grade.cube` failed to load"),
+        "{warning}"
+    );
 }
 
 #[test]
@@ -1367,4 +1389,142 @@ fn instructions_say_a_failed_load_is_reported() {
     assert!(text.contains("`source_loads`"), "{text}");
     assert!(text.contains("`filter_loads`"), "{text}");
     assert!(text.contains("don't carry on as if it loaded"), "{text}");
+    assert!(text.contains("Always check `warnings`"), "{text}");
+}
+
+/// Every edit and undo names the `client_id` it acted as, the one `events` shows, so an
+/// agent can tell when another agent shares its session and undo history.
+#[test]
+fn edits_and_undo_name_the_sessions_client_id() {
+    let f = fixture();
+    f.initialize();
+    let created = f.call_tool(
+        "scene",
+        json!({"op": {"type": "scene.create", "scene_id": "s", "name": "Main"}}),
+    );
+    let client_id = ok(&created)["client_id"].clone();
+    assert!(client_id.is_string(), "{created}");
+    let events = read_events(&f, None);
+    assert_eq!(events["events"][0]["event"]["client_id"], client_id);
+    let undone = f.call_tool("history", json!({"op": {"type": "history.undo"}}));
+    assert_eq!(ok(&undone)["client_id"], client_id);
+    // A query names none.
+    let listed = f.call_tool("scene", json!({"op": {"type": "scene.list"}}));
+    assert!(ok(&listed).get("client_id").is_none());
+}
+
+/// The compact profile, for a small local model.
+mod compact {
+    use super::*;
+    use crate::ToolProfile;
+
+    fn compact() -> Fixture {
+        let mut f = fixture();
+        f.server = Server::new(Arc::clone(&f.control) as Arc<dyn Control>)
+            .with_tools(ToolProfile::Compact);
+        f
+    }
+
+    /// The tool list a small model reads, kept in `schema/tools-compact.snap`.
+    #[test]
+    fn compact_tool_list_snapshot() {
+        let f = compact();
+        f.initialize();
+        let list = f.legacy(1, "tools/list", json!({}));
+        let text = serde_json::to_string_pretty(&list).expect("serializes");
+        insta::with_settings!({
+            snapshot_path => "../schema",
+            prepend_module_to_snapshot => false,
+            omit_expression => true,
+        }, {
+            insta::assert_snapshot!("tools-compact", text);
+        });
+    }
+
+    /// The point of the profile: what a model reads before its first call, the tool list
+    /// and the instructions, is a small fraction of the full profile's.
+    #[test]
+    fn compact_is_a_fraction_of_full() {
+        let size = |f: &Fixture| {
+            let init = f.initialize();
+            let list = f.legacy(1, "tools/list", json!({}));
+            (
+                init["instructions"].as_str().map_or(0, str::len),
+                list.to_string().len(),
+            )
+        };
+        let (full_text, full_tools) = size(&fixture());
+        let small = compact();
+        let (text, tools) = size(&small);
+        let names: Vec<Value> = small.legacy(2, "tools/list", json!({}))["tools"]
+            .as_array()
+            .expect("tools")
+            .iter()
+            .map(|t| t["name"].clone())
+            .collect();
+        assert!(names.len() <= 13, "{names:?}");
+        assert!(
+            (text + tools) * 8 < full_text + full_tools,
+            "compact {text} + {tools} bytes, full {full_text} + {full_tools}"
+        );
+        assert!(text + tools < 80_000, "compact {text} + {tools} bytes");
+    }
+
+    /// A hot op's tool takes its fields as arguments, and `run` takes every other op by
+    /// name but not a hot one, so each op reaches one tool.
+    #[test]
+    fn hot_tools_and_run_split_the_ops() {
+        let f = compact();
+        f.initialize();
+        ok(&f.call_tool(
+            "run",
+            json!({"op": {"type": "scene.create", "scene_id": "a", "name": "A"}}),
+        ));
+        ok(&f.call_tool(
+            "run",
+            json!({"op": {"type": "scene.create", "scene_id": "b", "name": "B"}}),
+        ));
+        ok(&f.call_tool("scene_switch", json!({"scene_id": "b"})));
+        let studio = f.call_tool("studio_get", json!({}));
+        assert_eq!(ok(&studio)["result"]["result"]["program_scene"], "b");
+
+        let twice = f.call_tool(
+            "run",
+            json!({"op": {"type": "scene.switch", "scene_id": "a"}}),
+        );
+        let reason = tool_error(&twice)["reason"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
+        assert!(reason.contains("call `scene_switch`"), "{reason}");
+        let typed = f.call_tool(
+            "scene_switch",
+            json!({"type": "scene.switch", "scene_id": "a"}),
+        );
+        assert_eq!(tool_error(&typed)["code"], "malformed");
+        let unknown = f.call_tool("run", json!({"op": {"type": "scene.fly"}}));
+        assert_eq!(tool_error(&unknown)["code"], "malformed");
+        // A people-only op is no op at all here either.
+        let withheld = f.call_tool("run", json!({"op": {"type": "youtube.sign_in"}}));
+        assert_eq!(tool_error(&withheld)["code"], "malformed");
+
+        let undone = f.call_tool("undo", json!({}));
+        assert_eq!(ok(&undone)["result"]["kind"], "history");
+    }
+
+    /// The compact instructions leave the design guidance to `describe_api`.
+    #[test]
+    fn design_guidance_is_one_call_away() {
+        let f = compact();
+        let init = f.initialize();
+        let text = init["instructions"].as_str().expect("instructions");
+        assert!(!text.contains(crate::design::DESIGN), "{text}");
+        assert!(
+            text.contains("`describe_api` with `name` `design`"),
+            "{text}"
+        );
+        assert!(!text.contains("the `show` tool"), "{text}");
+        let guide = f.call_tool("describe_api", json!({"name": "design"}));
+        assert_eq!(ok(&guide)["guide"], crate::design::DESIGN);
+    }
 }

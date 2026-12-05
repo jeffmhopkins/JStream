@@ -100,7 +100,7 @@ source: crates/jstream-mcp/src/tests.rs
         "openWorldHint": true,
         "readOnlyHint": false
       },
-      "description": "Applies one or more edits atomically, as one undo step: either all of them apply or none does, and the state `rev` goes up by exactly one. The edits are those the `binding`, `bus`, `canvas`, `channel`, `encoder`, `filter`, `folder`, `hotkey`, `item`, `label`, `output`, `scene`, `send`, `show`, `source`, `timeline`, `transition`, `video_mix` tools take as `op`, except `output.delete` and `output.set_target`, which can remove a stream key and go through the `output` tool, so each edit's fields are in the schema of the tool its noun names (`edits` lists only the `type` tags; `describe_api` with `name` gives one in full). Actions and queries can't be batched. Pass `expected_rev` to apply only if nobody changed the state since you read it, and `idempotency_key` to make a retry safe, and `ends_gesture` to commit a gesture you opened with the `live` tool's `live.set`. Failures come back as a tool error whose `error.code` is stable.",
+      "description": "Applies one or more edits atomically, as one undo step: either all of them apply or none does, and the state `rev` goes up by exactly one. The edits are those the `binding`, `bus`, `canvas`, `channel`, `encoder`, `filter`, `folder`, `hotkey`, `item`, `label`, `output`, `scene`, `send`, `show`, `source`, `timeline`, `transition`, `video_mix` tools take as `op`, except `output.delete` and `output.set_target`, which can remove a stream key and go through the `output` tool, so each edit's fields are in the schema of the tool its noun names (`edits` lists only the `type` tags; `describe_api` with `name` gives one in full). Actions and queries can't be batched. Pass `expected_rev` to apply only if nobody changed the state since you read it, and `idempotency_key` to make a retry safe, and `ends_gesture` to commit a gesture you opened with the `live` tool's `live.set`. Failures come back as a tool error whose `error.code` is stable. A batch that points a source or filter at a file applies before the file loads: always check the result's `warnings`, and tell the user about each.",
       "inputSchema": {
         "$defs": {
           "Edit": {
@@ -3577,12 +3577,12 @@ source: crates/jstream-mcp/src/tests.rs
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Returns the JSON Schema of the JStream control protocol. With no arguments, the whole of it: every command, query, result, event and error code (large). With `name`, only that definition (such as `Action` or `Edit`) or op (such as `scene.create`), with what it refers to. Use it for details the other tools' schemas leave out: where a tool takes an action or an edit inside its op (a hotkey's action, a cue's, a batch's edits), its schema lists only the `type` tags.",
+      "description": "Returns the JSON Schema of the JStream control protocol. With no arguments, the whole of it: every command, query, result, event and error code (large). With `name`, only that definition (such as `Action` or `Edit`) or op (such as `scene.create`), with what it refers to. Use it for details the other tools' schemas leave out: where a tool takes an action or an edit inside its op (a hotkey's action, a cue's, a batch's edits), its schema lists only the `type` tags. With `name` `design`, the guidance for building graphics that look finished.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
           "name": {
-            "description": "A definition of the protocol schema (`Action`, `Edit`, `Query`, `SceneId`, ...) or an op (`scene.create`). Omit for the whole schema.",
+            "description": "A definition of the protocol schema (`Action`, `Edit`, `Query`, `SceneId`, ...), an op (`scene.create`), or `design` for the design guidance. Omit for the whole schema.",
             "type": "string"
           }
         },
@@ -3996,7 +3996,7 @@ source: crates/jstream-mcp/src/tests.rs
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Runs one `filter` operation: set `op.type` to one of `filter.add` (edit), `filter.remove` (edit), `filter.set_enabled` (edit), `filter.set_settings` (edit), `filter.reorder` (edit), `filter.assets` (query). An edit is applied as a batch of one: it is undoable, it raises the state `rev` by one, and it accepts `expected_rev` and `idempotency_key`. Use `batch` to apply several edits atomically. A query only reads. Failures come back as a tool error whose `error.code` is stable.",
+      "description": "Runs one `filter` operation: set `op.type` to one of `filter.add` (edit), `filter.remove` (edit), `filter.set_enabled` (edit), `filter.set_settings` (edit), `filter.reorder` (edit), `filter.assets` (query). An edit is applied as a batch of one: it is undoable, it raises the state `rev` by one, and it accepts `expected_rev` and `idempotency_key`. Use `batch` to apply several edits atomically. A query only reads. An edit that points at a file (an image, video, font, model, LUT) applies before the file loads: always check its result's `warnings`, which lists in plain words each file that failed or is still loading. If there are any, tell the user; don't carry on as if it loaded. Failures come back as a tool error whose `error.code` is stable.",
       "inputSchema": {
         "$defs": {
           "FilterChain": {
@@ -12359,7 +12359,7 @@ source: crates/jstream-mcp/src/tests.rs
         "openWorldHint": true,
         "readOnlyHint": false
       },
-      "description": "Runs one `source` operation: set `op.type` to one of `source.create` (edit), `source.rename` (edit), `source.set_settings` (edit), `source.duplicate` (edit), `source.delete` (edit), `source.set_meta` (edit), `source.set_audio` (edit), `source.mute` (action), `source.restart` (action), `source.seek` (action), `source.list` (query), `source.sizes` (query). An edit is applied as a batch of one: it is undoable, it raises the state `rev` by one, and it accepts `expected_rev` and `idempotency_key`. Use `batch` to apply several edits atomically. An action has side effects and is never undone; the answer only says it was accepted. A query only reads. Failures come back as a tool error whose `error.code` is stable.",
+      "description": "Runs one `source` operation: set `op.type` to one of `source.create` (edit), `source.rename` (edit), `source.set_settings` (edit), `source.duplicate` (edit), `source.delete` (edit), `source.set_meta` (edit), `source.set_audio` (edit), `source.mute` (action), `source.restart` (action), `source.seek` (action), `source.list` (query), `source.sizes` (query). An edit is applied as a batch of one: it is undoable, it raises the state `rev` by one, and it accepts `expected_rev` and `idempotency_key`. Use `batch` to apply several edits atomically. An action has side effects and is never undone; the answer only says it was accepted. A query only reads. An edit that points at a file (an image, video, font, model, LUT) applies before the file loads: always check its result's `warnings`, which lists in plain words each file that failed or is still loading. If there are any, tell the user; don't carry on as if it loaded. Failures come back as a tool error whose `error.code` is stable.",
       "inputSchema": {
         "$defs": {
           "AudioFollow": {

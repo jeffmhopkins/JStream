@@ -19,6 +19,7 @@ mod tools;
 pub use error::McpError;
 pub use server::{LEGACY_VERSIONS, MODERN_VERSION, Server};
 pub use stdio::serve_stdio;
+pub use tools::ToolProfile;
 
 // The test below sits at the crate root because RULES.md names it by path:
 // `jstream_mcp::tool_names_are_valid` (R-API-002).

@@ -1389,6 +1389,16 @@ where
     (dragging, shown, send)
 }
 
+/// Sends a pasted gain, `done` once the engine answers, and shows why if it refused.
+fn paste_gain<Fut>(problem: RwSignal<Option<String>>, done: Fut)
+where
+    Fut: Future<Output = Result<(), String>> + 'static,
+{
+    spawn_local(async move {
+        problem.try_set(done.await.err());
+    });
+}
+
 /// A fader with its readout. It shows the dragged value while the pointer holds it, and
 /// calls `commit` with the gain when it is let go and on each key press. Clicking the
 /// readout sets 0 dB. (A double click on the fader would first move it to the pointer,
@@ -1657,12 +1667,15 @@ fn ChannelStrip(panel: Panel, source_id: SourceId) -> AnyView {
                     range=SWITCH
                     label=format!("{} mute", untrack(name))
                     current=Signal::derive(move || Some(if muted() { 1.0 } else { 0.0 }))
+                    set=Callback::new(move |v: f64| set_audio(None, None, Some(v >= 0.5)))
+                    whole=true
                 />
                 <Learn
                     target=ValueTarget::SourceGain { source_id: id.get_value() }
                     range=FADER_THROW
                     label=format!("{} volume", untrack(name))
                     current=Signal::derive(move || audio().map(|a| f64::from(a.gain_db.get())))
+                    set=Callback::new(move |v: f64| paste_gain(panel.problem, commit_gain(v as f32)))
                 />
             </Show>
             <details class="routing">
@@ -2046,12 +2059,15 @@ fn BusStrip(panel: Panel, bus_id: BusId) -> AnyView {
                 range=SWITCH
                 label=format!("{} mute", untrack(name))
                 current=Signal::derive(move || Some(if muted() { 1.0 } else { 0.0 }))
+                set=Callback::new(move |v: f64| if (v >= 0.5) != muted() { toggle_mute() })
+                whole=true
             />
             <Learn
                 target=ValueTarget::BusGain { bus_id: id.get_value() }
                 range=FADER_THROW
                 label=format!("{} fader", untrack(name))
                 current=Signal::derive(move || bus.with(|b| b.as_ref().map(|b| f64::from(b.gain_db.get()))))
+                set=Callback::new(move |v: f64| paste_gain(panel.problem, commit_gain(v as f32)))
             />
             <details class="routing">
                 <summary>"More"</summary>

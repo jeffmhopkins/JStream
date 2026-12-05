@@ -17,6 +17,7 @@ use jstream_control::protocol::{
     WarmScene, Welcome,
 };
 use jstream_control::{Control, ControlError, EventStream, WsConfig, WsControl};
+use jstream_mcp::ToolProfile;
 use serde_json::json;
 use std::io::{self, BufRead, Read, Write};
 
@@ -169,7 +170,14 @@ pub fn execute(
     let json = invocation.json;
     match &invocation.command {
         // The MCP server sends `hello` itself, with the MCP client's name.
-        Command::Mcp => return mcp::serve(&invocation.connection, connector, input, out),
+        Command::Mcp { compact } => {
+            let tools = if *compact {
+                ToolProfile::Compact
+            } else {
+                ToolProfile::Full
+            };
+            return mcp::serve(&invocation.connection, connector, tools, input, out);
+        }
         Command::Help => {
             out.write_all(USAGE.as_bytes())?;
             return Ok(());
@@ -237,7 +245,7 @@ pub fn execute(
         }
         Command::Help
         | Command::Version
-        | Command::Mcp
+        | Command::Mcp { .. }
         | Command::Action(_)
         | Command::SetKey { .. } => Ok(()),
     }

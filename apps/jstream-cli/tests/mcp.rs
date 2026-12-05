@@ -95,6 +95,11 @@ struct Proxy {
 }
 
 fn proxy(url: &str, name: &str) -> Proxy {
+    proxy_with(url, name, &[])
+}
+
+/// [`proxy`], with `extra` after `mcp`.
+fn proxy_with(url: &str, name: &str, extra: &[&str]) -> Proxy {
     let token = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
         .join(format!("{name}-{}", std::process::id()));
     std::fs::write(&token, format!("{TOKEN}\n")).expect("the token file is written");
@@ -102,6 +107,7 @@ fn proxy(url: &str, name: &str) -> Proxy {
         .args(["--url", url, "--token-file"])
         .arg(&token)
         .arg("mcp")
+        .args(extra)
         .env_remove("JSTREAM_TOKEN_FILE")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -264,4 +270,39 @@ fn an_idle_agent_keeps_its_session_past_the_handshake_timeout() {
     let _ = std::fs::remove_file(&token);
     assert_eq!(output.status.code(), Some(0));
     let _ = running.stop.send(());
+}
+
+/// `mcp --tools compact` offers the compact profile: a dozen tools, `scene_switch` among
+/// them, and no tool per noun.
+#[test]
+fn mcp_tools_compact_offers_the_compact_profile() {
+    let running = serve(|_| {});
+    let Proxy {
+        mut child,
+        mut stdin,
+        mut stdout,
+        token,
+    } = proxy_with(&running.url, "mcp-compact-token", &["--tools", "compact"]);
+    initialize(&mut stdin, &mut stdout);
+    let list = exchange(
+        &mut stdin,
+        &mut stdout,
+        &json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}),
+    );
+    let names: Vec<&str> = list["result"]["tools"]
+        .as_array()
+        .expect("tools")
+        .iter()
+        .filter_map(|t| t["name"].as_str())
+        .collect();
+    assert!(
+        names.contains(&"scene_switch") && names.contains(&"run"),
+        "{names:?}"
+    );
+    assert!(!names.contains(&"scene"), "{names:?}");
+    drop(stdin);
+    assert!(child.wait().expect("the binary exits").success());
+    let _ = std::fs::remove_file(token);
+    let _ = running.stop.send(());
+    running.runtime.shutdown_timeout(Duration::from_secs(5));
 }
