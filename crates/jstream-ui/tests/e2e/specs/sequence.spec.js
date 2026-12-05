@@ -231,6 +231,19 @@ test.describe('Sequence panel', () => {
     await expect(editor.getByRole('combobox', { name: 'Which' }).locator('option')).toHaveText(['Dim']);
     await editor.getByRole('button', { name: 'Add trigger' }).click();
     await expect(panel.locator('.seq-chip')).toHaveText([/Dim rises/]);
+
+    // Dim's card lists the trigger that reads it, which opens the sequence.
+    await page.locator('header.app-header').getByRole('button', { name: 'View' }).click();
+    await page.getByRole('menu', { name: 'View' }).getByRole('menuitemcheckbox', { name: 'Channels', exact: true }).click();
+    await page.keyboard.press('Escape');
+    const channels = page.locator('.chan-panel');
+    await channels.getByLabel('Search channels').fill('Dim');
+    await channels.getByRole('button', { name: /^Dim/ }).first().click();
+    await expect(channels.getByLabel('Channel name')).toHaveValue('Dim');
+    const trigger = channels.locator('.chan-row', { hasText: 'Starts Sequence 1' });
+    await expect(trigger).toContainText('when Dim rises');
+    await trigger.click();
+    await expect(panel.getByRole('combobox', { name: 'Sequence', exact: true })).toHaveValue('seq_1');
   });
 
   // A switch lane's bars: a double-click in a gap adds one,
