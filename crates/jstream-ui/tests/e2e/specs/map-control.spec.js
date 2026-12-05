@@ -362,3 +362,48 @@ test('the Hotkey tab maps a key that nudges the setting by a step', async ({ pag
   expect(set.action.fade_ms).toBe(300);
   await expect(button).toHaveClass(/bound/);
 });
+
+test('+ Mapping in the Mappings panel opens the Map control dialog on the setting clicked next', async ({ page, daemon }) => {
+  const live = await liveSources(page);
+  live({ senders: { Bitwig: { params: mods({ 20: 0.62 }) } } });
+  await connect(page, daemon);
+  const { x, y } = await fader(page);
+  await page.locator('header.app-header').getByRole('button', { name: 'View' }).click();
+  await page.getByRole('menu', { name: 'View' }).getByRole('menuitemcheckbox', { name: 'Mappings', exact: true }).click();
+  await page.keyboard.press('Escape');
+  const panel = page.locator('.mp-panel');
+
+  // Escape stops picking, and the fader is left alone.
+  await panel.getByRole('button', { name: '+ Mapping' }).click();
+  await expect(page.locator('.mapping-bar')).toContainText('New mapping');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.mapping-bar')).toBeHidden();
+
+  const before = await rev(page);
+  await panel.getByRole('button', { name: '+ Mapping' }).click();
+  await page.mouse.click(x, y);
+  const dialog = page.getByRole('dialog', { name: /^Map control/ });
+  await expect(dialog).toBeVisible();
+  await expect(page.locator('.mapping-bar')).toBeHidden();
+  // The click picked the fader; it didn't move it.
+  expect(await rev(page)).toBe(before);
+  await dialog.getByRole('button', { name: /^Mod 20/ }).click();
+  await dialog.locator('button[data-primary]').click();
+  await expect(dialog).toBeHidden();
+  await expect.poll(() => rev(page)).toBe(before + 1);
+});
+
+test('+ Mapping picks an item property from the Inspector too', async ({ page, daemon }) => {
+  await liveSources(page);
+  await connect(page, daemon);
+  await page.locator('.sources-panel li.row').first().click();
+  await page.locator('header.app-header').getByRole('button', { name: 'View' }).click();
+  await page.getByRole('menu', { name: 'View' }).getByRole('menuitemcheckbox', { name: 'Mappings', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await page.locator('.mp-panel').getByRole('button', { name: '+ Mapping' }).click();
+  await page.locator('.panel-inspector').getByRole('textbox', { name: 'X' }).click();
+  const dialog = page.getByRole('dialog', { name: /^Map control/ });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText('Map control: X');
+  await expect(dialog.getByRole('radio', { name: 'Offset' })).toBeVisible();
+});

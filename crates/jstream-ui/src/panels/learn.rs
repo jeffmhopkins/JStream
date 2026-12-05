@@ -540,6 +540,16 @@ pub fn Learn(
                 }));
         }
     };
+    // "+ Mapping" picked this setting: its dialog opens.
+    if let Some(pick) = use_context::<crate::panels::mapping_mode::MapPick>() {
+        let own_id = own_id.clone();
+        Effect::new(move |_| {
+            if pick.picked.with(|p| p.as_deref() == Some(own_id.as_str())) {
+                pick.picked.set(None);
+                map_control();
+            }
+        });
+    }
     // The control button, which the menus give the focus back to when the keyboard
     // closes them.
     let opener = NodeRef::<leptos::html::Button>::new();

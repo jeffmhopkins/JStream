@@ -69,6 +69,20 @@ impl ItemMapper {
                 }
             });
         }
+        // "+ Mapping" picked one of the fields: its dialog opens.
+        if let Some(pick) = use_context::<crate::panels::mapping_mode::MapPick>() {
+            let item = item.clone();
+            let dialog = use_context::<MapControlDialog>();
+            Effect::new(move |_| {
+                let property = pick
+                    .picked
+                    .with(|p| p.as_deref().and_then(|id| property_of(id, &item)));
+                if let Some(property) = property {
+                    pick.picked.set(None);
+                    mapper.open_dialog(dialog, property);
+                }
+            });
+        }
         // A mapping-mode drag on one of the fields: shown as it goes, written once.
         if let Some(mode) = mode {
             Effect::new(move |_| {
@@ -139,6 +153,29 @@ impl ItemMapper {
         mapper
     }
 
+    /// Opens the Map control dialog on `property`.
+    fn open_dialog(self, dialog: Option<MapControlDialog>, property: MotionProperty) {
+        let (Some(dialog), Some(unit)) = (dialog, ItemUnit::of(property)) else {
+            return;
+        };
+        // What the item stores, where an override of it starts. Not `current`: a key or
+        // a channel made here offsets the item, from nothing.
+        let (scene, item) = self.ids.get_value();
+        let stored = self.studio.collection.with_untracked(|c| {
+            c.as_ref()?
+                .item_in(Some(&scene), &item)
+                .and_then(|(_, i)| crate::panels::map_target::stored(i, property))
+        });
+        dialog.0.set(Some(MapControlRequest {
+            target: self.target(property),
+            range: unit.first_ends(property),
+            limits: (-unit.span(), unit.span()),
+            label: property_name(property).to_owned(),
+            current: None,
+            stored,
+        }));
+    }
+
     /// The target that is `property` of this item.
     pub fn target(&self, property: MotionProperty) -> MapTarget {
         let (scene, item) = self.ids.get_value();
@@ -192,34 +229,13 @@ impl ItemMapper {
         let studio = self.studio;
         move || {
             let (property, x, y) = self.menu.get()?;
-            let unit = ItemUnit::of(property)?;
+            ItemUnit::of(property)?;
             let target = self.target(property);
             let close = move || self.menu.set(None);
             let name = property_name(property);
-            let open_dialog = {
-                let target = target.clone();
-                move |_| {
-                    close();
-                    if let Some(dialog) = dialog {
-                        // What the item stores, where an override of it starts. Not
-                        // `current`: a key or a channel made here offsets the item, from
-                        // nothing.
-                        let (scene, item) = self.ids.get_value();
-                        let stored = studio.collection.with_untracked(|c| {
-                            c.as_ref()?
-                                .item_in(Some(&scene), &item)
-                                .and_then(|(_, i)| crate::panels::map_target::stored(i, property))
-                        });
-                        dialog.0.set(Some(MapControlRequest {
-                            target: target.clone(),
-                            range: unit.first_ends(property),
-                            limits: (-unit.span(), unit.span()),
-                            label: name.to_owned(),
-                            current: None,
-                            stored,
-                        }));
-                    }
-                }
+            let open_dialog = move |_| {
+                close();
+                self.open_dialog(dialog, property);
             };
             let mappings = studio.collection.with(|c| {
                 c.as_ref()
