@@ -132,6 +132,86 @@ test.describe('Sequence panel', () => {
     expect(calls.sent('timeline.play')).toHaveLength(1);
   });
 
+  // Several points at once: a box dragged across a lane's empty part selects the points
+  // in it, Ctrl+C and Ctrl+V copy them to the spot last clicked, and Delete removes
+  // them. The arrow keys move a focused point, one edit a press.
+  test('points are selected by a box, copied, pasted, deleted and nudged', async ({ page, daemon }) => {
+    const calls = await slowEngine(page, 0);
+    await connect(page, daemon);
+    const panel = await sequenceWithLane(page, 'Glow');
+    const lane = panel.locator('.seq-lane:not(.seq-events)').first();
+    const dots = lane.locator('.seq-dot');
+    const area = await lane.locator('.seq-area').boundingBox();
+    const at = (fx, fy) => [area.x + area.width * fx, area.y + area.height * fy];
+    await page.mouse.dblclick(...at(0.1, 0.5));
+    await page.mouse.dblclick(...at(0.2, 0.3));
+    await expect(dots).toHaveCount(3);
+    // A box around the two new points.
+    await page.mouse.move(...at(0.05, 0.05));
+    await page.mouse.down();
+    await page.mouse.move(...at(0.15, 0.5), { steps: 3 });
+    await page.mouse.move(...at(0.25, 0.95), { steps: 3 });
+    await page.mouse.up();
+    await expect(lane.locator('.seq-dot.selected')).toHaveCount(2);
+    await page.keyboard.press('Control+c');
+    // A click at 60 % puts the cursor there and lets go of the selection.
+    await page.mouse.click(...at(0.6, 0.5));
+    await expect(lane.locator('.seq-dot.selected')).toHaveCount(0);
+    await expect(panel.locator('.seq-cursor')).toHaveCount(1);
+    await page.keyboard.press('Control+v');
+    await expect(dots).toHaveCount(5);
+    // Select the pasted pair with a box, and delete them in one edit.
+    const before = calls.sent('timeline.set').length;
+    await page.mouse.move(...at(0.55, 0.05));
+    await page.mouse.down();
+    await page.mouse.move(...at(0.75, 0.95), { steps: 4 });
+    await page.mouse.up();
+    await expect(lane.locator('.seq-dot.selected')).toHaveCount(2);
+    await page.keyboard.press('Delete');
+    await expect(dots).toHaveCount(3);
+    expect(calls.sent('timeline.set').length).toBe(before + 1);
+
+    // The arrow keys move the focused point, and it keeps the focus.
+    const first = dots.first();
+    await first.focus();
+    const was = calls.sent('timeline.set').at(-1).timeline.lanes[0].points[0].at_ms;
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(() => calls.sent('timeline.set').at(-1).timeline.lanes[0].points[0].at_ms).toBe(was + 200);
+    await expect(lane.locator('.seq-dot:focus')).toHaveCount(1);
+  });
+
+  // The ruler: a drag of its right end sets the length; a drag along it while the
+  // sequence doesn't play previews the lanes' values without playing.
+  test('the length drags on the ruler and a scrub previews without playing', async ({ page, daemon }) => {
+    const calls = await slowEngine(page, 0);
+    await connect(page, daemon);
+    const panel = await sequenceWithLane(page, 'Glow');
+    const ruler = await panel.locator('.seq-ruler').boundingBox();
+    const grip = await panel.locator('.seq-end-grip').boundingBox();
+    await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(ruler.x + ruler.width / 2, grip.y + grip.height / 2, { steps: 5 });
+    await expect(panel.locator('.seq-stretch')).toHaveCount(1);
+    await page.mouse.up();
+    await expect(panel.locator('.seq-stretch')).toHaveCount(0);
+    const length = calls.sent('timeline.set').at(-1).timeline.duration_ms;
+    expect(length).toBeGreaterThan(1000);
+    expect(length).toBeLessThan(10000);
+    expect(length % 100).toBe(0);
+
+    const y = ruler.y + ruler.height / 2;
+    await page.mouse.move(ruler.x + 10, y);
+    await page.mouse.down();
+    await page.mouse.move(ruler.x + ruler.width * 0.3, y, { steps: 6 });
+    await page.mouse.move(ruler.x + ruler.width * 0.6, y, { steps: 6 });
+    await page.mouse.up();
+    await expect.poll(() => calls.sent('channel.set_value').length).toBeGreaterThan(0);
+    expect(calls.sent('timeline.play')).toHaveLength(0);
+    expect(calls.sent('timeline.seek')).toHaveLength(0);
+    await expect(panel.locator('.seq-play')).toHaveText(/Play/);
+  });
+
   // A trigger can't watch a channel the sequence's own lanes drive: the engine refuses
   // it, so the editor doesn't offer it.
   test('a trigger is never offered a channel its own lanes drive', async ({ page, daemon }) => {
