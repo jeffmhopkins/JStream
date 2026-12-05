@@ -56,6 +56,18 @@ const FORMS = {
 		{ setting: "keyframe_id", label: "Keyframe", list: "keyframes" },
 		{ setting: "preset_id", label: "Transition", list: "transitions", blank: "Default" },
 	],
+	pilot: [
+		{ setting: "scene_id", label: "Scene", list: "scenes", blank: "Program scene" },
+		{
+			setting: "pilot_mode",
+			label: "As",
+			options: [
+				{ value: "", label: "Walk" },
+				{ value: "fly", label: "Fly" },
+			],
+		},
+		{ setting: "mode", label: "Press", modes: ["Toggle", "On", "Off"] },
+	],
 	visibility: [
 		{ setting: "scene_id", label: "Scene", list: "scenes" },
 		{ setting: "item_id", label: "Source", list: "items", by: "scene_id" },

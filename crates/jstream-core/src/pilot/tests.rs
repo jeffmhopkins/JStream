@@ -504,3 +504,41 @@ fn a_box_pushes_a_sphere_out_through_its_nearest_side() {
     let card = block([0.0, 0.0, 0.0], [100.0, 100.0, 0.0]);
     assert!(card.push([50.0, 50.0, 5.0], 10.0).is_some());
 }
+
+#[test]
+fn a_keyframe_switch_glides_the_pilot_to_its_camera_and_it_walks_on_from_there() {
+    let mut pilots = on(0.0);
+    assert!(!pilots.go_to(&family(), SceneId::new("a"), None, 1.0, t(0.0)));
+    assert_eq!(pilots.shown(&family()), Some(&SceneId::new("a")));
+    // The keyframe's camera stands to the right, turned to look back along +x: a yaw
+    // of -90, reached the short way round.
+    let shot = SceneCamera {
+        position: Vec3::new(1500.0, 540.0, 1000.0).expect("finite"),
+        target: Vec3::new(500.0, 540.0, 1000.0).expect("finite"),
+        ..camera()
+    };
+    assert!(pilots.go_to(&family(), SceneId::new("a2"), Some(&shot), 1.0, t(0.0)));
+    // Input waits until it lands.
+    pilots
+        .input(&family(), &ClientId::new("me"), &forward(true), t(0.0))
+        .expect("on");
+    run(&mut pilots, 0.0, 0.5);
+    let half = body(&pilots).pose;
+    assert!((half.eye[0] - 1230.0).abs() < 20.0, "halfway: {half:?}");
+    assert!(half.yaw_deg > -90.0 && half.yaw_deg < 0.0, "{half:?}");
+    run(&mut pilots, 0.5, 1.1);
+    let landed = body(&pilots).pose;
+    assert_eq!(landed.eye, [1500.0, 540.0, 1000.0]);
+    assert!((landed.yaw_deg + 90.0).abs() < 1e-9, "{landed:?}");
+    // It carries on from the shot: walking now heads along -x.
+    pilots
+        .input(&family(), &ClientId::new("me"), &forward(false), t(1.1))
+        .expect("on");
+    run(&mut pilots, 1.1, 1.6);
+    let walked = body(&pilots).pose.eye;
+    assert!(walked[0] < 1400.0, "{walked:?}");
+    assert!(
+        (walked[1] - 540.0).abs() < 1e-6,
+        "it stands where it landed"
+    );
+}
