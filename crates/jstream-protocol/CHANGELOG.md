@@ -5,6 +5,10 @@ The number is `PROTOCOL_VERSION` in `src/version.rs`; how versions are numbered 
 [branches › Protocol versions](../../docs/process/branches.md#protocol). A bump adds its line at the top,
 and the test `the_changelog_opens_on_the_current_version` holds the top line to the number.
 
+- **0.233**: pilot mode drives vehicles: `PilotMode::Vehicle` with `pilot.set_enabled`'s
+  `vehicle` (`PilotVehicle`: the item, its `PilotHandling` of free flight or ground, its top
+  speed and which way its nose points) moves and turns an item of the scene, a camera
+  anchored to it riding along; `PilotControls.roll` rolls it and `PilotInfo.vehicle` names it.
 - **0.232**: `state.preview` answers what a batch of edits would change, field by field,
   before and after, without applying it.
 - **0.231**: a value binding's `source_setting` or `filter_setting` target may name a `live`

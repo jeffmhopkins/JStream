@@ -82,6 +82,13 @@ there over the transition, and you walk on from that shot; a keyframe that only 
 leaves you where you are. A hotkey, a trigger or a Stream Deck **Pilot** key can turn it on
 and off with `pilot.set_enabled`.
 
+Pilot mode can also drive a vehicle: `pilot.set_enabled` with a `vehicle` naming an item
+placed by a geometry (a model, or a 3D group holding one) moves that item instead of the
+camera, in free flight or on the ground. Anchor the scene's camera to the vehicle's group to
+ride in it or chase it. Driving from the canvas, W A S D thrust and strafe, Space and C go
+up and down, the mouse turns and pitches it, Q and E roll it and Shift boosts. Nothing is
+stored: turning pilot mode off glides the vehicle back to where it was placed.
+
 <a id="live"></a>
 ## Going live
 

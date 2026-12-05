@@ -39,6 +39,7 @@ fn forward(run: bool) -> PilotControls {
         look: [Finite32::ZERO; 2],
         run,
         jump: false,
+        roll: Finite32::ZERO,
     }
 }
 
@@ -541,4 +542,66 @@ fn a_keyframe_switch_glides_the_pilot_to_its_camera_and_it_walks_on_from_there()
         (walked[1] - 540.0).abs() < 1e-6,
         "it stands where it landed"
     );
+}
+
+/// Getting out of a vehicle while pilot mode stays on lets it glide home from where it
+/// was flown, the pilot keeps its driver, and getting back in mid-glide takes it from
+/// where it is drawn.
+#[test]
+fn a_vehicle_left_while_the_pilot_stays_on_glides_home_from_where_it_was() {
+    let ship = ItemId::new("ship");
+    let settings = PilotVehicle {
+        item_id: ship.clone(),
+        handling: jstream_protocol::PilotHandling::FreeFlight,
+        max_speed_mps: None,
+        nose_deg: Finite32::ZERO,
+    };
+    let stored = ItemGeometry::covering_canvas(1920, 1080).expect("canvas");
+    let mut pilots = Pilots::default();
+    assert!(pilots.enable_vehicle(
+        &family(),
+        (&ship, &settings, &stored),
+        &camera(),
+        1080,
+        t(0.0)
+    ));
+    let me = ClientId::new("me");
+    assert_eq!(
+        pilots.input(&family(), &me, &forward(false), t(0.0)),
+        Ok(true)
+    );
+    run(&mut pilots, 0.0, 1.0);
+    let flown = pilots.vehicles()[&ship].apply(stored, t(1.0));
+    assert_ne!(flown, stored, "it flew");
+
+    // Out, on foot: it is where it was flown, and glides home.
+    assert!(!pilots.enable(&family(), Some(PilotMode::Walk), &camera(), 1080, t(1.0)));
+    assert_eq!(pilots.vehicles()[&ship].apply(stored, t(1.0)), flown);
+    assert!(pilots.driven(&family()), "the driver stays at the controls");
+    run(&mut pilots, 1.0, 1.0 + RELEASE_SECS / 2.0);
+    let halfway = pilots.vehicles()[&ship].apply(stored, t(1.0 + RELEASE_SECS / 2.0));
+    assert!(halfway != flown && halfway != stored, "{halfway:?}");
+
+    // Back in mid-glide, it is taken from where it is drawn.
+    let at = 1.0 + RELEASE_SECS / 2.0;
+    assert!(!pilots.enable_vehicle(
+        &family(),
+        (&ship, &settings, &stored),
+        &camera(),
+        1080,
+        t(at)
+    ));
+    let aboard = pilots.vehicles()[&ship].apply(stored, t(at));
+    for (a, b) in [
+        (aboard.center.x.get(), halfway.center.x.get()),
+        (aboard.center.y.get(), halfway.center.y.get()),
+        (aboard.depth_px.get(), halfway.depth_px.get()),
+    ] {
+        assert!((a - b).abs() < 1e-2, "{aboard:?} vs {halfway:?}");
+    }
+
+    // Out again and home: it is let go.
+    assert!(!pilots.enable(&family(), Some(PilotMode::Fly), &camera(), 1080, t(at)));
+    run(&mut pilots, at, at + RELEASE_SECS + 0.05);
+    assert!(pilots.vehicles().is_empty(), "home and let go");
 }

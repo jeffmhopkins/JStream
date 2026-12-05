@@ -1374,7 +1374,7 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "object"
         },
         {
-          "description": "Turns pilot mode on or off for a scene family (since 0.226): its camera becomes the eyes\nof a person walking the scene in the first person, driven by `pilot.input`. It isn't tied\nto the session that sends it, so a hotkey, a binding, a show step or a deck key can turn\nit on while an operator drives, and turning it off ends it whoever drives. Turned on, the\npilot starts where the family's camera was last drawn and walks at that height; turned\noff, the camera glides back to the scene's own over 0.6 s. Not an edit: nothing is stored\nor undone. A keyframe scene turns on its family's. A pilot whose family is deleted, loses\nits camera or starts following a pointer is turned off at once. Off always turns off a pilot\nthat is on, and does nothing where none is. `not_found` for a scene that doesn't\nexist, `action_failed` for turning on one that draws through no camera or follows a\npointer, and for no `scene_id` while no scene is on program.",
+          "description": "Turns pilot mode on or off for a scene family (since 0.226): its camera becomes the eyes\nof a person walking the scene in the first person, driven by `pilot.input`. It isn't tied\nto the session that sends it, so a hotkey, a binding, a show step or a deck key can turn\nit on while an operator drives, and turning it off ends it whoever drives. Turned on, the\npilot starts where the family's camera was last drawn and walks at that height; turned\noff, the camera glides back to the scene's own over 0.6 s. In the vehicle mode the\npilot drives the `vehicle` item instead and the camera is left to the scene; turned\noff, the item glides back to where it is stored. Not an edit: nothing is stored\nor undone. A keyframe scene turns on its family's. A pilot whose family is deleted, loses\nits camera or starts following a pointer is turned off at once. Off always turns off a pilot\nthat is on, and does nothing where none is. `not_found` for a scene that doesn't\nexist, `action_failed` for turning on one that draws through no camera or follows a\npointer, and for no `scene_id` while no scene is on program.",
           "properties": {
             "enabled": {
               "$ref": "#/$defs/PilotSwitch",
@@ -1389,7 +1389,7 @@ source: crates/jstream-protocol/src/fixtures.rs
                   "type": "null"
                 }
               ],
-              "description": "How it moves once on (since 0.227: an `on` naming another mode switches a pilot\nthat is already on to it). Omitted, a pilot turned on walks and one already on\nkeeps its mode."
+              "description": "How it moves once on (since 0.227: an `on` naming another mode switches a pilot\nthat is already on to it). Omitted, a pilot turned on walks, or drives `vehicle`\nwhen that is given, and one already on keeps its mode."
             },
             "scene_id": {
               "anyOf": [
@@ -1405,6 +1405,17 @@ source: crates/jstream-protocol/src/fixtures.rs
             "type": {
               "const": "pilot.set_enabled",
               "type": "string"
+            },
+            "vehicle": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/PilotVehicle"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The vehicle to drive, for the vehicle mode (since 0.233). `invalid_argument` with\nanother mode, and for the vehicle mode without it; `not_found` for an item the\nscene doesn't place, and `action_failed` for one placed without a geometry."
             }
           },
           "required": [
@@ -1439,13 +1450,17 @@ source: crates/jstream-protocol/src/fixtures.rs
                 0.0,
                 0.0
               ],
-              "description": "The move axes, each -1 to 1: right (negative left), up (negative down), forward\n(negative back), in the pilot's own frame. A key sends 1, a stick what it reads.\nWalking ignores up; flying goes straight up and down by it. Held until the next input. Default all 0.",
+              "description": "The move axes, each -1 to 1: right (negative left), up (negative down), forward\n(negative back), in the pilot's own frame. A key sends 1, a stick what it reads.\nWalking ignores up; flying goes straight up and down by it. Held until the next\ninput. Default all 0.",
               "items": {
                 "$ref": "#/$defs/Finite32"
               },
               "maxItems": 3,
               "minItems": 3,
               "type": "array"
+            },
+            "roll": {
+              "$ref": "#/$defs/Finite32",
+              "description": "The roll axis, -1 to 1, positive clockwise as the pilot sees it (since 0.233): a\nvehicle in free flight rolls by it. Held until the next input. Default 0."
             },
             "run": {
               "description": "Whether to run: faster on foot. Default `false`.",
@@ -14278,6 +14293,21 @@ source: crates/jstream-protocol/src/fixtures.rs
       },
       "type": "object"
     },
+    "PilotHandling": {
+      "description": "How a vehicle handles (since 0.233).",
+      "oneOf": [
+        {
+          "const": "free_flight",
+          "description": "Free flight, a spaceship or a drone: forward and back thrust along the nose, the\nother axes strafe, the look turns and pitches it about itself and `roll` rolls it.\nIt keeps going until drag slows it, with no gravity.",
+          "type": "string"
+        },
+        {
+          "const": "ground",
+          "description": "On the ground, a car or a cart: forward and back drive it along its heading, right\nand left (or the look) steer it, and it stays at its height, level.",
+          "type": "string"
+        }
+      ]
+    },
     "PilotMode": {
       "description": "How the pilot moves.",
       "oneOf": [
@@ -14289,6 +14319,11 @@ source: crates/jstream-protocol/src/fixtures.rs
         {
           "const": "fly",
           "description": "Flying free, in the first person (since 0.227): forward goes the way it looks, up\nand down go straight up and down, and nothing pulls or blocks it.",
+          "type": "string"
+        },
+        {
+          "const": "vehicle",
+          "description": "Driving an item of the scene, a vehicle (since 0.233): the controls move and turn\nthe item `pilot.set_enabled`'s `vehicle` names, and the camera is left to the\nscene, so a camera anchored to the vehicle rides it (a seat in a cockpit, or a\nchase view behind it). Turned off, the item glides back to where it is stored.",
           "type": "string"
         }
       ]
@@ -14312,6 +14347,40 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "string"
         }
       ]
+    },
+    "PilotVehicle": {
+      "description": "The vehicle a pilot drives, and how (since 0.233).",
+      "properties": {
+        "handling": {
+          "$ref": "#/$defs/PilotHandling",
+          "default": "free_flight",
+          "description": "How it handles. Default free flight."
+        },
+        "item_id": {
+          "$ref": "#/$defs/ItemId",
+          "description": "The item it drives: one of the scene's own items, or one inside a 3D group the scene\nplaces, placed by a geometry (a model, a 3D group or a card). It moves in the space\nit is placed in."
+        },
+        "max_speed_mps": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Finite32"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Its top speed, in metres a second, greater than 0. Default 30 for free flight and\n15 on the ground."
+        },
+        "nose_deg": {
+          "$ref": "#/$defs/Finite32",
+          "default": 0.0,
+          "description": "Where its nose points as it is placed, in degrees clockwise from looking into the\nscene (along -z), seen from above, before its own turn: 0 for a model built to face\naway from the viewer, 180 for one that faces the viewer. Default 0."
+        }
+      },
+      "required": [
+        "item_id"
+      ],
+      "type": "object"
     },
     "PixelSize": {
       "description": "A size in whole pixels.",
@@ -17769,7 +17838,7 @@ source: crates/jstream-protocol/src/fixtures.rs
                   "type": "null"
                 }
               ],
-              "description": "Where the pilot's eye is, in scene pixels. Omitted while it is off."
+              "description": "Where the pilot's eye is, in scene pixels; a vehicle's centre, in the space it is\nplaced in. Omitted while it is off."
             },
             "px_per_m": {
               "$ref": "#/$defs/Finite32",
@@ -17783,9 +17852,20 @@ source: crates/jstream-protocol/src/fixtures.rs
               "const": "scene.pilot",
               "type": "string"
             },
+            "vehicle": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ItemId"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The item a vehicle pilot drives (since 0.233). Omitted on foot, flying and off."
+            },
             "yaw_deg": {
               "$ref": "#/$defs/Finite32",
-              "description": "Which way it faces, in degrees clockwise from looking into the scene (along -z),\nseen from above. 0 while it is off."
+              "description": "Which way it faces, in degrees clockwise from looking into the scene (along -z),\nseen from above; a vehicle's nose. 0 while it is off."
             }
           },
           "required": [
@@ -22536,5 +22616,5 @@ source: crates/jstream-protocol/src/fixtures.rs
     }
   ],
   "description": "Any message on a JStream control connection: client to server, or server to client.",
-  "title": "JStream protocol 0.232"
+  "title": "JStream protocol 0.233"
 }
