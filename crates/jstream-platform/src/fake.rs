@@ -1702,6 +1702,7 @@ pub struct MemoryKeyStore {
 struct KeyState {
     keys: BTreeMap<String, Secret>,
     failing: bool,
+    unencrypted: Option<String>,
 }
 
 impl MemoryKeyStore {
@@ -1713,6 +1714,12 @@ impl MemoryKeyStore {
     /// Makes every later call fail (`true`) or work again (`false`).
     pub fn set_failing(&self, failing: bool) {
         lock(&self.state).failing = failing;
+    }
+
+    /// Makes the store say it keeps its keys unencrypted in `file` while it holds any
+    /// ([`StreamKeyStore::unencrypted_file`]), as Linux's fallback does; `None` stops.
+    pub fn set_unencrypted_file(&self, file: Option<&str>) {
+        lock(&self.state).unencrypted = file.map(str::to_owned);
     }
 
     /// How many keys are stored.
@@ -1761,6 +1768,12 @@ impl StreamKeyStore for MemoryKeyStore {
         Self::check(&state, "MemoryKeyStore::clear")?;
         state.keys.remove(output_id);
         Ok(())
+    }
+
+    fn unencrypted_file(&self) -> Result<Option<String>, PlatformError> {
+        let state = lock(&self.state);
+        Self::check(&state, "MemoryKeyStore::unencrypted_file")?;
+        Ok(state.unencrypted.clone().filter(|_| !state.keys.is_empty()))
     }
 }
 

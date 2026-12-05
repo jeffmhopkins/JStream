@@ -182,6 +182,14 @@ impl StreamKeyStore for LinuxSecrets {
         let name = Name::new(Kind::StreamKey, output_id)?;
         self.with(|v| v.is_set(&name))
     }
+
+    /// The fallback file while it holds a secret and no Secret Service is reachable;
+    /// where one is, the file's secrets move into it first, and the answer is `None`.
+    fn unencrypted_file(&self) -> Result<Option<String>, PlatformError> {
+        Ok(self
+            .fallback_warning()?
+            .map(|_| self.file.display().to_string()))
+    }
 }
 
 /// OAuth refresh tokens, by account ID, apart from stream keys. Checked as stream keys
