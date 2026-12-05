@@ -140,9 +140,17 @@ impl ItemMapper {
                     .as_ref()
                     .map_or(jstream_control::protocol::MappingMode::Add, |m| m.mode);
                 let amount = existing.and_then(|m| m.amount);
+                // The other selected items take the same mapping.
+                let also = mapper.also(property);
                 let edits = studio.collection.with_untracked(|c| {
                     c.as_ref()
-                        .map(|c| target.set(c, input, amount, blend, None))
+                        .map(|c| {
+                            let mut edits = target.set(c, input.clone(), amount, blend, None);
+                            edits.extend(crate::panels::map_control::set_also(
+                                c, &also, &input, blend,
+                            ));
+                            edits
+                        })
                         .unwrap_or_default()
                 });
                 if let (false, Some(s)) = (edits.is_empty(), session.0.get_value()) {
@@ -173,7 +181,27 @@ impl ItemMapper {
             label: property_name(property).to_owned(),
             current: None,
             stored,
+            also: self.also(property),
         }));
+    }
+
+    /// The same property of the other selected items, when this item is one of them:
+    /// a mapping made on it is made on each of those too.
+    pub fn also(&self, property: MotionProperty) -> Vec<MapTarget> {
+        let (scene, item) = self.ids.get_value();
+        self.studio.selection.with_untracked(|s| {
+            if s.scene.as_ref() != Some(&scene) || !s.contains(&item) {
+                return Vec::new();
+            }
+            s.items()
+                .filter(|other| **other != item)
+                .map(|other| MapTarget::Item {
+                    scene: scene.clone(),
+                    item: other.clone(),
+                    property,
+                })
+                .collect()
+        })
     }
 
     /// The target that is `property` of this item.

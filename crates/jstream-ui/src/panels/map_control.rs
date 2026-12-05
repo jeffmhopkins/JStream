@@ -60,6 +60,9 @@ pub struct MapControlRequest {
     /// What an item property stores, where an override of it starts; `None` for a
     /// setting, whose `current` is that already.
     pub stored: Option<f64>,
+    /// Other targets that take the same mapping, each from the same source in the same
+    /// mode: the same property of the other selected items.
+    pub also: Vec<MapTarget>,
 }
 
 /// The open Map control dialog, if any. The shell provides it and draws
@@ -431,6 +434,52 @@ pub fn key_edits(collection: &Collection, map: &KeyMapping<'_>) -> Vec<Edit> {
     edits.extend(follow);
     edits.extend(crate::hotkeys::bind_edits(collection, &toggle, map.chord));
     edits
+}
+
+/// The edits that make each of `also` follow the channel a key mapping's `edits` move
+/// (the one `chord` runs already, or the one they make) between `ends`, as the setting
+/// the key was mapped onto does.
+pub fn key_also(
+    collection: &Collection,
+    edits: &[Edit],
+    chord: &Chord,
+    also: &[MapTarget],
+    ends: (f64, f64),
+) -> Vec<Edit> {
+    let made = edits.iter().find_map(|e| match e {
+        Edit::ChannelSet { channel } => Some(channel.channel_id.clone()),
+        _ => None,
+    });
+    let Some(channel_id) = key_channel(collection, chord).or(made) else {
+        return Vec::new();
+    };
+    also.iter()
+        .flat_map(|t| {
+            t.set(
+                collection,
+                channel_reader(&channel_id, ends),
+                None,
+                t.first_mode(),
+                None,
+            )
+        })
+        .collect()
+}
+
+/// The edits that map `input` onto each of `also` in `mode`, keeping the channel that
+/// scales a mapping each has from the same source.
+pub fn set_also(
+    collection: &Collection,
+    also: &[MapTarget],
+    input: &MotionKind,
+    mode: MappingMode,
+) -> Vec<Edit> {
+    also.iter()
+        .flat_map(|t| {
+            let amount = t.mapping_from(collection, input).and_then(|m| m.amount);
+            t.set(collection, input.clone(), amount, mode, None)
+        })
+        .collect()
 }
 
 /// The curves a mapping can take, by name.
@@ -1132,7 +1181,7 @@ fn MapControl(request: MapControlRequest) -> impl IntoView {
                     let label = studio.descriptors.with_untracked(|d| {
                         crate::panels::channel_path::map_path(c, d, &r.target, &r.label)
                     });
-                    key_edits(
+                    let mut edits = key_edits(
                         c,
                         &KeyMapping {
                             chord: &chord,
@@ -1147,7 +1196,10 @@ fn MapControl(request: MapControlRequest) -> impl IntoView {
                             press: press_now(),
                             at: r.current.map_or(0.0, |v| fraction(v, ends)),
                         },
-                    )
+                    );
+                    let also = key_also(c, &edits, &chord, &r.also, ends);
+                    edits.extend(also);
+                    edits
                 }))
             })
         } else {
@@ -1164,7 +1216,10 @@ fn MapControl(request: MapControlRequest) -> impl IntoView {
                     Some(request.with_value(|r| {
                         // A mapping from the same source keeps the channel scaling it.
                         let amount = r.target.mapping_from(c, &input).and_then(|m| m.amount);
-                        r.target.set(c, input, amount, mode.get_untracked(), None)
+                        let mode = mode.get_untracked();
+                        let mut edits = set_also(c, &r.also, &input, mode);
+                        edits.splice(0..0, r.target.set(c, input, amount, mode, None));
+                        edits
                     }))
                 });
                 edits.extend(set.unwrap_or_default());
@@ -1323,6 +1378,11 @@ fn MapControl(request: MapControlRequest) -> impl IntoView {
         })
         .collect_view();
     let title = request.with_value(|r| format!("Map control: {}", r.label));
+    let also = request.with_value(|r| match r.also.len() {
+        0 => None,
+        1 => Some("And on the other selected item".to_owned()),
+        n => Some(format!("And on the {n} other selected items")),
+    });
 
     view! {
         <Modal label="Map control" class="map-dialog" cancel=close>
@@ -1330,6 +1390,7 @@ fn MapControl(request: MapControlRequest) -> impl IntoView {
                 <div class="modal-titles">
                     <h2 class="modal-title">{title}</h2>
                     <p class="modal-subtitle">{value_line}</p>
+                    {also.map(|line| view! { <p class="modal-subtitle map-also">{line}</p> })}
                 </div>
                 <button type="button" class="modal-close" aria-label="Close" on:click=move |_| close()>"×"</button>
             </div>
@@ -1535,6 +1596,48 @@ mod tests {
 
     fn collection() -> Collection {
         Collection::default()
+    }
+
+    #[test]
+    fn the_other_selected_targets_take_the_same_mapping() {
+        let mic = ValueTarget::SourceGain {
+            source_id: SourceId::new("mic"),
+        };
+        let also = [MapTarget::Value(mic.clone())];
+        let input = mod_reader(Some("Bitwig"), 3);
+        let edits = set_also(&collection(), &also, &input, MappingMode::Add);
+        assert!(matches!(
+            &edits[..],
+            [Edit::BindingSetValue { binding }] if binding.target == mic && binding.mode == MappingMode::Add
+        ));
+        assert!(set_also(&collection(), &[], &input, MappingMode::Add).is_empty());
+
+        // A key: the others follow the channel the key's edits make.
+        let chord = Chord::new("F5");
+        let made = key_edits(
+            &collection(),
+            &KeyMapping {
+                chord: &chord,
+                target: &MapTarget::Value(target()),
+                label: "Fader",
+                scene: None,
+                ends: (-60.0, 0.0),
+                fade_ms: 0,
+                starts_on: false,
+                press: KeyPress::Toggle,
+                at: 0.0,
+            },
+        );
+        let Some(Edit::ChannelSet { channel }) = made.first() else {
+            panic!("a new channel first, got {made:?}");
+        };
+        let follows = key_also(&collection(), &made, &chord, &also, (-60.0, 0.0));
+        assert!(matches!(
+            &follows[..],
+            [Edit::BindingSetValue { binding }]
+                if binding.target == mic
+                    && matches!(&binding.input, MotionKind::Channel { channel_id, .. } if *channel_id == channel.channel_id)
+        ));
     }
 
     #[test]

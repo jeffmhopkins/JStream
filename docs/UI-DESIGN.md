@@ -220,9 +220,10 @@ The property grid, as OBS's Properties lay a source's settings out:
   its mappings' offset is a 10 px `--accent` tag on a `--selected` pill over the
   field's top right corner, its border turns `--accent`, and a right-click on the number
   opens its menu. A mapping is an Offset or an Override, chosen on a segmented control
-  beside the chosen source. A bypassed mapping stays where it is, dimmed and struck
-  through, in its row and on the control button; the row's Bypass is a small pill,
-  outlined in `--warn` while it is on.
+  beside the chosen source. With several items selected, a mapping made on one item's
+  property is made on each, and the Map control dialog says so under its title. A
+  bypassed mapping stays where it is, dimmed and struck through, in its row and on the
+  control button; the row's Bypass is a small pill, outlined in `--warn` while it is on.
 - The settings forms built from a kind's descriptor (`.field.prop`) get this layout by
   themselves; any other dialog form uses `.prop-grid` with `.prop-row`s.
 - Booleans: a toggle (`input.toggle`) for a setting that applies at once, a checkbox for

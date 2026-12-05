@@ -537,6 +537,7 @@ pub fn Learn(
                     label: label.get_value(),
                     current: current.and_then(|c| c.get_untracked()),
                     stored: None,
+                    also: Vec::new(),
                 }));
         }
     };

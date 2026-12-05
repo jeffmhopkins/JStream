@@ -1,7 +1,7 @@
 // Mapping a setting from its right-click menu: the Map control dialog and the Learn
 // popover. The mock engine hears no DAW and no MIDI, so the
 // `liveSources` fixture says what is arriving.
-import { test, expect, connect, rev, liveSources, showPanel, recordCalls } from '../fixtures.js';
+import { test, expect, connect, rev, liveSources, showPanel, recordCalls, nestScene } from '../fixtures.js';
 
 const mods = (moved = {}) => {
   const values = Array(32).fill(0);
@@ -406,4 +406,34 @@ test('+ Mapping picks an item property from the Inspector too', async ({ page, d
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText('Map control: X');
   await expect(dialog.getByRole('radio', { name: 'Offset' })).toBeVisible();
+});
+
+test('a mapping made on one of several selected items is made on each of them', async ({ page, daemon }) => {
+  const live = await liveSources(page);
+  live({ senders: { Bitwig: { params: mods({ 20: 0.62 }) } } });
+  await connect(page, daemon);
+  const rows = page.locator('.sources-panel li.row');
+  // A second item: the Intro scene, nested.
+  await nestScene(page, 'Intro');
+  await expect(rows).toHaveCount(2);
+  await page.getByLabel('Scene canvas, Main').focus();
+  await page.keyboard.press('Control+a');
+  await expect(page.locator('.sources-panel li.row.selected')).toHaveCount(2);
+  const inspector = page.locator('.panel-inspector');
+  const before = await rev(page);
+  await inspector.getByRole('textbox', { name: 'Rotation' }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Map control…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Map control' });
+  await expect(dialog).toContainText('And on the other selected item');
+  await dialog.getByRole('button', { name: /^Mod 20/ }).click();
+  await dialog.locator('button[data-primary]').click();
+  await expect(dialog).toBeHidden();
+  await expect.poll(() => rev(page)).toBe(before + 1);
+
+  // Each item, selected alone, shows the mapping on its Rotation.
+  for (const n of [0, 1]) {
+    await rows.nth(n).locator('.row-main').click();
+    await expect(page.locator('.sources-panel li.row.selected')).toHaveCount(1);
+    await expect(inspector.locator('[data-map$=":rotation"] .stepper')).toHaveAttribute('data-map-amount', /.+/);
+  }
 });
