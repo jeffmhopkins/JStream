@@ -17,7 +17,7 @@ and its guidance teaches the product's features, never one show or scene.
 | Module | What it holds |
 |---|---|
 | `server.rs` | `Server`, which answers one JSON-RPC message at a time (`Server::handle`); the MCP revisions it serves (`MODERN_VERSION`, `LEGACY_VERSIONS`); the server instructions; image results; the waits on file loads |
-| `tools.rs` | The tool table generated from `jstream_protocol::json_schema()`, one tool per noun with an `op`, plus `batch`, `describe_api` and `events`; the annotations; decoding arguments into protocol calls; the people-only and deprecated ops (`PEOPLE_ONLY`, `DEPRECATED`); the actions that need a fresh `rev` (`GUARDED_ACTIONS`) |
+| `tools.rs` | The tool table generated from `jstream_protocol::json_schema()`, one tool per noun with an `op`, plus `batch`, `describe_api` and `events`; the compact profile (`ToolProfile`, `HOT_TOOLS`, `run`); the annotations; decoding arguments into protocol calls; the people-only and deprecated ops (`PEOPLE_ONLY`, `DEPRECATED`); the actions that need a fresh `rev` (`GUARDED_ACTIONS`) |
 | `design.rs` | The design guidance at the end of the instructions: layout, type, colour, 3D, motion, browser graphics and shaders |
 | `events.rs` | The `events` tool's feed: one subscription pumped into a bounded, numbered buffer, beside the newest `stats.tick` and `meters.tick` |
 | `jsonrpc.rs` | Parsing one message and building replies |
@@ -35,6 +35,12 @@ lists the tools.
 - **The tools are generated from the protocol** ([D-065](../../docs/DECISIONS.md#D-065)). A command added to
   the protocol becomes an op with no change here, and a new noun becomes a new tool. `schema/tools.snap` holds
   the whole list, so a change to a protocol type or its rustdoc shows there too.
+- **Two tool profiles, each op in one tool.** `ToolProfile::Full` (the default) is a tool per noun.
+  `ToolProfile::Compact`, which `Server::with_tools` selects for a small local model, offers the `HOT_TOOLS`
+  (one op each, its fields as the tool's arguments), `run` for every other op by name, `batch`, `describe_api`
+  and `events`, with short instructions that leave the design guidance to `describe_api` `design`. `run`
+  refuses a hot op and names its tool, so a model never chooses between two ways to the same op.
+  `schema/tools-compact.snap` holds that list; held by `tool_names_are_valid` and the `compact` tests.
 - **People-only ops get no tool.** A call naming one, at the top level or nested in another op's arguments,
   a hotkey, a binding or a cue, is an unknown op and never reaches the engine; their events are dropped from
   the feed. Held by `withheld_ops_are_refused_inside_other_ops` and `no_youtube_tool_and_no_youtube_op`.
@@ -78,7 +84,8 @@ When a protocol type or its rustdoc changes, regenerate the tool list with
 <a id="pitfalls"></a>
 ## Pitfalls
 
-- **Size is the budget.** `tools/list` goes to the model on every connection. The command unions are stubs
+- **Size is the budget.** `tools/list` goes to the model on every connection: the full profile is about
+  420 KB, the compact one about 20 KB, and `compact_is_a_fraction_of_full` keeps it so. The command unions are stubs
   that `describe_api` expands, and the protocol's rustdoc is every op's description, so a long doc comment on a
   wire type costs every agent.
 - **Two MCP eras at once.** A request whose `_meta` carries a protocol version is served statelessly under

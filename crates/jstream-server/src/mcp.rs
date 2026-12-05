@@ -13,6 +13,10 @@
 //!   request without the header (MCP 2026-07-28 is stateless) goes to one shared
 //!   stateless server, opened at its first request. An unknown or expired ID is `404`, so
 //!   the client initializes again.
+//! - **Tools.** `?tools=compact` on the URL (`/mcp?tools=compact`) serves the compact tool
+//!   profile (`jstream_mcp::ToolProfile`), for a small local model; `full`, the default,
+//!   serves every op. A session keeps the profile its `initialize` asked for, and
+//!   stateless requests share one server per credential and profile.
 //! - **`DELETE`** with `Mcp-Session-Id` ends that session. **`GET`** (an SSE stream for
 //!   server-initiated messages) is `405`: the server sends none.
 //! - **Credentials.** A session belongs to the credential that opened it, the control
@@ -36,9 +40,9 @@ use crate::listener::Accepted;
 use crate::{App, FRAME_LIMIT, REQUEST_LIMIT, ServerConfig};
 use axum::body::{Body, Bytes};
 use axum::extract::{ConnectInfo, State};
-use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
-use jstream_mcp::{LEGACY_VERSIONS, MODERN_VERSION, Server as McpServer};
+use jstream_mcp::{LEGACY_VERSIONS, MODERN_VERSION, Server as McpServer, ToolProfile};
 use jstream_protocol::DeviceId;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -65,14 +69,18 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// Whose stateless server it is: a credential (`None` for the control token) and the
+/// tool profile its requests asked for.
+type StatelessKey = (Option<DeviceId>, ToolProfile);
+
 /// The MCP sessions of one server.
 pub(crate) struct Mcp {
     max_sessions: usize,
     idle_timeout: Duration,
     sessions: Mutex<HashMap<String, Session>>,
     /// The servers for requests without `Mcp-Session-Id`, one per credential (`None` for
-    /// the control token), each opened at its credential's first such request.
-    stateless: Mutex<HashMap<Option<DeviceId>, Arc<McpServer>>>,
+    /// the control token) and tool profile, each opened at its first such request.
+    stateless: Mutex<HashMap<StatelessKey, Arc<McpServer>>>,
     /// Numbers the sessions, for their spans and log lines.
     numbers: AtomicU64,
 }
@@ -114,6 +122,7 @@ impl Mcp {
         kind: &'static str,
         peer: SocketAddr,
         credential: Credential,
+        tools: ToolProfile,
     ) -> (u64, Arc<McpServer>) {
         let number = self.numbers.fetch_add(1, Ordering::Relaxed) + 1;
         let span = tracing::info_span!("mcp_client", id = number, kind);
@@ -124,26 +133,35 @@ impl Mcp {
                 }
                 None => tracing::info!(peer = %peer, "mcp session opened"),
             }
-            Arc::new(McpServer::new(Arc::from(
-                app.open(credential, jstream_protocol::AgentTransport::McpHttp),
-            )))
+            Arc::new(
+                McpServer::new(Arc::from(
+                    app.open(credential, jstream_protocol::AgentTransport::McpHttp),
+                ))
+                .with_tools(tools),
+            )
         });
         (number, server)
     }
 
     /// The shared server for `credential`'s requests without a session ID.
-    fn stateless(&self, app: &App, peer: SocketAddr, credential: Credential) -> Arc<McpServer> {
+    fn stateless(
+        &self,
+        app: &App,
+        peer: SocketAddr,
+        credential: Credential,
+        tools: ToolProfile,
+    ) -> Arc<McpServer> {
         let mut stateless = lock(&self.stateless);
         let now = Now::current().unix;
-        stateless.retain(|device, _| {
+        stateless.retain(|(device, _), _| {
             device
                 .as_ref()
                 .is_none_or(|id| app.devices.contains(id, now))
         });
-        let key = credential.device().cloned();
+        let key = (credential.device().cloned(), tools);
         let server = stateless
             .entry(key)
-            .or_insert_with(|| self.open(app, "stateless", peer, credential).1);
+            .or_insert_with(|| self.open(app, "stateless", peer, credential, tools).1);
         Arc::clone(server)
     }
 
@@ -175,6 +193,7 @@ impl Mcp {
         app: &App,
         peer: SocketAddr,
         credential: Credential,
+        tools: ToolProfile,
     ) -> Result<(String, Arc<McpServer>), StartError> {
         let mut bytes = [0u8; SESSION_ID_BYTES];
         getrandom::fill(&mut bytes).map_err(StartError::Random)?;
@@ -185,7 +204,7 @@ impl Mcp {
             return Err(StartError::Full);
         }
         let device = credential.device().cloned();
-        let (number, server) = self.open(app, "session", peer, credential);
+        let (number, server) = self.open(app, "session", peer, credential, tools);
         sessions.insert(
             id.clone(),
             Session {
@@ -234,6 +253,7 @@ pub(crate) async fn handle(
     State(app): State<Arc<App>>,
     ConnectInfo(accepted): ConnectInfo<Accepted>,
     method: Method,
+    uri: Uri,
     headers: HeaderMap,
     body: Body,
 ) -> Response {
@@ -247,7 +267,14 @@ pub(crate) async fn handle(
     };
     accepted.request_read();
     match method {
-        Method::POST => post(&app, mcp, &headers, body, peer, credential).await,
+        Method::POST => {
+            let Some(tools) = tool_profile(&uri) else {
+                return bad_request(
+                    "`tools` must be `full` or `compact`, as in `/mcp?tools=compact`".into(),
+                );
+            };
+            post(&app, mcp, &headers, body, peer, credential, tools).await
+        }
         Method::DELETE => delete(&app, mcp, &headers, &credential),
         _ => (
             StatusCode::METHOD_NOT_ALLOWED,
@@ -255,6 +282,21 @@ pub(crate) async fn handle(
             "this server sends no server-initiated messages: POST requests\n",
         )
             .into_response(),
+    }
+}
+
+/// The tool profile the request's `tools` query parameter names: `full` when there is
+/// none, `None` when it names no profile. A session keeps the profile its `initialize`
+/// asked for.
+fn tool_profile(uri: &Uri) -> Option<ToolProfile> {
+    let value = uri
+        .query()
+        .unwrap_or_default()
+        .split('&')
+        .find_map(|pair| pair.strip_prefix("tools="));
+    match value {
+        None => Some(ToolProfile::Full),
+        Some(name) => ToolProfile::from_name(name),
     }
 }
 
@@ -266,6 +308,7 @@ async fn post(
     body: Body,
     peer: SocketAddr,
     credential: Credential,
+    tools: ToolProfile,
 ) -> Response {
     if !is_json(headers) {
         return (
@@ -315,10 +358,10 @@ async fn post(
         {
             mcp.end(app, id, "replaced by a new initialize");
         }
-        return initialize(app, mcp, message, peer, credential).await;
+        return initialize(app, mcp, message, peer, credential, tools).await;
     }
     let server = match session_id {
-        None => mcp.stateless(app, peer, credential),
+        None => mcp.stateless(app, peer, credential, tools),
         Some(id) => match mcp.find(app, id, &credential) {
             Some(server) => server,
             None => {
@@ -340,8 +383,9 @@ async fn initialize(
     message: &str,
     peer: SocketAddr,
     credential: Credential,
+    tools: ToolProfile,
 ) -> Response {
-    let (id, server) = match mcp.start(app, peer, credential) {
+    let (id, server) = match mcp.start(app, peer, credential, tools) {
         Ok(started) => started,
         Err(StartError::Full) => {
             Refusal::McpSessions.log(peer);

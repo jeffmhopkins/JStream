@@ -3596,12 +3596,12 @@ source: crates/jstream-mcp/src/tests.rs
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Returns the JSON Schema of the JStream control protocol. With no arguments, the whole of it: every command, query, result, event and error code (large). With `name`, only that definition (such as `Action` or `Edit`) or op (such as `scene.create`), with what it refers to. Use it for details the other tools' schemas leave out: where a tool takes an action or an edit inside its op (a hotkey's action, a cue's, a batch's edits), its schema lists only the `type` tags.",
+      "description": "Returns the JSON Schema of the JStream control protocol. With no arguments, the whole of it: every command, query, result, event and error code (large). With `name`, only that definition (such as `Action` or `Edit`) or op (such as `scene.create`), with what it refers to. Use it for details the other tools' schemas leave out: where a tool takes an action or an edit inside its op (a hotkey's action, a cue's, a batch's edits), its schema lists only the `type` tags. With `name` `design`, the guidance for building graphics that look finished.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
           "name": {
-            "description": "A definition of the protocol schema (`Action`, `Edit`, `Query`, `SceneId`, ...) or an op (`scene.create`). Omit for the whole schema.",
+            "description": "A definition of the protocol schema (`Action`, `Edit`, `Query`, `SceneId`, ...), an op (`scene.create`), or `design` for the design guidance. Omit for the whole schema.",
             "type": "string"
           }
         },

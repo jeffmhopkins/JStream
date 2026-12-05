@@ -641,7 +641,11 @@ deleted object go with it in the same edit, and undo restores them.
 <a id="D-065"></a>
 ### D-065 · The MCP surface is generated from the protocol
 MCP tools are generated from the protocol schema, one tool per noun with an `op`, plus
-`batch`, `describe_api` and an `events` tool that reads a bounded, cursor-paged buffer and
+`batch`, `describe_api` and an `events` tool. A compact profile a client asks for
+(`jstream-cli mcp --tools compact`, `/mcp?tools=compact`) instead offers a few hot ops as
+tools of their own and `run` for every other op by name, so a small local model reads a
+few thousand tokens, not about a hundred thousand; in either profile each op reaches one
+tool. Both profiles have the `events` tool that reads a bounded, cursor-paged buffer and
 reports drops. Each tool carries every annotation explicitly: `destructiveHint` marks only
 what undo can't take back (an action outside a short reversible list, or a history call),
 so `batch`, which refuses `output.delete` and `output.set_target`, is not destructive;
