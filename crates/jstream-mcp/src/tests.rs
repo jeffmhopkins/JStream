@@ -159,7 +159,12 @@ impl Fixture {
 /// The structured result of a tool call that succeeded.
 fn ok(result: &Value) -> &Value {
     assert_eq!(result["isError"], false, "{result}");
-    let text = result["content"][0]["text"].as_str().expect("a text block");
+    // The JSON is the last block: an image or a warning may come first.
+    let blocks = result["content"].as_array().expect("content blocks");
+    let text = blocks
+        .last()
+        .and_then(|block| block["text"].as_str())
+        .expect("a text block");
     let parsed: Value = serde_json::from_str(text).expect("the text is the JSON");
     assert_eq!(parsed, result["structuredContent"]);
     &result["structuredContent"]
@@ -277,7 +282,7 @@ fn handshake_list_and_call_round_trip() {
     );
     assert_eq!(
         ok(&created),
-        &json!({"id": "req_1", "result": {"kind": "batch", "rev": 1}})
+        &json!({"id": "req_1", "result": {"kind": "batch", "rev": 1}, "client_id": "mock_1"})
     );
     assert_eq!(f.engine.rev().0, 1);
     let listed = f.call_tool("scene", json!({"op": {"type": "scene.list"}}));
@@ -1310,11 +1315,21 @@ fn a_file_that_fails_to_load_is_in_the_calls_result() {
                        "kind": {"type": "builtin", "kind": "image"},
                        "settings": {"file": file}}}),
     );
+    // The first text block says it in plain words, before the JSON.
+    let first = result["content"][0]["text"].as_str().expect("a text block");
+    assert!(first.starts_with("WARNING:"), "{first}");
+    assert!(first.contains("source `ship` failed to load"), "{first}");
     let result = ok(&result);
     assert_eq!(
         result["source_loads"],
         json!([{"source_id": "ship", "error": error}]),
         "{result}"
+    );
+    assert_eq!(
+        result["warnings"],
+        json!([format!(
+            "source `ship` failed to load and shows nothing: {error}"
+        )])
     );
     // An edit that names no file doesn't wait or report.
     let renamed = f.call_tool(
@@ -1322,6 +1337,8 @@ fn a_file_that_fails_to_load_is_in_the_calls_result() {
         json!({"op": {"type": "source.rename", "source_id": "ship", "name": "Ship 2"}}),
     );
     assert!(ok(&renamed).get("source_loads").is_none());
+    assert!(ok(&renamed).get("warnings").is_none());
+    assert!(!renamed.to_string().contains("WARNING"));
 }
 
 /// A call that points a video filter at a file that fails to load says so in its own
@@ -1357,6 +1374,11 @@ fn a_filter_file_that_fails_to_load_is_in_the_calls_result() {
         json!([{"path": "/luts/grade.cube", "error": error}]),
         "{result}"
     );
+    let warning = result["warnings"][0].as_str().expect("a warning");
+    assert!(
+        warning.starts_with("filter file `/luts/grade.cube` failed to load"),
+        "{warning}"
+    );
 }
 
 #[test]
@@ -1367,6 +1389,28 @@ fn instructions_say_a_failed_load_is_reported() {
     assert!(text.contains("`source_loads`"), "{text}");
     assert!(text.contains("`filter_loads`"), "{text}");
     assert!(text.contains("don't carry on as if it loaded"), "{text}");
+    assert!(text.contains("Always check `warnings`"), "{text}");
+}
+
+/// Every edit and undo names the `client_id` it acted as, the one `events` shows, so an
+/// agent can tell when another agent shares its session and undo history.
+#[test]
+fn edits_and_undo_name_the_sessions_client_id() {
+    let f = fixture();
+    f.initialize();
+    let created = f.call_tool(
+        "scene",
+        json!({"op": {"type": "scene.create", "scene_id": "s", "name": "Main"}}),
+    );
+    let client_id = ok(&created)["client_id"].clone();
+    assert!(client_id.is_string(), "{created}");
+    let events = read_events(&f, None);
+    assert_eq!(events["events"][0]["event"]["client_id"], client_id);
+    let undone = f.call_tool("history", json!({"op": {"type": "history.undo"}}));
+    assert_eq!(ok(&undone)["client_id"], client_id);
+    // A query names none.
+    let listed = f.call_tool("scene", json!({"op": {"type": "scene.list"}}));
+    assert!(ok(&listed).get("client_id").is_none());
 }
 
 /// The actions undo can't take back are sent only with the `rev` of the agent's latest

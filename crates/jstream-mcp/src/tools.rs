@@ -756,7 +756,9 @@ fn batch_tool(defs: &Map<String, Value>, groups: &BTreeMap<String, Vec<(Op, Valu
          to apply only if nobody changed the state since you read it, and \
          `idempotency_key` to make a retry safe, and `ends_gesture` to commit a gesture \
          you opened with the `live` tool's `live.set`. Failures come back as a tool error whose \
-         `error.code` is stable.",
+         `error.code` is stable. A batch that points a source or filter at a file applies \
+         before the file loads: always check the result's `warnings`, and tell the user \
+         about each.",
         editing.join(", ")
     );
     Tool {
@@ -926,6 +928,17 @@ fn group_tool(defs: &Map<String, Value>, noun: &str, ops: &[(Op, Value)]) -> Too
     }
     if has(OpClass::Query) {
         description.push_str(" A query only reads.");
+    }
+    if ops
+        .iter()
+        .any(|(op, _)| op.name == "source.create" || op.name == "filter.add")
+    {
+        description.push_str(
+            " An edit that points at a file (an image, video, font, model, LUT) applies \
+             before the file loads: always check its result's `warnings`, which lists in \
+             plain words each file that failed or is still loading. If there are any, \
+             tell the user; don't carry on as if it loaded.",
+        );
     }
     if ops.iter().any(|(op, _)| op.name == "video.snapshot") {
         // The schema says `png` is base64; over MCP it is moved out.

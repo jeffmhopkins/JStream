@@ -49,7 +49,12 @@ lists the tools.
   `going_live_needs_the_rev_of_a_fresh_look`.
 - **One server is one engine session**: one `client_id`, one undo history, one name in the audit log. A
   reconnect never yields a new `client_id`; when the session is lost for good, the error says to restart the
-  MCP server.
+  MCP server. Undo is per client in the engine (`jstream-core`'s `history.rs`): an agent's undo takes back only
+  this session's steps, and refuses with `undo_conflict` rather than overwrite a later change by the person or
+  another client. Two agents behind one server share its history: over HTTP, each `initialize` gets a server
+  of its own, but stateless (2026-07-28) requests on one credential share one. So every edit's and undo's
+  result names the `client_id`, and the instructions tell an agent that sees that `client_id` on changes it
+  didn't make to ask for its own session. Held by `edits_and_undo_name_the_sessions_client_id`.
 - **Engine errors keep their protocol shape**: a tool result with `isError` and the `WireError`, so an agent
   matches the same `code` over MCP and over the WebSocket API. Bad requests are JSON-RPC errors.
 - **Text from outside JStream is data** ([D-038](../../docs/DECISIONS.md#D-038)): the instructions and the
@@ -83,7 +88,10 @@ When a protocol type or its rustdoc changes, regenerate the tool list with
   image block; the JSON keeps its shape with a placeholder in `png`, because a second copy of the base64 would
   reach the model as text.
 - **An applied edit doesn't mean a file loaded.** A call that points a source or a filter at a file waits a
-  few seconds for it to load and reports what failed beside the result, without `isError`.
+  few seconds for it to load and reports what failed beside the result, without `isError`: in `source_loads`
+  and `filter_loads`, and as sentences in `warnings`, which also lead the result's text. Many clients drop
+  the server instructions, so the `source`, `filter` and `batch` tool descriptions say to check `warnings`
+  too.
 - **High-rate events would flood the buffer.** `stats.tick` and `meters.tick` are kept outside it, newest
   only, and an unread `live.changed` is merged into the newer one of its gesture.
 - **The guidance is product guidance.** Write it so it holds for any show; examples name features, not

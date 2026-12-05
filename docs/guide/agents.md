@@ -76,7 +76,10 @@ Then ask the agent to build a scene and watch the window. **Agent activity** lis
 change it makes. An agent may ask before going live, changing a stream key, or another
 step undo can't take back. JStream lets it go live, stop an output, open another project or
 play a show only right after it has read where things stand: if anything changed since,
-the step is refused and the agent has to look again. It can undo its own edits; your **Undo** steps through yours.
+the step is refused and the agent has to look again. It can undo its own edits; your
+**Undo** steps through yours, and neither undo overwrites a later change by the other. Give
+each agent its own connection: two agents on one connection share one undo history, and can
+undo each other's edits.
 
 <a id="token"></a>
 ## The token
