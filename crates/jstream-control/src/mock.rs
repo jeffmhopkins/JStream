@@ -420,6 +420,8 @@ struct State {
     pilots: BTreeMap<SceneId, Option<ClientId>>,
     /// How each pilot that is on moves.
     pilot_modes: BTreeMap<SceneId, jstream_protocol::PilotMode>,
+    /// The item each vehicle pilot drives. The mock moves none.
+    pilot_vehicles: BTreeMap<SceneId, ItemId>,
     /// Each MIDI input's latest control change, which `midi.last_controls` reports and
     /// [`MockEngine::move_control`] sets.
     midi_controls: Vec<jstream_protocol::MidiControlInfo>,
@@ -1364,6 +1366,7 @@ impl State {
             };
             if !on {
                 self.pilot_modes.remove(&loose);
+                self.pilot_vehicles.remove(&loose);
                 if self.pilots.remove(&loose).is_some() {
                     self.emit(Event::PilotChanged {
                         scene_id: loose,
@@ -1379,16 +1382,29 @@ impl State {
         let family = self.pilot_family(&named)?;
         let was = self.pilots.get(&family).cloned();
         match action {
-            Action::PilotSetEnabled { mode, .. } => {
-                // A pilot that is on keeps its mode when none is named.
-                let mode = mode.unwrap_or_else(|| {
-                    self.pilot_modes
-                        .get(&family)
-                        .copied()
-                        .filter(|_| was.is_some())
-                        .unwrap_or_default()
-                });
+            Action::PilotSetEnabled { mode, vehicle, .. } => {
+                // A pilot that is on keeps its mode, and its vehicle, when neither is named.
+                let kept = self
+                    .pilot_modes
+                    .get(&family)
+                    .copied()
+                    .filter(|_| was.is_some());
+                let mode = match (mode, vehicle) {
+                    (Some(mode), _) => *mode,
+                    (None, Some(_)) => jstream_protocol::PilotMode::Vehicle,
+                    (None, None) => kept.unwrap_or_default(),
+                };
                 self.pilot_modes.insert(family.clone(), mode);
+                match vehicle {
+                    Some(vehicle) => {
+                        self.pilot_vehicles
+                            .insert(family.clone(), vehicle.item_id.clone());
+                    }
+                    None if mode != jstream_protocol::PilotMode::Vehicle => {
+                        self.pilot_vehicles.remove(&family);
+                    }
+                    None => {}
+                }
                 if was.is_some() {
                     return Ok(CallResult::action());
                 }
@@ -1438,6 +1454,7 @@ impl State {
                 mode: None,
                 driven: false,
                 grounded: false,
+                vehicle: None,
                 position: None,
                 yaw_deg: Finite32::ZERO,
                 pitch_deg: Finite32::ZERO,
@@ -1456,6 +1473,7 @@ impl State {
             mode: Some(self.pilot_modes.get(&family).copied().unwrap_or_default()),
             driven: driver.is_some(),
             grounded: false,
+            vehicle: self.pilot_vehicles.get(&family).cloned(),
             position: camera.map(|camera| camera.position),
             yaw_deg: Finite32::ZERO,
             pitch_deg: Finite32::ZERO,
