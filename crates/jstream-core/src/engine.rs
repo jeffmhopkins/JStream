@@ -2397,6 +2397,15 @@ impl Engine {
         })
     }
 
+    /// Test support, not a product option: Cast discovery asks `to` instead of the mDNS
+    /// group, for a fake device that answers on loopback where the system's multicast
+    /// is not open to the test (macOS's Local Network privacy). A cast it finds opens
+    /// as one found on the network does.
+    #[doc(hidden)]
+    pub fn discover_cast_at(&self, to: std::net::SocketAddrV4) {
+        self.shared.casting.discover_at(to);
+    }
+
     /// Replaces the Cast scan and opener with fakes.
     #[cfg(test)]
     pub(crate) fn replace_casting(&self, scan: crate::cast::ScanFn, open: crate::cast::OpenFn) {
