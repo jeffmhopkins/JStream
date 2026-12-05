@@ -2823,6 +2823,7 @@ fn serve(
     let changed = snapshot.shot().changes_with_time()
         || live.aims_move()
         || live.pilots_move()
+        || live.vehicles_move()
         || frames.is_some_and(|frames| work.frames != frames)
         || slots != work.slots
         || !work

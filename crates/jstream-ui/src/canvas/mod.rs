@@ -2384,13 +2384,12 @@ pub fn Canvas() -> impl IntoView {
             // F switches between walking and flying.
             if pilot::switches_mode(&event.code()) && !event.repeat() {
                 event.prevent_default();
-                if let Some(scene) = shown_3d.get_untracked() {
-                    let mode = pilot_mode.get_value();
-                    pilot_send(pilot::other_mode(scene, mode));
-                    pilot_mode.set_value(match mode {
-                        PilotMode::Walk => PilotMode::Fly,
-                        PilotMode::Fly => PilotMode::Walk,
-                    });
+                let mode = pilot_mode.get_value();
+                if let (Some(scene), Some(other)) = (shown_3d.get_untracked(), pilot::other(mode))
+                    && let Some(action) = pilot::other_mode(scene, mode)
+                {
+                    pilot_send(action);
+                    pilot_mode.set_value(other);
                 }
                 return;
             }

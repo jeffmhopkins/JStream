@@ -159,8 +159,8 @@ pub use pack::{
 };
 pub use pairing_ask::{PairingAsk, PairingAskOutcome};
 pub use pilot::{
-    MAX_PILOT_LOOK_DEG, PilotControls, PilotInfo, PilotMode, PilotSwitch, is_pilot_action,
-    pilot_check, pilot_scene,
+    MAX_PILOT_LOOK_DEG, PilotControls, PilotHandling, PilotInfo, PilotMode, PilotSwitch,
+    PilotVehicle, is_pilot_action, pilot_check, pilot_scene,
 };
 pub use plugin::{
     PLUGIN_SCOPES, PluginClass, PluginDenial, PluginDisabledReason, PluginGrant, PluginInfo,
