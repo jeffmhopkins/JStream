@@ -8,7 +8,9 @@
 //!   A search, "On program now", a kind of source and "Find by moving a control" narrow
 //!   the list. Clicking a channel opens it in the Channels panel.
 //! - **Sources**: each JTunnel sender's 32 Mods, four by eight, to name and arm; what the
-//!   armed source drives; and the other sources (MIDI controls, channels, keys).
+//!   armed source drives; and the other sources (MIDI controls, channels, keys). A
+//!   sender's mappings move to another sender in one go ("Move to…"), from its grid or,
+//!   for one that isn't sending, from its own row.
 //!
 //! The rows come from [`crate::mapping_index`]; live values from `channel.values` and
 //! [`crate::live_sources`], read while the panel is open.
@@ -795,6 +797,38 @@ fn SourcesTab(
         })
     });
     let settings = use_context::<crate::settings::SettingsDialog>();
+    let studio = expect_context::<Studio>();
+    // Senders some mapping reads that aren't sending now, so their mappings can still
+    // be moved to one that is.
+    let quiet = Memo::new(move |_| {
+        let live = senders.get();
+        studio.collection.with(|c| {
+            c.as_ref().map_or_else(Vec::new, |c| {
+                mapping_index::mod_senders(c)
+                    .into_iter()
+                    .filter(|s| live.iter().all(|(l, _)| l != s))
+                    .collect::<Vec<_>>()
+            })
+        })
+    });
+    let quiet_rows = move || {
+        quiet
+            .get()
+            .into_iter()
+            .map(|sender| {
+                let title = sender.clone();
+                view! {
+                    <div class="mp-sender quiet">
+                        <div class="section-head chan-head">
+                            <span class="eyebrow">{title}</span>
+                            <span class="hint">"not sending"</span>
+                            <MoveMappings from=sender feed=feed />
+                        </div>
+                    </div>
+                }
+            })
+            .collect_view()
+    };
     let grids = move || {
         let list = senders.get();
         if list.is_empty() {
@@ -819,7 +853,7 @@ fn SourcesTab(
     };
     view! {
         <div class="mp-sources-tab">
-            <div class="mp-grids">{grids}</div>
+            <div class="mp-grids">{grids}{quiet_rows}</div>
             <div class="mp-side">
                 <ArmedTargets mode=mode filter=filter tab=tab />
                 <OtherSources feed=feed values=values mode=mode />
@@ -1013,6 +1047,7 @@ fn ModGrid(sender: String, has_mods: bool, feed: RwSignal<Feed>, mode: Armed) ->
             <div class="section-head chan-head">
                 <span class="eyebrow">{title}</span>
                 <span class="hint">"JTunnel · state on"</span>
+                <MoveMappings from=sender.get_value() feed=feed />
             </div>
             {if has_mods {
                 view! { <div class="mp-mods" node_ref=grid>{(1..=MOD_SLOTS).map(cell).collect_view()}</div> }.into_any()
@@ -1023,6 +1058,67 @@ fn ModGrid(sender: String, has_mods: bool, feed: RwSignal<Feed>, mode: Armed) ->
                 "Type a name to label a Mod: the DAW shows it. The rest of a cell arms it. Enter or Tab goes to the next name, Escape restores; pasting several lines names this Mod and the ones after it."
             </p>
         </div>
+    }
+}
+
+/// "Move these mappings to…": how many mappings read sender `from`'s Mods, and a choice
+/// of the other senders (those sending now and those other mappings read) to make them
+/// all read the same Mods of instead. Nothing shows while none reads `from`.
+#[component]
+fn MoveMappings(from: String, feed: RwSignal<Feed>) -> impl IntoView {
+    let studio = expect_context::<Studio>();
+    let session = expect_context::<SessionContext>();
+    let from = StoredValue::new(from);
+    let count = Memo::new(move |_| {
+        studio.collection.with(|c| {
+            c.as_ref().map_or(0, |c| {
+                from.with_value(|f| mapping_index::sender_readers(c, f))
+            })
+        })
+    });
+    let others = move || {
+        let mut all: Vec<String> =
+            feed.with(|f| f.senders.iter().map(|s| s.input.clone()).collect());
+        studio.collection.with(|c| {
+            if let Some(c) = c.as_ref() {
+                all.extend(mapping_index::mod_senders(c));
+            }
+        });
+        all.sort();
+        all.dedup();
+        all.retain(|s| from.with_value(|f| s != f) && !s.is_empty());
+        all
+    };
+    let moved = move |e: leptos::ev::Event| {
+        let to = event_target_value(&e);
+        let Some(s) = session.0.get_value() else {
+            return;
+        };
+        let edits = studio.collection.with_untracked(|c| {
+            c.as_ref().map_or_else(Vec::new, |c| {
+                from.with_value(|f| mapping_index::move_sender_edits(c, f, &to))
+            })
+        });
+        if !edits.is_empty() {
+            studio.apply(&s, edits);
+        }
+    };
+    move || {
+        let n = count.get();
+        let list = others();
+        (n > 0 && !list.is_empty()).then(|| {
+            let label = if n == 1 { "1 mapping".to_owned() } else { format!("{n} mappings") };
+            view! {
+                <span class="mp-move">
+                    <span class="hint">{label}</span>
+                    <select class="chan-select" aria-label="Move these mappings to another sender" on:change=moved
+                        title="Make every mapping that reads this sender's Mods read the same Mods of another sender">
+                        <option value="" selected=true>"Move to…"</option>
+                        {list.into_iter().map(|s| view! { <option value=s.clone()>{s.clone()}</option> }).collect_view()}
+                    </select>
+                </span>
+            }
+        })
     }
 }
 

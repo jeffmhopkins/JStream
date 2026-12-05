@@ -2755,6 +2755,10 @@ button.learn.chip { padding: 0 8px; border-radius: 12px; background: var(--selec
 .chan-meter .number-field { flex: 0 0 104px; }
 .chan-driver { margin: 0; }
 .chan-head { margin-top: 8px; }
+/* A sender's "Move to…": its mappings' count and the senders to move them to, at the
+   head's right end. */
+.mp-move { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
+.mp-move .chan-select { width: auto; max-width: 160px; }
 .chan-head .eyebrow { white-space: nowrap; }
 .chan-adds { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px 4px; min-width: 0; }
 .chan-add { white-space: nowrap; border: none; background: none; color: var(--link); font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
