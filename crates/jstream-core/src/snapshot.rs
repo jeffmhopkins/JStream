@@ -6717,6 +6717,9 @@ pub(crate) struct LiveParams {
     /// Each piloted scene family's pilot (`pilot.set_enabled`): it replaces the family's
     /// camera as everything else places it, the live aim's zoom kept.
     pilots: BTreeMap<SceneId, crate::pilot::Drawn>,
+    /// Each vehicle a pilot drives, by its item: it replaces the item's position and
+    /// turn as its live values place it, before its motion.
+    vehicles: BTreeMap<ItemId, crate::pilot::VehicleDrawn>,
     /// An editor's view of one scene (`preview.set_view`): that scene's pass
     /// is drawn through this camera as it is, nothing moving it. Only the preview
     /// thread sets it, on its own copy, for the one stream that shows the view.
@@ -6850,6 +6853,7 @@ impl LiveParams {
             zooms: BTreeMap::new(),
             aims: BTreeMap::new(),
             pilots: BTreeMap::new(),
+            vehicles: BTreeMap::new(),
             view: None,
         }
     }
@@ -6910,6 +6914,49 @@ impl LiveParams {
     pub(crate) fn with_pilots(mut self, pilots: BTreeMap<SceneId, crate::pilot::Drawn>) -> Self {
         self.pilots = pilots;
         self
+    }
+
+    /// With `vehicles` as each driven vehicle, by its item.
+    pub(crate) fn with_vehicles(
+        mut self,
+        vehicles: BTreeMap<ItemId, crate::pilot::VehicleDrawn>,
+    ) -> Self {
+        self.vehicles = vehicles;
+        self
+    }
+
+    /// Whether a pilot moves a vehicle, or glides one home: a picture of it changes with
+    /// time.
+    pub(crate) fn vehicles_move(&self) -> bool {
+        self.vehicles
+            .values()
+            .any(crate::pilot::VehicleDrawn::moves)
+    }
+
+    /// Each driven vehicle, for tests.
+    #[cfg(test)]
+    pub(crate) fn vehicles(&self) -> &BTreeMap<ItemId, crate::pilot::VehicleDrawn> {
+        &self.vehicles
+    }
+
+    /// [`Self::apply_to`], then the pose a pilot drives `item` to at `at`, if it drives it.
+    fn apply_at(
+        &self,
+        item: &ItemId,
+        through: Option<&Through>,
+        (placement, crop): (Placement, Crop),
+        at: MediaTime,
+    ) -> (Placement, Crop) {
+        let (placement, crop) = self.apply_to(item, through, placement, crop);
+        let Some(driven) = self.vehicles.get(item) else {
+            return (placement, crop);
+        };
+        let placement = match placement {
+            Placement::Geometry(geometry) => Placement::Geometry(driven.apply(geometry, at)),
+            Placement::Layer(geometry) => Placement::Layer(driven.apply(geometry, at)),
+            other => other,
+        };
+        (placement, crop)
     }
 
     /// Each piloted scene family's pilot, for tests.
@@ -6997,16 +7044,6 @@ impl LiveParams {
                 .and_then(|fields| fields.crop)
                 .or(live.own.crop.filter(|_| !through.crop))
                 .unwrap_or(crop),
-        )
-    }
-
-    /// `layer`'s placement and crop, with this item's live values applied.
-    fn apply(&self, layer: &Layer) -> (Placement, Crop) {
-        self.apply_to(
-            &layer.item,
-            layer.through.as_ref(),
-            layer.placement,
-            layer.crop,
         )
     }
 }
@@ -9246,11 +9283,11 @@ fn draw_box(
     let [width, height] = boxed.boxed.pixels(chains.model_percent.get());
     cache.layer(compositor, &key, width, height)?;
     let input = box_input(shot, &boxed.source).filter(|input| !chains.failed(input));
-    let (placement, crop) = live.apply_to(
+    let (placement, crop) = live.apply_at(
         &boxed.item,
         boxed.through.as_ref(),
-        boxed.placement,
-        boxed.crop,
+        (boxed.placement, boxed.crop),
+        at,
     );
     let by = shot.motion_at(&boxed.item, &boxed.motion, at);
     // Where a lit card's box is in the scene: placed, then moved by its motion.
@@ -9460,11 +9497,11 @@ fn model_geometry(
     at: MediaTime,
     live: &LiveParams,
 ) -> Option<ItemGeometry> {
-    let (placement, crop) = live.apply_to(
+    let (placement, crop) = live.apply_at(
         &boxed.item,
         boxed.through.as_ref(),
-        boxed.placement,
-        boxed.crop,
+        (boxed.placement, boxed.crop),
+        at,
     );
     let by = shot.motion_at(&boxed.item, &boxed.motion, at);
     let (placement, _) = boxed.boxed.moved_inside(&by, placement, crop);
@@ -11906,11 +11943,11 @@ fn place_lights(
         else {
             continue;
         };
-        let (placement, crop) = live.apply_to(
+        let (placement, crop) = live.apply_at(
             &placed.item,
             placed.through.as_ref(),
-            placed.placement,
-            placed.crop,
+            (placed.placement, placed.crop),
+            at,
         );
         let (item, modifiers) = &placed.motion.to;
         let by = shot.motion_at(item, modifiers, at);
@@ -12067,11 +12104,11 @@ fn environment_now(
     crate::sourced::SkyLook,
     f32,
 ) {
-    let (placement, crop) = live.apply_to(
+    let (placement, crop) = live.apply_at(
         &placed.item,
         placed.through.as_ref(),
-        placed.placement,
-        placed.crop,
+        (placed.placement, placed.crop),
+        at,
     );
     let (item, modifiers) = &placed.motion.to;
     let by = shot.motion_at(item, modifiers, at);
@@ -13543,7 +13580,12 @@ fn layer_posed(
             blend: sampled.blend,
         });
     }
-    let (placement, crop) = live.apply(layer);
+    let (placement, crop) = live.apply_at(
+        &layer.item,
+        layer.through.as_ref(),
+        (layer.placement, layer.crop),
+        at,
+    );
     // Its motion moves it on top of its live values.
     let (item, modifiers) = &layer.motion.to;
     let by = shot.motion_at(item, modifiers, at);
@@ -14289,11 +14331,11 @@ pub(crate) fn pilot_world(
             let Some(shown) = shot.shown_model(&layer.image) else {
                 continue;
             };
-            let (placement, crop) = live.apply_to(
+            let (placement, crop) = live.apply_at(
                 &layer.item,
                 layer.through.as_ref(),
-                layer.placement,
-                layer.crop,
+                (layer.placement, layer.crop),
+                at,
             );
             let (item, modifiers) = &layer.motion.to;
             let by = shot.motion_at(item, modifiers, at);

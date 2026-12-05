@@ -78,11 +78,11 @@ impl GroupLink {
     /// Its geometry and opacity at `at`: its live values, then its motion. `None` for a
     /// placement that isn't a geometry.
     fn at(&self, shot: &Shot, at: MediaTime, live: &LiveParams) -> Option<(ItemGeometry, f32)> {
-        let (placement, crop) = live.apply_to(
+        let (placement, crop) = live.apply_at(
             &self.item,
             self.through.as_ref(),
-            self.placement,
-            Crop::NONE,
+            (self.placement, Crop::NONE),
+            at,
         );
         let (item, modifiers) = &self.motion.to;
         let by = shot.motion_at(item, modifiers, at);

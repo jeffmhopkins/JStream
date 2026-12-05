@@ -100,11 +100,11 @@ fn boxes<'s>(
         .iter()
         .filter_map(|placed| {
             let probe = shot.frames.get(&placed.source)?.probe.as_ref()?;
-            let (placement, crop) = live.apply_to(
+            let (placement, crop) = live.apply_at(
                 &placed.item,
                 placed.through.as_ref(),
-                placed.placement,
-                placed.crop,
+                (placed.placement, placed.crop),
+                at,
             );
             let (item, modifiers) = &placed.motion.to;
             let by = shot.motion_at(item, modifiers, at);

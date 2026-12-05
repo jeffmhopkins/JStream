@@ -7938,9 +7938,13 @@ impl State {
             scene_id,
             enabled,
             mode,
+            vehicle,
         } = &action
         {
-            self.pilot_set_enabled(scene_id.as_ref(), *enabled, *mode, wake)?;
+            if let Some((field, reason)) = jstream_protocol::pilot_check(&action) {
+                return Err(ProtocolError::invalid_argument(field, reason));
+            }
+            self.pilot_set_enabled(scene_id.as_ref(), *enabled, (*mode, vehicle.as_ref()), wake)?;
             return Ok(CallResult::action());
         }
         if let Action::PilotInput { scene_id, controls } = &action {
@@ -9594,7 +9598,8 @@ impl State {
                 .params()
                 .with_zooms(self.camera_zooms.clone())
                 .with_aims(self.camera_aims.clone())
-                .with_pilots(self.pilots.drawn()),
+                .with_pilots(self.pilots.drawn())
+                .with_vehicles(self.pilots.vehicles()),
         );
     }
 
@@ -9733,7 +9738,10 @@ impl State {
         &mut self,
         scene_id: Option<&SceneId>,
         enabled: jstream_protocol::PilotSwitch,
-        mode: Option<jstream_protocol::PilotMode>,
+        (mode, vehicle): (
+            Option<jstream_protocol::PilotMode>,
+            Option<&jstream_protocol::PilotVehicle>,
+        ),
         wake: &mut Vec<Waker>,
     ) -> Result<(), ProtocolError> {
         use jstream_protocol::PilotSwitch;
@@ -9784,13 +9792,26 @@ impl State {
                         reason: format!("scene `{named}` draws through no camera"),
                     })?;
             let height = self.graph.state().canvas().height;
-            self.pilots.enable(&family, mode, &from, height, now)
+            match vehicle {
+                Some(vehicle) => {
+                    let geometry = self.vehicle_geometry(&vehicle.item_id)?;
+                    self.pilots.enable_vehicle(
+                        &family,
+                        (&vehicle.item_id, vehicle, &geometry),
+                        &from,
+                        height,
+                        now,
+                    )
+                }
+                None => self.pilots.enable(&family, mode, &from, height, now),
+            }
         } else {
             self.pilots.disable(&family, now)
         };
+        // A pilot that stays on may have changed mode or vehicle: what is drawn changes.
+        self.publish_live();
+        self.wake_pilot();
         if changed {
-            self.publish_live();
-            self.wake_pilot();
             self.subscribers.emit(
                 &Event::PilotChanged {
                     scene_id: family.clone(),
@@ -9801,6 +9822,27 @@ impl State {
             );
         }
         Ok(())
+    }
+
+    /// The geometry the vehicle `item_id` is placed by: `not_found` for no such item, and
+    /// `action_failed` for one placed by a legacy transform.
+    fn vehicle_geometry(
+        &self,
+        item_id: &jstream_protocol::ItemId,
+    ) -> Result<jstream_protocol::ItemGeometry, ProtocolError> {
+        let state = self.graph.state();
+        let (_, item) = state.item(item_id).ok_or_else(|| ProtocolError::NotFound {
+            entity: EntityKind::Item,
+            id: item_id.as_str().to_owned(),
+        })?;
+        match item.placement() {
+            jstream_graph::Placement::Geometry(geometry) => Ok(*geometry),
+            _ => Err(ProtocolError::ActionFailed {
+                reason: format!(
+                    "item `{item_id}` is placed by a transform, not a geometry, so it can't be driven"
+                ),
+            }),
+        }
     }
 
     /// `pilot.input`: takes the controls `client_id` holds for the scene family's pilot.

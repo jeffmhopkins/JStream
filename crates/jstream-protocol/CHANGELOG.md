@@ -5,6 +5,10 @@ The number is `PROTOCOL_VERSION` in `src/version.rs`; how versions are numbered 
 [branches › Protocol versions](../../docs/process/branches.md#protocol). A bump adds its line at the top,
 and the test `the_changelog_opens_on_the_current_version` holds the top line to the number.
 
+- **0.228**: pilot mode drives vehicles: `PilotMode::Vehicle` with `pilot.set_enabled`'s
+  `vehicle` (`PilotVehicle`: the item, its `PilotHandling` of free flight or ground, its top
+  speed and which way its nose points) moves and turns an item of the scene, a camera
+  anchored to it riding along; `PilotControls.roll` rolls it and `PilotInfo.vehicle` names it.
 - **0.227**: a walking pilot collides with the scene's models and stands on them, steps up
   low edges and falls under gravity; `PilotControls.jump` jumps, `PilotMode::Fly` flies freely
   through everything, and `PilotInfo.grounded` says whether a walker stands on something.

@@ -24,7 +24,14 @@
 //! A keyframe switch in the family that changes the camera takes the pilot to the
 //! keyframe's camera over the transition running, from wherever it is, and it carries on
 //! from there; the controls wait until it lands. One that keeps the camera leaves it be.
+//!
+//! A pilot in the vehicle mode drives an item instead of the camera
+//! ([`vehicle`]): it publishes the item's last two poses as a [`VehicleDrawn`], which
+//! replaces the item's position and turn wherever it is drawn at a frame's time, before
+//! its motion, so a camera anchored to it rides along. Nothing stored changes, and turned
+//! off, the item glides back to where it is stored.
 
+pub(crate) mod vehicle;
 mod walk;
 pub(crate) mod world;
 
@@ -32,7 +39,8 @@ use std::collections::BTreeMap;
 
 use jstream_media::MediaTime;
 use jstream_protocol::{
-    ClientId, Finite32, PilotControls, PilotInfo, PilotMode, SceneCamera, SceneId, Vec3,
+    ClientId, Finite32, ItemGeometry, ItemId, PilotControls, PilotInfo, PilotMode, PilotVehicle,
+    SceneCamera, SceneId, Vec3,
 };
 
 /// How long one step of the pilot is, in seconds: 120 steps a second.
@@ -223,6 +231,68 @@ pub(crate) struct Pilot {
     shown: Option<SceneId>,
     /// A keyframe's camera it glides to, ignoring the controls until it lands.
     going: Option<Going>,
+    /// The roll the driver's controls hold, -1 to 1.
+    roll: f64,
+    /// The vehicle it drives, in the vehicle mode.
+    vehicle: Option<Driving>,
+}
+
+/// The vehicle a pilot drives.
+#[derive(Clone, Debug, PartialEq)]
+struct Driving {
+    item: ItemId,
+    handling: vehicle::Handling,
+    body: vehicle::Body,
+    drawn: VehicleDrawn,
+}
+
+/// What the render thread draws a driven vehicle from: its last two poses with their
+/// times, in seconds on the animation clock, and when it was let go if it glides back to
+/// where it is stored, as [`Drawn`] is for a camera.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct VehicleDrawn {
+    from: (f64, vehicle::Pose),
+    to: (f64, vehicle::Pose),
+    released: Option<f64>,
+}
+
+impl VehicleDrawn {
+    /// Whether an item drawn through it changes with time.
+    pub(crate) fn moves(&self) -> bool {
+        self.from.1 != self.to.1 || self.released.is_some()
+    }
+
+    fn pose_at(&self, at: f64) -> vehicle::Pose {
+        let (t0, from) = self.from;
+        let (t1, to) = self.to;
+        let at = at - STEP;
+        if t1 <= t0 || at >= t1 {
+            to
+        } else if at <= t0 {
+            from
+        } else {
+            from.lerp(&to, (at - t0) / (t1 - t0))
+        }
+    }
+
+    /// `geometry`, the item's as it would be drawn at `at` without a pilot, moved to the
+    /// vehicle's pose; let go, it eases from there back to `geometry`.
+    pub(crate) fn apply(&self, geometry: ItemGeometry, at: MediaTime) -> ItemGeometry {
+        let at = at.as_secs_f64();
+        let pose = self.pose_at(at);
+        let k = match self.released {
+            Some(start) => {
+                let k = ((at - start) / RELEASE_SECS).clamp(0.0, 1.0);
+                k * k * (3.0 - 2.0 * k)
+            }
+            None => 0.0,
+        };
+        if k >= 1.0 {
+            return geometry;
+        }
+        pose.lerp(&vehicle::Pose::of(&geometry), k)
+            .geometry(geometry)
+    }
 }
 
 /// A pilot's glide to a keyframe's camera: from where it was, to the camera's pose, over
@@ -276,7 +346,36 @@ impl Pilot {
             },
             shown: None,
             going: None,
+            roll: 0.0,
+            vehicle: None,
         }
+    }
+
+    /// A pilot driving `item`, placed by `geometry` now, as `settings` says.
+    fn driving(
+        item: ItemId,
+        settings: &PilotVehicle,
+        geometry: &ItemGeometry,
+        from: &SceneCamera,
+        canvas_height: u32,
+        at: f64,
+    ) -> Self {
+        let mut pilot = Self::new(PilotMode::Vehicle, from, canvas_height, at);
+        let pose = vehicle::Pose::of(geometry);
+        pilot.vehicle = Some(Driving {
+            item,
+            handling: vehicle::Handling::of(settings, pilot.px_per_m),
+            body: vehicle::Body {
+                pose,
+                velocity: [0.0; 3],
+            },
+            drawn: VehicleDrawn {
+                from: (at, pose),
+                to: (at, pose),
+                released: None,
+            },
+        });
+        pilot
     }
 
     fn enabled(&self) -> bool {
@@ -290,6 +389,10 @@ impl Pilot {
         }
         if at - self.held_at > INPUT_LASTS {
             self.held = walk::Held::default();
+            self.roll = 0.0;
+        }
+        if self.vehicle.is_some() {
+            return self.drive(at);
         }
         let before = self.drawn;
         let started = self.stepped;
@@ -316,7 +419,9 @@ impl Pilot {
                 PilotMode::Walk => {
                     walk::step(body, self.held, (world, self.floor), self.px_per_m, STEP)
                 }
-                PilotMode::Fly => walk::fly(body, self.held, self.px_per_m, STEP),
+                PilotMode::Fly | PilotMode::Vehicle => {
+                    walk::fly(body, self.held, self.px_per_m, STEP)
+                }
             };
         }
         if self.stepped + STEP <= at {
@@ -339,7 +444,60 @@ impl Pilot {
         self.drawn != before
     }
 
+    /// [`Self::advance`] for a pilot driving a vehicle.
+    fn drive(&mut self, at: f64) -> bool {
+        let Some(driving) = self.vehicle.as_mut() else {
+            return false;
+        };
+        let before = driving.drawn;
+        let started = self.stepped;
+        let mut steps = 0;
+        while self.stepped + STEP <= at && steps < MAX_STEPS {
+            let look = std::mem::take(&mut self.look);
+            driving.body = vehicle::step(
+                driving.body,
+                self.held,
+                (look, self.roll),
+                &driving.handling,
+                STEP,
+            );
+            self.stepped += STEP;
+            steps += 1;
+        }
+        if self.stepped + STEP <= at {
+            self.stepped = at;
+        }
+        let (_, last) = driving.drawn.to;
+        let pose = driving.body.pose;
+        let still = last == pose && driving.drawn.from.1 == last;
+        if steps > 0 && !still {
+            let from = if last == pose { self.stepped } else { started };
+            driving.drawn.from = (from, last);
+            driving.drawn.to = (self.stepped, pose);
+        }
+        driving.drawn != before
+    }
+
     fn info(&self) -> PilotInfo {
+        if let Some(driving) = &self.vehicle {
+            let finite = |v: f64| Finite32::new(v as f32).unwrap_or(Finite32::ZERO);
+            let at = driving.body.pose.at;
+            let v = driving.body.velocity;
+            let speed = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt() / self.px_per_m;
+            let (yaw, pitch) = vehicle::heading(&driving.body, &driving.handling);
+            return PilotInfo {
+                enabled: true,
+                mode: Some(PilotMode::Vehicle),
+                driven: self.driver.is_some(),
+                grounded: false,
+                vehicle: Some(driving.item.clone()),
+                position: Vec3::new(at[0] as f32, at[1] as f32, at[2] as f32),
+                yaw_deg: finite(yaw.rem_euclid(360.0)),
+                pitch_deg: finite(pitch),
+                speed_mps: finite(speed),
+                px_per_m: finite(self.px_per_m),
+            };
+        }
         let finite = |v: f64| Finite32::new(v as f32).unwrap_or(Finite32::ZERO);
         let eye = self.body.pose.eye;
         let v = self.body.velocity;
@@ -349,6 +507,7 @@ impl Pilot {
             mode: Some(self.mode),
             driven: self.driver.is_some(),
             grounded: self.body.grounded,
+            vehicle: None,
             position: Vec3::new(eye[0] as f32, eye[1] as f32, eye[2] as f32),
             yaw_deg: finite(self.body.pose.yaw_deg.rem_euclid(360.0)),
             pitch_deg: finite(self.body.pose.pitch_deg),
@@ -411,6 +570,14 @@ impl Pilots {
     ) -> bool {
         let at = secs(at);
         match self.by_family.get_mut(family) {
+            Some(pilot) if pilot.enabled() && pilot.vehicle.is_some() => {
+                // Out of the vehicle, which glides home as the pilot sets off on foot or
+                // flying; with no mode named, it stays aboard.
+                if let Some(mode) = mode {
+                    *pilot = Pilot::new(mode, from, canvas_height, at);
+                }
+                false
+            }
             Some(pilot) if pilot.enabled() => {
                 let mode = mode.unwrap_or(pilot.mode);
                 if pilot.mode != mode {
@@ -436,6 +603,45 @@ impl Pilots {
         }
     }
 
+    /// Turns pilot mode on for `family` at `at` in the vehicle mode, driving `item`, which
+    /// is placed by `geometry` now, as `settings` says; `from` and `canvas_height` as for
+    /// [`Self::enable`]. A pilot already driving `item` takes the new settings where it
+    /// is; one on foot, or driving another item, gets in. Returns whether it was off.
+    pub(crate) fn enable_vehicle(
+        &mut self,
+        family: &SceneId,
+        (item, settings, geometry): (&ItemId, &PilotVehicle, &ItemGeometry),
+        from: &SceneCamera,
+        canvas_height: u32,
+        at: MediaTime,
+    ) -> bool {
+        let at = secs(at);
+        let fresh = || Pilot::driving(item.clone(), settings, geometry, from, canvas_height, at);
+        match self.by_family.get_mut(family) {
+            Some(pilot) if pilot.enabled() => {
+                match pilot.vehicle.as_mut() {
+                    Some(driving) if &driving.item == item => {
+                        driving.handling = vehicle::Handling::of(settings, pilot.px_per_m);
+                    }
+                    _ => {
+                        let driver = pilot.driver.take();
+                        *pilot = fresh();
+                        pilot.driver = driver;
+                    }
+                }
+                false
+            }
+            Some(pilot) => {
+                *pilot = fresh();
+                true
+            }
+            None => {
+                self.by_family.insert(family.clone(), fresh());
+                true
+            }
+        }
+    }
+
     /// Turns pilot mode off for `family` at `at`: its camera glides back. Returns whether
     /// it was on.
     pub(crate) fn disable(&mut self, family: &SceneId, at: MediaTime) -> bool {
@@ -447,6 +653,14 @@ impl Pilots {
             return false;
         }
         // It glides from where it is drawn now, standing still.
+        if let Some(driving) = pilot.vehicle.as_mut() {
+            let pose = driving.drawn.pose_at(at);
+            driving.drawn = VehicleDrawn {
+                from: (at, pose),
+                to: (at, pose),
+                released: Some(at),
+            };
+        }
         let pose = pilot.drawn.pose_at(at);
         pilot.drawn = Drawn {
             from: (at, pose),
@@ -488,6 +702,7 @@ impl Pilots {
             run: controls.run,
             jump: controls.jump,
         };
+        pilot.roll = get(controls.roll);
         pilot.held_at = at;
         pilot.look[0] += get(controls.look[0]);
         pilot.look[1] += get(controls.look[1]);
@@ -518,7 +733,8 @@ impl Pilots {
             return false;
         };
         pilot.shown = Some(shown);
-        let Some(to) = to else {
+        // A vehicle's camera is the scene's: a keyframe moves it as it would anyway.
+        let (Some(to), None) = (to, &pilot.vehicle) else {
             return false;
         };
         let from = pilot.body.pose;
@@ -544,6 +760,7 @@ impl Pilots {
             if pilot.driver.as_ref() == Some(client) {
                 pilot.driver = None;
                 pilot.held = walk::Held::default();
+                pilot.roll = 0.0;
                 changed.push(Change {
                     family: family.clone(),
                     enabled: pilot.enabled(),
@@ -575,7 +792,7 @@ impl Pilots {
             if pilot.enabled() {
                 let world = match pilot.mode {
                     PilotMode::Walk => world_of(family),
-                    PilotMode::Fly => world::World::default(),
+                    PilotMode::Fly | PilotMode::Vehicle => world::World::default(),
                 };
                 changed |= pilot.advance(at, &world);
             }
@@ -583,11 +800,22 @@ impl Pilots {
         changed
     }
 
-    /// What the render thread draws each piloted family's camera from.
+    /// What the render thread draws each piloted family's camera from: a pilot driving
+    /// a vehicle leaves the camera to the scene.
     pub(crate) fn drawn(&self) -> BTreeMap<SceneId, Drawn> {
         self.by_family
             .iter()
+            .filter(|(_, pilot)| pilot.vehicle.is_none())
             .map(|(family, pilot)| (family.clone(), pilot.drawn))
+            .collect()
+    }
+
+    /// What the render thread draws each driven vehicle from, by its item.
+    pub(crate) fn vehicles(&self) -> BTreeMap<ItemId, VehicleDrawn> {
+        self.by_family
+            .values()
+            .filter_map(|pilot| pilot.vehicle.as_ref())
+            .map(|driving| (driving.item.clone(), driving.drawn))
             .collect()
     }
 
@@ -601,6 +829,7 @@ impl Pilots {
                 mode: None,
                 driven: false,
                 grounded: false,
+                vehicle: None,
                 position: None,
                 yaw_deg: Finite32::ZERO,
                 pitch_deg: Finite32::ZERO,

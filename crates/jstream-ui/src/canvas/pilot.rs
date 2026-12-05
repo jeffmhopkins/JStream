@@ -4,7 +4,7 @@
 //! (`pilot.set_enabled`), as a hotkey or a deck key can from anywhere. While it is on, a
 //! click on the canvas locks the pointer and drives the pilot: W A S D (or the arrows)
 //! walk, Shift runs, Space jumps and the mouse looks; F switches between walking and
-//! flying, where Space rises and C sinks. Esc frees the pointer and stops driving, leaving
+//! flying, where Space rises and C sinks; driving a vehicle, Q and E roll it. Esc frees the pointer and stops driving, leaving
 //! pilot mode on; Esc again turns it off. The engine moves the pilot: the canvas only sends
 //! what the keys hold and how far the mouse moved (`pilot.input`), once a frame while
 //! either changes and four times a second while a key is held.
@@ -40,6 +40,10 @@ pub enum Key {
     Up,
     /// Sink when flying (C).
     Down,
+    /// Roll a vehicle left (Q).
+    RollLeft,
+    /// Roll a vehicle right (E).
+    RollRight,
 }
 
 impl Key {
@@ -54,18 +58,20 @@ impl Key {
             "ShiftLeft" | "ShiftRight" => Key::Run,
             "Space" => Key::Up,
             "KeyC" => Key::Down,
+            "KeyQ" => Key::RollLeft,
+            "KeyE" => Key::RollRight,
             _ => return None,
         })
     }
 
-    fn bit(self) -> u8 {
+    fn bit(self) -> u16 {
         1 << self as u8
     }
 }
 
 /// The keys held down.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Keys(u8);
+pub struct Keys(u16);
 
 impl Keys {
     /// Holds `key` down, or lets it go.
@@ -108,6 +114,7 @@ pub fn controls(keys: Keys, (dx, dy): (f32, f32)) -> PilotControls {
         look: [look(dx), look(-dy)],
         run: keys.held(Key::Run),
         jump: keys.held(Key::Up),
+        roll: finite(axis(Key::RollRight, Key::RollLeft)),
     }
 }
 
@@ -117,6 +124,7 @@ pub fn switch(scene: SceneId, enabled: PilotSwitch) -> Action {
         scene_id: Some(scene),
         enabled,
         mode: None,
+        vehicle: None,
     }
 }
 
@@ -125,17 +133,24 @@ pub fn switches_mode(code: &str) -> bool {
     code == "KeyF"
 }
 
+/// The other of walking and flying, from `mode`: `None` in a vehicle, which F leaves.
+pub fn other(mode: PilotMode) -> Option<PilotMode> {
+    match mode {
+        PilotMode::Walk => Some(PilotMode::Fly),
+        PilotMode::Fly => Some(PilotMode::Walk),
+        PilotMode::Vehicle => None,
+    }
+}
+
 /// The `pilot.set_enabled` that switches the pilot of `scene` from `mode` to the other
-/// one, keeping it on.
-pub fn other_mode(scene: SceneId, mode: PilotMode) -> Action {
-    Action::PilotSetEnabled {
+/// one, keeping it on: `None` in a vehicle.
+pub fn other_mode(scene: SceneId, mode: PilotMode) -> Option<Action> {
+    Some(Action::PilotSetEnabled {
         scene_id: Some(scene),
         enabled: PilotSwitch::On,
-        mode: Some(match mode {
-            PilotMode::Walk => PilotMode::Fly,
-            PilotMode::Fly => PilotMode::Walk,
-        }),
-    }
+        mode: Some(other(mode)?),
+        vehicle: None,
+    })
 }
 
 /// The `pilot.input` that sends `controls` for `scene`.
@@ -200,7 +215,8 @@ mod tests {
         assert_eq!(Key::of_code("KeyW"), Some(Key::Forward));
         assert_eq!(Key::of_code("ArrowLeft"), Some(Key::Left));
         assert_eq!(Key::of_code("ShiftRight"), Some(Key::Run));
-        assert_eq!(Key::of_code("KeyQ"), None);
+        assert_eq!(Key::of_code("KeyQ"), Some(Key::RollLeft));
+        assert_eq!(Key::of_code("KeyZ"), None);
         let mut keys = Keys::default();
         keys.set(Key::Run, true);
         assert!(!keys.moving(), "Shift alone moves nothing");
@@ -221,8 +237,9 @@ mod tests {
         assert_eq!(Key::of_code("Space"), Some(Key::Up));
         assert!(switches_mode("KeyF") && !switches_mode("KeyG"));
         let scene = SceneId::new("a");
+        assert!(other_mode(scene.clone(), PilotMode::Vehicle).is_none());
         assert!(matches!(
-            other_mode(scene, PilotMode::Walk),
+            other_mode(scene, PilotMode::Walk).expect("walking"),
             Action::PilotSetEnabled {
                 enabled: PilotSwitch::On,
                 mode: Some(PilotMode::Fly),

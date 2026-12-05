@@ -39,6 +39,7 @@ fn forward(run: bool) -> PilotControls {
         look: [Finite32::ZERO; 2],
         run,
         jump: false,
+        roll: Finite32::ZERO,
     }
 }
 
