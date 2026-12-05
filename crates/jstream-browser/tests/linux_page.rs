@@ -35,6 +35,9 @@
 //! Chromium's own Local Network Access checks, for fetches, frames, service workers and
 //! `ws://` handshakes (#347, #1035, #2080).
 //!
+//! `opaque_frames` (in `linux_page/`) checks an opaque frame in a file page is judged by
+//! the frame that made it (#2082).
+//!
 //! `silent_grants` (in `linux_page/`) checks what Chromium grants a page without asking
 //! the helper: no permission beyond a pinned list, and no clipboard (#2108).
 
@@ -42,6 +45,8 @@
 
 #[path = "linux_page/local_network.rs"]
 mod local_network;
+#[path = "linux_page/opaque_frames.rs"]
+mod opaque_frames;
 #[path = "linux_page/silent_grants.rs"]
 mod silent_grants;
 
