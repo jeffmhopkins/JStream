@@ -2079,6 +2079,8 @@ impl State {
                 // The mock opens no encoders, so it reports no sessions.
                 QueryResult::OutputStatus {
                     key_set: self.keys.contains_key(&output_id),
+                    // The mock's keys are in memory, never in a file.
+                    key_unencrypted_file: None,
                     cleartext: self.collection.outputs.get(&output_id).is_some_and(|kind| {
                         kind.sends_key_in_cleartext() || kind.sends_media_in_cleartext()
                     }),
@@ -7430,6 +7432,7 @@ mod tests {
                     output_id: OutputId::new("yt"),
                     state: OutputState::Active,
                     key_set: false,
+                    key_unencrypted_file: None,
                     encoder: None,
                     encoder_sessions: 0,
                     hardware_sessions: 0,

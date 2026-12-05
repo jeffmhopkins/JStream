@@ -3986,7 +3986,9 @@ impl Engine {
     }
 
     /// Fills `output.status`'s `key_set` from the key store, after the collection lock
-    /// is released. Without a store it stays `false`.
+    /// is released, and with a key set, `key_unencrypted_file` from the store
+    /// (`StreamKeyStore::unencrypted_file`; a store that fails to say is logged and
+    /// leaves it absent). Without a store it stays `false`.
     fn with_key_set(
         &self,
         result: Result<CallResult, ProtocolError>,
@@ -3997,6 +3999,7 @@ impl Engine {
                     output_id,
                     state,
                     key_set: _,
+                    key_unencrypted_file: _,
                     encoder: _,
                     encoder_sessions: _,
                     hardware_sessions: _,
@@ -4019,11 +4022,19 @@ impl Engine {
                 })?,
             None => false,
         };
+        let key_unencrypted_file = match self.key_store() {
+            Some(store) if key_set => store.unencrypted_file().unwrap_or_else(|err| {
+                tracing::warn!("could not ask the credential store where keys are kept: {err}");
+                None
+            }),
+            _ => None,
+        };
         Ok(CallResult::Query {
             result: QueryResult::OutputStatus {
                 output_id,
                 state,
                 key_set,
+                key_unencrypted_file,
                 encoder,
                 encoder_sessions,
                 hardware_sessions,
@@ -8277,6 +8288,7 @@ impl State {
                     output_id: output_id.clone(),
                     state: self.outputs.state(output_id)?,
                     key_set: false,
+                    key_unencrypted_file: None,
                     encoder: None,
                     encoder_sessions: 0,
                     hardware_sessions: 0,

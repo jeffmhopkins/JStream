@@ -8429,7 +8429,7 @@ source: crates/jstream-mcp/src/tests.rs
             "type": "string"
           },
           "PilotHandling": {
-            "description": "How a vehicle handles (since 0.228).",
+            "description": "How a vehicle handles (since 0.229).",
             "oneOf": [
               {
                 "const": "free_flight",
@@ -8458,7 +8458,7 @@ source: crates/jstream-mcp/src/tests.rs
               },
               {
                 "const": "vehicle",
-                "description": "Driving an item of the scene, a vehicle (since 0.228): the controls move and turn\nthe item `pilot.set_enabled`'s `vehicle` names, and the camera is left to the\nscene, so a camera anchored to the vehicle rides it (a seat in a cockpit, or a\nchase view behind it). Turned off, the item glides back to where it is stored.",
+                "description": "Driving an item of the scene, a vehicle (since 0.229): the controls move and turn\nthe item `pilot.set_enabled`'s `vehicle` names, and the camera is left to the\nscene, so a camera anchored to the vehicle rides it (a seat in a cockpit, or a\nchase view behind it). Turned off, the item glides back to where it is stored.",
                 "type": "string"
               }
             ]
@@ -8484,7 +8484,7 @@ source: crates/jstream-mcp/src/tests.rs
             ]
           },
           "PilotVehicle": {
-            "description": "The vehicle a pilot drives, and how (since 0.228).",
+            "description": "The vehicle a pilot drives, and how (since 0.229).",
             "properties": {
               "handling": {
                 "$ref": "#/$defs/PilotHandling",
@@ -8569,7 +8569,7 @@ source: crates/jstream-mcp/src/tests.rs
                         "type": "null"
                       }
                     ],
-                    "description": "The vehicle to drive, for the vehicle mode (since 0.228). `invalid_argument` with\nanother mode, and for the vehicle mode without it; `not_found` for an item the\nscene doesn't place, and `action_failed` for one placed without a geometry."
+                    "description": "The vehicle to drive, for the vehicle mode (since 0.229). `invalid_argument` with\nanother mode, and for the vehicle mode without it; `not_found` for an item the\nscene doesn't place, and `action_failed` for one placed without a geometry."
                   }
                 },
                 "required": [
@@ -8614,7 +8614,7 @@ source: crates/jstream-mcp/src/tests.rs
                   },
                   "roll": {
                     "$ref": "#/$defs/Finite32",
-                    "description": "The roll axis, -1 to 1, positive clockwise as the pilot sees it (since 0.228): a\nvehicle in free flight rolls by it. Held until the next input. Default 0."
+                    "description": "The roll axis, -1 to 1, positive clockwise as the pilot sees it (since 0.229): a\nvehicle in free flight rolls by it. Held until the next input. Default 0."
                   },
                   "run": {
                     "description": "Whether to run: faster on foot. Default `false`.",

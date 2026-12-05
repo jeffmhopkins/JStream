@@ -3840,6 +3840,7 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
             output_id: OutputId::new("out_yt"),
             state: OutputState::Active,
             key_set: true,
+            key_unencrypted_file: Some("/home/me/.config/jstream/secrets".into()),
             encoder: Some(EncoderSessionInfo {
                 profile_id: None,
                 shared_with: vec![OutputId::new("out_tw")],
@@ -3857,6 +3858,7 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
             output_id: OutputId::new("out_rec"),
             state: OutputState::Active,
             key_set: false,
+            key_unencrypted_file: None,
             encoder: Some(EncoderSessionInfo {
                 profile_id: None,
                 shared_with: vec![],
@@ -3874,6 +3876,7 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
             output_id: OutputId::new("out_tv"),
             state: OutputState::Failed,
             key_set: false,
+            key_unencrypted_file: None,
             encoder: None,
             encoder_sessions: 1,
             hardware_sessions: 0,

@@ -1415,7 +1415,7 @@ source: crates/jstream-protocol/src/fixtures.rs
                   "type": "null"
                 }
               ],
-              "description": "The vehicle to drive, for the vehicle mode (since 0.228). `invalid_argument` with\nanother mode, and for the vehicle mode without it; `not_found` for an item the\nscene doesn't place, and `action_failed` for one placed without a geometry."
+              "description": "The vehicle to drive, for the vehicle mode (since 0.229). `invalid_argument` with\nanother mode, and for the vehicle mode without it; `not_found` for an item the\nscene doesn't place, and `action_failed` for one placed without a geometry."
             }
           },
           "required": [
@@ -1460,7 +1460,7 @@ source: crates/jstream-protocol/src/fixtures.rs
             },
             "roll": {
               "$ref": "#/$defs/Finite32",
-              "description": "The roll axis, -1 to 1, positive clockwise as the pilot sees it (since 0.228): a\nvehicle in free flight rolls by it. Held until the next input. Default 0."
+              "description": "The roll axis, -1 to 1, positive clockwise as the pilot sees it (since 0.229): a\nvehicle in free flight rolls by it. Held until the next input. Default 0."
             },
             "run": {
               "description": "Whether to run: faster on foot. Default `false`.",
@@ -14281,7 +14281,7 @@ source: crates/jstream-protocol/src/fixtures.rs
       "type": "object"
     },
     "PilotHandling": {
-      "description": "How a vehicle handles (since 0.228).",
+      "description": "How a vehicle handles (since 0.229).",
       "oneOf": [
         {
           "const": "free_flight",
@@ -14310,7 +14310,7 @@ source: crates/jstream-protocol/src/fixtures.rs
         },
         {
           "const": "vehicle",
-          "description": "Driving an item of the scene, a vehicle (since 0.228): the controls move and turn\nthe item `pilot.set_enabled`'s `vehicle` names, and the camera is left to the\nscene, so a camera anchored to the vehicle rides it (a seat in a cockpit, or a\nchase view behind it). Turned off, the item glides back to where it is stored.",
+          "description": "Driving an item of the scene, a vehicle (since 0.229): the controls move and turn\nthe item `pilot.set_enabled`'s `vehicle` names, and the camera is left to the\nscene, so a camera anchored to the vehicle rides it (a seat in a cockpit, or a\nchase view behind it). Turned off, the item glides back to where it is stored.",
           "type": "string"
         }
       ]
@@ -14336,7 +14336,7 @@ source: crates/jstream-protocol/src/fixtures.rs
       ]
     },
     "PilotVehicle": {
-      "description": "The vehicle a pilot drives, and how (since 0.228).",
+      "description": "The vehicle a pilot drives, and how (since 0.229).",
       "properties": {
         "handling": {
           "$ref": "#/$defs/PilotHandling",
@@ -16739,6 +16739,13 @@ source: crates/jstream-protocol/src/fixtures.rs
               "description": "Whether the credential store holds a stream key for it. The key itself is\nnever reported. Missing (from a server older than 0.7) parses as `false`.",
               "type": "boolean"
             },
+            "key_unencrypted_file": {
+              "description": "While `key_set`, the file on the engine's machine that holds the key\nunencrypted at rest, when the credential store keeps it in one: on Linux with\nno Secret Service (GNOME Keyring, KWallet) reachable, the user-only fallback\nfile (since 0.228). A client shows it as a lasting warning, naming the file and\nthat starting a keyring moves the key into it. Absent when the key is stored\nencrypted, while no key is set, and from an older server.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "output_id": {
               "$ref": "#/$defs/OutputId",
               "description": "The output reported on."
@@ -17776,7 +17783,7 @@ source: crates/jstream-protocol/src/fixtures.rs
                   "type": "null"
                 }
               ],
-              "description": "The item a vehicle pilot drives (since 0.228). Omitted on foot, flying and off."
+              "description": "The item a vehicle pilot drives (since 0.229). Omitted on foot, flying and off."
             },
             "yaw_deg": {
               "$ref": "#/$defs/Finite32",
@@ -22508,5 +22515,5 @@ source: crates/jstream-protocol/src/fixtures.rs
     }
   ],
   "description": "Any message on a JStream control connection: client to server, or server to client.",
-  "title": "JStream protocol 0.228"
+  "title": "JStream protocol 0.229"
 }

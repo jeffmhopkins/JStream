@@ -1827,6 +1827,7 @@ fn queries_match_the_parity_fixture() {
             output_id: OutputId::new("rec"),
             state: OutputState::Stopped,
             key_set: false,
+            key_unencrypted_file: None,
             encoder: None,
             encoder_sessions: 0,
             hardware_sessions: 0,
@@ -8105,6 +8106,47 @@ fn key_set(control: &dyn Control, output: &str) -> Result<bool, ControlError> {
         QueryResult::OutputStatus { key_set, .. } => Ok(key_set),
         other => panic!("not an output status: {other:?}"),
     }
+}
+
+/// `output.status` names the file that holds the stream key unencrypted while the
+/// credential store keeps it in one (Linux's fallback, #2075), and only while a key is
+/// set; a store that keeps keys encrypted reports none.
+#[test]
+fn output_status_names_a_file_that_holds_the_key_unencrypted() {
+    use jstream_platform::fake::MemoryKeyStore;
+
+    let store = MemoryKeyStore::new();
+    let engine = Engine::new().with_key_store(Arc::new(store.clone()));
+    let control = connected(&engine);
+    batch(
+        &control,
+        edits(vec![Edit::OutputCreate {
+            output_id: OutputId::new("yt"),
+            kind: rtmp_output("rtmps://a.rtmps.youtube.com/live2"),
+        }]),
+    )
+    .expect("output.create");
+    let file = |control: &dyn Control| match query(
+        control,
+        Query::OutputStatus {
+            output_id: OutputId::new("yt"),
+        },
+    ) {
+        Ok(QueryResult::OutputStatus {
+            key_unencrypted_file,
+            ..
+        }) => key_unencrypted_file,
+        other => panic!("not an output status: {other:?}"),
+    };
+    store.set_unencrypted_file(Some("/home/me/.config/jstream/secrets"));
+    assert_eq!(file(&control), None, "no key set");
+    block_on(control.call(set_key("yt", "live_abc"))).expect("set_key");
+    assert_eq!(
+        file(&control).as_deref(),
+        Some("/home/me/.config/jstream/secrets")
+    );
+    store.set_unencrypted_file(None);
+    assert_eq!(file(&control), None, "an encrypting store reports none");
 }
 
 /// `output.create`, `output.set_target` and `output.delete` change the collection like
