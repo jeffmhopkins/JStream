@@ -13,7 +13,8 @@
 //! gesture is one `timeline.set`, so one undo step. A lane with no point at 0 starts from the channel's value, drawn dashed from
 //! where the channel is now. The play head follows `timeline.changed`, and a click on
 //! the ruler seeks there. The zoom bar along the foot (`seq_zoom`) zooms and scrolls the
-//! lanes, as the Show panel's does.
+//! lanes, as the Show panel's does. Space plays or stops the open sequence while the
+//! panel has the focus ([`plays_on_space`]).
 
 use crate::app::SessionContext;
 use crate::bindings;
@@ -316,6 +317,24 @@ pub fn bound(
                 .collect::<Vec<_>>()
         })
         .collect()
+}
+
+/// Whether a key press in the panel plays or stops the open sequence: Space alone, not
+/// already handled (a focused point or bar opens its menu with it), and not on what Space
+/// already works (`target_tag`, upper case: a field types it, a button or a select presses
+/// it, and an element with a `role` of its own acts on it, `own_role`).
+pub fn plays_on_space(
+    key: &str,
+    modifiers: bool,
+    handled: bool,
+    target_tag: &str,
+    own_role: bool,
+) -> bool {
+    key == " "
+        && !modifiers
+        && !handled
+        && !own_role
+        && !matches!(target_tag, "INPUT" | "TEXTAREA" | "SELECT" | "BUTTON" | "A")
 }
 
 /// The "Play a sequence" submenu of a scene's or a keyframe's menu: for
@@ -716,7 +735,7 @@ pub fn Sequence() -> impl IntoView {
         let p = playing()?;
         Some(p.position_at(clock.get(), t.duration_ms))
     };
-    let play = move |_| {
+    let play = move |_: ()| {
         let Some((_, t)) = open.get_untracked() else {
             return;
         };
@@ -903,8 +922,28 @@ pub fn Sequence() -> impl IntoView {
     };
     let name_now =
         move || open.with(|o| o.as_ref().map(|(_, t)| t.name.clone()).unwrap_or_default());
+    // Space plays or stops it while the panel has the focus: the panel itself takes the
+    // focus from a click anywhere in it that lands on nothing focusable.
+    let space = move |e: leptos::ev::KeyboardEvent| {
+        let target = e
+            .target()
+            .and_then(|t| t.dyn_into::<web_sys::Element>().ok());
+        let tag = target.as_ref().map(|t| t.tag_name()).unwrap_or_default();
+        let own_role = target
+            .as_ref()
+            .is_some_and(|t| t.has_attribute("role") || t.has_attribute("contenteditable"));
+        let modifiers = e.ctrl_key() || e.alt_key() || e.shift_key() || e.meta_key();
+        if plays_on_space(&e.key(), modifiers, e.default_prevented(), &tag, own_role)
+            && !e.repeat()
+            && !none()
+            && !crate::hotkeys::overlay_open()
+        {
+            e.prevent_default();
+            play(());
+        }
+    };
     view! {
-        <section class="panel seq-panel">
+        <section class="panel seq-panel" tabindex="-1" on:keydown=space>
             <div class="seq-bar">
                 <Icon name="sequence" size=14 />
                 <Show
@@ -948,7 +987,7 @@ pub fn Sequence() -> impl IntoView {
                     <span class="seq-sep"></span>
                     <button type="button" class="sm seq-play" class:on=move || playing().is_some()
                         aria-pressed=move || if playing().is_some() { "true" } else { "false" }
-                        on:click=play
+                        on:click=move |_| play(())
                         title=move || if playing().is_some() { "Stop it" } else { "Play it from the start" }>
                         <span class="seq-play-mark" class:stop=move || playing().is_some()></span>
                         {move || if playing().is_some() { "Stop" } else { "Play" }}
@@ -997,7 +1036,7 @@ pub fn Sequence() -> impl IntoView {
                             </div>
                         })}
                     </div>
-                    <Info text="Double-click a lane to add a point there (snapped to a tenth of a second; Shift for free), drag a point to move it, and click or right-click it for its curve, time and value. On a switch lane, double-click a gap to add a bar, drag a bar or one of its ends, and click it for its times. Double-click the Events lane to add a one-off event. A control moved by hand takes its lane over until the sequence plays again." />
+                    <Info text="Double-click a lane to add a point there (snapped to a tenth of a second; Shift for free), drag a point to move it, and click or right-click it for its curve, time and value. On a switch lane, double-click a gap to add a bar, drag a bar or one of its ends, and click it for its times. Double-click the Events lane to add a one-off event. Space plays or stops the sequence while the panel has the focus. A control moved by hand takes its lane over until the sequence plays again." />
                 </Show>
             </div>
             <div class="seq-scroll">
@@ -2412,6 +2451,31 @@ mod tests {
             value: Finite32::new(value).expect("finite"),
             curve: LaneCurve::Linear,
         }
+    }
+
+    #[test]
+    fn space_plays_unless_something_else_takes_it() {
+        assert!(plays_on_space(" ", false, false, "DIV", false));
+        assert!(plays_on_space(" ", false, false, "SECTION", false));
+        assert!(!plays_on_space("Enter", false, false, "DIV", false));
+        assert!(
+            !plays_on_space(" ", true, false, "DIV", false),
+            "a chord is a hotkey's"
+        );
+        assert!(
+            !plays_on_space(" ", false, true, "DIV", false),
+            "a point's menu took it"
+        );
+        for tag in ["INPUT", "TEXTAREA", "SELECT", "BUTTON", "A"] {
+            assert!(
+                !plays_on_space(" ", false, false, tag, false),
+                "{tag} keeps Space"
+            );
+        }
+        assert!(
+            !plays_on_space(" ", false, false, "DIV", true),
+            "a row or a tab keeps Space"
+        );
     }
 
     #[test]

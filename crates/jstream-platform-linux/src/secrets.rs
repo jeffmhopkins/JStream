@@ -20,8 +20,10 @@
 //! The item names, the file's format and the Secret Service's messages are platform
 //! independent and tested everywhere; the store exists only on Linux.
 //!
-//! Not built yet: the protocol field that tells the UI the fallback file is in use, and a
-//! `jstream.toml` setting that turns the fallback off.
+//! While the file holds a secret, `unencrypted_file` names it, which `output.status`
+//! reports as `key_unencrypted_file` for a client's lasting warning.
+//!
+//! Not built yet: a setting that turns the fallback off.
 
 use std::collections::BTreeMap;
 
