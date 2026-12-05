@@ -284,7 +284,8 @@ JStream announcing itself or sending somewhere it shouldn't.
 **Controls** (`crates/jstream-core/src/jtunnel`):
 - The JTunnel receiver is off, with no socket, unless the host's own configuration (never the protocol) turns it on
   with the senders it accepts, each confirmed by name and address. Addresses must be loopback, private IPv4 or
-  link-local (`lan.rs`, shared with PTZ).
+  link-local (`lan.rs`, shared with PTZ). Its socket binds only the interface routing to them, following route changes
+  (`route.rs`; every interface for senders on two networks), so a spoofed LAN source on another interface misses it.
 - It sends only subscribe, bye and names packets to accepted senders, and a periodic mDNS query for
   `_jtunnel._udp.local`. It never announces itself or sends audio or MIDI.
 - It drops and counts every datagram from outside the LAN ranges or an unsubscribed address, over-long, or refused by
@@ -332,7 +333,6 @@ Each is a GitHub issue; the area names the section. Severity is this model's est
 | [#2079](https://github.com/jeffmhopkins/JStream/issues/2079) | Browser | A granted page running alone in its renderer is unchecked | Low |
 | [#2080](https://github.com/jeffmhopkins/JStream/issues/2080) | Browser | Local Network Access for service workers and `ws://` is untested | Low |
 | [#2075](https://github.com/jeffmhopkins/JStream/issues/2075) | Secrets | No lasting UI warning for Linux's plaintext fallback | Low |
-| [#2077](https://github.com/jeffmhopkins/JStream/issues/2077) | LAN inputs | The JTunnel socket binds every IPv4 interface | Low |
 | [#2078](https://github.com/jeffmhopkins/JStream/issues/2078) | Cast | No Cast device authentication | Low |
 
 <a id="hardware"></a>
