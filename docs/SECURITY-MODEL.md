@@ -137,8 +137,9 @@ the camera or microphone; probing the LAN.
   folder or below, compared by name and again after resolving links. Popups are not shown.
 - A public origin is refused loopback, private, link-local and local-name targets, redirects included, unless it is
   the source's own origin and the source opts in with `local_network`. It is decided per requesting origin, so the
-  opt-in never covers a third-party frame. A page given as HTML loads from an `https` origin of its own under a
-  reserved domain the helper answers itself.
+  opt-in never covers a third-party frame, nor an opaque frame one made (judged by the frames above it); in a file or
+  blank page a frame from the web can't become a `data:` or `about:` document. A page given as HTML loads from an
+  `https` origin of its own under a reserved domain the helper answers itself.
 - Chromium's Local Network Access checks back that up at the network layer, catching public names that resolve locally
   and DNS rebinding. The Linux helper's end-to-end tests check it for fetches, frames, service workers and `ws://`
   (`crates/jstream-browser/tests/linux_page/local_network.rs`).
@@ -331,7 +332,6 @@ Each is a GitHub issue; the area names the section. Severity is this model's est
 |---|---|---|---|
 | [#2193](https://github.com/jeffmhopkins/JStream/issues/2193) | Files | On macOS and Windows the media host runs with the person's own rights, with no OS sandbox | Medium |
 | [#2107](https://github.com/jeffmhopkins/JStream/issues/2107) | Plugins | A WGSL shader can still reset the GPU where the GPU-time guard doesn't reach | Medium |
-| [#2082](https://github.com/jeffmhopkins/JStream/issues/2082) | Browser | An opaque frame made by a third-party frame in a local file page gets the page's access | Low |
 | [#2079](https://github.com/jeffmhopkins/JStream/issues/2079) | Browser | A granted page running alone in its renderer is unchecked | Low |
 | [#2078](https://github.com/jeffmhopkins/JStream/issues/2078) | Cast | No Cast device authentication | Low |
 
