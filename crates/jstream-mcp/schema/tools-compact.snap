@@ -10,7 +10,7 @@ source: crates/jstream-mcp/src/tests.rs
         "openWorldHint": true,
         "readOnlyHint": false
       },
-      "description": "Applies one or more edits atomically, as one undo step: either all of them apply or none does, and the state `rev` goes up by exactly one. The edits are those the `binding`, `bus`, `canvas`, `channel`, `encoder`, `filter`, `folder`, `hotkey`, `item`, `label`, `output`, `scene`, `send`, `show`, `source`, `timeline`, `transition`, `video_mix` tools take as `op`, except `output.delete` and `output.set_target`, which can remove a stream key and go through the `output` tool, so each edit's fields are in the schema of the tool its noun names (`edits` lists only the `type` tags; `describe_api` with `name` gives one in full). Actions and queries can't be batched. Pass `expected_rev` to apply only if nobody changed the state since you read it, and `idempotency_key` to make a retry safe, and `ends_gesture` to commit a gesture you opened with the `live` tool's `live.set`. Failures come back as a tool error whose `error.code` is stable. A batch that points a source or filter at a file applies before the file loads: always check the result's `warnings`, and tell the user about each.",
+      "description": "Applies one or more edits atomically, as one undo step: either all of them apply or none does, and the state `rev` goes up by exactly one. The edits are those the `binding`, `bus`, `canvas`, `channel`, `encoder`, `filter`, `folder`, `hotkey`, `item`, `label`, `output`, `scene`, `send`, `show`, `source`, `timeline`, `transition`, `video_mix` tools take as `op`, except `output.delete` and `output.set_target`, which can remove a stream key and go through the `output` tool, so each edit's fields are in the schema of the tool its noun names (`edits` lists only the `type` tags; `describe_api` with `name` gives one in full). Actions and queries can't be batched. Pass `expected_rev` to apply only if nobody changed the state since you read it, and `idempotency_key` to make a retry safe, and `ends_gesture` to commit a gesture you opened with the `live` tool's `live.set`. Failures come back as a tool error whose `error.code` is stable. A batch that points a source or filter at a file applies before the file loads: always check the result's `warnings`, and tell the user about each. With `dry_run`, nothing is applied: the result lists each field the edits would change, `before` and `after`, and the `rev` it was read at, or the error the batch would fail with. Check it, then send the same edits without `dry_run` and with `expected_rev` set to that `rev`, so they apply only as shown.",
       "inputSchema": {
         "$defs": {
           "Edit": {
@@ -138,6 +138,11 @@ source: crates/jstream-mcp/src/tests.rs
         },
         "additionalProperties": false,
         "properties": {
+          "dry_run": {
+            "default": false,
+            "description": "Apply nothing: answer what the edits would change (`state.preview`), each field before and after, and the `rev` to send them with.",
+            "type": "boolean"
+          },
           "edits": {
             "description": "The edits, in order. An empty list is rejected with `empty_batch`.",
             "items": {
@@ -572,6 +577,7 @@ source: crates/jstream-mcp/src/tests.rs
                   "source.list",
                   "source.sizes",
                   "state.get",
+                  "state.preview",
                   "studio.set_preview",
                   "studio.set_warm",
                   "studio.set_rendering",

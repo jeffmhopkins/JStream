@@ -2923,6 +2923,13 @@ pub(crate) fn queries() -> Vec<Query> {
             scene_id: SceneId::new("scn_1"),
         },
         Query::StateGet,
+        Query::StatePreview {
+            edits: vec![Edit::SceneRename {
+                scene_id: SceneId::new("scn_1"),
+                name: "Wide".into(),
+            }],
+            expected_rev: Some(Rev(12)),
+        },
         Query::LabelMembers {
             label_id: LabelId::new("lbl_sponsor"),
         },
@@ -4668,6 +4675,15 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
                     via: Vec::new(),
                 },
             )],
+        },
+        QueryResult::StatePreview {
+            rev: Rev(12),
+            changes: vec![crate::StateChange {
+                path: "scenes[scn_1].name".into(),
+                before: Some(serde_json::json!("Main")),
+                after: Some(serde_json::json!("Wide")),
+            }],
+            omitted: 0,
         },
         QueryResult::LabelMembers {
             rev: Rev(12),
