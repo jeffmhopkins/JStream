@@ -201,11 +201,11 @@ plain text and capped.
 request; an update that asks for more stays disabled until granted again. A plugin that traps or passes a limit is
 disabled until a person re-enables it. No grant lets a plugin create or retarget an output or touch a key.
 
-**WGSL.** Validation doesn't bound run time, so the compositor bounds every loop in a pack's shader before building it:
-an invocation runs a fixed number of loop iterations at most. The engine survives a lost GPU device (outputs repeat
-their last frame meanwhile) and quarantines the effects blamed for it, by shader digest, until a person re-enables them.
-Where the GPU has timestamp queries, an effect over half the frame budget on the program stage is quarantined before a
-reset. Without them, for a shader heavy within those bounds, and on the preview, only the loss guard holds (a gap).
+**WGSL.** Validation doesn't bound run time, so the compositor caps the loop iterations of a pack's shader. The engine
+survives a lost GPU device (outputs repeat their last frame) and quarantines the effects blamed, by shader digest, until
+a person re-enables them. With timestamp queries, an effect over half the frame budget, on the program stage or in a
+preview, is quarantined before a reset. **Accepted:** without them, a shader heavy within the cap is caught by the loss
+guard only.
 
 <a id="mcp"></a>
 ## MCP agents
@@ -328,7 +328,6 @@ Each is a GitHub issue; the area names the section. Severity is this model's est
 | Issue | Area | Gap | Severity |
 |---|---|---|---|
 | [#2074](https://github.com/jeffmhopkins/JStream/issues/2074) | Files | Media files are parsed by native OS code inside the engine | Medium |
-| [#2107](https://github.com/jeffmhopkins/JStream/issues/2107) | Plugins | A WGSL shader can still reset the GPU where the GPU-time guard doesn't reach | Medium |
 | [#2082](https://github.com/jeffmhopkins/JStream/issues/2082) | Browser | An opaque frame made by a third-party frame in a local file page gets the page's access | Low |
 | [#2108](https://github.com/jeffmhopkins/JStream/issues/2108) | Browser | Permissions Chromium grants without a prompt bypass the helper's handler | Low |
 | [#2079](https://github.com/jeffmhopkins/JStream/issues/2079) | Browser | A granted page running alone in its renderer is unchecked | Low |
