@@ -1269,13 +1269,15 @@ fn isolated_media() -> anyhow::Result<jstream_platform::media_host::IsolatedMedi
 
 /// Runs this process as a media-file host (`main` calls it first when
 /// [`jstream_platform::media_host::is_host`]): serves one file with the platform's own
-/// decoders on standard input and output, and exits. On Linux and macOS it first confines
-/// itself to that file (`confine_media_host`).
+/// decoders on standard input and output, and exits. It first confines itself
+/// (`confine_media_host`).
 #[must_use]
 pub fn media_host() -> std::process::ExitCode {
     #[cfg(windows)]
-    let code =
-        jstream_platform::media_host::run_host(&jstream_platform_windows::MfMediaDecoders::new());
+    let code = jstream_platform::media_host::run_host_confined(
+        &jstream_platform_windows::MfMediaDecoders::new(),
+        &jstream_platform_windows::confine_media_host,
+    );
     #[cfg(target_os = "macos")]
     let code = jstream_platform::media_host::run_host_confined(
         &jstream_platform_macos::AvMediaDecoders::new(),

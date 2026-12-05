@@ -21,7 +21,7 @@
 //!
 //! The process boundary is the isolation, and a host's `main` can narrow it further: a
 //! host confines itself with [`run_host_confined`]'s `confine` once it knows its file and
-//! before it parses it (`confine_media_host` in the Linux and macOS platform crates). Without
+//! before it parses it (`confine_media_host` in each platform crate). Without
 //! one a host runs with the person's own rights, so a parser taken over can still reach
 //! what that person can, such as the credential store and the data folder.
 //!
