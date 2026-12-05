@@ -436,19 +436,23 @@ wrap_request_handler! {
         fn resource_request_handler(
             &self,
             _browser: Option<&mut Browser>,
-            _frame: Option<&mut Frame>,
+            frame: Option<&mut Frame>,
             _request: Option<&mut Request>,
-            _is_navigation: c_int,
+            is_navigation: c_int,
             _is_download: c_int,
             request_initiator: Option<&CefString>,
             _disable_default_handling: Option<&mut c_int>,
         ) -> Option<ResourceRequestHandler> {
             // Every request of the page, navigations included, goes past its policy, as
             // the origin that makes it (#721): only this callback names it, so each
-            // request gets a handler that holds it.
+            // request gets a handler that holds it. An opaque one is judged by the frames
+            // it was made in (#2082).
             let initiator = request_initiator
                 .map(|origin| origin.to_string())
                 .filter(|origin| !origin.is_empty());
+            let frames = frame.map_or_else(Vec::new, |frame| frame_urls(frame, is_navigation != 0));
+            let initiator = crate::RequestPolicy::initiator_in(initiator.as_deref(), &frames)
+                .map(str::to_owned);
             Some(PageResources::new(
                 self.page.clone(),
                 initiator,
@@ -456,6 +460,24 @@ wrap_request_handler! {
             ))
         }
     }
+}
+
+/// The URLs of the frames a request was made in, nearest first, up to the main frame
+/// ([`RequestPolicy::initiator_in`](crate::RequestPolicy::initiator_in)): `frame` and the
+/// frames above it, or for a navigation, which `frame` is the target of, only those above.
+fn frame_urls(frame: &Frame, navigation: bool) -> Vec<String> {
+    let mut urls = Vec::new();
+    let mut next = if navigation {
+        frame.parent()
+    } else {
+        Some(frame.clone())
+    };
+    // A frame tree is never this deep; the bound keeps a cycle from hanging the thread.
+    while let Some(frame) = next.filter(|_| urls.len() < 64) {
+        urls.push(CefString::from(&frame.url()).to_string());
+        next = frame.parent();
+    }
+    urls
 }
 
 wrap_resource_request_handler! {
