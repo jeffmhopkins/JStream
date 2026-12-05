@@ -2400,6 +2400,15 @@ impl Engine {
         })
     }
 
+    /// Test support, not a product option: Cast discovery asks `to` instead of the mDNS
+    /// group, for a fake device that answers on loopback where the system's multicast
+    /// is not open to the test (macOS's Local Network privacy). A cast it finds opens
+    /// as one found on the network does.
+    #[doc(hidden)]
+    pub fn discover_cast_at(&self, to: std::net::SocketAddrV4) {
+        self.shared.casting.discover_at(to);
+    }
+
     /// Replaces the Cast scan and opener with fakes.
     #[cfg(test)]
     pub(crate) fn replace_casting(&self, scan: crate::cast::ScanFn, open: crate::cast::OpenFn) {
@@ -3986,7 +3995,9 @@ impl Engine {
     }
 
     /// Fills `output.status`'s `key_set` from the key store, after the collection lock
-    /// is released. Without a store it stays `false`.
+    /// is released, and with a key set, `key_unencrypted_file` from the store
+    /// (`StreamKeyStore::unencrypted_file`; a store that fails to say is logged and
+    /// leaves it absent). Without a store it stays `false`.
     fn with_key_set(
         &self,
         result: Result<CallResult, ProtocolError>,
@@ -3997,6 +4008,7 @@ impl Engine {
                     output_id,
                     state,
                     key_set: _,
+                    key_unencrypted_file: _,
                     encoder: _,
                     encoder_sessions: _,
                     hardware_sessions: _,
@@ -4019,11 +4031,19 @@ impl Engine {
                 })?,
             None => false,
         };
+        let key_unencrypted_file = match self.key_store() {
+            Some(store) if key_set => store.unencrypted_file().unwrap_or_else(|err| {
+                tracing::warn!("could not ask the credential store where keys are kept: {err}");
+                None
+            }),
+            _ => None,
+        };
         Ok(CallResult::Query {
             result: QueryResult::OutputStatus {
                 output_id,
                 state,
                 key_set,
+                key_unencrypted_file,
                 encoder,
                 encoder_sessions,
                 hardware_sessions,
@@ -8152,6 +8172,10 @@ impl State {
                     });
                 }
                 self.live.restart(&source_id, self.action_now());
+                // Plans again now: a source held still, such as a `model` holding its
+                // clip's end, is asked for a frame only when a plan is made, and moves
+                // again from this one on.
+                self.publish_render();
                 return Ok(CallResult::action());
             }
             Action::SourceSeek { source_id, at_ms } => {
@@ -8166,6 +8190,8 @@ impl State {
                     jstream_media::Timebase::MILLIS,
                 );
                 self.live.seek(&source_id, self.action_now(), to);
+                // As for a restart: a source held still moves from the next plan.
+                self.publish_render();
                 return Ok(CallResult::action());
             }
             other @ (Action::PairingStart
@@ -8273,6 +8299,7 @@ impl State {
                     output_id: output_id.clone(),
                     state: self.outputs.state(output_id)?,
                     key_set: false,
+                    key_unencrypted_file: None,
                     encoder: None,
                     encoder_sessions: 0,
                     hardware_sessions: 0,
@@ -10276,7 +10303,15 @@ impl PreviewSource for Shared {
     }
 
     fn meter(&self) -> DrawMeter {
-        self.profile.preview_meter()
+        // The hub's pictures are guarded against a pack that runs too long on the GPU
+        // as the program stage's are (#349).
+        let mut meter = self.profile.preview_meter();
+        meter.guard_passes();
+        meter
+    }
+
+    fn slow_pass(&self, slow: crate::runtime::SlowPass) {
+        self.effect_slow(slow);
     }
 }
 
@@ -10485,9 +10520,9 @@ impl Shared {
         }
     }
 
-    /// A pack kind that ran too long on the program stage's GPU (#349): quarantines it
-    /// as a kind blamed for a device loss is, re-plans without it, then sends
-    /// `gpu.effect_slow`.
+    /// A pack kind that ran too long on the GPU, on the program stage or in a preview
+    /// (#349): quarantines it as a kind blamed for a device loss is, re-plans without
+    /// it, then sends `gpu.effect_slow`.
     fn effect_slow(&self, slow: crate::runtime::SlowPass) {
         let crate::runtime::SlowPass {
             kind_id,

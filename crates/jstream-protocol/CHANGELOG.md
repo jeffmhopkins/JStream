@@ -5,6 +5,12 @@ The number is `PROTOCOL_VERSION` in `src/version.rs`; how versions are numbered 
 [branches › Protocol versions](../../docs/process/branches.md#protocol). A bump adds its line at the top,
 and the test `the_changelog_opens_on_the_current_version` holds the top line to the number.
 
+- **0.229**: a show's overlay, sequence and audio tracks take `muted`: a running show skips a
+  muted track's clips and cues as if it were empty, and an edit that mutes or unmutes it takes
+  effect at the play head.
+- **0.228**: `output.status` adds `key_unencrypted_file`, the file that holds the output's
+  stream key unencrypted at rest (Linux with no Secret Service reachable), for a lasting
+  warning.
 - **0.227**: a walking pilot collides with the scene's models and stands on them, steps up
   low edges and falls under gravity; `PilotControls.jump` jumps, `PilotMode::Fly` flies freely
   through everything, and `PilotInfo.grounded` says whether a walker stands on something.

@@ -9,6 +9,7 @@
 //! [`time`]. Every button, key and click that drives the runner goes through
 //! [`ShowPanel::send`], one [`Command`] each.
 
+pub mod add_event;
 pub mod drop;
 pub mod edit;
 pub mod edits;
@@ -91,6 +92,10 @@ pub struct ShowPanel {
     pub problem: RwSignal<Option<String>>,
     /// The shows whose editing is locked, by ID: the panel's own state, never saved.
     pub locked: RwSignal<std::collections::HashSet<String>>,
+    /// The tracks locked against edits, by show ID and track ID (as the Edit view draws
+    /// them: `program`, `keyframes` or the track's own): the panel's own state, as the
+    /// show's lock is. An edit that would change a locked track's contents is refused.
+    pub locked_tracks: RwSignal<std::collections::HashSet<(String, String)>>,
     /// The shared state and the open session, where the panel runs in the app.
     engine: Option<(Studio, SessionContext)>,
     /// The key bound to Continue, as its key cap shows it ("Space"), if any.
@@ -175,6 +180,7 @@ impl ShowPanel {
         ShowPanel {
             problem,
             locked: RwSignal::new(std::collections::HashSet::new()),
+            locked_tracks: RwSignal::new(std::collections::HashSet::new()),
             engine: None,
             shows: RwSignal::new(Vec::new()),
             open: RwSignal::new(None),
@@ -282,6 +288,7 @@ impl ShowPanel {
         });
         Effect::new(move |_| {
             let locked = panel.locked.get();
+            let tracks = panel.locked_tracks.get();
             let shows = studio.collection.with(|c| {
                 c.as_ref().map_or_else(Vec::new, |c| {
                     c.shows
@@ -289,6 +296,7 @@ impl ShowPanel {
                         .map(|s| {
                             let mut view = wire::view_of(s, c);
                             view.locked = locked.contains(&view.id);
+                            lock_tracks(&mut view, &tracks);
                             view
                         })
                         .collect()
@@ -408,17 +416,44 @@ impl ShowPanel {
         let locked = self
             .locked
             .with_untracked(|l| l.contains(show.show_id.as_str()));
+        let tracks = self.locked_tracks.get_untracked();
         self.collection(|c| {
             let mut view = wire::view_of(show, c);
             view.locked = locked;
+            lock_tracks(&mut view, &tracks);
             view
         })
     }
 
+    /// Locks track `track` of show `show` against edits, or unlocks it.
+    pub fn lock_track(&self, show: &str, track: &str, on: bool) {
+        let key = (show.to_owned(), track.to_owned());
+        self.locked_tracks.update(|l| {
+            if on {
+                l.insert(key);
+            } else {
+                l.remove(&key);
+            }
+        });
+    }
+
     /// Sends `show` as one `show.set`, unless it is the show the engine has.
     pub fn commit(&self, show: ShowInfo) {
-        if self.info(show.show_id.as_str()).as_ref() == Some(&show) {
+        let before = self.info(show.show_id.as_str());
+        if before.as_ref() == Some(&show) {
             return;
+        }
+        if let Some(before) = &before {
+            let id = show.show_id.to_string();
+            let locked = self.locked_tracks.with_untracked(|l| {
+                edits::changed_tracks(before, &show)
+                    .into_iter()
+                    .any(|t| l.contains(&(id.clone(), t)))
+            });
+            if locked {
+                self.refuse("That change would edit a locked track: unlock it first.");
+                return;
+            }
         }
         // The engine runs the same check and would refuse the whole edit; say why here.
         if let Some((field, why)) = show.problem() {
@@ -749,6 +784,13 @@ pub fn NextPane() -> impl IntoView {
                 }}
             </section>
         </div>
+    }
+}
+
+/// Marks the tracks of `view` that `locked` (show ID, track ID) holds as locked.
+fn lock_tracks(view: &mut ShowView, locked: &std::collections::HashSet<(String, String)>) {
+    for t in &mut view.tracks {
+        t.locked = locked.contains(&(view.id.clone(), t.id.clone()));
     }
 }
 

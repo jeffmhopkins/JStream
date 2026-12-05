@@ -153,6 +153,11 @@ pub struct OverlayTrack {
     /// none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub clips: Vec<OverlayClip>,
+    /// Whether it is muted (since 0.229): a show that runs skips its clips, as if
+    /// the track were empty, while they stay where they are. Default `false`; omitted
+    /// when it is.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub muted: bool,
 }
 
 /// A clip on an overlay track: its scene is shown over program from its start to its
@@ -208,6 +213,11 @@ pub struct SequenceTrack {
     /// Its cues, in time order. At most 1024. Omitted for none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cues: Vec<ShowCue>,
+    /// Whether it is muted (since 0.229): a show that runs skips its cues, as if
+    /// the track were empty, while they stay where they are. Default `false`; omitted
+    /// when it is.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub muted: bool,
 }
 
 /// A cue on a sequence track. One that runs `timeline.play` is drawn as a clip as wide
@@ -262,6 +272,11 @@ pub struct AudioTrack {
     /// none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub clips: Vec<AudioClip>,
+    /// Whether it is muted (since 0.229): a show that runs skips its clips, as if
+    /// the track were empty, while they stay where they are. Default `false`; omitted
+    /// when it is.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub muted: bool,
 }
 
 /// A clip on an audio track: its source's fader rises to `gain_db` over `fade_in_ms`

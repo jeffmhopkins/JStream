@@ -2036,6 +2036,118 @@ fn models_a_move_draws_stay_in_depth_order() {
     );
 }
 
+/// A Move started while another Move still runs keeps drawing a 3D group's model:
+/// with the group the camera's anchor, a green cube in it, and three keyframes that
+/// slide the group, switching to the third half-way through the Move to the second
+/// starts from where the first had got to, and the cube stays in view.
+#[test]
+fn a_move_started_during_a_move_keeps_a_groups_model() {
+    use jstream_media::Timebase;
+    use jstream_platform::fake::FakeClock;
+    use jstream_protocol::{Action, Call, Easing, Settings, TransitionPresetId};
+    let _gpu = super::one_gpu_test_at_a_time();
+    let clock = FakeClock::new(Timebase::MICROS);
+    let engine = Engine::new();
+    engine.set_source_clock(std::sync::Arc::new(clock.clone()));
+    let control = connected(&engine);
+    let mut floor = boxed(960.0, 800.0, (3000.0, 3000.0), -2000.0);
+    floor.tilt_deg = finite(90.0);
+    let rig_at = |x: f32| boxed(x, 540.0, (1920.0, 1080.0), 0.0);
+    let mut built = vec![
+        create("main"),
+        create("rig"),
+        Edit::SceneSetRole {
+            scene_id: SceneId::new("rig"),
+            role: SceneRole::Group,
+        },
+        share(true),
+        Edit::SceneSetCamera {
+            scene_id: SceneId::new("main"),
+            camera: Some(SceneCamera::framing(Canvas::DEFAULT)),
+        },
+        model("green", "cube", "#00ff00"),
+        model("red_floor", "plane", "#ff0000"),
+        Edit::SourceCreate {
+            source_id: SourceId::new("rig_src"),
+            name: "Rig".into(),
+            kind: SourceKind::Scene {
+                scene_id: SceneId::new("rig"),
+            },
+            settings: Default::default(),
+            duplicated_from: None,
+        },
+        place(
+            "rig",
+            "cube",
+            "green",
+            boxed(960.0, 540.0, (200.0, 200.0), -600.0),
+        ),
+        place("main", "rig_item", "rig_src", rig_at(960.0)),
+        place("main", "floor", "red_floor", floor),
+        Edit::SceneSetCameraAnchor {
+            scene_id: SceneId::new("main"),
+            anchor: Some(ItemId::new("rig_item")),
+        },
+        Edit::TransitionCreate {
+            preset_id: TransitionPresetId::new("move"),
+            name: "Move".into(),
+            kind: "move".into(),
+            duration_ms: 9000,
+            easing: Easing::Linear,
+            settings: Settings::default(),
+        },
+    ];
+    for (id, x) in [("a", 960.0), ("b", 1010.0), ("c", 1060.0)] {
+        built.push(Edit::SceneCreateVariant {
+            scene_id: SceneId::new(id),
+            variant_of: SceneId::new("main"),
+            name: id.to_uppercase(),
+        });
+        built.push(Edit::ItemSetGeometry {
+            item_id: ItemId::new("rig_item"),
+            scene_id: Some(SceneId::new(id)),
+            geometry: rig_at(x),
+        });
+    }
+    batch(&control, edits(built)).expect("built");
+    assert!(engine.settle_sources(), "the sources were built in time");
+    let switch = |id: &str, preset: Option<&str>| {
+        let action = Action::SceneSwitch {
+            scene_id: SceneId::new(id),
+            preset_id: preset.map(TransitionPresetId::new),
+            via: Vec::new(),
+        };
+        super::block_on(control.call(Call::Action { action })).expect("switch");
+        engine.replan();
+    };
+    switch("a", None);
+    let Some(before) = greens(&control) else {
+        return;
+    };
+    assert!(before > 1000, "the cube is in view on A: {before}");
+    switch("b", Some("move"));
+    clock.advance(4_000_000);
+    engine.replan();
+    let first = greens(&control).expect("drawn");
+    assert!(
+        first * 2 > before,
+        "the cube is in view during the Move to B: {first}, {before} before"
+    );
+    switch("c", Some("move"));
+    clock.advance(2_000_000);
+    engine.replan();
+    assert!(
+        engine.render_hub().load().shot().transitioning(),
+        "the Move to C runs"
+    );
+    let second = greens(&control).expect("drawn");
+    assert!(
+        second * 2 > before,
+        "the cube is in view during the Move to C, started during the Move to B: \
+         {second}, {before} before"
+    );
+}
+
 /// A one-sided model seen from its back hides nothing during a Move, as it doesn't at
 /// rest: a red plane turned away from the camera, between it and a green cube in a 3D
 /// group, draws nothing, and the cube shows through it all the way through a Move that
