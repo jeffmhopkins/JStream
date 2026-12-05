@@ -8465,7 +8465,7 @@ source: crates/jstream-mcp/src/tests.rs
             "description": "The `pilot` operation, tagged by `type`.",
             "oneOf": [
               {
-                "description": "Turns pilot mode on or off for a scene family (since 0.226): its camera becomes the eyes\nof a person walking the scene in the first person, driven by `pilot.input`. It isn't tied\nto the session that sends it, so a hotkey, a binding, a show step or a deck key can turn\nit on while an operator drives, and turning it off ends it whoever drives. Turned on, the\npilot starts where the family's camera was last drawn and walks at that height; turned\noff, the camera glides back to the scene's own over 0.6 s. Not an edit: nothing is stored\nor undone. A keyframe scene turns on its family's. `not_found` for a scene that doesn't\nexist, `action_failed` for one that draws through no camera or follows a pointer, and for\nno `scene_id` while no scene is on program.",
+                "description": "Turns pilot mode on or off for a scene family (since 0.226): its camera becomes the eyes\nof a person walking the scene in the first person, driven by `pilot.input`. It isn't tied\nto the session that sends it, so a hotkey, a binding, a show step or a deck key can turn\nit on while an operator drives, and turning it off ends it whoever drives. Turned on, the\npilot starts where the family's camera was last drawn and walks at that height; turned\noff, the camera glides back to the scene's own over 0.6 s. Not an edit: nothing is stored\nor undone. A keyframe scene turns on its family's. A pilot whose family is deleted, loses\nits camera or starts following a pointer is turned off at once. Off always turns off a pilot\nthat is on, and does nothing where none is. `not_found` for a scene that doesn't\nexist, `action_failed` for turning on one that draws through no camera or follows a\npointer, and for no `scene_id` while no scene is on program.",
                 "properties": {
                   "enabled": {
                     "$ref": "#/$defs/PilotSwitch",
@@ -11225,7 +11225,7 @@ source: crates/jstream-mcp/src/tests.rs
                 "type": "object"
               },
               {
-                "description": "A scene family's pilot now (since 0.226): whether pilot mode is on, whether a session\ndrives it, and where the pilot is and which way it looks. Runtime state, so no `rev`. A\nkeyframe scene reads its family's. `not_found` for a scene that doesn't exist.",
+                "description": "A scene family's pilot now (since 0.226): whether pilot mode is on, whether a session\ndrives it, and where the pilot is and which way it looks. Runtime state, so no `rev`. A\nkeyframe scene reads its family's. `not_found` for a scene that doesn't exist, and\n`action_failed` for one that draws through no camera or follows a pointer, as\n`pilot.set_enabled` refuses.",
                 "properties": {
                   "scene_id": {
                     "$ref": "#/$defs/SceneId",

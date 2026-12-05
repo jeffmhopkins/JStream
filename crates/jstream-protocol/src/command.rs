@@ -2193,9 +2193,11 @@ pub enum Action {
     /// it on while an operator drives, and turning it off ends it whoever drives. Turned on, the
     /// pilot starts where the family's camera was last drawn and walks at that height; turned
     /// off, the camera glides back to the scene's own over 0.6 s. Not an edit: nothing is stored
-    /// or undone. A keyframe scene turns on its family's. `not_found` for a scene that doesn't
-    /// exist, `action_failed` for one that draws through no camera or follows a pointer, and for
-    /// no `scene_id` while no scene is on program.
+    /// or undone. A keyframe scene turns on its family's. A pilot whose family is deleted, loses
+    /// its camera or starts following a pointer is turned off at once. Off always turns off a pilot
+    /// that is on, and does nothing where none is. `not_found` for a scene that doesn't
+    /// exist, `action_failed` for turning on one that draws through no camera or follows a
+    /// pointer, and for no `scene_id` while no scene is on program.
     #[serde(rename = "pilot.set_enabled")]
     PilotSetEnabled {
         /// The scene to pilot: a keyframe scene pilots its family. Omitted for the scene on

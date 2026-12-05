@@ -10,9 +10,10 @@
 //! one step behind, so a picture moves smoothly between steps and the render thread
 //! does no stepping of its own.
 //!
-//! A pilot replaces the family's camera as its keyframe glide, camera motion and the
-//! 3D group it rides with would place it, keeping its field of view; the live aim turns
-//! and zooms on top of it. Turned off, it glides back to the camera underneath over
+//! A pilot replaces the family's camera as its keyframe glide, camera motion, live aim
+//! and the 3D group it rides with would place it: its eye and look replace the camera's
+//! position, aim and roll, and only the field of view is kept, so the live aim's zoom
+//! still applies and its pan and tilt don't. Turned off, it glides back to the camera underneath over
 //! [`RELEASE_SECS`] and is forgotten.
 
 mod walk;
@@ -242,6 +243,7 @@ impl Pilot {
             self.held = walk::Held::default();
         }
         let before = self.drawn;
+        let started = self.stepped;
         let mut steps = 0;
         while self.stepped + STEP <= at && steps < MAX_STEPS {
             let look = std::mem::take(&mut self.look);
@@ -256,13 +258,17 @@ impl Pilot {
             // It fell behind: it skips the time it couldn't step rather than race.
             self.stepped = at;
         }
-        if steps > 0 {
-            let (t, last) = self.drawn.to;
-            self.drawn.from = if last == self.body.pose {
-                (self.stepped, last)
+        let (_, last) = self.drawn.to;
+        let still = last == self.body.pose && self.drawn.from.1 == last;
+        // A pilot standing still keeps what it draws, times and all, so it publishes
+        // nothing; one that moves is drawn from where it was at the last step it took.
+        if steps > 0 && !still {
+            let from = if last == self.body.pose {
+                self.stepped
             } else {
-                (t, last)
+                started
             };
+            self.drawn.from = (from, last);
             self.drawn.to = (self.stepped, self.body.pose);
         }
         self.drawn != before
@@ -481,6 +487,17 @@ impl Pilots {
         self.by_family
             .get(family)
             .is_some_and(|pilot| pilot.driver.is_some())
+    }
+
+    /// The families with a pilot, on or gliding back.
+    pub(crate) fn families(&self) -> impl Iterator<Item = &SceneId> {
+        self.by_family.keys()
+    }
+
+    /// Forgets `family`'s pilot at once, gliding none back: its family can no longer be
+    /// piloted. Returns whether it had one.
+    pub(crate) fn forget_family(&mut self, family: &SceneId) -> bool {
+        self.by_family.remove(family).is_some()
     }
 
     /// Forgets every pilot at once, gliding none back: the collection was replaced.

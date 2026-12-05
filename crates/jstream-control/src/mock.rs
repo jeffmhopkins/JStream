@@ -1342,26 +1342,46 @@ impl State {
                     reason: "no scene is on program".into(),
                 })?,
         };
+        // A pilot that is on is found by its family alone, so off turns it off whatever
+        // its scene draws now, and off where none is on does nothing.
+        let scenes = &self.collection.scenes;
+        let loose = scenes
+            .iter()
+            .find(|scene| scene.id == named)
+            .map_or(&named, |scene| {
+                scene.variant_of.as_ref().unwrap_or(&scene.id)
+            })
+            .clone();
+        if let Action::PilotSetEnabled { enabled, .. } = action {
+            let on = match enabled {
+                jstream_protocol::PilotSwitch::On => true,
+                jstream_protocol::PilotSwitch::Off => false,
+                jstream_protocol::PilotSwitch::Toggle => !self.pilots.contains_key(&loose),
+            };
+            if !on {
+                if self.pilots.remove(&loose).is_some() {
+                    self.emit(Event::PilotChanged {
+                        scene_id: loose,
+                        enabled: false,
+                        driven: false,
+                    });
+                } else {
+                    self.collection.existing_scene(&named)?;
+                }
+                return Ok(CallResult::action());
+            }
+        }
         let family = self.pilot_family(&named)?;
         let was = self.pilots.get(&family).cloned();
         match action {
-            Action::PilotSetEnabled { enabled, .. } => {
-                let on = match enabled {
-                    jstream_protocol::PilotSwitch::On => true,
-                    jstream_protocol::PilotSwitch::Off => false,
-                    jstream_protocol::PilotSwitch::Toggle => was.is_none(),
-                };
-                if on == was.is_some() {
+            Action::PilotSetEnabled { .. } => {
+                if was.is_some() {
                     return Ok(CallResult::action());
                 }
-                if on {
-                    self.pilots.insert(family.clone(), None);
-                } else {
-                    self.pilots.remove(&family);
-                }
+                self.pilots.insert(family.clone(), None);
                 self.emit(Event::PilotChanged {
                     scene_id: family,
-                    enabled: on,
+                    enabled: true,
                     driven: false,
                 });
             }

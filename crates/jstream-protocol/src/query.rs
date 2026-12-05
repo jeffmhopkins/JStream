@@ -325,7 +325,9 @@ pub enum Query {
     },
     /// A scene family's pilot now (since 0.226): whether pilot mode is on, whether a session
     /// drives it, and where the pilot is and which way it looks. Runtime state, so no `rev`. A
-    /// keyframe scene reads its family's. `not_found` for a scene that doesn't exist.
+    /// keyframe scene reads its family's. `not_found` for a scene that doesn't exist, and
+    /// `action_failed` for one that draws through no camera or follows a pointer, as
+    /// `pilot.set_enabled` refuses.
     #[serde(rename = "scene.pilot")]
     ScenePilot {
         /// The scene whose pilot to read: a keyframe scene reads its family's.

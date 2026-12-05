@@ -203,3 +203,35 @@ fn no_scene_named_pilots_the_program_and_refusals_change_nothing() {
     })
     .expect("a toggle can be bound");
 }
+
+/// A pilot whose family can no longer be piloted is forgotten at once, so nothing keeps
+/// overriding its camera; off where no pilot is on does nothing.
+#[test]
+fn a_pilot_goes_when_its_family_loses_its_camera_and_off_always_answers() {
+    let engine = Engine::new().with_cpu_compositor();
+    let hub = engine.render_hub();
+    let control = connected(&engine);
+    batch(&control, scenes()).expect("scenes");
+    let mut events = control.events();
+    block_on(control.call(set(Some("a"), PilotSwitch::On))).expect("on");
+    batch(
+        &control,
+        Batch::single(Edit::SceneSetCamera {
+            scene_id: SceneId::new("a"),
+            camera: None,
+        }),
+    )
+    .expect("the camera goes");
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    assert!(hub.load_live().pilots().is_empty(), "the pilot is gone");
+    assert_eq!(
+        changes(drain(&mut events)),
+        vec![("a".into(), true, false), ("a".into(), false, false)]
+    );
+    // Off where none is on answers, whatever the scene draws; on is refused.
+    block_on(control.call(set(Some("a"), PilotSwitch::Off))).expect("off does nothing");
+    let refused = block_on(control.call(set(Some("a"), PilotSwitch::On))).expect_err("no camera");
+    assert_eq!(code(&refused), Some("action_failed"));
+    let missing = block_on(control.call(set(Some("nope"), PilotSwitch::Off))).expect_err("missing");
+    assert_eq!(code(&missing), Some("not_found"));
+}

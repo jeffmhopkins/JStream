@@ -298,3 +298,17 @@ fn a_stalled_thread_skips_the_time_it_missed() {
     assert!(1000.0 - z <= most, "{z}");
     assert_eq!(pilots.by_family[&family()].stepped, 0.5);
 }
+
+#[test]
+fn a_pilot_standing_still_changes_nothing_it_draws() {
+    let mut pilots = on(0.0);
+    assert!(!run(&mut pilots, 0.0, 0.5), "nobody drives it");
+    let me = ClientId::new("me");
+    pilots.input(&family(), &me, &forward(false), t(0.5)).expect("on");
+    assert!(run(&mut pilots, 0.5, 0.7), "it walks");
+    pilots
+        .input(&family(), &me, &PilotControls::default(), t(0.7))
+        .expect("on");
+    run(&mut pilots, 0.7, 1.5);
+    assert!(!run(&mut pilots, 1.5, 2.0), "at rest, it publishes nothing");
+}

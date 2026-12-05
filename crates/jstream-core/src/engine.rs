@@ -9734,11 +9734,34 @@ impl State {
                     reason: "no scene is on program".into(),
                 })?,
         };
-        let family = self.pilot_family(&named)?;
+        // A pilot that is on is found by its family alone, so it can be turned off after
+        // its scene lost its camera, began following a pointer or was deleted.
+        let running = {
+            let state = self.graph.state();
+            let family = state
+                .scene(&named)
+                .map_or(&named, |scene| scene.variant_of().unwrap_or(scene.id()))
+                .clone();
+            self.pilots.enabled(&family).then_some(family)
+        };
         let on = match enabled {
             PilotSwitch::On => true,
             PilotSwitch::Off => false,
-            PilotSwitch::Toggle => !self.pilots.enabled(&family),
+            PilotSwitch::Toggle => running.is_none(),
+        };
+        let family = match (&running, on) {
+            (Some(family), false) => family.clone(),
+            // Off with no pilot on has nothing to turn off, whatever the scene draws.
+            (None, false) => {
+                if self.graph.state().scene(&named).is_none() {
+                    return Err(ProtocolError::NotFound {
+                        entity: EntityKind::Scene,
+                        id: named.as_str().to_owned(),
+                    });
+                }
+                return Ok(());
+            }
+            _ => self.pilot_family(&named)?,
         };
         let now = self.live.now();
         let changed = if on {
@@ -9827,10 +9850,31 @@ impl State {
         }
     }
 
-    /// Steps every pilot to now and publishes what changed. Returns whether a pilot is
-    /// left to step.
-    fn pilot_tick(&mut self) -> bool {
-        if self.pilots.tick(self.live.now()) {
+    /// Steps every pilot to now and publishes what changed. A pilot whose family can no
+    /// longer be piloted (deleted, its camera gone or following a pointer) is forgotten
+    /// at once, with no glide back, and `pilot.changed` says so. Returns whether a pilot
+    /// is left to step.
+    fn pilot_tick(&mut self, wake: &mut Vec<Waker>) -> bool {
+        let gone: Vec<SceneId> = self
+            .pilots
+            .families()
+            .filter(|family| self.pilot_family(family).is_err())
+            .cloned()
+            .collect();
+        let mut changed = false;
+        for family in gone {
+            changed |= self.pilots.forget_family(&family);
+            self.subscribers.emit(
+                &Event::PilotChanged {
+                    scene_id: family,
+                    enabled: false,
+                    driven: false,
+                },
+                wake,
+            );
+        }
+        changed |= self.pilots.tick(self.live.now());
+        if changed {
             self.publish_live();
         }
         self.pilots.any()
@@ -10635,9 +10679,16 @@ fn spawn_pilot(shared: Weak<Shared>) -> bool {
                 let Some(engine) = shared.upgrade() else {
                     return;
                 };
+                let mut wake = Vec::new();
                 let mut state = lock(&engine.state);
-                if !state.pilot_tick() {
+                let more = state.pilot_tick(&mut wake);
+                if !more {
                     state.pilot_ticking = false;
+                }
+                drop(state);
+                drop(engine);
+                wake_all(wake);
+                if !more {
                     return;
                 }
             }
