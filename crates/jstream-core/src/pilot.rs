@@ -20,6 +20,10 @@
 //! the environment light's ground plane, or the floor it started on, and a box around
 //! each visible model as it is placed. It stands on what is under it, steps up low
 //! edges, falls under gravity and jumps; a flyer passes through everything.
+//!
+//! A keyframe switch in the family that changes the camera takes the pilot to the
+//! keyframe's camera over the transition running, from wherever it is, and it carries on
+//! from there; the controls wait until it lands. One that keeps the camera leaves it be.
 
 mod walk;
 pub(crate) mod world;
@@ -214,6 +218,37 @@ pub(crate) struct Pilot {
     stepped: f64,
     /// The last two poses, for the render thread.
     drawn: Drawn,
+    /// Which scene of its family was shown when it last looked: a keyframe switch
+    /// changes it.
+    shown: Option<SceneId>,
+    /// A keyframe's camera it glides to, ignoring the controls until it lands.
+    going: Option<Going>,
+}
+
+/// A pilot's glide to a keyframe's camera: from where it was, to the camera's pose, over
+/// `secs` from `start` on the animation clock.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Going {
+    from: Pose,
+    to: Pose,
+    start: f64,
+    secs: f64,
+}
+
+impl Going {
+    /// The pose at `at` seconds, and whether it has landed.
+    fn pose_at(&self, at: f64) -> (Pose, bool) {
+        let k = if self.secs > 0.0 {
+            ((at - self.start) / self.secs).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        if k >= 1.0 {
+            (self.to, true)
+        } else {
+            (self.from.lerp(&self.to, k * k * (3.0 - 2.0 * k)), false)
+        }
+    }
 }
 
 impl Pilot {
@@ -239,6 +274,8 @@ impl Pilot {
                 to: (at, pose),
                 released: None,
             },
+            shown: None,
+            going: None,
         }
     }
 
@@ -259,6 +296,21 @@ impl Pilot {
         let mut steps = 0;
         while self.stepped + STEP <= at && steps < MAX_STEPS {
             let look = std::mem::take(&mut self.look);
+            self.stepped += STEP;
+            steps += 1;
+            if let Some(going) = self.going {
+                // Gliding to a keyframe's camera: the controls wait until it lands, and
+                // then it starts from rest there, a walker over the floor under its eye.
+                let (pose, landed) = going.pose_at(self.stepped);
+                self.body.pose = pose;
+                self.body.velocity = [0.0; 3];
+                if landed {
+                    self.going = None;
+                    self.body.grounded = false;
+                    self.floor = pose.eye[1] + walk::EYE_M * self.px_per_m;
+                }
+                continue;
+            }
             let body = walk::turn(self.body, look);
             self.body = match self.mode {
                 PilotMode::Walk => {
@@ -266,8 +318,6 @@ impl Pilot {
                 }
                 PilotMode::Fly => walk::fly(body, self.held, self.px_per_m, STEP),
             };
-            self.stepped += STEP;
-            steps += 1;
         }
         if self.stepped + STEP <= at {
             // It fell behind: it skips the time it couldn't step rather than race.
@@ -442,6 +492,48 @@ impl Pilots {
         pilot.look[0] += get(controls.look[0]);
         pilot.look[1] += get(controls.look[1]);
         Ok(took)
+    }
+
+    /// Which scene of `family` its pilot last saw shown, if it is on.
+    pub(crate) fn shown(&self, family: &SceneId) -> Option<&SceneId> {
+        self.by_family
+            .get(family)
+            .filter(|pilot| pilot.enabled())
+            .and_then(|pilot| pilot.shown.as_ref())
+    }
+
+    /// Tells `family`'s pilot that `shown` is the scene of the family shown now. With
+    /// `to`, the keyframe switched to has a camera of its own, and the pilot glides from
+    /// where it is to that camera over `over` seconds from `at`, ignoring the controls until it
+    /// lands, then carries on from there. Returns whether the pilot changed.
+    pub(crate) fn go_to(
+        &mut self,
+        family: &SceneId,
+        shown: SceneId,
+        to: Option<&SceneCamera>,
+        over: f64,
+        at: MediaTime,
+    ) -> bool {
+        let Some(pilot) = self.by_family.get_mut(family).filter(|p| p.enabled()) else {
+            return false;
+        };
+        pilot.shown = Some(shown);
+        let Some(to) = to else {
+            return false;
+        };
+        let from = pilot.body.pose;
+        let mut to = Pose::of(to);
+        // The yaw goes the short way round.
+        to.yaw_deg = from.yaw_deg + (to.yaw_deg - from.yaw_deg + 180.0).rem_euclid(360.0) - 180.0;
+        pilot.going = Some(Going {
+            from,
+            to,
+            start: secs(at),
+            secs: over.max(0.0),
+        });
+        pilot.held = walk::Held::default();
+        pilot.look = [0.0; 2];
+        true
     }
 
     /// Lets go of every pilot `client` drives: its session ended. They stop where they

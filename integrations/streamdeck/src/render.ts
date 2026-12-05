@@ -1,11 +1,11 @@
 /**
  * Key images, drawn as SVG: a glyph for what the key does on a background that lights
  * up while what it controls is on (a scene on program, an item shown, a source muted, a
- * sequence playing, an effect on, an output live, a channel on). The key's title, which
+ * sequence playing, an effect on, an output live, a channel on, a scene piloted). The key's title, which
  * the person can change in Stream Deck, names the target.
  */
 
-export type Glyph = "scene" | "keyframe" | "eye" | "eye-off" | "speaker" | "speaker-off" | "play" | "stop" | "effect" | "record" | "stream" | "power" | "bolt" | "pause" | "continue" | "back" | "skip" | "bookmark";
+export type Glyph = "scene" | "keyframe" | "eye" | "eye-off" | "speaker" | "speaker-off" | "play" | "stop" | "effect" | "record" | "stream" | "power" | "bolt" | "pause" | "continue" | "back" | "skip" | "bookmark" | "pilot";
 
 /** How a key looks. */
 export type Look =
@@ -13,6 +13,8 @@ export type Look =
 	| "on"
 	/** Starting or stopping, or waiting to start. */
 	| "busy"
+	/** On, and in use: lit and ringed. */
+	| "on-busy"
 	/** Off. */
 	| "off"
 	/** The key's target isn't set, or no longer exists. */
@@ -33,6 +35,7 @@ export const COLORS = {
 	keyframe: "#8e5bd6",
 	show: "#2f9e44",
 	action: "#5c6370",
+	pilot: "#2f9e44",
 } as const;
 
 const OFF_BG = "#1f2329";
@@ -58,6 +61,7 @@ export const GLYPHS: Record<Glyph, string> = {
 	back: '<rect x="38" y="36" width="12" height="56" rx="3" fill="FG"/><path d="M104 36L58 64l46 28z" fill="FG" stroke="FG" stroke-width="4" stroke-linejoin="round"/>',
 	skip: '<rect x="94" y="36" width="12" height="56" rx="3" fill="FG"/><path d="M40 36l46 28-46 28z" fill="FG" stroke="FG" stroke-width="4" stroke-linejoin="round"/>',
 	bookmark: '<path d="M48 30h48v68L72 82 48 98z" fill="none" stroke="FG" stroke-width="8" stroke-linejoin="round"/>',
+	pilot: '<circle cx="72" cy="64" r="30" fill="none" stroke="FG" stroke-width="8"/><path d="M72 22v20M72 86v20M30 64h20M94 64h20" stroke="FG" stroke-width="8" stroke-linecap="round"/><circle cx="72" cy="64" r="7" fill="FG"/>',
 	bolt: '<path d="M80 26L44 72h24l-6 34 38-48H76z" fill="FG" stroke="FG" stroke-width="4" stroke-linejoin="round"/>',
 };
 
@@ -75,6 +79,11 @@ export function keySvg(glyph: Glyph, look: Look, color: string = COLORS.on): str
 		case "on":
 			bg = color;
 			fg = "#ffffff";
+			break;
+		case "on-busy":
+			bg = color;
+			fg = "#ffffff";
+			ring = `<rect x="5" y="5" width="134" height="134" rx="18" fill="none" stroke="${BUSY}" stroke-width="10"/>`;
 			break;
 		case "busy":
 			ring = `<rect x="5" y="5" width="134" height="134" rx="18" fill="none" stroke="${BUSY}" stroke-width="10"/>`;

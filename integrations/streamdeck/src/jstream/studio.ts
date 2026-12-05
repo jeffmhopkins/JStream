@@ -1,7 +1,8 @@
 /**
  * What the keys show, kept current from JStream: the collection (`state.get`), the
  * studio (`studio.get`: program, preview, playing sequences, placed keyframes), each
- * output's state and each channel's switch. Events say what changed; the store reads
+ * output's state, each channel's switch and, while a Pilot key shows, which scene
+ * families pilot mode is on for. Events say what changed; the store reads
  * it again and tells the keys.
  */
 import { EventEmitter } from "node:events";
@@ -28,6 +29,9 @@ export class Studio extends EventEmitter<StudioEvents> {
 	studio: StudioSnapshot | undefined;
 	outputs = new Map<string, OutputState>();
 	channels = new Map<string, ChannelValue>();
+	/** Pilot mode by scene family, while a Pilot key is visible: on, and whether someone drives it. */
+	pilots = new Map<string, PilotState>();
+	#pilotWatchers = 0;
 	/** The show open in JStream's Show panel, while a show key follows it. */
 	openShow: string | undefined;
 	#openShowTimer: NodeJS.Timeout | undefined;
@@ -49,6 +53,7 @@ export class Studio extends EventEmitter<StudioEvents> {
 				this.studio = undefined;
 				this.outputs.clear();
 				this.channels.clear();
+				this.pilots.clear();
 				this.openShow = undefined;
 				this.emit("changed");
 			}
@@ -102,8 +107,21 @@ export class Studio extends EventEmitter<StudioEvents> {
 		}
 	}
 
+	/** A Pilot key appeared (`+1`) or went (`-1`): pilot mode is read and followed while any is visible. */
+	watchPilots(delta: 1 | -1): void {
+		const before = this.#pilotWatchers;
+		this.#pilotWatchers = Math.max(0, this.#pilotWatchers + delta);
+		if (before === 0 && this.#pilotWatchers > 0) {
+			void this.#readPilots();
+		}
+	}
+
 	#onEvent(event: ServerEvent): void {
 		switch (event.type) {
+			case "pilot.changed":
+				this.pilots.set(String(event.scene_id), { enabled: event.enabled === true, driven: event.driven === true });
+				this.emit("changed");
+				break;
 			case "state.changed":
 				this.#later("state");
 				break;
@@ -144,6 +162,7 @@ export class Studio extends EventEmitter<StudioEvents> {
 			const state = await this.#client.query<StateSnapshot>({ type: "state.get" });
 			const known = new Set((this.state?.outputs ?? []).map((o) => o.output_id));
 			this.state = state;
+			void this.#readPilots();
 			// Outputs new to the store get their state read once; events keep it after.
 			await Promise.all(
 				(state.outputs ?? [])
@@ -172,6 +191,28 @@ export class Studio extends EventEmitter<StudioEvents> {
 		}
 	}
 
+	/** Reads pilot mode for every scene family, while a Pilot key is visible; `pilot.changed` keeps it after. */
+	async #readPilots(): Promise<void> {
+		if (!this.#client.connected || this.#pilotWatchers === 0 || !this.state) {
+			return;
+		}
+		const families = this.state.scenes.filter((s) => !s.variant_of && !this.pilots.has(s.scene_id));
+		await Promise.all(
+			families.map(async (scene) => {
+				try {
+					const answer = await this.#client.query<PilotState>({ type: "scene.pilot", scene_id: scene.scene_id });
+					this.pilots.set(scene.scene_id, { enabled: answer.enabled === true, driven: answer.driven === true });
+				} catch {
+					// A 2D scene, or a JStream older than pilot mode: never on.
+					this.pilots.set(scene.scene_id, { enabled: false, driven: false });
+				}
+			}),
+		);
+		if (families.length > 0) {
+			this.emit("changed");
+		}
+	}
+
 	async #readChannels(): Promise<void> {
 		if (!this.#client.connected) {
 			return;
@@ -194,6 +235,9 @@ export class Studio extends EventEmitter<StudioEvents> {
 		}
 	}
 }
+
+/** Pilot mode for one scene family. */
+export type PilotState = { enabled: boolean; driven: boolean };
 
 /** Where an effect lives: the owner `filter.set_enabled` names. */
 export type EffectOwner =

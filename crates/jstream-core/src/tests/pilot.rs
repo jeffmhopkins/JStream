@@ -366,6 +366,69 @@ fn a_keyframe_with_its_own_camera_keeps_its_pilot() {
     );
 }
 
+/// A keyframe switch takes a pilot to the keyframe's camera from wherever it walked to,
+/// and it carries on from there; a keyframe that keeps the camera leaves it be.
+#[test]
+fn a_keyframe_switch_takes_the_pilot_to_its_camera() {
+    let engine = Engine::new().with_cpu_compositor();
+    let control = connected(&engine);
+    let mut shot = SceneCamera::framing(Canvas::DEFAULT);
+    shot.position = jstream_protocol::Vec3::new(200.0, 400.0, 900.0).expect("finite");
+    let mut batch_of = scenes();
+    batch_of.edits.extend([
+        Edit::SceneSetCamera {
+            scene_id: SceneId::new("a2"),
+            camera: Some(shot),
+        },
+        Edit::SceneCreateVariant {
+            scene_id: SceneId::new("a3"),
+            variant_of: SceneId::new("a"),
+            name: "A3".into(),
+        },
+    ]);
+    batch(&control, batch_of).expect("scenes");
+    block_on(control.call(switch_call("a"))).expect("program");
+    block_on(control.call(set(None, PilotSwitch::On))).expect("on");
+    for _ in 0..3 {
+        block_on(control.call(input("a", 1.0))).expect("walk");
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    block_on(control.call(input("a", 0.0))).expect("stop");
+    std::thread::sleep(std::time::Duration::from_millis(800));
+    let walked = pilot(&control, "a").position.expect("on");
+
+    // A keyframe with no camera of its own leaves the pilot where it is.
+    block_on(control.call(switch_call("a3"))).expect("a3");
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    assert_eq!(pilot(&control, "a").position, Some(walked));
+
+    // One with its own camera takes it there, and it stays on.
+    block_on(control.call(switch_call("a2"))).expect("a2");
+    let mut there = None;
+    for _ in 0..100 {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let now = pilot(&control, "a");
+        assert!(now.enabled, "{now:?}");
+        if now.position == Some(shot.position) {
+            there = now.position;
+            break;
+        }
+    }
+    assert_eq!(
+        there,
+        Some(shot.position),
+        "it went to the keyframe's camera"
+    );
+
+    // From there it walks on.
+    for _ in 0..3 {
+        block_on(control.call(input("a", 1.0))).expect("walk");
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let z = pilot(&control, "a").position.expect("on").z.get();
+    assert!(z < shot.position.z.get(), "it walked on from the shot: {z}");
+}
+
 /// `on` with no mode leaves a pilot that is on as it is: a bound "on" key pressed while
 /// someone flies doesn't drop them to the ground. Naming a mode switches it.
 #[test]

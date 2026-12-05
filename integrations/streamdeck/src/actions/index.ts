@@ -1,6 +1,6 @@
 /**
  * The keys: show controls (outputs, channels, hotkey actions), scene controls (switch
- * scene, place a keyframe), source controls (show or hide an item, mute a source),
+ * scene, place a keyframe, pilot a 3D scene), source controls (show or hide an item, mute a source),
  * sequence controls and effect switches. Each reads its target from the live state,
  * lights up while it's on, and acts through JStream's protocol.
  */
@@ -229,6 +229,49 @@ export class KeyframeAction extends JStreamAction<KeyframeSettings> {
 	}
 }
 
+type PilotSettings = { scene_id?: string; pilot_mode?: string; mode?: Mode };
+
+/** The scene family a Pilot key acts on: its picked scene, else the program scene's family. */
+function pilotFamily(s: PilotSettings, live: Live): string | undefined {
+	const id = s.scene_id || live.studio.program_scene || undefined;
+	if (!id) return undefined;
+	const scene = live.state.scenes.find((x) => x.scene_id === id);
+	return scene ? (scene.variant_of ?? scene.scene_id) : undefined;
+}
+
+/**
+ * Turns pilot mode on or off for a 3D scene (`pilot.set_enabled`), or for whatever is on
+ * program: its camera becomes the eyes of a person walking or flying the scene, driven
+ * from JStream's canvas. Turned on as Walk (the default) or Fly, it also switches a pilot
+ * that is already on to that mode. Lit while pilot mode is on, and ringed while someone drives it.
+ */
+@action({ UUID: `${PLUGIN}.pilot` })
+export class PilotAction extends JStreamAction<PilotSettings> {
+	protected override watch(delta: 1 | -1): void {
+		studio.watchPilots(delta);
+	}
+
+	protected view(s: PilotSettings, live: Live | undefined): View {
+		if (!live) return { glyph: "pilot", look: "offline" };
+		if (s.scene_id && !live.state.scenes.some((x) => x.scene_id === s.scene_id)) {
+			return { glyph: "pilot", look: "unset", title: "Pick a\nscene" };
+		}
+		const family = pilotFamily(s, live);
+		const scene = live.state.scenes.find((x) => x.scene_id === s.scene_id);
+		const title = scene ? fitTitle(scene.name) : "Pilot";
+		const pilot = family ? live.store.pilots.get(family) : undefined;
+		if (!pilot?.enabled) return { glyph: "pilot", look: "off", title };
+		return { glyph: "pilot", look: pilot.driven ? "on-busy" : "on", color: COLORS.pilot, title };
+	}
+
+	protected async press(s: PilotSettings): Promise<void> {
+		const a: Action = { type: "pilot.set_enabled", enabled: s.mode === "on" ? "on" : s.mode === "off" ? "off" : "toggle" };
+		if (s.scene_id) a.scene_id = s.scene_id;
+		if (s.pilot_mode === "walk" || s.pilot_mode === "fly") a.mode = s.pilot_mode;
+		await client.action(a);
+	}
+}
+
 // ---- Source controls ----
 
 type VisibilitySettings = { scene_id?: string; item_id?: string; mode?: Mode };
@@ -431,4 +474,4 @@ export class HotkeyAction extends JStreamAction<HotkeySettings> {
 	}
 }
 
-export const ACTIONS = [ShowAction, SceneAction, KeyframeAction, VisibilityAction, MuteAction, SequenceAction, EffectAction, OutputAction, ChannelAction, HotkeyAction];
+export const ACTIONS = [ShowAction, SceneAction, KeyframeAction, PilotAction, VisibilityAction, MuteAction, SequenceAction, EffectAction, OutputAction, ChannelAction, HotkeyAction];

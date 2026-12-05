@@ -9855,6 +9855,61 @@ impl State {
         }
     }
 
+    /// The scene of `family` shown now: the program scene, else the preview scene, when
+    /// it is of the family, else the keyframe placed for it, else the family itself.
+    fn pilot_shown(&self, family: &SceneId) -> SceneId {
+        let state = self.graph.state();
+        let in_family = |id: &&SceneId| {
+            state
+                .scene(id)
+                .is_some_and(|scene| scene.variant_of().unwrap_or(scene.id()) == family)
+        };
+        self.studio
+            .program()
+            .filter(in_family)
+            .or_else(|| self.studio.preview().filter(in_family))
+            .or_else(|| self.graph.placed_keyframes().get(family))
+            .unwrap_or(family)
+            .clone()
+    }
+
+    /// Has each pilot follow a keyframe switch in its family: when the scene shown
+    /// changes to one whose camera differs, the pilot glides from where it is to that
+    /// camera over the transition running, at once when none is, and carries on from
+    /// there. A keyframe that keeps the camera (one that only moves items) leaves the
+    /// pilot where it is. Returns whether a pilot started a glide.
+    fn pilot_follow_keyframes(&mut self, now: MediaTime) -> bool {
+        let families: Vec<SceneId> = self.pilots.families().cloned().collect();
+        let mut changed = false;
+        for family in families {
+            if !self.pilots.enabled(&family) {
+                continue;
+            }
+            let shown = self.pilot_shown(&family);
+            let was = self.pilots.shown(&family).cloned();
+            if was.as_ref() == Some(&shown) {
+                continue;
+            }
+            let state = self.graph.state();
+            let camera_of = |id: &SceneId| {
+                state
+                    .scene(id)
+                    .and_then(|scene| state.effective_camera(scene))
+            };
+            let to = camera_of(&shown);
+            let glide = match &was {
+                Some(was) if camera_of(was) != to => to,
+                _ => None,
+            };
+            let over = self
+                .studio
+                .running()
+                .map_or(0.0, |running| f64::from(running.run.duration_ms) / 1000.0);
+            changed |= self.pilots.go_to(&family, shown, glide.as_ref(), over, now);
+        }
+        changed
+    }
+
     /// Starts the `jstream-pilot` thread if a pilot needs stepping and it isn't running.
     fn wake_pilot(&mut self) {
         if !self.pilot_ticking && self.pilots.any() {
@@ -9886,6 +9941,7 @@ impl State {
             );
         }
         let now = self.live.now();
+        changed |= self.pilot_follow_keyframes(now);
         let drawn = self.render.load();
         let live = self.render.load_live();
         changed |= self.pilots.tick(now, |family| {
