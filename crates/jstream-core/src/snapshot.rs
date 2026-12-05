@@ -9626,28 +9626,13 @@ fn nearer_models<'c>(
         let writes = if item_shares(shot, scene, item, Some(camera)) {
             posed.opacity >= 1.0 && posed.blend == BlendMode::Normal
         } else {
-            posed.opacity >= 0.5
-                && posed.blend == BlendMode::Normal
-                && model_occludes(shot, &layer.image)
+            layer_occludes(shot, &layer.image, posed.opacity, posed.blend)
         };
         if !writes {
             continue;
         }
         pose((compositor, chains), model, shown);
-        nearer.push(jstream_render::ModelDraw {
-            model,
-            geometry,
-            camera: Some(camera),
-            lighting: shown.lighting,
-            lights: None,
-            shadows: &[],
-            environment: None,
-            floor: None,
-            materials: &[],
-            textures: &[],
-            reflection: None,
-            probe: None,
-        });
+        nearer.push(occluder_draw(model, geometry, camera, shown));
     }
     nearer
 }
@@ -9707,8 +9692,7 @@ fn nearer_tracked<'c>(
         else {
             continue;
         };
-        if sampled.opacity < 0.5 || sampled.blend != BlendMode::Normal || !model_occludes(shot, key)
-        {
+        if !layer_occludes(shot, key, sampled.opacity, sampled.blend) {
             continue;
         }
         let Some(geometry) = tracked_model_geometry(shot, (entry, boxed), (elapsed, at), live)
@@ -9716,22 +9700,43 @@ fn nearer_tracked<'c>(
             continue;
         };
         pose((compositor, chains), model, shown);
-        nearer.push(jstream_render::ModelDraw {
-            model,
-            geometry,
-            camera: Some(camera),
-            lighting: shown.lighting,
-            lights: None,
-            shadows: &[],
-            environment: None,
-            floor: None,
-            materials: &[],
-            textures: &[],
-            reflection: None,
-            probe: None,
-        });
+        nearer.push(occluder_draw(model, geometry, camera, shown));
     }
     nearer
+}
+
+/// Whether a model with a layer of its own, placed by `image` at `opacity` with
+/// `blend`, writes depth that the models drawn behind it test against: it occludes
+/// ([`model_occludes`]) and is drawn with the `normal` blend at half opacity or more.
+/// [`nearer_models`] and [`nearer_tracked`] both judge their occluders by it.
+fn layer_occludes(shot: &Shot, image: &GpuKey, opacity: f32, blend: BlendMode) -> bool {
+    opacity >= 0.5 && blend == BlendMode::Normal && model_occludes(shot, image)
+}
+
+/// The depth-only draw of an occluding `model` at `geometry`, seen through `camera`,
+/// that [`nearer_models`] and [`nearer_tracked`] hand to the model drawn behind it:
+/// no lights, shadows, environment, floor, material drives or reflection, as only
+/// its depth is kept.
+fn occluder_draw<'c>(
+    model: &'c jstream_render::GpuModel,
+    geometry: ItemGeometry,
+    camera: SceneCamera,
+    shown: &jstream_sources::ShownModel,
+) -> jstream_render::ModelDraw<'c> {
+    jstream_render::ModelDraw {
+        model,
+        geometry,
+        camera: Some(camera),
+        lighting: shown.lighting,
+        lights: None,
+        shadows: &[],
+        environment: None,
+        floor: None,
+        materials: &[],
+        textures: &[],
+        reflection: None,
+        probe: None,
+    }
 }
 
 /// Whether the models of scene `scene` share the scene depth, through a
