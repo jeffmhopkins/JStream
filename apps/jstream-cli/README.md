@@ -26,7 +26,7 @@ prints and `--token-file` at its token file ([headless](../../docs/guide/headles
 | `src/run.rs` | Runs a command over a `Control` session from a connector; fits new capture items to the canvas |
 | `src/exit.rs` | The exit codes, and `CliError`, which keeps the protocol error code |
 | `src/block.rs` | A thread-parking `block_on` for `Control`'s futures: no async runtime |
-| `src/mcp.rs` | `jstream-cli mcp`: `jstream-mcp`'s server on stdio over the CLI's session |
+| `src/mcp.rs` | `jstream-cli mcp`: `jstream-mcp`'s server on stdio over the CLI's session; `--tools compact` serves the compact tool profile |
 | `src/bench.rs` | `jstream-cli bench`: a reproducible load run judged against pass or fail gates |
 | `tests/exit_codes.rs` | The binary's exit codes (needs the `mock` feature) |
 | `tests/mcp.rs` | The binary's `mcp` against a real `jstream-server` on loopback |

@@ -336,9 +336,26 @@ fn Field(
                 })
             })
         };
+        // Paste value: the copied number as the parameter's type, checked as a typed
+        // value is.
+        let whole = matches!(param.ty, ParamType::Bool | ParamType::Int { .. });
+        let set = {
+            let (param, source_id) = (param.clone(), source_id.clone());
+            Callback::new(move |v: f64| {
+                let value = match param.ty {
+                    ParamType::Bool => Value::Bool(v >= 0.5),
+                    ParamType::Int { .. } => Value::from(v.round() as i64),
+                    _ => Value::from(v),
+                };
+                match param.check(&value) {
+                    Ok(()) => commit(source_id.clone(), param.id.clone(), value),
+                    Err(reason) => errors.update(|e| _ = e.insert(param.id.clone(), reason)),
+                }
+            })
+        };
         match open {
-            Some(open) => view! { <Learn target=owner.target(&param.id) range=range label=param.label.clone() current=current open=open /> }.into_any(),
-            None => view! { <Learn target=owner.target(&param.id) range=range label=param.label.clone() current=current /> }.into_any(),
+            Some(open) => view! { <Learn target=owner.target(&param.id) range=range label=param.label.clone() current=current set=set whole=whole open=open /> }.into_any(),
+            None => view! { <Learn target=owner.target(&param.id) range=range label=param.label.clone() current=current set=set whole=whole /> }.into_any(),
         }
     });
     let value = {

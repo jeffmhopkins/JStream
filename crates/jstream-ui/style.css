@@ -1257,7 +1257,7 @@ h2 .h2-sub { margin-left: 14px; color: var(--muted); font-weight: 400; letter-sp
 .outputs .fx-button:hover:not(:disabled) { background: var(--hover); color: var(--text); }
 .outputs .fx-button.on, .mixer-panel .fx-button.on { color: var(--link); }
 .fx-count { font-variant-numeric: tabular-nums; }
-.outputs-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.outputs-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
 .outputs-foot button.secondary { background: none; color: var(--text-soft); }
 .outputs-foot button.link.add-output { height: 28px; color: var(--link); text-decoration: none; }
 .outputs-foot button.link.add-output:hover { color: var(--text); text-decoration: underline; }
@@ -1910,7 +1910,7 @@ h2 .h2-sub { margin-left: 14px; color: var(--muted); font-weight: 400; letter-sp
 .modal-sub { overflow: hidden; font-size: 12px; line-height: 16px; color: var(--dim); white-space: nowrap; text-overflow: ellipsis; }
 .modal-close { flex: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--muted); font-size: 16px; }
 .modal-close:hover { background: var(--menu-hover); color: var(--text); }
-.modal-footer { display: flex; flex: none; justify-content: flex-end; align-items: center; gap: 8px; min-height: 56px; padding: 0 16px; border-top: 1px solid var(--line); }
+.modal-footer { display: flex; flex: none; justify-content: flex-end; align-items: center; gap: 8px; min-height: 56px; padding: 0 16px; border-top: 1px solid var(--border); }
 .modal-footer button { height: 32px; padding: 0 14px; border-radius: 4px; }
 /* The footer's left slot: Defaults, Delete…, Save as pack…. */
 .modal-footer .footer-left { margin-right: auto; }
@@ -2755,6 +2755,10 @@ button.learn.chip { padding: 0 8px; border-radius: 12px; background: var(--selec
 .chan-meter .number-field { flex: 0 0 104px; }
 .chan-driver { margin: 0; }
 .chan-head { margin-top: 8px; }
+/* A sender's "Move to…": its mappings' count and the senders to move them to, at the
+   head's right end. */
+.mp-move { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
+.mp-move .chan-select { width: auto; max-width: 160px; }
 .chan-head .eyebrow { white-space: nowrap; }
 .chan-adds { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px 4px; min-width: 0; }
 .chan-add { white-space: nowrap; border: none; background: none; color: var(--link); font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
@@ -2773,6 +2777,7 @@ button.learn.chip { padding: 0 8px; border-radius: 12px; background: var(--selec
 .chan-x:hover { color: var(--text); }
 .chan-key .hotkey-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 6px 0 2px; }
 .chan-key .hotkey-row .key { color: var(--muted); font-size: 12px; }
+.chan-key-add { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 8px; margin: 10px 0 0; padding-top: 8px; border-top: 1px solid var(--border); }
 .key-capture { outline: 2px solid var(--accent); outline-offset: -2px; }
 .chan-grid { display: grid; grid-template-columns: 88px minmax(0, 160px); gap: 6px 8px; align-items: center; color: var(--muted); font-size: 12px; }
 .chan-select { height: 28px; }
@@ -2811,6 +2816,9 @@ button.learn.chip { padding: 0 8px; border-radius: 12px; background: var(--selec
 .seq-plus:hover:not(:disabled) { background: var(--hover); }
 .seq-trigger-editor { width: 320px; padding: 8px; display: flex; flex-direction: column; gap: 8px; }
 .seq-trigger-editor .ctx-head { padding-left: 2px; }
+.seq-learn-midi { width: 360px; padding: 8px; display: flex; flex-direction: column; gap: 8px; }
+.seq-learn-midi .ctx-head { padding-left: 2px; }
+.seq-learn-midi .midi-trigger-form { flex-wrap: wrap; }
 .seq-row { display: grid; grid-template-columns: 88px minmax(0, 1fr); align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
 .seq-row select { height: 28px; }
 .seq-editor-buttons { display: flex; justify-content: flex-end; gap: 6px; }
@@ -2827,7 +2835,7 @@ button.learn.chip { padding: 0 8px; border-radius: 12px; background: var(--selec
    in view; the zoom bar along the foot is the Show panel's (.show-zoom). */
 .seq-clip { position: relative; min-width: 0; overflow: hidden; }
 .seq-head-frame { position: relative; height: 100%; }
-.seq-zoom-row { display: grid; grid-template-columns: var(--seq-names) minmax(0, 1fr); align-items: center; height: 34px; padding-right: 8px; border-top: 1px solid var(--line); }
+.seq-zoom-row { display: grid; grid-template-columns: var(--seq-names) minmax(0, 1fr); align-items: center; height: 34px; padding-right: 8px; border-top: 1px solid var(--border); }
 .seq-zoom-row .show-zoom { margin-left: 8px; }
 .seq-zoom-label { padding-left: 10px; font-size: 11px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .seq-head { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--text-soft); }
@@ -3018,7 +3026,7 @@ button.map-key:hover { background: var(--hover); }
 .map-list .menuitem.map-field.on { background: var(--selected); }
 .map-typed { display: grid; grid-template-columns: 150px 70px 80px minmax(0, 1fr) auto; align-items: center; gap: 6px; }
 .map-key-row { display: flex; align-items: flex-end; gap: 12px; }
-.map-foot { display: flex; flex-direction: column; gap: 6px; padding-top: 10px; border-top: 1px solid var(--line); }
+.map-foot { display: flex; flex-direction: column; gap: 6px; padding-top: 10px; border-top: 1px solid var(--border); }
 .map-chosen { margin: 0; font-weight: 600; }
 .map-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.3fr); align-items: end; gap: 8px; }
 .map-curve { display: flex; flex-direction: column; gap: 4px; }
@@ -3104,7 +3112,7 @@ body.mapping-mode .number-field[data-map]:hover .stepper { outline: 1px solid va
 .ptz-hold:active { background: var(--selected); border-color: var(--accent); }
 .ptz-speed input[type="range"] { flex: 1 1 auto; }
 .ptz-speed .number-field { flex: 0 0 96px; }
-.ptz-section { display: grid; gap: 6px; padding-top: 8px; border-top: 1px solid var(--line); }
+.ptz-section { display: grid; gap: 6px; padding-top: 8px; border-top: 1px solid var(--border); }
 .ptz-section .eyebrow { margin: 0; }
 .ptz-section-head { display: flex; align-items: center; justify-content: space-between; }
 .ptz-axis { display: grid; grid-template-columns: 52px 1fr auto; align-items: center; gap: 6px; }
