@@ -167,7 +167,13 @@ pub fn engine(
         let backends = linux_backends()?;
         #[cfg(feature = "cef")]
         let clock = Arc::clone(&backends.clock);
-        let engine = live_redacting(engine, backends, linux_keys()?, rtmp(), secrets);
+        let engine = live_redacting(
+            engine,
+            backends,
+            linux_keys(options.keyring_only)?,
+            rtmp(),
+            secrets,
+        );
         // Pages paint in software on Linux and hand the engine CPU frames, so they need
         // no device.
         #[cfg(feature = "cef")]
@@ -453,18 +459,19 @@ const CAPTURE_TOKEN_DIR: &str = "capture-tokens";
 
 /// The stream key store on Linux: the Secret Service, else `secrets` in the
 /// config folder, `0600`. While that file holds a secret the daemon logs a
-/// warning once, here, naming the file and never a secret.
+/// warning once, here, naming the file and never a secret. Keyring only
+/// (`--keyring-only`), it never writes a secret to that file.
 ///
 /// # Errors
 /// When there is no config folder: neither `XDG_CONFIG_HOME` nor `HOME` is absolute.
 #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
-fn linux_keys() -> anyhow::Result<Arc<dyn StreamKeyStore>> {
+fn linux_keys(keyring_only: bool) -> anyhow::Result<Arc<dyn StreamKeyStore>> {
     use jstream_platform_linux::LinuxSecrets;
     let dir = LinuxSecrets::config_dir().context(
         "could not find the config folder for the stream key store's fallback file \
          (no absolute XDG_CONFIG_HOME or HOME)",
     )?;
-    let keys = LinuxSecrets::new(dir);
+    let keys = LinuxSecrets::new(dir).keyring_only(keyring_only);
     match keys.fallback_warning() {
         Ok(Some(warning)) => tracing::warn!("{warning}"),
         Ok(None) => {}
