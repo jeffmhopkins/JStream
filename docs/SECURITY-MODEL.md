@@ -255,7 +255,8 @@ client.
   rest**. It is written `0600` in a `0700` folder, refused if a symlink, another user's, or readable by others, and
   the daemon warns at startup while it holds a secret; `output.status` names the file (`key_unencrypted_file`), which
   the Outputs panel and the CLI show as a lasting warning. Secrets move to the keyring, and the file is deleted, once
-  one is reachable. A locked keyring fails the call; it never falls back.
+  one is reachable. A locked keyring fails the call; it never falls back. Keyring only (the daemon's `--keyring-only`,
+  the desktop app's `secrets.json`), setting a key fails rather than writing the file.
 
 <a id="vcam"></a>
 ## Virtual camera
@@ -331,7 +332,6 @@ Each is a GitHub issue; the area names the section. Severity is this model's est
 | [#2082](https://github.com/jeffmhopkins/JStream/issues/2082) | Browser | An opaque frame made by a third-party frame in a local file page gets the page's access | Low |
 | [#2108](https://github.com/jeffmhopkins/JStream/issues/2108) | Browser | Permissions Chromium grants without a prompt bypass the helper's handler | Low |
 | [#2079](https://github.com/jeffmhopkins/JStream/issues/2079) | Browser | A granted page running alone in its renderer is unchecked | Low |
-| [#2076](https://github.com/jeffmhopkins/JStream/issues/2076) | Secrets | No keyring-only setting on Linux | Low |
 | [#2078](https://github.com/jeffmhopkins/JStream/issues/2078) | Cast | No Cast device authentication | Low |
 
 <a id="hardware"></a>

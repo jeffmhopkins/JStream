@@ -55,6 +55,40 @@ const ENGINE_STOP: Duration = Duration::from_secs(5);
 /// so an MCP client's configuration can be copied as it is.
 pub const MCP_PORT: u16 = 4455;
 
+/// The keyring-only setting's file in the data folder, Linux's: `{"keyring_only": true}`
+/// keeps stream keys out of the plaintext fallback file ([`keyring_only`]).
+pub const SECRETS_FILE: &str = "secrets.json";
+
+/// Whether `secrets.json` in `data` says `"keyring_only": true`: on Linux, stream keys
+/// then go to a keyring (the Secret Service) only, and setting one fails while none is
+/// reachable rather than writing it unencrypted. A setting of the machine, made by
+/// editing the file, which no engine client (an agent, a plugin or a paired device) can
+/// reach. A missing file, or one that isn't that JSON, is off; one that can't be read
+/// is off and logged.
+pub fn keyring_only(data: &Path) -> bool {
+    let file = data.join(SECRETS_FILE);
+    let text = match std::fs::read_to_string(&file) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return false,
+        Err(error) => {
+            tracing::warn!(file = %file.display(), %error, "could not read the keyring-only setting; it stays off");
+            return false;
+        }
+    };
+    match serde_json::from_str::<serde_json::Value>(&text) {
+        Ok(value) => {
+            value
+                .get("keyring_only")
+                .and_then(serde_json::Value::as_bool)
+                == Some(true)
+        }
+        Err(error) => {
+            tracing::warn!(file = %file.display(), %error, "the keyring-only setting is not JSON; it stays off");
+            false
+        }
+    }
+}
+
 /// The token file `--mcp` uses in the data folder, where the daemon's docs suggest
 /// keeping one too.
 pub const TOKEN_FILE: &str = "token";
@@ -652,7 +686,7 @@ pub fn engine(
         // Browser sources through the helper beside the app.
         #[cfg(feature = "cef")]
         let browser = crate::browser::backend(data, Arc::clone(&backends.clock));
-        let engine = live(engine, backends, linux_keys()?, secrets);
+        let engine = live(engine, backends, linux_keys(data)?, secrets);
         #[cfg(feature = "cef")]
         let engine = match browser {
             Some(browser) => engine.with_browser(browser),
@@ -980,18 +1014,19 @@ const CAPTURE_TOKEN_DIR: &str = "capture-tokens";
 
 /// The stream key store on Linux, the daemon's: the Secret Service, else
 /// `secrets` in the config folder, `0600`, with a warning logged while that
-/// file holds a secret.
+/// file holds a secret. Keyring only ([`keyring_only`] in `data`), it never writes
+/// that file.
 ///
 /// # Errors
 /// When there is no config folder (no absolute `XDG_CONFIG_HOME` or `HOME`).
 #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
-fn linux_keys() -> anyhow::Result<Arc<dyn StreamKeyStore>> {
+fn linux_keys(data: &Path) -> anyhow::Result<Arc<dyn StreamKeyStore>> {
     use jstream_platform_linux::LinuxSecrets;
     let dir = LinuxSecrets::config_dir().context(
         "could not find the config folder for the stream key store's fallback file \
          (no absolute XDG_CONFIG_HOME or HOME)",
     )?;
-    let keys = LinuxSecrets::new(dir);
+    let keys = LinuxSecrets::new(dir).keyring_only(keyring_only(data));
     match keys.fallback_warning() {
         Ok(Some(warning)) => tracing::warn!("{warning}"),
         Ok(None) => {}
@@ -1010,7 +1045,7 @@ fn linux_keys() -> anyhow::Result<Arc<dyn StreamKeyStore>> {
 /// `legacy` for this start; the next start tries again. When `default` is `legacy` (a
 /// portable app, or no Documents folder) nothing moves.
 pub fn startup_project(default: &Path, legacy: &Path, data: &Path, secrets: &Secrets) -> PathBuf {
-    startup_project_with(default, legacy, data, || moving_keys(secrets))
+    startup_project_with(default, legacy, data, || moving_keys(secrets, data))
 }
 
 /// [`startup_project`], taking the stream keys through the store `keys` opens, which it
@@ -1097,13 +1132,16 @@ fn move_project(
     target_os = "macos",
     all(target_os = "linux", target_pointer_width = "64")
 ))]
-fn moving_keys(secrets: &Secrets) -> anyhow::Result<Option<Arc<dyn StreamKeyStore>>> {
+fn moving_keys(secrets: &Secrets, data: &Path) -> anyhow::Result<Option<Arc<dyn StreamKeyStore>>> {
+    // Only Linux's store has a keyring-only setting.
+    #[cfg(not(all(target_os = "linux", target_pointer_width = "64")))]
+    let _ = data;
     #[cfg(windows)]
     let keys: Arc<dyn StreamKeyStore> = Arc::new(jstream_platform_windows::WindowsCredentials);
     #[cfg(target_os = "macos")]
     let keys: Arc<dyn StreamKeyStore> = Arc::new(jstream_platform_macos::MacosKeychain);
     #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
-    let keys = linux_keys()?;
+    let keys = linux_keys(data)?;
     Ok(Some(Arc::new(Redacting::new(secrets.clone(), keys))))
 }
 
@@ -1115,6 +1153,7 @@ fn moving_keys(secrets: &Secrets) -> anyhow::Result<Option<Arc<dyn StreamKeyStor
 )))]
 fn moving_keys(
     _secrets: &Secrets,
+    _data: &Path,
 ) -> anyhow::Result<Option<Arc<dyn jstream_platform::StreamKeyStore>>> {
     Ok(None)
 }
@@ -1227,6 +1266,29 @@ mod tests {
     use std::io::{Read, Write};
     use std::net::TcpStream;
     use std::sync::Arc;
+
+    /// Keyring only is off unless `secrets.json` says `"keyring_only": true`; a missing
+    /// file, other JSON or text that isn't JSON leaves it off.
+    #[test]
+    fn keyring_only_is_off_unless_the_file_turns_it_on() {
+        let data =
+            std::env::temp_dir().join(format!("jstream-desktop-keyring-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        std::fs::create_dir_all(&data).expect("a scratch folder");
+        assert!(!super::keyring_only(&data), "no file");
+        let file = data.join(super::SECRETS_FILE);
+        for (text, on) in [
+            (r#"{"keyring_only": true}"#, true),
+            (r#"{"keyring_only": false}"#, false),
+            (r#"{"keyring_only": "yes"}"#, false),
+            ("{}", false),
+            ("not json", false),
+        ] {
+            std::fs::write(&file, text).expect("written");
+            assert_eq!(super::keyring_only(&data), on, "{text}");
+        }
+        let _ = std::fs::remove_dir_all(&data);
+    }
 
     /// A shutdown step past its deadline is left behind, so stopping returns at the
     /// deadline and not when the step ends (#1564); one that ends in time says how long
