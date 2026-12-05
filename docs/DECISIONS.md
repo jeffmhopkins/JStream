@@ -645,7 +645,10 @@ MCP tools are generated from the protocol schema, one tool per noun with an `op`
 reports drops. Each tool carries every annotation explicitly: `destructiveHint` marks only
 what undo can't take back (an action outside a short reversible list, or a history call),
 so `batch`, which refuses `output.delete` and `output.set_target`, is not destructive;
-`openWorldHint` marks tools that reach outside JStream. People-only nouns (YouTube per
+`openWorldHint` marks tools that reach outside JStream. A hint is advice a model may skip,
+so the actions that change what is on air or replace the project (going live, stopping,
+opening or reverting a project, playing a show on program) are refused without the
+`expected_rev` of the agent's latest look, and the reads it looks with carry `rev`. People-only nouns (YouTube per
 D-012, plugins, effect quarantine, codecs, agent approval, remote cameras) get no tool. Calls a server answers itself
 (pairing, devices, UI settings) answer `unsupported` where no server is in front.
 *Was ADR-0036, ADR-0057, ADR-0059, ADR-0098, ADR-0110.*

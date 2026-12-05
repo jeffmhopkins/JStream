@@ -89,6 +89,10 @@ struct Tool {
 pub(crate) enum Invocation {
     /// A protocol call, for [`Control::call`](jstream_control::Control::call).
     Call(Call),
+    /// A [`GUARDED_ACTIONS`] call, sent only while the state is still at `expected_rev`:
+    /// the server reads the current `rev` first and refuses with `rev_conflict` if it
+    /// moved on.
+    Guarded { call: Call, expected_rev: Rev },
     /// The protocol schema, or with `name` one definition or op of it, which needs no
     /// engine.
     Describe { name: Option<String> },
@@ -193,6 +197,48 @@ pub(crate) const REVERSIBLE_ACTIONS: [&str; 39] = [
     "studio.set_rendering",
     "studio.set_warm",
 ];
+
+/// The actions an agent sends only with `expected_rev`, the `rev` of its latest look at
+/// the state: each changes what is on air or throws work away, and undo can't take it back.
+/// Going live, stopping and toggling an output, opening, creating or reverting the project
+/// (which stops every output and clears every client's undo), and playing a show on
+/// program (`show.play` with `rehearse` is exempt: it leaves program alone). The server
+/// refuses one without `expected_rev`, and one whose `expected_rev` is not the current
+/// `rev`, with `rev_conflict`, before it reaches the engine. So an agent acts on what it
+/// last saw, not on a guess: a hint in the tool's annotations is advice a model may skip,
+/// and this is not. The reads an agent looks with carry `rev` ([`READS_WITH_REV`]).
+pub(crate) const GUARDED_ACTIONS: [&str; 7] = [
+    "collection.new",
+    "collection.open",
+    "collection.revert",
+    "output.start",
+    "output.stop",
+    "output.toggle",
+    "show.play",
+];
+
+/// The calls whose tool result the server gives a top-level `rev`, read just before the
+/// call, so an agent that looked has the `rev` a [`GUARDED_ACTIONS`] call needs: the
+/// studio and output state, the project's, and the pictures of program. `state.get` and
+/// every edit's result carry `rev` already. Read before, so it is never newer than what
+/// the agent saw: a change in between makes the guarded call fail, never pass.
+pub(crate) const READS_WITH_REV: [&str; 7] = [
+    "collection.info",
+    "output.list",
+    "output.status",
+    "scene.switch_and_watch",
+    "studio.get",
+    "video.frames",
+    "video.snapshot",
+];
+
+/// Whether `action` is one of [`GUARDED_ACTIONS`] as sent: a rehearsal is not.
+fn is_guarded(action: &Action) -> bool {
+    match action {
+        Action::ShowPlay { rehearse, .. } => !rehearse,
+        other => GUARDED_ACTIONS.contains(&other.name()),
+    }
+}
 
 /// The edits the `batch` tool refuses, because undo can't fully take them back: each can
 /// remove an output's stream key from the credential store. They go through
@@ -400,7 +446,17 @@ impl Tools {
                 None => format!("unknown op `{tag}`; expected one of {}", expected()),
             }));
         };
-        if !op.class.takes_rev() && (args.expected_rev.is_some() || args.idempotency_key.is_some())
+        let tag = op.name.as_str();
+        let guarded = op.class == OpClass::Action && GUARDED_ACTIONS.contains(&tag);
+        if guarded && args.idempotency_key.is_some() {
+            return Err(malformed(format!(
+                "`idempotency_key` applies to edits and history calls only, and `{tag}` is \
+                 an action; it takes `expected_rev` alone"
+            )));
+        }
+        if !guarded
+            && !op.class.takes_rev()
+            && (args.expected_rev.is_some() || args.idempotency_key.is_some())
         {
             return Err(malformed(format!(
                 "`expected_rev` and `idempotency_key` apply to edits and history calls only, \
@@ -420,9 +476,27 @@ impl Tools {
                 idempotency_key: args.idempotency_key,
                 ends_gesture: None,
             }),
-            OpClass::Action => Call::Action {
-                action: from_value::<Action>(args.op, "op")?,
-            },
+            OpClass::Action => {
+                let action = from_value::<Action>(args.op, "op")?;
+                // A rehearsal needs no `expected_rev`, but one it carries is checked.
+                if is_guarded(&action) || (guarded && args.expected_rev.is_some()) {
+                    let call = Call::Action { action };
+                    let Some(expected_rev) = args.expected_rev else {
+                        return Err(ProtocolError::invalid_argument(
+                            "expected_rev",
+                            format!(
+                                "`{tag}` changes what is on air or drops work, and undo \
+                                 can't take it back, so it needs `expected_rev`: the `rev` \
+                                 of your latest look. Read `studio.get` (or `output.status`, \
+                                 `video.snapshot`), check it is what you expect, then call \
+                                 again with its `rev`"
+                            ),
+                        ));
+                    };
+                    return Ok(Invocation::Guarded { call, expected_rev });
+                }
+                Call::Action { action }
+            }
             OpClass::Query => Call::Query {
                 query: from_value::<Query>(args.op, "op")?,
             },
@@ -812,9 +886,29 @@ fn group_tool(defs: &Map<String, Value>, noun: &str, ops: &[(Op, Value)]) -> Too
              Gestures this session leaves open expire when it ends.",
         );
     }
+    let guarded: Vec<String> = ops
+        .iter()
+        .filter(|(op, _)| GUARDED_ACTIONS.contains(&op.name.as_str()))
+        .map(|(op, _)| format!("`{}`", op.name))
+        .collect();
     if has(OpClass::Edit) || has(OpClass::History) {
         for name in ["expected_rev", "idempotency_key"] {
             properties.insert(name.into(), batch_property(defs, name));
+        }
+    } else if !guarded.is_empty() {
+        properties.insert("expected_rev".into(), batch_property(defs, "expected_rev"));
+    }
+    if !guarded.is_empty() {
+        description.push_str(&format!(
+            " {} can't be undone, so each needs `expected_rev`: the `rev` from your \
+             latest look (`studio.get`, `output.status`, `collection.info` and \
+             `video.snapshot` carry it). Look, check it is what you expect, then send it; \
+             if anything changed since, it fails with `rev_conflict` and nothing happens.",
+            guarded.join(", ")
+        ));
+        if guarded.iter().any(|name| name == "`show.play`") {
+            description
+                .push_str(" A `show.play` with `rehearse` leaves program alone and needs none.");
         }
     }
     if has(OpClass::Edit) {
@@ -1180,14 +1274,28 @@ mod tests {
 
         let action = decode(
             "output",
-            json!({"op": {"type": "output.start", "output_id": "o"}}),
+            json!({"op": {"type": "output.start", "output_id": "o"}, "expected_rev": 3}),
         );
         let expected = Call::Action {
             action: Action::OutputStart {
                 output_id: OutputId::new("o"),
             },
         };
-        assert_eq!(action, Ok(Invocation::Call(expected)));
+        assert_eq!(
+            action,
+            Ok(Invocation::Guarded {
+                call: expected,
+                expected_rev: Rev(3)
+            })
+        );
+        let unguarded = decode(
+            "source",
+            json!({"op": {"type": "source.restart", "source_id": "s"}}),
+        );
+        assert!(matches!(
+            unguarded,
+            Ok(Invocation::Call(Call::Action { .. }))
+        ));
 
         let query = decode("scene", json!({"op": {"type": "scene.list"}}));
         let expected = Call::Query {
@@ -1252,6 +1360,32 @@ mod tests {
             decode("events", json!({"after": 12})),
             Ok(Invocation::Events { after: 12 })
         );
+    }
+
+    #[test]
+    fn guarded_actions_name_actions() {
+        let tools = Tools::generate();
+        let actions: BTreeSet<&str> = tools
+            .tools
+            .iter()
+            .filter_map(|t| match &t.kind {
+                ToolKind::Group(ops) => Some(ops),
+                _ => None,
+            })
+            .flatten()
+            .filter(|op| op.class == OpClass::Action)
+            .map(|op| op.name.as_str())
+            .collect();
+        for name in super::GUARDED_ACTIONS {
+            assert!(actions.contains(name), "{name} is not an action");
+            assert!(
+                !super::REVERSIBLE_ACTIONS.contains(&name),
+                "{name} is reversible"
+            );
+        }
+        for name in super::READS_WITH_REV {
+            assert!(tools.owners.contains_key(name), "{name} is not an op");
+        }
     }
 
     #[test]

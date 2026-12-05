@@ -9,11 +9,11 @@
 use crate::design::DESIGN;
 use crate::events::{BUFFER_CAPACITY, CursorAhead, Feed};
 use crate::jsonrpc::{self, Incoming, RpcError};
-use crate::tools::{Invocation, REMOTE_PREFIX, Tools};
+use crate::tools::{Invocation, READS_WITH_REV, REMOTE_PREFIX, Tools};
 use jstream_control::{Control, ControlError};
 use jstream_protocol::{
     AssetRoot, Call, CallResult, Edit, Hello, PROTOCOL_VERSION, ProtocolError, Query, QueryResult,
-    Reference, SourceId, SourceSize, WireError,
+    Reference, Rev, SourceId, SourceSize, WireError,
 };
 use serde_json::{Map, Value, json};
 use std::future::{Future, poll_fn};
@@ -392,6 +392,29 @@ impl Server {
         }
         let call = match invocation {
             Invocation::Call(call) => call,
+            Invocation::Guarded { call, expected_rev } => match self.rev().await {
+                Some(current) if current == expected_rev => call,
+                Some(current) => {
+                    tracing::debug!("a guarded action's expected_rev is stale");
+                    return Ok(protocol_error(
+                        ProtocolError::RevConflict {
+                            expected: expected_rev,
+                            current,
+                        }
+                        .into(),
+                    ));
+                }
+                None => {
+                    return Ok(protocol_error(
+                        ProtocolError::Internal {
+                            reason: "could not read the state's `rev` to check \
+                                         `expected_rev`; this call was not sent"
+                                .into(),
+                        }
+                        .into(),
+                    ));
+                }
+            },
             // The first `events` call: the session is open now, and so is the feed.
             Invocation::Events { after } => return Ok(self.events(after)),
             Invocation::Describe { name } => {
@@ -407,9 +430,20 @@ impl Server {
         } else {
             self.sizes().await.unwrap_or_default()
         };
+        // Read before the call, so it is never newer than what the result shows.
+        let rev = if call_name(&call).is_some_and(|name| READS_WITH_REV.contains(&name)) {
+            self.rev().await
+        } else {
+            None
+        };
         Ok(match self.control.call(call).await {
             Ok(response) => match serde_json::to_value(&response) {
                 Ok(mut value) => {
+                    if let Some(rev) = rev
+                        && let Some(object) = value.as_object_mut()
+                    {
+                        object.insert("rev".into(), json!(rev));
+                    }
                     if !files.is_empty() && matches!(response.result, CallResult::Batch { .. }) {
                         let loads = self.wait_for_loads(&files, &before).await;
                         if !loads.is_empty()
@@ -506,6 +540,19 @@ impl Server {
                 }
             })
             .collect()
+    }
+
+    /// The state's current `rev`, by `state.get`; `None` if the query failed.
+    async fn rev(&self) -> Option<Rev> {
+        let query = Call::Query {
+            query: Query::StateGet,
+        };
+        match self.control.call(query).await.ok()?.result {
+            CallResult::Query {
+                result: QueryResult::StateGet { rev, .. },
+            } => Some(rev),
+            _ => None,
+        }
     }
 
     /// Every source's size and problem, by `source.sizes`; `None` if the query failed.
@@ -648,7 +695,15 @@ impl Server {
              Each of the {} tools runs one command or query on that noun, chosen by \
              `op.type`. `batch` applies several edits atomically. Edits are undoable per \
              client and each applied batch raises the state `rev` by one; pass \
-             `expected_rev` to make a read-modify-write safe. IDs of new objects are \
+             `expected_rev` to make a read-modify-write safe. Going live or stopping \
+             (`output.start`, `output.stop`, `output.toggle`), replacing the project \
+             (`collection.open`, `collection.new`, `collection.revert`) and playing a \
+             show on program (`show.play` without `rehearse`) can't be undone, so the \
+             server refuses them without `expected_rev`: look first (`studio.get`, \
+             `output.status`, `collection.info` or `video.snapshot`, each of which carries \
+             `rev`), check the state is what you expect, then send its `rev`. If \
+             anything changed since, the call fails with `rev_conflict`: look again. \
+             IDs of new objects are \
              chosen by you. `events` returns what changed since your last read, from \
              every client. `describe_api` returns the full protocol schema, or with `name` one definition \
              or op of it: where a tool takes an action or edit inside its op, its schema \
@@ -741,6 +796,16 @@ const LOAD_WAIT: Duration = Duration::from_secs(3);
 
 /// How often that wait re-reads `source.sizes`.
 const LOAD_POLL: Duration = Duration::from_millis(50);
+
+/// The name of `call`'s action or query (`studio.get`); `None` for an edit or history
+/// call.
+fn call_name(call: &Call) -> Option<&'static str> {
+    match call {
+        Call::Action { action } => Some(action.name()),
+        Call::Query { query } => Some(query.name()),
+        _ => None,
+    }
+}
 
 /// The sources `call` points at a file: each `source.create` or `source.set_settings`
 /// whose settings hold an asset reference, in order, once each.

@@ -17,7 +17,7 @@ and its guidance teaches the product's features, never one show or scene.
 | Module | What it holds |
 |---|---|
 | `server.rs` | `Server`, which answers one JSON-RPC message at a time (`Server::handle`); the MCP revisions it serves (`MODERN_VERSION`, `LEGACY_VERSIONS`); the server instructions; image results; the waits on file loads |
-| `tools.rs` | The tool table generated from `jstream_protocol::json_schema()`, one tool per noun with an `op`, plus `batch`, `describe_api` and `events`; the annotations; decoding arguments into protocol calls; the people-only and deprecated ops (`PEOPLE_ONLY`, `DEPRECATED`) |
+| `tools.rs` | The tool table generated from `jstream_protocol::json_schema()`, one tool per noun with an `op`, plus `batch`, `describe_api` and `events`; the annotations; decoding arguments into protocol calls; the people-only and deprecated ops (`PEOPLE_ONLY`, `DEPRECATED`); the actions that need a fresh `rev` (`GUARDED_ACTIONS`) |
 | `design.rs` | The design guidance at the end of the instructions: layout, type, colour, 3D, motion, browser graphics and shaders |
 | `events.rs` | The `events` tool's feed: one subscription pumped into a bounded, numbered buffer, beside the newest `stats.tick` and `meters.tick` |
 | `jsonrpc.rs` | Parsing one message and building replies |
@@ -42,6 +42,11 @@ lists the tools.
   `REVERSIBLE_ACTIONS`, or a history call; `openWorldHint` marks the tools that reach outside JStream.
   `batch` refuses the edits that can remove a stream key (`OUTPUT_ONLY_EDITS`), so it is not destructive.
   Every tool states every hint explicitly, and the instructions name each destructive tool.
+- **A hint is advice; going live is guarded.** The actions in `GUARDED_ACTIONS` (going live,
+  stopping, replacing the project, playing a show on program) are refused without the
+  `expected_rev` of the agent's latest look, and with a stale one, before they reach the
+  engine. The reads in `READS_WITH_REV` carry that `rev`. Held by
+  `going_live_needs_the_rev_of_a_fresh_look`.
 - **One server is one engine session**: one `client_id`, one undo history, one name in the audit log. A
   reconnect never yields a new `client_id`; when the session is lost for good, the error says to restart the
   MCP server.

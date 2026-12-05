@@ -331,7 +331,7 @@ fn handshake_list_and_call_round_trip() {
     );
     let started = f.call_tool(
         "output",
-        json!({"op": {"type": "output.start", "output_id": "out_rec"}}),
+        json!({"op": {"type": "output.start", "output_id": "out_rec"}, "expected_rev": 2}),
     );
     assert_eq!(ok(&started)["result"], json!({"kind": "action"}));
     // One session, opened once (at `initialize`), under the MCP client's name.
@@ -826,7 +826,7 @@ fn events_report_every_change_with_a_cursor() {
     ));
     ok(&f.call_tool(
         "output",
-        json!({"op": {"type": "output.start", "output_id": "out_rec"}}),
+        json!({"op": {"type": "output.start", "output_id": "out_rec"}, "expected_rev": 1}),
     ));
     // Another client's change shows up too.
     f.engine.emit(Event::StateChanged {
@@ -1367,4 +1367,92 @@ fn instructions_say_a_failed_load_is_reported() {
     assert!(text.contains("`source_loads`"), "{text}");
     assert!(text.contains("`filter_loads`"), "{text}");
     assert!(text.contains("don't carry on as if it loaded"), "{text}");
+}
+
+/// The actions undo can't take back are sent only with the `rev` of the agent's latest
+/// look: without it, or with a stale one, the server refuses and the engine never sees
+/// the call. The reads an agent looks with carry that `rev`.
+#[test]
+fn going_live_needs_the_rev_of_a_fresh_look() {
+    let f = fixture();
+    f.initialize();
+    ok(&f.call_tool(
+        "scene",
+        json!({"op": {"type": "scene.create", "scene_id": "s", "name": "Main"}}),
+    ));
+
+    // No `expected_rev`: refused, and the output never starts.
+    let start = json!({"type": "output.start", "output_id": "out_rec"});
+    let refused = f.call_tool("output", json!({"op": start}));
+    assert_eq!(refused["isError"], true, "{refused}");
+    let error = &refused["structuredContent"]["error"];
+    assert_eq!(error["code"], "invalid_argument");
+    assert_eq!(error["field"], "expected_rev");
+    let status = f.call_tool(
+        "output",
+        json!({"op": {"type": "output.status", "output_id": "out_rec"}}),
+    );
+    assert_eq!(ok(&status)["result"]["result"]["state"], "stopped");
+
+    // The look carries the `rev` to send.
+    assert_eq!(ok(&status)["rev"], 1);
+    let studio = f.call_tool("studio", json!({"op": {"type": "studio.get"}}));
+    assert_eq!(ok(&studio)["rev"], 1);
+
+    // Another change since that look: `rev_conflict`, nothing started.
+    ok(&f.call_tool(
+        "scene",
+        json!({"op": {"type": "scene.rename", "scene_id": "s", "name": "Wide"}}),
+    ));
+    let stale = f.call_tool("output", json!({"op": start, "expected_rev": 1}));
+    assert_eq!(stale["isError"], true, "{stale}");
+    let error = &stale["structuredContent"]["error"];
+    assert_eq!(error["code"], "rev_conflict");
+    assert_eq!(
+        (&error["expected"], &error["current"]),
+        (&json!(1), &json!(2))
+    );
+    let status = f.call_tool(
+        "output",
+        json!({"op": {"type": "output.status", "output_id": "out_rec"}}),
+    );
+    assert_eq!(ok(&status)["result"]["result"]["state"], "stopped");
+
+    // Looked again: it goes.
+    let rev = ok(&status)["rev"].clone();
+    assert_eq!(rev, 2);
+    ok(&f.call_tool("output", json!({"op": start, "expected_rev": rev})));
+
+    // An idempotency key is still for edits only.
+    let keyed = f.call_tool(
+        "output",
+        json!({"op": {"type": "output.stop", "output_id": "out_rec"},
+               "expected_rev": 2, "idempotency_key": "k"}),
+    );
+    assert_eq!(keyed["structuredContent"]["error"]["code"], "malformed");
+}
+
+/// A rehearsal leaves program alone, so `show.play` with `rehearse` needs no
+/// `expected_rev`; a live `show.play` does.
+#[test]
+fn only_a_live_show_play_is_guarded() {
+    let f = fixture();
+    f.initialize();
+    let live = f.call_tool(
+        "show",
+        json!({"op": {"type": "show.play", "show_id": "missing"}}),
+    );
+    assert_eq!(
+        live["structuredContent"]["error"]["field"], "expected_rev",
+        "{live}"
+    );
+    let rehearsal = f.call_tool(
+        "show",
+        json!({"op": {"type": "show.play", "show_id": "missing", "rehearse": true}}),
+    );
+    // It reaches the engine, which has no such show.
+    assert_ne!(
+        rehearsal["structuredContent"]["error"]["field"], "expected_rev",
+        "{rehearsal}"
+    );
 }
