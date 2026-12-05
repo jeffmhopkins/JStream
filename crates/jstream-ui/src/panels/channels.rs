@@ -368,6 +368,11 @@ pub fn ChannelSearch(
 }
 
 /// The Channels panel: a search with the channels, and the open channel's card.
+///
+/// The card lives in this panel, docked beside the Inspector by default and moved like
+/// any panel, rather than in the Inspector: the Inspector follows the canvas selection,
+/// so a card there would close at the next click on an item, while mapping a channel
+/// onto items needs both in view at once.
 #[component]
 pub fn Channels() -> impl IntoView {
     let studio = expect_context::<Studio>();

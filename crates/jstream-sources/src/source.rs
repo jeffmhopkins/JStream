@@ -327,7 +327,18 @@ pub trait Painter: Send + Sync {
     /// When the frame shown at `at` is next replaced, as [`Source::next_change`] says
     /// for its source.
     fn next_change(&self, at: MediaTime) -> Option<MediaTime>;
+
+    /// Takes the host's [`PaintWaker`], which the painter calls when a frame it was
+    /// waiting on work for, not the clock, is ready: a decode that fell behind the
+    /// clock. A time from [`next_change`](Self::next_change) only comes when the clock
+    /// gets there, which a held or stepped clock may not do. A painter whose frames
+    /// change only with the clock ignores it, as the default does. A later call
+    /// replaces the waker.
+    fn set_waker(&self, _waker: PaintWaker) {}
 }
+
+/// Has the host paint a [`Painter`] again as soon as it can, whatever the clock says.
+pub type PaintWaker = Arc<dyn Fn() + Send + Sync>;
 
 /// A source's own audio ([`Source::audio`]): a stream the engine records into a mixer
 /// input the way it records an audio device (`AudioIo::open_input` in

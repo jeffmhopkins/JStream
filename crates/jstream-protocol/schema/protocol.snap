@@ -13011,6 +13011,11 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "string"
         },
         {
+          "const": "perspective",
+          "description": "The 3D viewing distance (`perspective_px`), in pixels, since 0.230: added, never\nbelow 1 px. An item with no perspective of its own, drawn orthographic, stays so\nunder an added value; a `replace` modifier gives it the value as its perspective.",
+          "type": "string"
+        },
+        {
           "const": "effect",
           "description": "A number or colour setting of one of the item's own effects, which the\nmodifier's `effect` names, since 0.109: a number has the value added,\nkept within the range the effect's kind gives it and rounded for a whole-number\none; a colour has it added to each of its red, green and blue as a fraction of\nfull. Not in\n[`MotionProperty::ALL`], which lists the placement properties.",
           "type": "string"
@@ -16137,7 +16142,7 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "object"
         },
         {
-          "description": "What a batch of `edits` would change, without applying it (since 0.230): the\nengine applies them to a copy of the state, as a batch with `expected_rev` would\napply, and answers each field whose value would differ, as `state.get` reads it,\nbefore and after. Nothing changes: no `rev`, no event, no undo step. A batch that\nwould fail fails here the same way (`rev_conflict`, `empty_batch`, `not_found`,\n`already_exists`, `invalid_argument` with the field `edits.<n>.<field>`). Send the\nsame `edits` as a batch with `expected_rev` set to the result's `rev` to get\nexactly the changes shown: if anything changed since, the batch is refused.",
+          "description": "What a batch of `edits` would change, without applying it (since 0.231): the\nengine applies them to a copy of the state, as a batch with `expected_rev` would\napply, and answers each field whose value would differ, as `state.get` reads it,\nbefore and after. Nothing changes: no `rev`, no event, no undo step. A batch that\nwould fail fails here the same way (`rev_conflict`, `empty_batch`, `not_found`,\n`already_exists`, `invalid_argument` with the field `edits.<n>.<field>`). Send the\nsame `edits` as a batch with `expected_rev` set to the result's `rev` to get\nexactly the changes shown: if anything changed since, the batch is refused.",
           "properties": {
             "edits": {
               "description": "The edits, as a batch carries them.",
@@ -17529,7 +17534,7 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "object"
         },
         {
-          "description": "The result of `state.preview` (since 0.230).",
+          "description": "The result of `state.preview` (since 0.231).",
           "properties": {
             "changes": {
               "description": "What would change, in the order `state.get` lists it: at most\n[`MAX_PREVIEW_CHANGES`](crate::MAX_PREVIEW_CHANGES).",
@@ -22531,5 +22536,5 @@ source: crates/jstream-protocol/src/fixtures.rs
     }
   ],
   "description": "Any message on a JStream control connection: client to server, or server to client.",
-  "title": "JStream protocol 0.230"
+  "title": "JStream protocol 0.231"
 }
