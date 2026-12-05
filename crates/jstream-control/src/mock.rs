@@ -3674,6 +3674,9 @@ impl Collection {
                 EntityKind::Item => self.items.contains_key(&ItemId::new(id)),
                 EntityKind::Bus => self.buses.keys().any(|b| b.as_str() == id),
                 EntityKind::Show => self.shows.contains_key(&jstream_protocol::ShowId::new(id)),
+                EntityKind::Timeline => self
+                    .timeline_at(&jstream_protocol::TimelineId::new(id))
+                    .is_some(),
                 EntityKind::Channel => self.channels.contains_key(id),
                 _ => false,
             };
@@ -6807,6 +6810,57 @@ mod tests {
             matches!(refused.protocol(), Some(ProtocolError::NotFound { .. })),
             "{refused:?}"
         );
+    }
+
+    /// A key or MIDI trigger binds a sequence's play or stop once the sequence exists,
+    /// as the graph checks it.
+    #[test]
+    fn a_trigger_binds_a_sequence_that_exists() {
+        use jstream_protocol::{TimelineId, TimelineInfo, TimelineLoop, Trigger};
+        let engine = MockEngine::new();
+        let control = connected(&engine);
+        let bind = |id: &str| {
+            batch(
+                &*control,
+                Batch::single(Edit::BindingSet {
+                    trigger: Trigger::MidiNote {
+                        note: 38,
+                        channel: None,
+                        input: None,
+                    },
+                    action: Action::TimelinePlay {
+                        timeline_id: TimelineId::new(id),
+                        delay_ms: None,
+                    },
+                }),
+            )
+        };
+        let missing = bind("seq_1").expect_err("no such sequence yet");
+        assert!(
+            matches!(missing.protocol(), Some(ProtocolError::NotFound { .. })),
+            "{missing:?}"
+        );
+        batch(&*control, Batch::single(create("main"))).expect("main");
+        batch(
+            &*control,
+            Batch::single(Edit::TimelineSet {
+                scene_id: SceneId::new("main"),
+                timeline: TimelineInfo {
+                    folder: None,
+                    timeline_id: TimelineId::new("seq_1"),
+                    name: "Seq".into(),
+                    duration_ms: 1000,
+                    looping: TimelineLoop::Once,
+                    cues: Vec::new(),
+                    labels: Vec::new(),
+                    lanes: Vec::new(),
+                    starts: Vec::new(),
+                    stops: Vec::new(),
+                },
+            }),
+        )
+        .expect("the sequence");
+        bind("seq_1").expect("it exists now");
     }
 
     /// A key binds a channel's switch, set or nudge once the channel exists, as the graph
