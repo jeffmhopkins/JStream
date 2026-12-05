@@ -34,11 +34,16 @@
 //! `local_network` (in `linux_page/`) checks what pages reach on this computer through
 //! Chromium's own Local Network Access checks, for fetches, frames, service workers and
 //! `ws://` handshakes (#347, #1035, #2080).
+//!
+//! `silent_grants` (in `linux_page/`) checks what Chromium grants a page without asking
+//! the helper: no permission beyond a pinned list, and no clipboard (#2108).
 
 #![cfg(all(any(target_os = "linux", target_os = "macos"), feature = "cef"))]
 
 #[path = "linux_page/local_network.rs"]
 mod local_network;
+#[path = "linux_page/silent_grants.rs"]
+mod silent_grants;
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
