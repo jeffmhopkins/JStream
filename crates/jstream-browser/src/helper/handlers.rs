@@ -50,6 +50,12 @@ wrap_app! {
             // (a visible "New Tab" window) unless told not to, and the helper only ever
             // makes windowless browsers (#1186).
             command_line.append_switch(Some(&"no-startup-window".into()));
+            // No Background Fetch: its downloads are the browser's, made after the page
+            // that asked for them, and its permission is granted without asking (#2108).
+            command_line.append_switch_with_value(
+                Some(&"disable-blink-features".into()),
+                Some(&"BackgroundFetch".into()),
+            );
             // Profiles live in memory and nothing is kept, so on a Linux desktop Chromium
             // has no reason to open the user's keyring, which could prompt to unlock it.
             #[cfg(target_os = "linux")]

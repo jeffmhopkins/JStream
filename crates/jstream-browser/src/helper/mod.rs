@@ -37,7 +37,10 @@
 //! permission a page asks for (camera, microphone, screen capture, geolocation,
 //! notifications, clipboard, MIDI and the rest) is refused by the page's permission
 //! handler rather than left to CEF's default: a media request is cancelled and a
-//! permission prompt answered `DENY`. The one exception is Chromium's Local Network
+//! permission prompt answered `DENY`. What Chromium grants without asking the handler
+//! is blocked in each page's request context where CEF can block it
+//! (`block_silent_grants`), Background Fetch is turned off, and the rest is pinned by
+//! `tests/linux_page/silent_grants.rs`, which also shows a page can't use the clipboard. The one exception is Chromium's Local Network
 //! Access prompt (CEF's `LOCAL_NETWORK`, `LOOPBACK_NETWORK` and the deprecated
 //! `LOCAL_NETWORK_ACCESS` bits) asked alone: it is answered `ACCEPT` when the page's
 //! `RequestPolicy` lets the prompt's requesting origin (opaque when CEF names none)
@@ -567,6 +570,17 @@ impl Host {
                 grant_local_network(context, &origin);
             }
         }
+        // What Chromium would grant without asking the permission handler is blocked in
+        // the context the page runs in, its own or the global one (#2108).
+        // On the UI thread for the global context, which every other page shares.
+        match &context {
+            Some(context) => block_silent_grants(context),
+            None => post(|| {
+                if let Some(global) = ::cef::request_context_get_global_context() {
+                    block_silent_grants(&global);
+                }
+            }),
+        }
         self.pages().insert(id, Arc::clone(&page));
         self.open.fetch_add(1, Ordering::AcqRel);
         // Asynchronous: the browser arrives in `OnAfterCreated` on the UI thread.
@@ -718,6 +732,30 @@ fn grant_local_network(context: &::cef::RequestContext, origin: &str) {
         );
     }
 }
+
+/// Blocks, as `context`'s defaults, the permissions Chromium would grant a page
+/// without asking the permission handler (#2108): motion sensors, background sync and
+/// payment handlers. The rest of what it grants can't be blocked this way (setting
+/// wake locks, background fetch or sanitized clipboard writes stalls the browser
+/// process, and keyboard lock, pointer lock and storage access still read granted), and
+/// is pinned by `tests/linux_page/silent_grants.rs`. Setting a context again changes
+/// nothing.
+fn block_silent_grants(context: &::cef::RequestContext) {
+    use ::cef::ImplRequestContext as _;
+    for kind in SILENT_GRANTS {
+        context.set_content_setting(None, None, kind.into(), ::cef::ContentSettingValues::BLOCK);
+    }
+}
+
+/// The content settings [`block_silent_grants`] blocks.
+const SILENT_GRANTS: [::cef::sys::cef_content_setting_types_t; 3] = {
+    use ::cef::sys::cef_content_setting_types_t as Type;
+    [
+        Type::CEF_CONTENT_SETTING_TYPE_SENSORS,
+        Type::CEF_CONTENT_SETTING_TYPE_BACKGROUND_SYNC,
+        Type::CEF_CONTENT_SETTING_TYPE_PAYMENT_HANDLER,
+    ]
+};
 
 /// A browser, held across threads.
 struct SendBrowser(::cef::Browser);
