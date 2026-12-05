@@ -16670,6 +16670,13 @@ source: crates/jstream-protocol/src/fixtures.rs
               "description": "Whether the credential store holds a stream key for it. The key itself is\nnever reported. Missing (from a server older than 0.7) parses as `false`.",
               "type": "boolean"
             },
+            "key_unencrypted_file": {
+              "description": "While `key_set`, the file on the engine's machine that holds the key\nunencrypted at rest, when the credential store keeps it in one: on Linux with\nno Secret Service (GNOME Keyring, KWallet) reachable, the user-only fallback\nfile (since 0.228). A client shows it as a lasting warning, naming the file and\nthat starting a keyring moves the key into it. Absent when the key is stored\nencrypted, while no key is set, and from an older server.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "output_id": {
               "$ref": "#/$defs/OutputId",
               "description": "The output reported on."
@@ -22428,5 +22435,5 @@ source: crates/jstream-protocol/src/fixtures.rs
     }
   ],
   "description": "Any message on a JStream control connection: client to server, or server to client.",
-  "title": "JStream protocol 0.227"
+  "title": "JStream protocol 0.228"
 }
