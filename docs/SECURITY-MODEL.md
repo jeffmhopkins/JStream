@@ -322,8 +322,7 @@ media server reaching anything but the stream; a host answering for the device; 
   The channel carries no key or token of JStream's; messages are bounded and fuzzed.
 - Discovery is a one-shot mDNS query with bounded parsing. Nothing is announced.
 
-**Accepted:** the program crosses the LAN unencrypted while a cast is live, and Google's revocation list for device
-certificates isn't checked.
+**Accepted:** the program crosses the LAN unencrypted while a cast is live; Google's device revocation list isn't read.
 
 <a id="gaps"></a>
 ## Known gaps
