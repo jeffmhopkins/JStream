@@ -2147,3 +2147,123 @@ fn a_move_started_during_a_move_keeps_a_groups_model() {
          {second}, {before} before"
     );
 }
+
+/// A one-sided model seen from its back hides nothing during a Move, as it doesn't at
+/// rest: a red plane turned away from the camera, between it and a green cube in a 3D
+/// group, draws nothing, and the cube shows through it all the way through a Move that
+/// slides the group and steps the camera back. Each model a Move's track draws goes
+/// behind the depth of the others; before, that depth was drawn from both faces of
+/// every model, so the plane's unseen back face hid the cube while the Move ran.
+#[test]
+fn a_back_face_a_move_doesnt_draw_hides_nothing() {
+    use jstream_media::Timebase;
+    use jstream_platform::fake::FakeClock;
+    use jstream_protocol::{Action, Call, Easing, Settings, TransitionPresetId};
+    let _gpu = super::one_gpu_test_at_a_time();
+    let clock = FakeClock::new(Timebase::MICROS);
+    let engine = Engine::new();
+    engine.set_source_clock(std::sync::Arc::new(clock.clone()));
+    let control = connected(&engine);
+    let mut screen = boxed(960.0, 700.0, (900.0, 900.0), -300.0);
+    screen.turn_deg = finite(180.0);
+    batch(
+        &control,
+        edits(vec![
+            create("main"),
+            create("rig"),
+            Edit::SceneSetRole {
+                scene_id: SceneId::new("rig"),
+                role: SceneRole::Group,
+            },
+            share(true),
+            Edit::SceneSetCamera {
+                scene_id: SceneId::new("main"),
+                camera: Some(SceneCamera::framing(Canvas::DEFAULT)),
+            },
+            model("green", "cube", "#00ff00"),
+            model("red_screen", "plane", "#ff0000"),
+            Edit::SourceCreate {
+                source_id: SourceId::new("rig_src"),
+                name: "Rig".into(),
+                kind: SourceKind::Scene {
+                    scene_id: SceneId::new("rig"),
+                },
+                settings: Default::default(),
+                duplicated_from: None,
+            },
+            place(
+                "rig",
+                "cube",
+                "green",
+                boxed(960.0, 700.0, (200.0, 200.0), -600.0),
+            ),
+            place(
+                "main",
+                "rig_item",
+                "rig_src",
+                boxed(960.0, 540.0, (1920.0, 1080.0), 0.0),
+            ),
+            place("main", "screen", "red_screen", screen),
+        ]),
+    )
+    .expect("built");
+    assert!(engine.settle_sources(), "the sources were built in time");
+    let Some(before) = greens(&control) else {
+        return;
+    };
+    assert!(
+        before > 1000,
+        "the cube shows through the plane's back before the Move: {before}"
+    );
+    batch(
+        &control,
+        edits(vec![
+            Edit::SceneCreateVariant {
+                scene_id: SceneId::new("k"),
+                variant_of: SceneId::new("main"),
+                name: "K".into(),
+            },
+            Edit::ItemSetGeometry {
+                item_id: ItemId::new("rig_item"),
+                scene_id: Some(SceneId::new("k")),
+                geometry: boxed(1060.0, 540.0, (1920.0, 1080.0), 0.0),
+            },
+            // The view moves too, so the Move draws the scene item by item.
+            Edit::SceneSetCamera {
+                scene_id: SceneId::new("k"),
+                camera: Some({
+                    let mut camera = SceneCamera::framing(Canvas::DEFAULT);
+                    camera.position.z = finite(camera.position.z.get() + 300.0);
+                    camera
+                }),
+            },
+            Edit::TransitionCreate {
+                preset_id: TransitionPresetId::new("move"),
+                name: "Move".into(),
+                kind: "move".into(),
+                duration_ms: 4000,
+                easing: Easing::Linear,
+                settings: Settings::default(),
+            },
+        ]),
+    )
+    .expect("a keyframe and a move");
+    let action = Action::SceneSwitch {
+        scene_id: SceneId::new("k"),
+        preset_id: Some(TransitionPresetId::new("move")),
+        via: Vec::new(),
+    };
+    super::block_on(control.call(Call::Action { action })).expect("switch");
+    clock.advance(2_000_000);
+    engine.replan();
+    assert!(
+        engine.render_hub().load().shot().transitioning(),
+        "the Move runs"
+    );
+    let during = greens(&control).expect("drawn");
+    assert!(
+        during * 2 > before,
+        "half-way through the Move the cube still shows through the plane's back: {during} \
+         green pixels, {before} before"
+    );
+}
