@@ -4536,15 +4536,12 @@ impl<'a> Planner<'a, '_> {
     }
 
     /// Plans the effects of item `item_id` as scene `scene_id` draws it, for a
-    /// transition that retargets one with it on screen: whether they still run.
+    /// transition that retargets one with it on screen: whether they still run. The
+    /// item is one of the scene's own or, in a 3D scene, a child of a 3D group it
+    /// places ([`Self::drawn_item`]), whose box is keyed by the 3D scene.
     fn reboxed(&mut self, scene_id: &SceneId, item_id: &ItemId, out: &mut Shot) -> bool {
         let state = self.state;
-        let keyframe = self.keyframe_of(scene_id);
-        let Some(item) = self
-            .items_of(scene_id)
-            .into_iter()
-            .find(|item| item.as_ref().id() == item_id)
-        else {
+        let Some((item, keyframe)) = self.drawn_item(scene_id, item_id) else {
             return false;
         };
         let item = item.as_ref();
@@ -4562,6 +4559,43 @@ impl<'a> Planner<'a, '_> {
             },
         };
         self.boxed(scene_id, item, &image, out).is_some()
+    }
+
+    /// Item `item_id` as scene `scene_id` draws it, with the keyframe of the scene
+    /// that holds it: one of the scene's own items or, when the scene is 3D, a child of
+    /// a 3D group that shares its space, at any depth below `MAX_NESTING`, found
+    /// through the views the scene's keyframes give the groups, as
+    /// [`Self::visuals_into`] finds it.
+    fn drawn_item(
+        &self,
+        scene_id: &SceneId,
+        item_id: &ItemId,
+    ) -> Option<(std::borrow::Cow<'a, GraphItem>, Option<&'a GraphScene>)> {
+        let three_d = self.camera(scene_id).is_some();
+        let mut path = BTreeSet::new();
+        let mut scenes = vec![(scene_id.clone(), 0)];
+        while let Some((id, depth)) = scenes.pop() {
+            if !path.insert(id.clone()) {
+                continue;
+            }
+            let keyframe = self.keyframe_of(&id);
+            for item in self.items_of(&id) {
+                if item.as_ref().id() == item_id {
+                    return Some((item, keyframe));
+                }
+                if three_d
+                    && depth + 1 < MAX_NESTING
+                    && let Some((group, _)) = GroupLink::of(
+                        self.state,
+                        item.as_ref(),
+                        keyframe.and_then(|keyframe| Through::of(keyframe, item.as_ref().id())),
+                    )
+                {
+                    scenes.push((self.nested(keyframe, &group), depth + 1));
+                }
+            }
+        }
+        None
     }
 
     /// Plans the effects of `item`, as scene `scene` draws it over `source`, into `out`:
@@ -9626,28 +9660,13 @@ fn nearer_models<'c>(
         let writes = if item_shares(shot, scene, item, Some(camera)) {
             posed.opacity >= 1.0 && posed.blend == BlendMode::Normal
         } else {
-            posed.opacity >= 0.5
-                && posed.blend == BlendMode::Normal
-                && model_occludes(shot, &layer.image)
+            layer_occludes(shot, &layer.image, posed.opacity, posed.blend)
         };
         if !writes {
             continue;
         }
         pose((compositor, chains), model, shown);
-        nearer.push(jstream_render::ModelDraw {
-            model,
-            geometry,
-            camera: Some(camera),
-            lighting: shown.lighting,
-            lights: None,
-            shadows: &[],
-            environment: None,
-            floor: None,
-            materials: &[],
-            textures: &[],
-            reflection: None,
-            probe: None,
-        });
+        nearer.push(occluder_draw(model, geometry, camera, shown));
     }
     nearer
 }
@@ -9707,8 +9726,7 @@ fn nearer_tracked<'c>(
         else {
             continue;
         };
-        if sampled.opacity < 0.5 || sampled.blend != BlendMode::Normal || !model_occludes(shot, key)
-        {
+        if !layer_occludes(shot, key, sampled.opacity, sampled.blend) {
             continue;
         }
         let Some(geometry) = tracked_model_geometry(shot, (entry, boxed), (elapsed, at), live)
@@ -9716,22 +9734,43 @@ fn nearer_tracked<'c>(
             continue;
         };
         pose((compositor, chains), model, shown);
-        nearer.push(jstream_render::ModelDraw {
-            model,
-            geometry,
-            camera: Some(camera),
-            lighting: shown.lighting,
-            lights: None,
-            shadows: &[],
-            environment: None,
-            floor: None,
-            materials: &[],
-            textures: &[],
-            reflection: None,
-            probe: None,
-        });
+        nearer.push(occluder_draw(model, geometry, camera, shown));
     }
     nearer
+}
+
+/// Whether a model with a layer of its own, placed by `image` at `opacity` with
+/// `blend`, writes depth that the models drawn behind it test against: it occludes
+/// ([`model_occludes`]) and is drawn with the `normal` blend at half opacity or more.
+/// [`nearer_models`] and [`nearer_tracked`] both judge their occluders by it.
+fn layer_occludes(shot: &Shot, image: &GpuKey, opacity: f32, blend: BlendMode) -> bool {
+    opacity >= 0.5 && blend == BlendMode::Normal && model_occludes(shot, image)
+}
+
+/// The depth-only draw of an occluding `model` at `geometry`, seen through `camera`,
+/// that [`nearer_models`] and [`nearer_tracked`] hand to the model drawn behind it:
+/// no lights, shadows, environment, floor, material drives or reflection, as only
+/// its depth is kept.
+fn occluder_draw<'c>(
+    model: &'c jstream_render::GpuModel,
+    geometry: ItemGeometry,
+    camera: SceneCamera,
+    shown: &jstream_sources::ShownModel,
+) -> jstream_render::ModelDraw<'c> {
+    jstream_render::ModelDraw {
+        model,
+        geometry,
+        camera: Some(camera),
+        lighting: shown.lighting,
+        lights: None,
+        shadows: &[],
+        environment: None,
+        floor: None,
+        materials: &[],
+        textures: &[],
+        reflection: None,
+        probe: None,
+    }
 }
 
 /// Whether the models of scene `scene` share the scene depth, through a

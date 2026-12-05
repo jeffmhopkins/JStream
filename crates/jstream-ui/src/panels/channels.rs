@@ -2,7 +2,8 @@
 //! channels, and the open channel's card. The card shows the live value with what drives
 //! it now, the on switch, the inputs that drive it (learned from a MIDI control, or read
 //! from another channel), its shaping (fades, averaging, curve, combine, the value it
-//! takes when off), the settings that follow it and the sequences with a lane on it.
+//! takes when off), the settings that follow it, the sequences with a lane on it, and
+//! the triggers that start or stop a sequence when it changes.
 //!
 //! The control button beside each live setting (`learn.rs`) makes a channel or follows
 //! one through [`ChannelSearch`], the same search the Sequence panel's Add lane uses.
@@ -19,7 +20,7 @@ use crate::workspace::DockState;
 use jstream_control::protocol::{
     Action, Call, ChannelCombine, ChannelDriver, ChannelInfo, ChannelSwitch, ChannelValueInfo,
     Edit, Finite32, MidiControlInfo, MotionCurve, MotionKind, MotionMidiControl, Query,
-    QueryResult, SceneId, ValueTarget,
+    QueryResult, SceneId, TimelineTrigger, ValueTarget,
 };
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -807,6 +808,39 @@ fn ChannelCard(
             })
         })
     };
+    // The sequences this channel starts or stops: their triggers that read it.
+    let triggers = move || {
+        studio.collection.with(|c| {
+            let c = c.as_ref()?;
+            let rows: Vec<_> = reading_triggers(c, &id.get_value())
+                .into_iter()
+                .map(|t| {
+                    let tid = t.timeline_id.clone();
+                    let open = move |_| {
+                        studio.sequence.set(Some(tid.clone()));
+                        if let Some(dock) = use_context::<DockState>() {
+                            dock.0.update(|d| d.show(PanelId::Sequence));
+                        }
+                    };
+                    let verb = if t.stops { "Stops" } else { "Starts" };
+                    let when = crate::panels::sequence::trigger_text(c, &t.trigger);
+                    view! {
+                        <li class="chan-row link" on:click=open title="Open the sequence">
+                            <Icon name="sequence" size=13 />
+                            <span class="chan-row-name">{format!("{verb} {}", t.name)}</span>
+                            <span class="hint">{format!("when {when}")}</span>
+                        </li>
+                    }
+                })
+                .collect();
+            (!rows.is_empty()).then(|| {
+                view! {
+                    <div class="section-head chan-head"><span class="eyebrow">"Triggers"</span></div>
+                    <ul class="chan-rows">{rows}</ul>
+                }
+            })
+        })
+    };
     let delete = move |_| {
         if let Some(s) = session.0.get_value() {
             studio.channel.set(None);
@@ -985,6 +1019,7 @@ fn ChannelCard(
 
             {drives}
             {lanes}
+            {triggers}
 
             <button type="button" class="menuitem danger chan-delete" on:click=delete>
                 "Delete channel"
@@ -1067,9 +1102,54 @@ pub fn midi_input(control: &MidiControlInfo) -> MotionKind {
     }
 }
 
+/// The triggers that start or stop a sequence when channel `channel_id` changes, in the
+/// order the scenes and their sequences are listed.
+pub fn reading_triggers(
+    collection: &Collection,
+    channel_id: &str,
+) -> Vec<crate::mapping_index::SequenceTrigger> {
+    crate::mapping_index::sequence_triggers(collection)
+        .into_iter()
+        .filter(|t| {
+            matches!(&t.trigger, TimelineTrigger::Channel { channel_id: id, .. } if id == channel_id)
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_channel_lists_the_triggers_that_read_it() {
+        let scene: jstream_control::protocol::SceneInfo =
+            serde_json::from_value(serde_json::json!({
+                "scene_id": "main",
+                "name": "Main",
+                "items": [],
+                "timelines": [{
+                    "timeline_id": "seq_1",
+                    "name": "Glow",
+                    "duration_ms": 4000,
+                    "starts": [{ "type": "channel", "channel_id": "power", "edge": "rises" }],
+                    "stops": [
+                        { "type": "channel", "channel_id": "power", "edge": "off" },
+                        { "type": "channel", "channel_id": "other", "edge": "on" }
+                    ]
+                }]
+            }))
+            .expect("a scene");
+        let c = Collection {
+            scenes: vec![scene],
+            channels: vec![ChannelInfo::new("power")],
+            ..Collection::default()
+        };
+        let rows = reading_triggers(&c, "power");
+        assert_eq!(rows.len(), 2);
+        assert_eq!((rows[0].stops, rows[0].name.as_str()), (false, "Glow"));
+        assert!(rows[1].stops);
+        assert!(reading_triggers(&c, "nothing").is_empty());
+    }
 
     #[test]
     fn a_channel_id_is_the_name_in_lower_case_and_free() {

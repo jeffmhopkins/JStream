@@ -1480,6 +1480,147 @@ fn a_pack_effect_that_runs_too_long_on_the_gpu_is_quarantined() {
     block_on(control.call(output_call("yt", false))).expect("output.stop");
 }
 
+/// A preview's pictures are guarded as the program stage's are (#2107): an effect-pack
+/// filter whose pass runs longer than half the frame budget, picture after picture, in
+/// a preview stream the hub draws on its own compositor, with no output running, is
+/// quarantined. `gpu.effect_slow` names it and `kind.list` marks it. Only where the GPU
+/// has timestamp queries, as [`a_pack_effect_that_runs_too_long_on_the_gpu_is_quarantined`].
+#[test]
+fn a_pack_effect_that_runs_too_long_in_a_preview_is_quarantined() {
+    use crate::effect_packs::test_pack::{self, KIND, Temp};
+    use jstream_protocol::{Action, Call, FilterChain, FilterId, FilterOwner, Query, QueryResult};
+
+    /// The program test's shader: far more than half a 30 fps frame on a software
+    /// adapter at [`SIZE`].
+    const SLOW: &str = "@fragment\nfn fs(in: VsOut) -> @location(0) vec4<f32> {\n    var c = src(in.uv);\n    for (var i = 0; i < 20000; i++) {\n        c = fract(c * 1.0001 + vec4<f32>(0.0001));\n    }\n    return c;\n}\n";
+    /// The source's frame, which the filter is drawn at. Only a software adapter runs
+    /// this test: on a GPU the pass may well fit in half a frame.
+    const SIZE: u32 = 128;
+
+    let _gpu = one_gpu_test_at_a_time();
+    if !have_software_gpu() {
+        return;
+    }
+    let (timed, software) = Compositor::open(OpenOptions::hardware())
+        .map(|mut compositor| {
+            let software = compositor.adapter().get_info().device_type == wgpu::DeviceType::Cpu;
+            (compositor.time_passes(), software)
+        })
+        .unwrap_or((false, true));
+    if !(timed && software) {
+        let _ = writeln!(
+            std::io::stderr(),
+            "jstream-core: skipping the preview GPU-time guard test, no timestamp queries on a software adapter"
+        );
+        return;
+    }
+    let temp = Temp::new("slow-preview");
+    test_pack::write(&temp.pack(), SLOW);
+    let clock = FakeClock::new(Timebase::MICROS);
+    let engine = Engine::new()
+        .with_backends(backends(&clock, Arc::new(FakeGpuInterop), GpuMode::None))
+        .with_open_timeout(GPU_OPEN_TIMEOUT)
+        .without_preview_stage()
+        .with_preview_draw(crate::preview::gpu_draw(None));
+    engine.watch_effect_packs(&temp.0);
+    let control = connected(&engine);
+    let mut events = control.events();
+    batch(
+        &control,
+        Batch {
+            edits: vec![
+                create("main"),
+                Edit::SourceCreate {
+                    source_id: SourceId::new("bg"),
+                    name: "bg".into(),
+                    kind: SourceKind::Builtin {
+                        kind: "color".into(),
+                    },
+                    settings: Settings::default(),
+                    duplicated_from: None,
+                },
+                add("main", "item", "bg"),
+                Edit::FilterAdd {
+                    owner: FilterOwner::Source {
+                        source_id: SourceId::new("bg"),
+                    },
+                    chain: FilterChain::Video,
+                    filter_id: FilterId::new("tint"),
+                    kind: KIND.into(),
+                    settings: Settings::default(),
+                    enabled: None,
+                    index: None,
+                },
+            ],
+            expected_rev: None,
+            idempotency_key: None,
+            ends_gesture: None,
+        },
+    )
+    .expect("a scene drawing a pack filter");
+    let pixels = vec![255; (SIZE * SIZE * 4) as usize];
+    engine
+        .set_source_frame(&SourceId::new("bg"), SIZE, SIZE, &pixels)
+        .expect("a frame for bg");
+    block_on(control.call(switch_call("main"))).expect("scene.switch");
+    let mut frames = control.binary();
+    block_on(control.call(Call::Action {
+        action: Action::PreviewSubscribe {
+            channel: 1,
+            max_width: Some(SIZE),
+            max_height: Some(SIZE),
+            fps: Some(30),
+            codecs: Vec::new(),
+            scene_id: None,
+            source: None,
+            source_id: None,
+        },
+    }))
+    .expect("preview.subscribe");
+    // Each picture draws the slow pass, about 0.4 s on lavapipe, and a new frame for
+    // the source each time keeps the stream drawing; the guard reports the kind after
+    // `SLOW_FRAMES` slow pictures. The bound allows 4 s a picture.
+    let bound = Duration::from_secs(4 * u64::from(crate::runtime::pass_guard::SLOW_FRAMES));
+    let deadline = Instant::now() + bound;
+    let mut event = None;
+    let mut shade = 0u8;
+    while event.is_none() && Instant::now() < deadline {
+        shade = shade.wrapping_add(1);
+        let pixels = vec![shade; (SIZE * SIZE * 4) as usize];
+        engine
+            .set_source_frame(&SourceId::new("bg"), SIZE, SIZE, &pixels)
+            .expect("a frame for bg");
+        drop(super::preview::frame_within(
+            &mut frames,
+            Duration::from_secs(10),
+        ));
+        event = drain(&mut events)
+            .into_iter()
+            .find_map(|event| match event {
+                Event::GpuEffectSlow {
+                    kind_id,
+                    took_us,
+                    limit_us,
+                    quarantined,
+                } => Some((kind_id, took_us, limit_us, quarantined)),
+                _ => None,
+            });
+    }
+    let (kind_id, took_us, limit_us, quarantined) = event.expect("no gpu.effect_slow");
+    assert_eq!(kind_id, KIND);
+    assert!(took_us > limit_us, "{took_us} µs over {limit_us} µs");
+    assert_eq!(quarantined, vec![KIND.to_owned()]);
+    let Ok(QueryResult::KindList { kinds }) = super::query(&control, Query::KindList) else {
+        panic!("kind.list");
+    };
+    assert!(
+        kinds
+            .iter()
+            .any(|kind| kind.kind_id == KIND && kind.quarantined),
+        "kind.list marks it"
+    );
+}
+
 /// When the platform context's device is lost mid-run, the render thread leaves the GPU
 /// path at once, without waiting for [`GPU_FALLBACK_ERRORS`]: the compositor opens on a
 /// device of its own and the capture moves to the CPU path (#349, #451).
