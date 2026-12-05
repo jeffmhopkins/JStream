@@ -14,8 +14,8 @@ use crate::panels::learn::learn_id;
 use crate::panels::map_control::{ends, same_source};
 use crate::store::Collection;
 use jstream_control::protocol::{
-    Edit, ItemId, MappingMode, MotionClock, MotionKind, MotionModifier, MotionProperty, SceneId,
-    ValueBinding, ValueTarget,
+    Edit, ItemId, ItemInfo, MappingMode, MotionClock, MotionKind, MotionModifier, MotionProperty,
+    SceneId, ValueBinding, ValueTarget,
 };
 
 /// What a mapping drives.
@@ -172,6 +172,27 @@ impl ItemUnit {
         }
     }
 
+    /// The ends an override gets at first: from the property's `stored` value, as far
+    /// as [`first_override`](Self::first_override) reaches, or as far the other way
+    /// when that would pass the [`override_limits`](Self::override_limits) (an opaque
+    /// item's opacity fades it out); with nothing stored, `first_override` itself.
+    pub fn first_override_from(self, property: MotionProperty, stored: Option<f64>) -> (f64, f64) {
+        let first = self.first_override(property);
+        let Some(from) = stored else {
+            return first;
+        };
+        let (low, high) = self.override_limits(property);
+        let from = from.clamp(low, high);
+        let reach = first.1 - first.0;
+        let up = (from + reach).clamp(low, high);
+        let to = if (up - from).abs() < reach.abs() / 2.0 {
+            (from - reach).clamp(low, high)
+        } else {
+            up
+        };
+        (from, to)
+    }
+
     /// The lowest and highest an override's ends may be.
     pub fn override_limits(self, property: MotionProperty) -> (f64, f64) {
         match (self, property) {
@@ -181,6 +202,30 @@ impl ItemUnit {
             (ItemUnit::Share, _) => (0.0, 100.0),
         }
     }
+}
+
+/// What `item` stores for `property`, in the unit an override of it takes: where its
+/// centre is, its turn, opacity or crop. `None` for a property that is no single
+/// number of the item's, and for a size, which an override sets as a factor of it.
+pub fn stored(item: &ItemInfo, property: MotionProperty) -> Option<f64> {
+    use MotionProperty as P;
+    let g = item.geometry.as_ref();
+    let t = &item.transform;
+    let crop = |edge: u32| Some(f64::from(edge));
+    Some(f64::from(match property {
+        P::X => g.map_or(t.position.x.get(), |g| g.center.x.get()),
+        P::Y => g.map_or(t.position.y.get(), |g| g.center.y.get()),
+        P::Rotation => g.map_or(t.rotation_deg.get(), |g| g.rotation_deg.get()),
+        P::Tilt => g.map_or(0.0, |g| g.tilt_deg.get()),
+        P::Turn => g.map_or(0.0, |g| g.turn_deg.get()),
+        P::Depth => g.map_or(0.0, |g| g.depth_px.get()),
+        P::Opacity => item.opacity.get(),
+        P::CropLeft => return crop(item.crop.left),
+        P::CropTop => return crop(item.crop.top),
+        P::CropRight => return crop(item.crop.right),
+        P::CropBottom => return crop(item.crop.bottom),
+        _ => return None,
+    }))
 }
 
 /// The offset ends a drag of `amount` leaves: from nothing to the offset `existing`
@@ -224,11 +269,13 @@ impl MapTarget {
 
     /// The ends a new mapping of `mode` gets, and the lowest and highest they may be,
     /// given the `range` and `limits` of the target's [`first_mode`](Self::first_mode).
+    /// An item property's override starts from `current`, its stored value, when known.
     pub fn shape(
         &self,
         mode: MappingMode,
         range: (f64, f64),
         limits: (f64, f64),
+        current: Option<f64>,
     ) -> ((f64, f64), (f64, f64)) {
         if mode == self.first_mode() {
             return (range, limits);
@@ -242,7 +289,7 @@ impl MapTarget {
             }
             MapTarget::Item { property, .. } => match ItemUnit::of(*property) {
                 Some(unit) => (
-                    unit.first_override(*property),
+                    unit.first_override_from(*property, current),
                     unit.override_limits(*property),
                 ),
                 None => (range, limits),
@@ -635,11 +682,16 @@ mod tests {
     fn the_other_mode_gets_its_own_ends_and_limits() {
         let value = MapTarget::Value(gain());
         assert_eq!(
-            value.shape(MappingMode::Replace, (-60.0, 6.0), (-60.0, 6.0)),
+            value.shape(
+                MappingMode::Replace,
+                (-60.0, 6.0),
+                (-60.0, 6.0),
+                Some(-10.0)
+            ),
             ((-60.0, 6.0), (-60.0, 6.0))
         );
         assert_eq!(
-            value.shape(MappingMode::Add, (-60.0, 6.0), (-60.0, 6.0)),
+            value.shape(MappingMode::Add, (-60.0, 6.0), (-60.0, 6.0), None),
             ((0.0, 16.5), (-66.0, 66.0))
         );
         let opacity = MapTarget::Item {
@@ -648,8 +700,25 @@ mod tests {
             property: MotionProperty::Opacity,
         };
         assert_eq!(
-            opacity.shape(MappingMode::Replace, (-1.0, 0.0), (-1.0, 1.0)),
+            opacity.shape(MappingMode::Replace, (-1.0, 0.0), (-1.0, 1.0), None),
             ((0.0, 1.0), (0.0, 1.0))
+        );
+        // An override starts from what the item stores: an opaque item fades out.
+        assert_eq!(
+            opacity.shape(MappingMode::Replace, (-1.0, 0.0), (-1.0, 1.0), Some(1.0)),
+            ((1.0, 0.0), (0.0, 1.0))
+        );
+        assert_eq!(
+            opacity.shape(MappingMode::Replace, (-1.0, 0.0), (-1.0, 1.0), Some(0.25)),
+            ((0.25, 1.0), (0.0, 1.0))
+        );
+        assert_eq!(
+            ItemUnit::Pixels.first_override_from(MotionProperty::X, Some(640.0)),
+            (640.0, 840.0)
+        );
+        assert_eq!(
+            ItemUnit::Share.first_override_from(MotionProperty::Scale, Some(1.0)),
+            (1.0, 1.5)
         );
         assert_eq!(reach_after(None, 66.0, 0.25), (0.0, 16.5));
         assert_eq!(reach_after(Some((0.0, 60.0)), 66.0, 0.5), (0.0, 66.0));

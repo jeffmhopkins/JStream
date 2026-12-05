@@ -54,8 +54,12 @@ pub struct MapControlRequest {
     pub limits: (f64, f64),
     /// The setting's name.
     pub label: String,
-    /// The setting's value now.
+    /// The setting's value now, in the unit its first mode maps in: `None` for an item
+    /// property, whose first mode is an offset from what it stores.
     pub current: Option<f64>,
+    /// What an item property stores, where an override of it starts; `None` for a
+    /// setting, whose `current` is that already.
+    pub stored: Option<f64>,
 }
 
 /// The open Map control dialog, if any. The shell provides it and draws
@@ -657,8 +661,9 @@ fn MapControl(request: MapControlRequest) -> impl IntoView {
             .map_or_else(|| request.with_value(|r| r.target.first_mode()), |b| b.mode),
     );
     // The ends a new mapping gets and the limits of its ends, for the mode chosen.
-    let shape_of =
-        move |mode: MappingMode| request.with_value(|r| r.target.shape(mode, range, limits));
+    let shape_of = move |mode: MappingMode| {
+        request.with_value(|r| r.target.shape(mode, range, limits, r.current.or(r.stored)))
+    };
     let tab = RwSignal::new(
         existing
             .as_ref()
@@ -1060,13 +1065,7 @@ fn MapControl(request: MapControlRequest) -> impl IntoView {
         KeyPress::Nudge(_) => KeyPress::Nudge((amount.get() / 100.0) as f32),
         p => p,
     };
-    let key_ends = RwSignal::new({
-        let current = request.with_value(|r| r.current);
-        let on = current
-            .filter(|v| (v - range.0).abs() > f64::EPSILON)
-            .unwrap_or(range.1);
-        (range.0, on)
-    });
+    let key_ends = RwSignal::new(key_start(request.with_value(|r| r.current), range));
     let captured = move |c: Option<Chord>| {
         capturing.set(false);
         if c.is_some() {
@@ -1201,7 +1200,7 @@ fn MapControl(request: MapControlRequest) -> impl IntoView {
             studio.apply(&s, edits);
         }
     };
-    let value_line = request.with_value(|r| match r.current {
+    let value_line = request.with_value(|r| match r.current.or(r.stored) {
         Some(v) => format!(
             "Value {}",
             crate::panels::number::format_number(v, 2, false)
@@ -1484,9 +1483,29 @@ fn MapControl(request: MapControlRequest) -> impl IntoView {
     }
 }
 
+/// The ends a key's channel maps onto at first: from the range's low end to where the
+/// setting is now (`current`, in its first mode's unit), or to the high end when it is
+/// at the low end or `None`, as for an item property, which a key offsets from nothing.
+pub fn key_start(current: Option<f64>, range: (f64, f64)) -> (f64, f64) {
+    let on = current
+        .filter(|v| (v - range.0).abs() > f64::EPSILON)
+        .unwrap_or(range.1);
+    (range.0, on)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_key_on_an_item_property_offsets_it_by_the_first_amount() {
+        // An item's X: the request carries no `current`, so its key offsets by 0 to 200
+        // px, not by the 640 px it stores.
+        assert_eq!(key_start(None, (0.0, 200.0)), (0.0, 200.0));
+        // A fader at -10 dB: a key takes it from the low end to there.
+        assert_eq!(key_start(Some(-10.0), (-60.0, 6.0)), (-60.0, -10.0));
+        assert_eq!(key_start(Some(-60.0), (-60.0, 6.0)), (-60.0, 6.0));
+    }
     use crate::panels::learn::learn_id;
     use jstream_control::protocol::{BusId, HotkeyBinding, SourceId, ValueBinding, ValueTarget};
 
