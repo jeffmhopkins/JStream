@@ -520,7 +520,7 @@ loop) belongs in a timeline, not in a page: `timeline.set` stores in a scene a \
 or a `range` with `from_ms` and `to_ms` for an intro then a loop) and `cues` in time order, \
 each `{at_ms, action}` running `scene.switch` (a keyframe scene to move to), \
 `item.show`, `item.hide`, `item.toggle`, `item.trigger_motion`, `values.set`, \
-`channel.set_value`, `channel.switch`, `channel.nudge`, `source.restart` (a page, video or timer from its start) or another timeline's `play`, `stop` \
+`channel.set_value`, `channel.switch`, `channel.nudge`, `source.restart` (a page, video, timer or model animation from its start) or another timeline's `play`, `stop` \
 or `seek`. `timeline.play` runs it on the engine's clock, exact to the frame, and a \
 hotkey can bind it. A cue whose item is gone fails without stopping the timeline, so \
 after a first play read `timeline.cue_fired` in `events` for errors. \

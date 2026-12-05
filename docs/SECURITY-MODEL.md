@@ -141,7 +141,7 @@ the camera or microphone; probing the LAN.
   opt-in never covers a third-party frame. A page given as HTML loads from an `https` origin of its own under a
   reserved domain the helper answers itself.
 - Chromium's Local Network Access checks back that up at the network layer, catching public names that resolve locally
-  and DNS rebinding. The Linux helper's end-to-end tests check it
+  and DNS rebinding. The Linux helper's end-to-end tests check it for fetches, frames, service workers and `ws://`
   (`crates/jstream-browser/tests/linux_page/local_network.rs`).
 - Permission requests (camera, microphone, screen, prompts) are refused, except local network access the policy
   already allows. The helper never focuses a page, though Chromium grants some permissions without asking (a gap). The
@@ -332,7 +332,6 @@ Each is a GitHub issue; the area names the section. Severity is this model's est
 | [#2082](https://github.com/jeffmhopkins/JStream/issues/2082) | Browser | An opaque frame made by a third-party frame in a local file page gets the page's access | Low |
 | [#2108](https://github.com/jeffmhopkins/JStream/issues/2108) | Browser | Permissions Chromium grants without a prompt bypass the helper's handler | Low |
 | [#2079](https://github.com/jeffmhopkins/JStream/issues/2079) | Browser | A granted page running alone in its renderer is unchecked | Low |
-| [#2080](https://github.com/jeffmhopkins/JStream/issues/2080) | Browser | Local Network Access for service workers and `ws://` is untested | Low |
 | [#2078](https://github.com/jeffmhopkins/JStream/issues/2078) | Cast | No Cast device authentication | Low |
 
 <a id="hardware"></a>
