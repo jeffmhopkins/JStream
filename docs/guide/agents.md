@@ -63,6 +63,14 @@ claude mcp add --transport http jstream http://127.0.0.1:4455/mcp \
 That copies the token into Claude Code's settings, so change the token if those settings
 are ever shared ([below](#token)).
 
+<a id="small-models"></a>
+**A small model on your own computer:** the full tool list is about 100,000 tokens, which
+a local model takes minutes to read before its first step. Ask for the compact list instead:
+a dozen tools, with the everyday ones (switching scenes, showing and hiding items, a
+snapshot, undo) as tools of their own, and `run` for everything else. Add `--tools compact`
+after `mcp` (`jstream-cli --url ws://127.0.0.1:4455 mcp --tools compact`), or connect to
+`http://127.0.0.1:4455/mcp?tools=compact`.
+
 <a id="approve"></a>
 ## 3. Approve it
 

@@ -1368,3 +1368,119 @@ fn instructions_say_a_failed_load_is_reported() {
     assert!(text.contains("`filter_loads`"), "{text}");
     assert!(text.contains("don't carry on as if it loaded"), "{text}");
 }
+
+/// The compact profile, for a small local model.
+mod compact {
+    use super::*;
+    use crate::ToolProfile;
+
+    fn compact() -> Fixture {
+        let mut f = fixture();
+        f.server = Server::new(Arc::clone(&f.control) as Arc<dyn Control>)
+            .with_tools(ToolProfile::Compact);
+        f
+    }
+
+    /// The tool list a small model reads, kept in `schema/tools-compact.snap`.
+    #[test]
+    fn compact_tool_list_snapshot() {
+        let f = compact();
+        f.initialize();
+        let list = f.legacy(1, "tools/list", json!({}));
+        let text = serde_json::to_string_pretty(&list).expect("serializes");
+        insta::with_settings!({
+            snapshot_path => "../schema",
+            prepend_module_to_snapshot => false,
+            omit_expression => true,
+        }, {
+            insta::assert_snapshot!("tools-compact", text);
+        });
+    }
+
+    /// The point of the profile: what a model reads before its first call, the tool list
+    /// and the instructions, is a small fraction of the full profile's.
+    #[test]
+    fn compact_is_a_fraction_of_full() {
+        let size = |f: &Fixture| {
+            let init = f.initialize();
+            let list = f.legacy(1, "tools/list", json!({}));
+            (
+                init["instructions"].as_str().map_or(0, str::len),
+                list.to_string().len(),
+            )
+        };
+        let (full_text, full_tools) = size(&fixture());
+        let small = compact();
+        let (text, tools) = size(&small);
+        let names: Vec<Value> = small.legacy(2, "tools/list", json!({}))["tools"]
+            .as_array()
+            .expect("tools")
+            .iter()
+            .map(|t| t["name"].clone())
+            .collect();
+        assert!(names.len() <= 13, "{names:?}");
+        assert!(
+            (text + tools) * 8 < full_text + full_tools,
+            "compact {text} + {tools} bytes, full {full_text} + {full_tools}"
+        );
+        assert!(text + tools < 80_000, "compact {text} + {tools} bytes");
+    }
+
+    /// A hot op's tool takes its fields as arguments, and `run` takes every other op by
+    /// name but not a hot one, so each op reaches one tool.
+    #[test]
+    fn hot_tools_and_run_split_the_ops() {
+        let f = compact();
+        f.initialize();
+        ok(&f.call_tool(
+            "run",
+            json!({"op": {"type": "scene.create", "scene_id": "a", "name": "A"}}),
+        ));
+        ok(&f.call_tool(
+            "run",
+            json!({"op": {"type": "scene.create", "scene_id": "b", "name": "B"}}),
+        ));
+        ok(&f.call_tool("scene_switch", json!({"scene_id": "b"})));
+        let studio = f.call_tool("studio_get", json!({}));
+        assert_eq!(ok(&studio)["result"]["result"]["program_scene"], "b");
+
+        let twice = f.call_tool(
+            "run",
+            json!({"op": {"type": "scene.switch", "scene_id": "a"}}),
+        );
+        let reason = tool_error(&twice)["reason"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
+        assert!(reason.contains("call `scene_switch`"), "{reason}");
+        let typed = f.call_tool(
+            "scene_switch",
+            json!({"type": "scene.switch", "scene_id": "a"}),
+        );
+        assert_eq!(tool_error(&typed)["code"], "malformed");
+        let unknown = f.call_tool("run", json!({"op": {"type": "scene.fly"}}));
+        assert_eq!(tool_error(&unknown)["code"], "malformed");
+        // A people-only op is no op at all here either.
+        let withheld = f.call_tool("run", json!({"op": {"type": "youtube.sign_in"}}));
+        assert_eq!(tool_error(&withheld)["code"], "malformed");
+
+        let undone = f.call_tool("undo", json!({}));
+        assert_eq!(ok(&undone)["result"]["kind"], "history");
+    }
+
+    /// The compact instructions leave the design guidance to `describe_api`.
+    #[test]
+    fn design_guidance_is_one_call_away() {
+        let f = compact();
+        let init = f.initialize();
+        let text = init["instructions"].as_str().expect("instructions");
+        assert!(!text.contains(crate::design::DESIGN), "{text}");
+        assert!(
+            text.contains("`describe_api` with `name` `design`"),
+            "{text}"
+        );
+        assert!(!text.contains("the `show` tool"), "{text}");
+        let guide = f.call_tool("describe_api", json!({"name": "design"}));
+        assert_eq!(ok(&guide)["guide"], crate::design::DESIGN);
+    }
+}
