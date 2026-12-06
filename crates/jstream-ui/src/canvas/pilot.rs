@@ -4,7 +4,8 @@
 //! (`pilot.set_enabled`), as a hotkey or a deck key can from anywhere. While it is on, a
 //! click on the canvas locks the pointer and drives the pilot: W A S D (or the arrows)
 //! walk, Shift runs, Space jumps and the mouse looks; F switches between walking and
-//! flying, where Space rises and C sinks; driving a vehicle, Q and E roll it. Esc frees the pointer and stops driving, leaving
+//! flying, where Space rises and C sinks; E uses what the pilot looks at, an item a
+//! `pilot` binding uses; driving a vehicle, Q and E roll it. Esc frees the pointer and stops driving, leaving
 //! pilot mode on; Esc again turns it off. The engine moves the pilot: the canvas only sends
 //! what the keys hold and how far the mouse moved (`pilot.input`), once a frame while
 //! either changes and four times a second while a key is held.
@@ -42,7 +43,7 @@ pub enum Key {
     Down,
     /// Roll a vehicle left (Q).
     RollLeft,
-    /// Roll a vehicle right (E).
+    /// Roll a vehicle right, or use what the pilot looks at on foot or flying (E).
     RollRight,
 }
 
@@ -115,6 +116,8 @@ pub fn controls(keys: Keys, (dx, dy): (f32, f32)) -> PilotControls {
         run: keys.held(Key::Run),
         jump: keys.held(Key::Up),
         roll: finite(axis(Key::RollRight, Key::RollLeft)),
+        // E rolls a vehicle, and on foot or flying uses what the pilot looks at.
+        use_item: keys.held(Key::RollRight),
     }
 }
 

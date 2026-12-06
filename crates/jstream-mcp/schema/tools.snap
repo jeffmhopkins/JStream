@@ -740,6 +740,26 @@ source: crates/jstream-mcp/src/tests.rs
             "description": "An output (RTMP(S), recording, virtual camera).",
             "type": "string"
           },
+          "PilotOn": {
+            "description": "When a [`Trigger::Pilot`] fires.",
+            "oneOf": [
+              {
+                "const": "use",
+                "description": "The pilot presses use (`PilotControls.use`) while the middle of its view meets\nthe item's box within reach, about 2.5 m: a door, a switch, a parked vehicle.",
+                "type": "string"
+              },
+              {
+                "const": "enter",
+                "description": "The pilot's body comes into the item's box, or within its radius of it: a pad\non the floor, a doorway, a zone.",
+                "type": "string"
+              },
+              {
+                "const": "exit",
+                "description": "The pilot's body leaves the item's box, as `enter` came into it.",
+                "type": "string"
+              }
+            ]
+          },
           "PtzAxis": {
             "description": "An axis of a PTZ head's position that a value binding drives (since 0.182).",
             "oneOf": [
@@ -927,6 +947,29 @@ source: crates/jstream-mcp/src/tests.rs
                 "required": [
                   "kind",
                   "key",
+                  "on"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "A pilot meeting an item of the scene it walks or flies (since 0.235): looking at it\nwithin reach and pressing use, or its body coming into or out of the item's box.\nAn item no piloted scene draws never fires it. What it runs, it runs as a MIDI\nbinding does, credited to the engine.",
+                "properties": {
+                  "item_id": {
+                    "$ref": "#/$defs/ItemId",
+                    "description": "The item."
+                  },
+                  "kind": {
+                    "const": "pilot",
+                    "type": "string"
+                  },
+                  "on": {
+                    "$ref": "#/$defs/PilotOn",
+                    "description": "When it fires."
+                  }
+                },
+                "required": [
+                  "kind",
+                  "item_id",
                   "on"
                 ],
                 "type": "object"
@@ -8661,6 +8704,10 @@ source: crates/jstream-mcp/src/tests.rs
                   "type": {
                     "const": "pilot.input",
                     "type": "string"
+                  },
+                  "use": {
+                    "description": "Whether use is pressed (since 0.235): pressing it while the pilot looks at an item\na `pilot` binding's `use` names, within reach, fires that binding. It fires as it\nis pressed, once, so hold it no longer than a key is held. Default `false`.",
+                    "type": "boolean"
                   }
                 },
                 "required": [

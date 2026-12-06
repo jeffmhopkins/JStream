@@ -12,7 +12,7 @@ use std::fmt;
 /// deprecates it first.
 pub const PROTOCOL_VERSION: ProtocolVersion = ProtocolVersion {
     major: 0,
-    minor: 234,
+    minor: 235,
 };
 
 /// A protocol version: `major.minor`. Patch releases never change the wire format, so

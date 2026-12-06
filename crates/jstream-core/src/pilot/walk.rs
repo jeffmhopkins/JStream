@@ -23,7 +23,7 @@ pub(crate) const MAX_PITCH_DEG: f64 = 89.0;
 const REST_PX_S: f64 = 0.5;
 
 /// A person's size and strength, in metres and metres a second.
-const RADIUS_M: f64 = 0.3;
+pub(crate) const RADIUS_M: f64 = 0.3;
 const HEIGHT_M: f64 = 1.8;
 pub(crate) const EYE_M: f64 = 1.7;
 const STEP_M: f64 = 0.35;

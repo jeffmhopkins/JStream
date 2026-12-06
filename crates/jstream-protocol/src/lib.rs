@@ -67,7 +67,7 @@ pub use audio::{
 };
 pub use binding::{
     Binding, DataOn, MAX_DATA_VALUE_LEN, MAX_INPUT_NAME_LEN, MAX_VALUE_BINDINGS, MidiControlInfo,
-    MidiNoteInfo, PtzAxis, Trigger, ValueBinding, ValueTarget,
+    MidiNoteInfo, PilotOn, PtzAxis, Trigger, ValueBinding, ValueTarget,
 };
 pub use camera::{CAMERA_AUDIO_RATE, CameraFacing, CameraFormat, MAX_CAMERA_FRAME_BYTES};
 pub use camera_aim::{

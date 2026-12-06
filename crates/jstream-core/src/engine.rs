@@ -10073,7 +10073,52 @@ impl State {
         if changed {
             self.publish_live();
         }
+        self.pilot_interactions(now, wake);
         self.pilots.any()
+    }
+
+    /// Fires the `pilot` bindings each pilot met at `now` ([`crate::pilot::Pilots::interact`]):
+    /// each bound action run as a MIDI binding's is, credited to the engine.
+    fn pilot_interactions(&mut self, now: jstream_media::MediaTime, wake: &mut Vec<Waker>) {
+        use jstream_protocol::{PilotOn, Trigger};
+        // Each item a binding names, with whether one uses it and whether one walks
+        // into or out of it.
+        let mut named: BTreeMap<jstream_protocol::ItemId, (bool, bool)> = BTreeMap::new();
+        for (trigger, _) in self.graph.state().bindings() {
+            if let Trigger::Pilot { item_id, on } = trigger {
+                let entry = named.entry(item_id.clone()).or_default();
+                match on {
+                    PilotOn::Use => entry.0 = true,
+                    PilotOn::Enter | PilotOn::Exit => entry.1 = true,
+                }
+            }
+        }
+        let items: std::collections::BTreeSet<_> = named.keys().cloned().collect();
+        let drawn = self.render.load();
+        let live = self.render.load_live();
+        let families: Vec<SceneId> = self.pilots.families().cloned().collect();
+        let mut fire = Vec::new();
+        for family in families {
+            let boxes: Vec<_> =
+                crate::snapshot::pilot_items(drawn.shot(), &family, now, &live, &items)
+                    .into_iter()
+                    .filter_map(|(item, solid)| {
+                        let (uses, zone) = *named.get(&item)?;
+                        Some((item, solid, uses, zone))
+                    })
+                    .collect();
+            for (item_id, on) in self.pilots.interact(&family, &boxes) {
+                let trigger = Trigger::Pilot { item_id, on };
+                fire.extend(self.graph.state().trigger_actions(&trigger).iter().cloned());
+            }
+        }
+        let by = ClientId::new(crate::history::ENGINE_CLIENT);
+        for action in fire {
+            let name = action.name();
+            if let Err(error) = self.action(&by, &RequestId::new("binding"), action, wake) {
+                tracing::debug!(%error, action = name, "a bound pilot action failed");
+            }
+        }
     }
 
     /// `scene.zoom_camera`: `steps` zoom steps for the follow camera of
