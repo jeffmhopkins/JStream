@@ -536,7 +536,7 @@ impl Rig {
 
     /// Reads `cast.devices` until it lists `device_id`, which starts scans as they
     /// fall due.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     async fn find_cast_device(&self, device_id: &str) {
         let deadline = Instant::now() + Duration::from_secs(30);
         loop {
@@ -563,7 +563,7 @@ impl Rig {
     }
 
     /// How many `cast.devices_changed` events there have been.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn cast_scans(&self) -> usize {
         self.events()
             .iter()
