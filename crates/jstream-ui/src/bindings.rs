@@ -1,7 +1,8 @@
-//! Keys and MIDI triggers, and the actions they run:
+//! Keys and the triggers the engine hears, and the actions they run:
 //! the model behind the trigger list, the action picker and Settings › Keys & MIDI.
 //!
-//! A trigger is a key chord or a MIDI note, control change or program change. Each runs
+//! A trigger is a key chord, a MIDI note, control change or program change, a field of a
+//! sender's live data, an audio level crossing a level, or a pilot meeting an item. Each runs
 //! one or more actions, in the order they were bound. This module is pure: it lists the
 //! collection's triggers with what they run ([`rows`]), describes them for people
 //! ([`When::label`], [`describe`]), names every kind of action a person can bind
@@ -18,8 +19,8 @@ use jstream_control::protocol::{
 pub enum When {
     /// A key chord, heard while JStream has the focus or, in the desktop app, anywhere.
     Key(Chord),
-    /// A MIDI note, control change or program change, or a live-data trigger,
-    /// which the engine hears.
+    /// A MIDI note, control change or program change, or a live-data, audio or pilot
+    /// trigger, which the engine hears.
     Midi(Trigger),
 }
 

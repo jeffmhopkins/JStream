@@ -36,7 +36,7 @@ Each module's rustdoc says what it does in detail. Start at `lib.rs`.
 - `screenshot.rs`: Screenshot (scene) and Screenshot (source).
 - `browse.rs`: Browse… beside a path field, and where a picked file is stored.
 - `hotkeys.rs`: runs bound key and wheel chords while the page has the focus, and their releases.
-- `bindings.rs`: the model of keys, MIDI and data triggers and the actions they run.
+- `bindings.rs`: the model of keys, MIDI, data, audio and pilot triggers and the actions they run.
 - `live_sources.rs`: what is arriving from JTunnel senders and MIDI inputs, for mapping it.
 - `mapping_index.rs`: every mapping grouped by source; `automation.rs`: every driver that changes a scene by itself.
 - `saved_fields.rs`: the test that every saved field has a place in the app that shows it.

@@ -1,8 +1,9 @@
 //! Every mapping in the collection in one place, for the Mappings panel
 //! (`panels/mappings.rs`) and a channel's Drives list: each reader that follows a MIDI
-//! control, a sender's live data or a channel, wherever it is held (a channel's inputs, a
-//! value binding, an item's or a camera's motion), grouped by what drives it, and every
-//! trigger that runs something (a key, a MIDI message, a sequence's starts and stops).
+//! control, a sender's live data, an audio level or a channel, wherever it is held (a
+//! channel's inputs, a value binding, an item's or a camera's motion), grouped by what
+//! drives it, and every trigger that runs something (a key, a MIDI message, live data, an
+//! audio level, a pilot, a sequence's starts and stops).
 //!
 //! It is pure: it reads a [`Collection`] and gives back rows and the [`Edit`] that writes
 //! a changed reader back where it is held, so it is tested natively.

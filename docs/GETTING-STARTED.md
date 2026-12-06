@@ -155,9 +155,10 @@ the V1 track end to end, drop media files onto the tracks, and mark the points w
 show waits for you with the Bookmark tool (B). At show time switch to **Run**, press
 **▶ Play show**, and press **Continue** at each bookmark.
 
-To run a show, or anything else, from keys, a MIDI controller or a Stream Deck, add a
-trigger in **File › Settings… › Keys & MIDI**. The Stream Deck plugin is on the releases
-page; its [README](../integrations/streamdeck/README.md) says how to pair it.
+To run a show, or anything else, from keys, a MIDI controller, a DAW's live data or the
+sound crossing a level, add a trigger in **File › Settings… › Keys & MIDI**, or use a
+Stream Deck. The Stream Deck plugin is on the releases page; its
+[README](../integrations/streamdeck/README.md) says how to pair it.
 
 <a id="agents"></a>
 ## Connect an agent

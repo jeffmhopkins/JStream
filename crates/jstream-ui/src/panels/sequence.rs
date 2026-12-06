@@ -19,6 +19,11 @@
 //! goes while the sequence plays), and a drag of its right end sets the length. The zoom bar along the foot (`seq_zoom`) zooms and scrolls the
 //! lanes, as the Show panel's does. Space plays or stops the open sequence while the
 //! panel has the focus ([`plays_on_space`]).
+//!
+//! A lane's swatch is its grip: a drag moves the lane before or after the row it is
+//! dropped by, and Alt+Up and Alt+Down move it by one. A group's header has a grip that
+//! moves all its lanes, and a double-click or F2 on it renames that part of the path in
+//! every channel whose lane sits under it.
 
 use crate::app::SessionContext;
 use crate::bindings;
