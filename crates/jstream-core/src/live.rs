@@ -1361,6 +1361,17 @@ impl LiveSources {
         self.entries.get(source_id)?.running.as_ref()?.size
     }
 
+    /// The size `source.sizes` reports for `source_id`: [`Self::size`], or none for a
+    /// source with no picture of its own ([`Source::blank`](jstream_sources::Source::blank)),
+    /// whose transparent pixel is no size to scale an item by.
+    pub(crate) fn reported_size(&self, source_id: &SourceId) -> Option<FrameSize> {
+        let running = self.entries.get(source_id)?.running.as_ref()?;
+        if running.source.blank() {
+            return None;
+        }
+        running.size
+    }
+
     /// The depth of `source_id`'s running instance at [`Self::size`], for a source with
     /// depth: a 3D model.
     pub(crate) fn depth(&self, source_id: &SourceId) -> Option<u32> {

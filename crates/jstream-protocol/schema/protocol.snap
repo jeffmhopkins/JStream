@@ -20118,7 +20118,7 @@ source: crates/jstream-protocol/src/fixtures.rs
               "type": "null"
             }
           ],
-          "description": "Its current frame's size. Omitted while the source has no video frame: it hasn't\nstarted, it has no video (an audio-only kind), or it failed."
+          "description": "Its current frame's size. Omitted while the source has no video frame: it hasn't\nstarted, it has no video (an audio-only kind or file, or a media or image source\nwith no file chosen yet), or it failed."
         },
         "source_id": {
           "$ref": "#/$defs/SourceId",
