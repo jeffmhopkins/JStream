@@ -126,7 +126,8 @@ pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 }
 
 /// The network listener's configuration: every interface on [`NETWORK_PORT`], with
-/// the certificate kept beside `token_file` (made the first time), announced on mDNS
+/// the certificate kept beside `token_file` (made the first time, and replaced, with a
+/// warning, when its key isn't P-384), announced on mDNS
 /// when `announce`. A certificate that
 /// doesn't name all of today's names is kept and logged, as the daemon keeps it.
 ///
@@ -139,8 +140,16 @@ pub fn config(token_file: &Path, announce: bool) -> anyhow::Result<jstream_serve
     let file = identity_file(token_file);
     let (identity, made) = Identity::load_or_create(&file, &names)
         .with_context(|| format!("could not use the network certificate `{}`", file.display()))?;
-    if made == Made::Created {
-        tracing::info!(file = %file.display(), "network certificate created (user-only)");
+    match made {
+        Made::Created => {
+            tracing::info!(file = %file.display(), "network certificate created (user-only)");
+        }
+        Made::Replaced => tracing::warn!(
+            file = %file.display(),
+            "network certificate replaced: its key wasn't P-384. Every paired device must check \
+             the new fingerprint, and a native client that pinned the old one must pair again"
+        ),
+        Made::Existing => {}
     }
     let missing = identity.missing(&names);
     if !missing.is_empty() {

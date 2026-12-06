@@ -232,18 +232,21 @@ type TlsSocket =
 
 /// A TLS connector that pins `pin`, as a native client does.
 fn pinned(pin: &str) -> tokio_rustls::TlsConnector {
+    pinned_with(pin, rustls::crypto::ring::default_provider())
+}
+
+/// [`pinned`], on `provider` (to choose the key exchange groups it offers).
+fn pinned_with(pin: &str, provider: rustls::crypto::CryptoProvider) -> tokio_rustls::TlsConnector {
     let verifier = Arc::new(Pin {
         expected: pin.to_owned(),
         offered: Mutex::new(None),
     });
-    let config = rustls::ClientConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
-    ))
-    .with_safe_default_protocol_versions()
-    .expect("versions")
-    .dangerous()
-    .with_custom_certificate_verifier(verifier)
-    .with_no_client_auth();
+    let config = rustls::ClientConfig::builder_with_provider(Arc::new(provider))
+        .with_safe_default_protocol_versions()
+        .expect("versions")
+        .dangerous()
+        .with_custom_certificate_verifier(verifier)
+        .with_no_client_auth();
     tokio_rustls::TlsConnector::from(Arc::new(config))
 }
 
@@ -337,6 +340,44 @@ fn the_network_listener_is_tls_only_and_takes_device_tokens_only() {
 
 /// The host UI's own token is the host's alone: the network listener
 /// refuses it as it refuses the control token.
+/// The key exchange is P-384 even with a client that prefers X25519 (it is asked to
+/// retry), and a client that offers only 256-bit curves gets no connection.
+#[test]
+fn the_network_listener_negotiates_p384_only() {
+    use rustls::crypto::ring::{default_provider, kx_group};
+    let (harness, identity) = start_network(|_| {});
+    let addr = harness.network_addr();
+    let handshake = |provider: rustls::crypto::CryptoProvider| {
+        let connector = pinned_with(identity.fingerprint(), provider);
+        harness.run(async move {
+            let tcp = tokio::net::TcpStream::connect(addr).await.expect("connect");
+            let name = ServerName::try_from(NAME.to_owned()).expect("name");
+            let tls = connector
+                .connect(name, tcp)
+                .await
+                .map_err(|e| e.to_string())?;
+            Ok::<_, String>(
+                tls.get_ref()
+                    .1
+                    .negotiated_key_exchange_group()
+                    .map(|group| group.name()),
+            )
+        })
+    };
+
+    let group = handshake(default_provider()).expect("the default client connects");
+    assert_eq!(group, Some(rustls::NamedGroup::secp384r1));
+
+    let short = rustls::crypto::CryptoProvider {
+        kx_groups: vec![kx_group::X25519, kx_group::SECP256R1],
+        ..default_provider()
+    };
+    assert!(
+        handshake(short).is_err(),
+        "a 256-bit key exchange was accepted"
+    );
+}
+
 #[test]
 fn the_network_listener_refuses_the_host_uis_token() {
     const UI: &str = "ui-token-network-1";
