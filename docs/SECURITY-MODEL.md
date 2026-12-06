@@ -204,10 +204,11 @@ plain text and capped.
 request; an update that asks for more stays disabled until granted again. A plugin that traps or passes a limit is
 disabled until a person re-enables it. No grant lets a plugin create or retarget an output or touch a key.
 
-**WGSL.** Validation doesn't bound run time. The engine survives a lost GPU device (outputs repeat their last frame
-meanwhile) and quarantines the effects blamed for it, by shader digest, until a person re-enables them. Where the GPU
-has timestamp queries, an effect over half the frame budget on the program stage or in a preview is quarantined before a
-reset. Without timestamp queries, and for a shader that hangs at once, only the loss guard holds (a gap).
+**WGSL.** Validation doesn't bound run time, so the compositor caps the loop iterations of a pack's shader. The engine
+survives a lost GPU device (outputs repeat their last frame) and quarantines the effects blamed, by shader digest, until
+a person re-enables them. With timestamp queries, an effect over half the frame budget, on the program stage or in a
+preview, is quarantined before a reset. **Accepted:** a shader heavy within the cap can still reset the GPU on its first
+frame, or on any frame where the GPU has no timestamp queries; the loss guard then quarantines it.
 
 <a id="mcp"></a>
 ## MCP agents
@@ -333,7 +334,6 @@ Each is a GitHub issue; the area names the section. Severity is this model's est
 | Issue | Area | Gap | Severity |
 |---|---|---|---|
 | [#2193](https://github.com/jeffmhopkins/JStream/issues/2193) | Files | On macOS and Windows the media host runs with the person's own rights, with no OS sandbox | Medium |
-| [#2107](https://github.com/jeffmhopkins/JStream/issues/2107) | Plugins | A WGSL shader can still reset the GPU where the GPU-time guard doesn't reach | Medium |
 
 <a id="hardware"></a>
 Controls still to be run on real hardware (Windows DACLs, the virtual camera's registration, a forced GPU reset, the
