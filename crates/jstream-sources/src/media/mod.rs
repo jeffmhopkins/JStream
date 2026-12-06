@@ -181,6 +181,7 @@ impl SourceKind for MediaKind {
         Ok(Box::new(MediaSource {
             descriptor: self.0.clone(),
             settings: settings.clone(),
+            blank: !video,
             audio,
             head: Arc::new(Head(Mutex::new(Playhead {
                 play,
@@ -340,6 +341,8 @@ fn bad(param: &str, reason: &str) -> SourceError {
 struct MediaSource {
     descriptor: KindDescriptor,
     settings: Settings,
+    /// No file, or a file with only audio: nothing to see ([`Source::blank`]).
+    blank: bool,
     /// The file's audio, when it has some.
     audio: Option<MediaAudio>,
     /// Where the picture is, which the host's own thread also moves on, as the
@@ -537,6 +540,10 @@ impl Painter for Head {
 impl Source for MediaSource {
     fn frame(&mut self, at: MediaTime) -> Result<Arc<VideoFrame>, SourceError> {
         self.head.lock().frame(at)
+    }
+
+    fn blank(&self) -> bool {
+        self.blank
     }
 
     /// Why the file stopped playing: its decode thread failed partway (a corrupt or cut

@@ -52,6 +52,7 @@ impl SourceKind for ImageKind {
     /// its pixels are let go of ([`Still`]).
     fn create(&self, settings: &Settings, ctx: &Context) -> Result<Box<dyn Source>, SourceError> {
         let file = source::asset(settings, "file")?;
+        let blank = file.is_none();
         let load = {
             let (assets, limits) = (ctx.assets.clone(), ctx.limits);
             let file = file.clone();
@@ -80,6 +81,7 @@ impl SourceKind for ImageKind {
         Ok(Box::new(ImageSource {
             descriptor: self.0.clone(),
             settings: settings.clone(),
+            blank,
             shows,
         }))
     }
@@ -89,6 +91,8 @@ impl SourceKind for ImageKind {
 struct ImageSource {
     descriptor: KindDescriptor,
     settings: Settings,
+    /// No file: one transparent pixel, nothing to see ([`Source::blank`]).
+    blank: bool,
     shows: Shows,
 }
 
@@ -156,6 +160,10 @@ impl Source for ImageSource {
             }
             Shows::Still(_) => None,
         }
+    }
+
+    fn blank(&self) -> bool {
+        self.blank
     }
 
     fn still(&self) -> Option<Arc<Still>> {

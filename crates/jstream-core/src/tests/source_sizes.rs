@@ -184,6 +184,49 @@ fn sizes_follow_live_sources_stored_frames_and_deletes() {
     );
 }
 
+/// A media or image source with no file yet shows a transparent pixel, which is no
+/// size: it reports none, so the Inspector's Scale is empty rather than 1 px's
+/// percentage.
+#[test]
+fn a_source_with_no_file_reports_no_size() {
+    let engine = Engine::new();
+    let control = connected(&engine);
+    let empty = |id: &str, kind: &str| Edit::SourceCreate {
+        source_id: SourceId::new(id),
+        name: id.into(),
+        kind: SourceKind::Builtin { kind: kind.into() },
+        settings: Settings::default(),
+        duplicated_from: None,
+    };
+    batch(
+        &control,
+        edits(vec![
+            create("a"),
+            empty("clip", "media"),
+            empty("picture", "image"),
+            color("fill", 4, 2),
+            add("a", "i1", "clip"),
+            add("a", "i2", "picture"),
+        ]),
+    )
+    .expect("created");
+    assert!(engine.settle_sources(), "the sources were built in time");
+    engine.replan();
+    let mut reported: Vec<_> = sizes(&control)
+        .into_iter()
+        .map(|entry| (entry.source_id, entry.size, entry.error))
+        .collect();
+    reported.sort_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
+    assert_eq!(
+        reported,
+        vec![
+            (SourceId::new("clip"), None, None),
+            (SourceId::new("fill"), size(4, 2), None),
+            (SourceId::new("picture"), None, None),
+        ]
+    );
+}
+
 /// A 3D model's size is its bounds at 512 px for the larger of width and height, and it
 /// reports its depth in the same pixels; a flat source has none.
 #[test]

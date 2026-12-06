@@ -188,6 +188,14 @@ pub trait Source: Send {
         None
     }
 
+    /// Whether the source has no picture of its own: a `media` or `image` source with no
+    /// file chosen yet, or a media file with only audio. Its [`frame`](Self::frame) is
+    /// a transparent pixel, which is no size to place or scale an item by, so the
+    /// engine reports the source with no size. `false`, the default.
+    fn blank(&self) -> bool {
+        false
+    }
+
     /// What of its file the source loaded but doesn't show, said for a person to read
     /// ("cameras and lights are not drawn"), so a partial load isn't silent.
     /// `None` (the default) when it shows the whole file, and for every kind without one.

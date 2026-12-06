@@ -9055,7 +9055,7 @@ impl State {
                 Some(frame) => frame
                     .extent()
                     .map(|size| (size, frame.depth(), frame.objects())),
-                None => match live.size(source_id) {
+                None => match live.reported_size(source_id) {
                     Some(size) => Some((size, live.depth(source_id), live.objects(source_id))),
                     None => live
                         .capture_key(source_id)
