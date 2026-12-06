@@ -7,7 +7,8 @@
 //! and since 0.199 whether a filter runs, which take a `bool`, or one axis of a PTZ
 //! camera's position, which the engine turns into aims rather than edits ([`value_edit`]
 //! gives none). `binding.set_value` checks the target exists and takes a number: a setting
-//! its kind marks `live` of type `int`, `float` or `bool`, an audio source's fader (not a
+//! its kind marks `live` of type `int`, `float` or `bool`, or since 0.231 `enum`, which
+//! takes the index of an option ([`ValueRange::List`]), an audio source's fader (not a
 //! `scene` source's), a bus's, or a send that exists. Unlike an action binding, a value
 //! binding is not removed with the object it names: it is left driving nothing, as a
 //! timeline's cue is, and drives it again if an object with that ID returns. The engine
@@ -24,7 +25,7 @@ use jstream_protocol::{
 use serde_json::Value;
 
 /// How a value binding's target takes its number.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum ValueRange {
     /// A number kept within `min..=max`, rounded when `whole`.
     Number {
@@ -37,14 +38,21 @@ pub enum ValueRange {
     },
     /// A `bool`: on at one half or more.
     Switch,
+    /// A list (`enum`): the index of one of its options' values, in the kind's order,
+    /// from 0, rounded and kept within the list.
+    List {
+        /// The options' values, in order.
+        options: Vec<String>,
+    },
 }
 
 impl ValueRange {
     /// `value` as the target takes it: kept within the range and rounded for a whole
-    /// number, or on at one half or more. A value that isn't finite is the least.
-    pub fn json(self, value: f64) -> Value {
+    /// number, on at one half or more, or the option at that index. A value that isn't
+    /// finite is the least.
+    pub fn json(&self, value: f64) -> Value {
         match self {
-            ValueRange::Number { min, max, whole } => {
+            &ValueRange::Number { min, max, whole } => {
                 let v = if value.is_finite() { value } else { min };
                 let v = v.clamp(min, max);
                 if whole {
@@ -55,6 +63,18 @@ impl ValueRange {
                 }
             }
             ValueRange::Switch => Value::Bool(value >= 0.5),
+            ValueRange::List { options } => {
+                let last = options.len().saturating_sub(1);
+                let i = if value.is_finite() {
+                    // Kept within the list first, so the cast is exact.
+                    value.round().clamp(0.0, last as f64) as usize
+                } else {
+                    0
+                };
+                options
+                    .get(i)
+                    .map_or(Value::Null, |v| Value::String(v.clone()))
+            }
         }
     }
 }
@@ -143,7 +163,8 @@ impl Graph {
     }
 
     /// The number `target` holds in the collection, as stored: a setting's own value or
-    /// its kind's default, a fader's or a send's gain in dB, a switch as 0 or 1. `None`
+    /// its kind's default (a list's as the index of its option), a fader's or a send's
+    /// gain in dB, a switch as 0 or 1. `None`
     /// while what it names is missing or holds no number. An `add` binding
     /// adds to it.
     pub fn stored_value(&self, target: &ValueTarget) -> Option<f64> {
@@ -152,12 +173,16 @@ impl Graph {
             v => v.as_f64(),
         };
         let setting = |settings: &Settings, kind: &str, param: &str| {
-            settings.get(param).and_then(number).or_else(|| {
-                self.kinds
-                    .get(kind)
-                    .and_then(|d| d.param(param))
-                    .and_then(|p| number(&p.default))
-            })
+            let descriptor = self.kinds.get(kind).and_then(|d| d.param(param));
+            let value = settings
+                .get(param)
+                .or_else(|| descriptor.map(|p| &p.default))?;
+            match (value, descriptor.map(|p| &p.ty)) {
+                (Value::String(s), Some(ParamType::Enum { options })) => {
+                    options.iter().position(|o| &o.value == s).map(|i| i as f64)
+                }
+                (v, _) => number(v),
+            }
         };
         let state = &self.state;
         match target {
@@ -240,7 +265,7 @@ fn set(
     // The engine gives the target its value through the setter, so a target the setter
     // refuses (a `scene` source's fader, a send that doesn't exist) is refused here.
     let mut work = state.clone();
-    let probe = value_edit(&binding.target, range, probe_value(range))
+    let probe = value_edit(&binding.target, range.clone(), probe_value(&range))
         .ok_or_else(|| invalid(at, "binding.target", "is not one this version knows"))?;
     if let Err(error) = crate::apply::apply_one(&mut work, kinds, &probe, at) {
         return Err(match error {
@@ -258,10 +283,10 @@ fn set(
 }
 
 /// A value within `range`, to check the setter takes the target.
-fn probe_value(range: ValueRange) -> f64 {
+fn probe_value(range: &ValueRange) -> f64 {
     match range {
-        ValueRange::Number { min, .. } => min,
-        ValueRange::Switch => 0.0,
+        ValueRange::Number { min, .. } => *min,
+        ValueRange::Switch | ValueRange::List { .. } => 0.0,
     }
 }
 
@@ -443,10 +468,13 @@ fn range(
             whole: false,
         }),
         ParamType::Bool => Ok(ValueRange::Switch),
+        ParamType::Enum { options } if !options.is_empty() => Ok(ValueRange::List {
+            options: options.iter().map(|o| o.value.clone()).collect(),
+        }),
         _ => Err(invalid(
             at,
             "binding.target.param",
-            "is not a number or `bool`; a binding drives numbers and switches",
+            "is not a number, `bool` or `enum`; a binding drives numbers, switches and lists",
         )),
     }
 }

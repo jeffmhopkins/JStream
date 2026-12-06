@@ -20,6 +20,10 @@ pub enum CastError {
     /// The device didn't answer an mDNS query in time.
     #[error("no Cast device with ID `{0}` answered on the network")]
     NotFound(String),
+    /// The device didn't pass Cast device authentication, so it may not be a Cast
+    /// device: nothing is cast to it.
+    #[error("the device didn't prove it is a Cast device: {0}")]
+    NotACastDevice(#[from] jstream_cast::auth::AuthError),
     /// The operating system's random source failed.
     #[error("the system random source failed")]
     Random,

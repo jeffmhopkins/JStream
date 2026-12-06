@@ -1,0 +1,10 @@
+{
+  "identifier": "monitors",
+  "description": "The app's own main window may list the machine's monitors, so a projector can open on one. No other command is granted.",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "allow-list-monitors"
+  ]
+}

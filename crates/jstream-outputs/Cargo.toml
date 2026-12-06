@@ -23,6 +23,9 @@ getrandom.workspace = true
 jstream-cast.workspace = true
 jstream-media.workspace = true
 jstream-mux.workspace = true
+# Verifies a Cast device's authentication answer (RSA PKCS #1 v1.5): already in the tree
+# as rustls' crypto provider (R-DEP-006).
+aws-lc-rs.workspace = true
 rustls.workspace = true
 rustls-native-certs.workspace = true
 thiserror.workspace = true

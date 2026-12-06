@@ -49,18 +49,23 @@
 //!     opaque main-frame load, such as a sandboxed frame navigating the top, stays
 //!     opaque and is refused local access.
 //!
-//!   Every other origin from the internet is refused. CEF can't tell one opaque origin
-//!   from another, so a sandboxed or `data:` frame that a third-party frame inside a
-//!   file page creates counts as that page's.
+//!   Every other origin from the internet is refused. CEF names every opaque origin
+//!   alike, so the helper judges an opaque initiator by the frames it was made in: one
+//!   inside a frame from the web, such as a sandboxed or `data:` frame that a
+//!   third-party frame inside a file page made, is judged as that frame's origin
+//!   ([`initiator_in`](RequestPolicy::initiator_in)), not the file page's. A frame from
+//!   the web there may not become a `data:` or `about:` document, nor make another frame
+//!   one ([`check_subframe_from`](RequestPolicy::check_subframe_from)), which would leave
+//!   no web frame above it.
 //! - `data:` and `blob:` are allowed: they hold only what the page itself made.
 //! - `about:blank` and `about:srcdoc` are allowed; other `about:` pages are not.
 //! - `file:` is allowed only for a page loaded from a local file, and only for files in
-//!   that file's folder or below it. The path is first compared by name, with `..`
-//!   resolved, and only a path inside the folder is ever opened: a URL naming another
-//!   server, a drive-relative path or a device (a reserved name such as `COM1` included)
-//!   is refused without touching it. Then both sides are compared
-//!   again after resolving symbolic links, so a link inside the folder can't reach out
-//!   of it. A file that doesn't exist is refused.
+//!   that file's folder or below it, never for a document from the web inside it. The
+//!   path is first compared by name, with `..` resolved, and only a path inside the
+//!   folder is ever opened: a URL naming another server, a drive-relative path or a
+//!   device (a reserved name such as `COM1` included) is refused without touching it.
+//!   Then both sides are compared again after resolving symbolic links, so a link inside
+//!   the folder can't reach out of it. A file that doesn't exist is refused.
 //! - Every other scheme (Chromium's internal pages, `filesystem:`, extensions) is
 //!   refused.
 //!
@@ -137,7 +142,7 @@ pub const MAX_REFUSED_REQUESTS: usize = 16;
 
 /// Why the policy refuses a request ([`Verdict::Deny`]): fixed text that names no path.
 /// The engine keeps a [`RefusedRequest`]'s reason only when it is one of these.
-pub(crate) const DENY_REASONS: [&str; 10] = [
+pub(crate) const DENY_REASONS: [&str; 11] = [
     NO_SCHEME,
     HTML_NAME,
     URL_KIND,
@@ -148,6 +153,7 @@ pub(crate) const DENY_REASONS: [&str; 10] = [
     OUTSIDE_FOLDER,
     RESOLVES_OUTSIDE,
     UNREADABLE,
+    WEB_DATA_FRAME,
 ];
 const NO_SCHEME: &str = "the URL has no scheme";
 const HTML_NAME: &str = "nothing loads from the name reserved for pages given as HTML";
@@ -160,6 +166,8 @@ const MALFORMED_FILE: &str = "the file URL is malformed";
 const OUTSIDE_FOLDER: &str = "the file is outside the page's folder";
 const RESOLVES_OUTSIDE: &str = "the file resolves to outside the page's folder";
 const UNREADABLE: &str = "the file does not exist or can't be read";
+const WEB_DATA_FRAME: &str =
+    "a frame from the internet may not become a data: or about: document in a local page";
 
 /// What a refused request was, in words, as the helper names each of the browser's
 /// resource types, in its order ([`RefusedRequest::kind`]). The engine keeps a kind only
@@ -391,6 +399,87 @@ impl RequestPolicy {
         verdict
     }
 
+    /// Whether a frame inside the page (not the main frame) that holds `current` (the URL
+    /// of its document, empty for none) may navigate to `url`: in a page from a file or a
+    /// blank page, a frame from the web may not become a `data:` or `about:` document,
+    /// whoever navigates it (`initiator` from the web, or `current`). That document's
+    /// origin is opaque or can't be seen, as the page's own is, and with no web frame
+    /// above it nothing would say who made it ([`initiator_in`](Self::initiator_in)).
+    /// CEF names no initiator for most navigations, hence `current`; and a frame made
+    /// `about:blank` could have been made so by the web, so it may not go on to `data:`
+    /// either. Every other navigation is allowed here; a refusal is counted.
+    pub fn check_frame_navigation(
+        &self,
+        url: &str,
+        initiator: Option<&str>,
+        current: &str,
+    ) -> Verdict {
+        let opaque = |url: &str| {
+            url.split_once(':').is_some_and(|(scheme, _)| {
+                matches!(scheme.to_ascii_lowercase().as_str(), "data" | "about")
+            })
+        };
+        let from_web = |url: &str| {
+            let url = url
+                .get(..5)
+                .filter(|scheme| scheme.eq_ignore_ascii_case("blob:"))
+                .map_or(url, |_| &url[5..]);
+            Origin::parse(url).is_some()
+        };
+        if opaque(url)
+            && matches!(self.home, Home::File | Home::Blank)
+            && (initiator.is_some_and(from_web)
+                || from_web(current)
+                || current
+                    .get(..11)
+                    .is_some_and(|blank| blank.eq_ignore_ascii_case("about:blank")))
+        {
+            self.denied.fetch_add(1, Ordering::Relaxed);
+            return Verdict::Deny(WEB_DATA_FRAME);
+        }
+        Verdict::Allow
+    }
+
+    /// Whether a request that navigates a frame inside the page (not the main frame), to
+    /// `url`, may go ahead: [`check_frame_navigation`](Self::check_frame_navigation), then
+    /// [`check_from`](Self::check_from). A refusal is counted.
+    pub fn check_subframe_from(
+        &self,
+        url: &str,
+        initiator: Option<&str>,
+        current: &str,
+    ) -> Verdict {
+        match self.check_frame_navigation(url, initiator, current) {
+            Verdict::Allow => self.check_from(url, initiator),
+            deny => deny,
+        }
+    }
+
+    /// The initiator a request is judged as, given CEF's `initiator` and the URLs of the
+    /// frames it was made in, nearest first, up to the main frame: for a navigation, the
+    /// frames above the one it navigates; for any other request, the frame that makes it
+    /// and those above. CEF names every opaque origin alike (`null`), so an opaque or
+    /// file initiator inside a frame from the web (a sandboxed or `data:` frame that a
+    /// third-party frame made) is judged as that frame's origin, the nearest web frame
+    /// above it, and never as the file or blank page's own. Any other initiator, and one
+    /// with no web frame above it, is kept.
+    #[must_use]
+    pub fn initiator_in<'a>(initiator: Option<&'a str>, frames: &'a [String]) -> Option<&'a str> {
+        let initiator = initiator?;
+        if initiator.is_empty() || Origin::parse(initiator).is_some() {
+            return Some(initiator);
+        }
+        frames
+            .iter()
+            .map(|url| {
+                url.get(..5)
+                    .filter(|scheme| scheme.eq_ignore_ascii_case("blob:"))
+                    .map_or(url.as_str(), |_| &url[5..])
+            })
+            .find(|url| Origin::parse(url).is_some())
+            .or(Some(initiator))
+    }
+
     /// Marks a load of `url` in the main frame as one the helper started: before a
     /// reload, with the page's URL, and when that load is redirected, with the target, as
     /// CEF follows a redirect with a new request. A new web page starts marked with its
@@ -550,6 +639,11 @@ impl RequestPolicy {
             "http" | "https" | "ws" | "wss" => self.network(rest, initiator),
             "data" | "blob" => Verdict::Allow,
             "about" if matches!(before_query(rest), "blank" | "srcdoc") => Verdict::Allow,
+            // A document from the web never loads the folder's files, a web frame inside
+            // the file page included ([`initiator_in`](Self::initiator_in)).
+            "file" if initiator.is_some_and(|origin| Origin::parse(origin).is_some()) => {
+                Verdict::Deny(NOT_A_FILE_PAGE)
+            }
             "file" => self.file(rest),
             _ => Verdict::Deny(URL_KIND),
         }
@@ -1558,6 +1652,137 @@ mod tests {
         assert!(reaches(&local, Some("http://localhost:3000")));
         assert!(!reaches(&local, Some("https://widgets.example.net")));
         assert!(!reaches(&local, Some("null")));
+    }
+
+    /// #2082: an opaque frame that a frame from the web made inside a file page is judged
+    /// as that web frame, not as the file page: no local network, no files. The file
+    /// page's own opaque frames keep its access.
+    #[test]
+    fn an_opaque_frame_a_web_frame_made_inside_a_file_page_is_the_web_s() {
+        let root = tree("opaque-frames");
+        let page = root.join("page/index.html");
+        let file = RequestPolicy::for_location(&PageLocation::File(page.clone()));
+        file.main_frame_to(&file_url(&page));
+        let own_file = file_url(&root.join("page/img/a.png"));
+        let frames = |urls: &[&str]| urls.iter().map(|u| (*u).to_owned()).collect::<Vec<_>>();
+        // The file page's own sandboxed frame, and a `data:` frame inside that.
+        for chain in [
+            frames(&["about:srcdoc", &file_url(&page)]),
+            frames(&["data:text/html,x", "about:srcdoc", &file_url(&page)]),
+            frames(&["blob:null/0d2c", &file_url(&page)]),
+        ] {
+            let initiator = RequestPolicy::initiator_in(Some("null"), &chain);
+            assert_eq!(initiator, Some("null"), "{chain:?}");
+            assert!(reaches(&file, initiator), "{chain:?}");
+            assert_eq!(file.check_from(&own_file, initiator), Verdict::Allow);
+        }
+        // One a third-party frame made, however deep, is that frame's.
+        for chain in [
+            frames(&[
+                "about:srcdoc",
+                "https://widgets.example.net/w",
+                &file_url(&page),
+            ]),
+            frames(&[
+                "data:text/html,x",
+                "about:srcdoc",
+                "https://widgets.example.net/w",
+                "about:srcdoc",
+                &file_url(&page),
+            ]),
+            frames(&[
+                "about:srcdoc",
+                "blob:https://widgets.example.net/0d2c",
+                &file_url(&page),
+            ]),
+        ] {
+            let initiator = RequestPolicy::initiator_in(Some("null"), &chain);
+            assert!(
+                initiator.is_some_and(|i| i.contains("widgets.example.net")),
+                "{chain:?}: {initiator:?}"
+            );
+            assert!(!reaches(&file, initiator), "{chain:?}");
+            assert_eq!(
+                file.check_from(&own_file, initiator),
+                Verdict::Deny(NOT_A_FILE_PAGE)
+            );
+        }
+        // A file initiator is judged the same way; a web one, and none, are kept.
+        let web_chain = frames(&["about:srcdoc", "https://widgets.example.net/", "file:///x"]);
+        assert!(
+            RequestPolicy::initiator_in(Some("file://"), &web_chain)
+                .is_some_and(|i| i.starts_with("https://widgets"))
+        );
+        assert_eq!(
+            RequestPolicy::initiator_in(Some("https://a.example"), &web_chain),
+            Some("https://a.example")
+        );
+        assert_eq!(RequestPolicy::initiator_in(None, &web_chain), None);
+        // A third-party frame never loads the folder's files itself either.
+        assert_eq!(
+            file.check_from(&own_file, Some("https://widgets.example.net")),
+            Verdict::Deny(NOT_A_FILE_PAGE)
+        );
+        // Nor does a local one: the folder is the file page's own.
+        assert_eq!(
+            file.check_from(&own_file, Some("http://localhost:3000")),
+            Verdict::Deny(NOT_A_FILE_PAGE)
+        );
+        // A third-party frame can't make itself (or another frame) a `data:` or `about:`
+        // document, which would have no web frame above it; the page's own frames can.
+        let data = "data:text/html,<script>fetch('http://192.168.1.1/')</script>";
+        let widget = "https://widgets.example.net/w";
+        for (url, initiator, current) in [
+            (data, Some("https://widgets.example.net"), ""),
+            (
+                "DATA:text/html,x",
+                Some("http://localhost:3000"),
+                "about:blank",
+            ),
+            (data, Some("null"), widget),
+            (data, None, "blob:https://widgets.example.net/0d2c"),
+            ("about:blank", None, widget),
+            ("about:srcdoc", Some("null"), widget),
+            // A frame made blank, perhaps by the web, can't go on to data:.
+            (data, None, "about:blank"),
+        ] {
+            assert_eq!(
+                file.check_subframe_from(url, initiator, current),
+                Verdict::Deny(WEB_DATA_FRAME),
+                "{url} from {initiator:?} in {current}"
+            );
+        }
+        for (initiator, current) in [
+            (Some("file://"), ""),
+            (None, &*file_url(&page)),
+            (None, "data:text/html,x"),
+        ] {
+            assert_eq!(
+                file.check_subframe_from(data, initiator, current),
+                Verdict::Allow
+            );
+        }
+        assert_eq!(
+            RequestPolicy::for_location(&PageLocation::Blank)
+                .check_subframe_from(data, None, widget),
+            Verdict::Deny(WEB_DATA_FRAME)
+        );
+        // A web page's frames are judged by their own origins already.
+        assert_eq!(
+            RequestPolicy::for_location(&PageLocation::Web("https://a.example/".into()))
+                .check_subframe_from(data, Some("https://widgets.example.net"), widget),
+            Verdict::Allow
+        );
+        // A frame from the web may still go to another web page.
+        assert_eq!(
+            file.check_subframe_from("https://b.example/", None, widget),
+            Verdict::Allow
+        );
+        // Anything else a frame opens goes past the usual checks.
+        assert_eq!(
+            file.check_subframe_from(&own_file, Some("https://widgets.example.net"), ""),
+            Verdict::Deny(NOT_A_FILE_PAGE)
+        );
     }
 
     /// #721: a file or blank page is the user's own until its main frame navigates to the

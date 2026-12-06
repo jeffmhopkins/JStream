@@ -78,6 +78,8 @@ Motion and control:
   triggers and channels.
 - `timelines.rs`, `sequences.rs`: timelines playing (*Timelines*) and sequences.
 - `follow.rs`, `aim.rs`: camera motion, the follow camera and the live aim.
+- `pilot.rs`, `pilot/`: pilot mode, a person walking or flying a 3D scene or driving an item
+  of it, and the thread that steps it.
 
 Audio, plugins and outputs:
 

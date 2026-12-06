@@ -87,9 +87,9 @@ Stream over RTMP or RTMPS to YouTube (with a stream key) or any service that tak
 record at the same time, feed a virtual camera (Windows and Linux), or play on a Google
 Cast device. Each output takes its own video mix and audio buses. A bus mixer with meters,
 filters and CLAP plugins hosted out of process handles the sound. Hotkeys, MIDI
-controllers and live data share one binding system, a Stream Deck plugin drives JStream
-over the network, and projectors put any scene on another monitor. Effects are built-in
-filters or WGSL shader packs you can write.
+controllers, live data and audio levels share one binding system, a Stream Deck plugin
+drives JStream over the network, and projectors put any scene on another monitor. Effects
+are built-in filters or WGSL shader packs you can write.
 
 <a id="mcp"></a>
 ### Agents over MCP

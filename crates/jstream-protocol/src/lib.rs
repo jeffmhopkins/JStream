@@ -38,6 +38,7 @@ mod pack;
 mod pairing_ask;
 #[cfg(feature = "fixtures")]
 pub mod parity;
+mod pilot;
 mod plugin;
 mod preview;
 mod profile;
@@ -56,7 +57,8 @@ mod warm;
 mod youtube;
 
 pub use activity::{
-    ActivityEntry, HOTKEYS_CLIENT_NAME, MAX_ACTIVITY_ENTRIES, MAX_ACTIVITY_SUMMARY_CHARS,
+    ActivityEntry, DEVICE_MCP_SUFFIX, HOTKEYS_CLIENT_NAME, MAX_ACTIVITY_ENTRIES,
+    MAX_ACTIVITY_SUMMARY_CHARS,
 };
 pub use agent::{AgentApproval, AgentTransport, ApprovalDecision, ApprovalOutcome, ApprovedAgent};
 pub use audio::{
@@ -65,8 +67,9 @@ pub use audio::{
     gain_db_problem,
 };
 pub use binding::{
-    Binding, DataOn, MAX_DATA_VALUE_LEN, MAX_INPUT_NAME_LEN, MAX_VALUE_BINDINGS, MidiControlInfo,
-    MidiNoteInfo, PtzAxis, Trigger, ValueBinding, ValueTarget,
+    AUDIO_TRIGGER_FLOOR_DB, Binding, DataOn, MAX_DATA_VALUE_LEN, MAX_INPUT_NAME_LEN,
+    MAX_VALUE_BINDINGS, MidiControlInfo, MidiNoteInfo, PilotOn, PtzAxis, Trigger, ValueBinding,
+    ValueTarget,
 };
 pub use camera::{CAMERA_AUDIO_RATE, CameraFacing, CameraFormat, MAX_CAMERA_FRAME_BYTES};
 pub use camera_aim::{
@@ -157,6 +160,10 @@ pub use pack::{
     PackFileInfo, PackInfo,
 };
 pub use pairing_ask::{PairingAsk, PairingAskOutcome};
+pub use pilot::{
+    MAX_PILOT_LOOK_DEG, PilotControls, PilotHandling, PilotInfo, PilotMode, PilotSwitch,
+    PilotVehicle, is_pilot_action, pilot_check, pilot_scene,
+};
 pub use plugin::{
     PLUGIN_SCOPES, PluginClass, PluginDenial, PluginDisabledReason, PluginGrant, PluginInfo,
     PluginRequest, PluginScope, PluginState, Reach, plugin_classes, plugin_may_bind, plugin_scope,
@@ -186,9 +193,9 @@ pub use quality::{
 };
 pub use query::{
     AssetLoad, CameraControlInfo, CaptureFormatInfo, CaptureTargetInfo, CaptureTargetKind,
-    DeleteTarget, DeviceInfo, FilterAsset, FontInfo, ItemInfo, MasterInfo, MaterialTexture,
-    ModelObject, PixelSize, Query, QueryResult, SCENE_RESOLUTION_SIDES, SceneInfo, SceneOptions,
-    SceneSummary, SourceInfo, SourceSize, TextureMap,
+    DeleteTarget, DeviceInfo, FilterAsset, FontInfo, ItemInfo, MAX_PREVIEW_CHANGES, MasterInfo,
+    MaterialTexture, ModelObject, PixelSize, Query, QueryResult, SCENE_RESOLUTION_SIDES, SceneInfo,
+    SceneOptions, SceneSummary, SourceInfo, SourceSize, StateChange, TextureMap,
 };
 pub use rendering::{
     MODEL_ANTIALIASING, MODEL_MEMORY_MIB, MODEL_RESOLUTION_RANGE, MODEL_RESOLUTIONS,

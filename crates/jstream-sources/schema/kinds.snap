@@ -1496,6 +1496,28 @@ source: crates/jstream-sources/tests/kinds.rs
         "live": true
       },
       {
+        "id": "sky_picture_reveal",
+        "type": "enum",
+        "options": [
+          {
+            "value": "with_stars",
+            "label": "With the stars"
+          },
+          {
+            "value": "at_once",
+            "label": "At once"
+          }
+        ],
+        "default": "with_stars",
+        "label": "Arrival picture reveal",
+        "description": "How an arrival picture comes back as a warp drops out. With the stars it fades in with the nebulae as the stars slow; at once it is there at full strength early in the drop, as though it had been ahead all along.",
+        "visible_if": {
+          "param": "type",
+          "equals": "environment"
+        },
+        "live": true
+      },
+      {
         "id": "ground_surface",
         "type": "enum",
         "options": [
@@ -2416,7 +2438,7 @@ source: crates/jstream-sources/tests/kinds.rs
         "step": 0.01,
         "default": 0.0,
         "label": "Metallic",
-        "description": "How metallic a shape is. A file's materials keep their own.",
+        "description": "How metallic a shape is. A file's materials keep their own unless Override file surface is on.",
         "live": true
       },
       {
@@ -2427,7 +2449,15 @@ source: crates/jstream-sources/tests/kinds.rs
         "step": 0.01,
         "default": 0.5,
         "label": "Roughness",
-        "description": "How rough a shape is, 0 a mirror. A file's materials keep their own.",
+        "description": "How rough a shape is, 0 a mirror. A file's materials keep their own unless Override file surface is on.",
+        "live": true
+      },
+      {
+        "id": "override_surface",
+        "type": "bool",
+        "default": false,
+        "label": "Override file surface",
+        "description": "Whether Metallic and Roughness replace a file's own metalness and roughness, on every material and in place of its metal-roughness texture, to make a whole model matte or mirror-like. Off, a file's materials keep their own. A shape always takes them.",
         "live": true
       },
       {
@@ -3402,7 +3432,7 @@ source: crates/jstream-sources/tests/kinds.rs
         "max_len": 256,
         "default": "",
         "label": "Animation",
-        "description": "The file's animation to play, by its name; empty plays none and stands it at rest. A name the file lacks is refused with the names it has.",
+        "description": "The file's animation to play, by its name; empty plays none and stands it at rest. A name the file lacks is refused with the names it has. Animation number, when it is set, picks the clip instead.",
         "live": true
       },
       {
@@ -3413,7 +3443,7 @@ source: crates/jstream-sources/tests/kinds.rs
         "step": 0.05,
         "default": 1.0,
         "label": "Animation speed",
-        "description": "How fast it plays: 1 at its own pace, 0 held at its start.",
+        "description": "How fast it plays: 1 at its own pace, 0 held at its start, or where Animation position stands it. `source.restart` plays it again from its start.",
         "live": true
       },
       {
@@ -3422,6 +3452,28 @@ source: crates/jstream-sources/tests/kinds.rs
         "default": true,
         "label": "Loop the animation",
         "description": "Whether it plays again from its start; if not, it holds its last frame.",
+        "live": true
+      },
+      {
+        "id": "animation_clip",
+        "type": "int",
+        "min": 0,
+        "max": 1024,
+        "step": 1,
+        "default": 0,
+        "label": "Animation number",
+        "description": "The file's animation to play by its number, from 1 in the order the file lists them, in place of Animation's name; 0 plays the one Animation names, and a number past the file's last stands it at rest. A value binding drives it, so a channel, a MIDI control or an action that sets a channel picks the clip. A new clip plays on from where the last one had got to: `source.restart` starts it.",
+        "live": true
+      },
+      {
+        "id": "animation_position",
+        "type": "float",
+        "min": 0.0,
+        "max": 1.0,
+        "step": 0.001,
+        "default": 0.0,
+        "label": "Animation position",
+        "description": "Where the clip stands, as a share of its length, added to how far it has played: at Animation speed 0 it holds the clip there, so a value binding from a channel scrubs it.",
         "live": true
       },
       {

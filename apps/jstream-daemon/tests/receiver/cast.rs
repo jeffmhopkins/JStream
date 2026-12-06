@@ -4,9 +4,14 @@
 //!
 //! - **Discovery**: it answers the engine's mDNS query for `_googlecast._tcp.local` on the
 //!   mDNS group (224.0.0.251:5353) with PTR, SRV, TXT (`id`, `fn`, `md`) and A records,
-//!   sent straight back to the query's port, as Cast devices do.
-//! - **Control**: a TLS listener with a self-signed certificate, speaking Cast v2
-//!   (length-prefixed `CastMessage` frames). It plays the Default Media Receiver: a
+//!   sent straight back to the query's port, as Cast devices do. It answers the same
+//!   query sent to [`FakeCastDevice::loopback`] too, for an engine aimed there
+//!   (`Engine::discover_cast_at`) where the test can't use the system's multicast.
+//! - **Control**: a TLS listener with a short-lived self-signed certificate, speaking
+//!   Cast v2 (length-prefixed `CastMessage` frames). It answers the sender's device
+//!   authentication challenge with the test chain in `jstream-cast`'s `auth/testdata`,
+//!   which the engine trusts once the test calls `Engine::trust_cast_roots` with
+//!   [`TEST_ROOT`]. It plays the Default Media Receiver: a
 //!   `LAUNCH` gets a `RECEIVER_STATUS` listing the app, a `LOAD` starts the player and
 //!   gets `MEDIA_STATUS` `BUFFERING`, then `PLAYING` once the player has segments. It
 //!   pings the sender every 5 s, answers its pings, and, like a TV, repeats its receiver
@@ -26,6 +31,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use jstream_cast::auth::{self, AuthResponse, NONCE_LEN, SignatureAlgorithm};
 use jstream_cast::dnssd::{MDNS_GROUP, MDNS_PORT, SERVICE};
 use jstream_cast::frame::{CastMessage, FrameReader, Payload};
 use jstream_cast::session::{
@@ -34,6 +40,17 @@ use jstream_cast::session::{
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use rustls::{ServerConfig, ServerConnection, StreamOwned};
 use serde_json::{Value, json};
+
+/// The root of the test chain the device authenticates with, for
+/// `Engine::trust_cast_roots`.
+pub(crate) const TEST_ROOT: &[u8] =
+    include_bytes!("../../../../crates/jstream-cast/src/auth/testdata/root.der");
+const TEST_INTERMEDIATE: &[u8] =
+    include_bytes!("../../../../crates/jstream-cast/src/auth/testdata/inter.der");
+const TEST_DEVICE: &[u8] =
+    include_bytes!("../../../../crates/jstream-cast/src/auth/testdata/device.der");
+const TEST_DEVICE_KEY: &[u8] =
+    include_bytes!("../../../../crates/jstream-cast/src/auth/testdata/device-key.pk8");
 
 /// The receiver app's transport ID and session ID on the fake device.
 const TRANSPORT: &str = "web-1";
@@ -125,6 +142,8 @@ impl Shared {
 pub(crate) struct FakeCastDevice {
     shared: Arc<Shared>,
     threads: Vec<JoinHandle<()>>,
+    /// Where it answers queries sent to it alone, on loopback.
+    loopback: SocketAddrV4,
 }
 
 impl FakeCastDevice {
@@ -151,28 +170,49 @@ impl FakeCastDevice {
             .expect("the mDNS group");
         mdns.set_read_timeout(Some(Duration::from_millis(50)))
             .expect("a read timeout");
-        let tls = Arc::new(server_config());
+        let unicast = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).expect("a loopback port");
+        unicast
+            .set_read_timeout(Some(Duration::from_millis(50)))
+            .expect("a read timeout");
+        let SocketAddr::V4(loopback) = unicast.local_addr().expect("the loopback port") else {
+            unreachable!("bound to an IPv4 address");
+        };
+        let (config, certificate) = server_config();
+        let tls = Arc::new(config);
+        let certificate: Arc<[u8]> = certificate.into();
         let mut threads = Vec::new();
-        let s = Arc::clone(&shared);
-        threads.push(
-            thread::Builder::new()
-                .name("fake-cast-mdns".into())
-                .spawn(move || answer_mdns(&mdns, port, &s))
-                .expect("the mDNS thread"),
-        );
+        for (name, socket) in [("fake-cast-mdns", mdns), ("fake-cast-unicast", unicast)] {
+            let s = Arc::clone(&shared);
+            threads.push(
+                thread::Builder::new()
+                    .name(name.into())
+                    .spawn(move || answer_mdns(&socket, port, &s))
+                    .expect("the mDNS thread"),
+            );
+        }
         let s = Arc::clone(&shared);
         threads.push(
             thread::Builder::new()
                 .name("fake-cast-accept".into())
-                .spawn(move || accept(&listener, &tls, &s))
+                .spawn(move || accept(&listener, &tls, &certificate, &s))
                 .expect("the accept thread"),
         );
-        Self { shared, threads }
+        Self {
+            shared,
+            threads,
+            loopback,
+        }
     }
 
     /// The device's ID, which a cast output is paired to.
     pub(crate) fn id(&self) -> &str {
         &self.shared.behaviour.id
+    }
+
+    /// Where it answers a query sent to it alone, on loopback: its address there is
+    /// `127.0.0.1`, which the engine then opens the cast to.
+    pub(crate) fn loopback(&self) -> SocketAddrV4 {
+        self.loopback
     }
 
     /// What it has seen so far.
@@ -304,33 +344,93 @@ fn mdns_answer(device: &Behaviour, port: u16, ip: Ipv4Addr) -> Vec<u8> {
 // ---------------------------------------------------------------------------------------
 // Control
 
-fn server_config() -> ServerConfig {
+/// The device's TLS configuration, and its certificate (DER): valid from midnight
+/// yesterday to midnight tomorrow (UTC), as Cast devices' certificates are short-lived
+/// and the sender refuses one valid for longer.
+fn server_config() -> (ServerConfig, Vec<u8>) {
     let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).expect("a key");
-    let cert = rcgen::CertificateParams::new(vec!["fake-cast.local".to_owned()])
-        .expect("certificate params")
-        .self_signed(&key)
-        .expect("a self-signed certificate");
+    let mut params = rcgen::CertificateParams::new(vec!["fake-cast.local".to_owned()])
+        .expect("certificate params");
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("a clock after 1970")
+        .as_secs();
+    let (year, month, day) = civil_date(now - 86_400);
+    params.not_before = rcgen::date_time_ymd(year, month, day);
+    let (year, month, day) = civil_date(now + 86_400);
+    params.not_after = rcgen::date_time_ymd(year, month, day);
+    let cert = params.self_signed(&key).expect("a self-signed certificate");
+    let der = cert.der().to_vec();
     let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
-    ServerConfig::builder_with_provider(provider)
+    let config = ServerConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .expect("TLS versions")
         .with_no_client_auth()
         .with_single_cert(
-            vec![CertificateDer::from(cert.der().to_vec())],
+            vec![CertificateDer::from(der.clone())],
             PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key.serialize_der())),
         )
-        .expect("the device's certificate")
+        .expect("the device's certificate");
+    (config, der)
 }
 
-fn accept(listener: &TcpListener, tls: &Arc<ServerConfig>, shared: &Arc<Shared>) {
+/// The UTC date (year, month, day) `secs` (Unix seconds) falls on.
+fn civil_date(secs: u64) -> (i32, u8, u8) {
+    // Civil date from days since the epoch (Howard Hinnant's algorithm).
+    let z = i64::try_from(secs / 86_400).expect("a date in range") + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = u8::try_from(doy - (153 * mp + 2) / 5 + 1).expect("a day");
+    let month = u8::try_from(if mp < 10 { mp + 3 } else { mp - 9 }).expect("a month");
+    let year = i32::try_from(yoe + era * 400 + i64::from(month <= 2)).expect("a year");
+    (year, month, day)
+}
+
+/// The test device key's answer to the device authentication `challenge` on a
+/// connection whose TLS certificate is `peer`.
+fn auth_answer(challenge: &CastMessage, peer: &[u8]) -> Option<CastMessage> {
+    // DeviceAuthMessage { challenge (1) { sender_nonce (2) = 16 bytes, … } }
+    let Payload::Binary(body) = &challenge.payload else {
+        return None;
+    };
+    let nonce = body.get(4..4 + NONCE_LEN)?;
+    let key = aws_lc_rs::signature::RsaKeyPair::from_pkcs8(TEST_DEVICE_KEY).expect("the test key");
+    let mut signature = vec![0; key.public_modulus_len()];
+    key.sign(
+        &aws_lc_rs::signature::RSA_PKCS1_SHA256,
+        &aws_lc_rs::rand::SystemRandom::new(),
+        &[nonce, peer].concat(),
+        &mut signature,
+    )
+    .expect("a signature");
+    let response = AuthResponse {
+        signature,
+        device_certificate: TEST_DEVICE.to_vec(),
+        intermediates: vec![TEST_INTERMEDIATE.to_vec()],
+        sender_nonce: nonce.to_vec(),
+        signature_algorithm: Some(SignatureAlgorithm::RsaPkcs1Sha256),
+    };
+    Some(response.to_message(&challenge.source))
+}
+
+fn accept(
+    listener: &TcpListener,
+    tls: &Arc<ServerConfig>,
+    certificate: &Arc<[u8]>,
+    shared: &Arc<Shared>,
+) {
     let mut channels = Vec::new();
     while !shared.stop.load(Ordering::Acquire) {
         match listener.accept() {
             Ok((stream, _)) => {
                 shared.seen().connections += 1;
                 let (tls, s) = (Arc::clone(tls), Arc::clone(shared));
+                let certificate = Arc::clone(certificate);
                 channels.push(thread::spawn(move || {
-                    if let Err(e) = channel(stream, tls, &s) {
+                    if let Err(e) = channel(stream, tls, certificate, &s) {
                         eprintln!("fake cast device: channel ended: {e}");
                     }
                 }));
@@ -349,6 +449,8 @@ fn accept(listener: &TcpListener, tls: &Arc<ServerConfig>, shared: &Arc<Shared>)
 /// One sender's channel, and the app's player once it loads.
 struct Channel {
     tls: StreamOwned<ServerConnection, TcpStream>,
+    /// The device's TLS certificate (DER), which its authentication answer signs.
+    certificate: Arc<[u8]>,
     /// Senders that connected, by their source ID.
     senders: BTreeSet<String>,
     launched: bool,
@@ -407,6 +509,13 @@ impl Channel {
     }
 
     fn on_message(&mut self, msg: &CastMessage, shared: &Shared) -> io::Result<()> {
+        if msg.namespace == auth::NS_DEVICE_AUTH {
+            if let Some(answer) = auth_answer(msg, &self.certificate) {
+                self.tls.write_all(&answer.to_frame())?;
+                self.tls.flush()?;
+            }
+            return Ok(());
+        }
         let Payload::Utf8(body) = &msg.payload else {
             return Ok(());
         };
@@ -475,12 +584,18 @@ impl Channel {
     }
 }
 
-fn channel(stream: TcpStream, tls: Arc<ServerConfig>, shared: &Arc<Shared>) -> io::Result<()> {
+fn channel(
+    stream: TcpStream,
+    tls: Arc<ServerConfig>,
+    certificate: Arc<[u8]>,
+    shared: &Arc<Shared>,
+) -> io::Result<()> {
     stream.set_nonblocking(false)?;
     stream.set_read_timeout(Some(Duration::from_millis(100)))?;
     let conn = ServerConnection::new(tls).map_err(io::Error::other)?;
     let mut ch = Channel {
         tls: StreamOwned::new(conn, stream),
+        certificate,
         senders: BTreeSet::new(),
         launched: false,
         player: None,

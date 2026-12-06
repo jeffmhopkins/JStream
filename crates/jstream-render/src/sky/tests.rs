@@ -873,8 +873,8 @@ fn golden_sky_bakes_are_kept_for_the_seeds_in_use() {
 }
 
 /// A picture pinned in the sky covers the sky where it is, keeps to its place
-/// in the sky as the camera turns, fades with its opacity and as the warp builds, and
-/// is gone behind the camera.
+/// in the sky as the camera turns, fades with its opacity and as the warp builds unless
+/// drawn without the deep sky's fade, and is gone behind the camera.
 #[test]
 fn golden_sky_a_pinned_picture_covers_the_sky_where_it_is() {
     let Some(opened) = open() else { return };
@@ -892,6 +892,7 @@ fn golden_sky_a_pinned_picture_covers_the_sky_where_it_is() {
                 direction,
                 width_deg: 30.0,
                 opacity,
+                with_deep: true,
             }),
             None,
             None,
@@ -941,6 +942,24 @@ fn golden_sky_a_pinned_picture_covers_the_sky_where_it_is() {
         50,
     );
     assert!(warped[0] < 60, "gone at warp: {warped:?}");
+    // Drawn without the deep sky's fade, it shows at warp at its opacity alone.
+    let own = SkyDraw {
+        pictures: [
+            Some(super::SkyPicture {
+                with_deep: false,
+                ..with(ahead, [0.0, 0.0, -1.0], 1.0, 0.6).pictures[0].expect("a picture")
+            }),
+            None,
+            None,
+            None,
+        ],
+        ..with(ahead, [0.0, 0.0, -1.0], 1.0, 0.6)
+    };
+    let own = rgb(&shot(&mut compositor, &own), 80, 50);
+    assert!(
+        own[0] > 200,
+        "without the deep sky's fade, at warp: {own:?}"
+    );
     // Behind the camera, nothing.
     let behind = rgb(
         &shot(&mut compositor, &with(ahead, [0.0, 0.0, 1.0], 1.0, 0.0)),
@@ -959,6 +978,7 @@ fn golden_sky_a_pinned_picture_covers_the_sky_where_it_is() {
             direction,
             width_deg,
             opacity: 1.0,
+            with_deep: true,
         })
     };
     let both = SkyDraw {

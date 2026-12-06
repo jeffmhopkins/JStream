@@ -90,7 +90,7 @@ use jstream_protocol::{
 use jstream_render::{
     Compositor, FilterClock, Image, ProgramAudio, RenderError, ResourceCache, VideoFilter,
 };
-use jstream_sources::{AudioMeter, AudioScope};
+use jstream_sources::{AudioMeter, AudioScope, PictureReveal};
 
 use crate::effect_packs::{PackEffect, PackSource};
 use crate::filter_assets::{self, FilterAsset, FilterAssets};
@@ -839,45 +839,81 @@ fn hash(a: u32, b: u32) -> u32 {
     x ^ (x >> 16)
 }
 
+/// A smooth step from 0 at `a` to 1 at `b`, as WGSL's `smoothstep`.
+fn smooth(a: f32, b: f32, x: f32) -> f32 {
+    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// How far above its setting a warp eases out of dropping ([`SkyState::step`]).
+const DROP_EASE: f32 = 0.15;
+
+/// `rising`, the curve going into warp, and `falling`, the curve dropping out of it,
+/// mixed by `dropping`: dropping out, the mix eases toward where `rising` settles at the
+/// warp's setting, which is `DROP_EASE * dropping` below it, so it never dips below both
+/// on the way down.
+fn dropped(rising: impl Fn(f32) -> f32, falling: f32, warp: f32, dropping: f32) -> f32 {
+    let dropping = dropping.clamp(0.0, 1.0);
+    let settled = rising((warp - DROP_EASE * dropping).max(0.0));
+    settled + (falling - settled) * dropping
+}
+
 /// How much the deep sky, and an arrival picture, shows at `warp` while dropping by
 /// `dropping`, 0 to 1, as `sky.wgsl` fades it.
 pub(crate) fn deep_shown(warp: f32, dropping: f32) -> f32 {
-    let smooth = |a: f32, b: f32, x: f32| {
-        let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
-        t * t * (3.0 - 2.0 * t)
-    };
-    let rising = 1.0 - smooth(0.0, DEEP_GONE_AT, warp);
-    let falling = 1.0 - smooth(0.15, 0.55, warp);
-    let dropping = dropping.clamp(0.0, 1.0);
-    rising + (falling - rising) * dropping
+    dropped(
+        |w| 1.0 - smooth(0.0, DEEP_GONE_AT, w),
+        1.0 - smooth(0.15, 0.55, warp),
+        warp,
+        dropping,
+    )
 }
 
 /// The warp at and above which an arrival picture is gone going into warp:
 /// its first touch, as the stars start to move, well before the deep sky goes.
 const PICTURE_GONE_AT: f32 = 0.05;
 
+/// The warp, dropping out, at and below which an arrival picture revealed at once is
+/// there in full: just after the deep sky starts to show, at 0.55, and it is picked.
+const AT_ONCE_FULL_AT: f32 = 0.5;
+
 /// How much an arrival picture shows at `warp` while dropping by `dropping`, 0 to 1:
-/// gone by [`PICTURE_GONE_AT`] going into warp, back as the deep sky comes
-/// back dropping out. Never more than [`deep_shown`].
-pub(crate) fn picture_shown(warp: f32, dropping: f32) -> f32 {
-    let smooth = |a: f32, b: f32, x: f32| {
-        let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
-        t * t * (3.0 - 2.0 * t)
+/// gone by [`PICTURE_GONE_AT`] going into warp. Dropping out, revealed with the stars it
+/// comes back as the deep sky does, never more than [`deep_shown`]; revealed at once it is
+/// there in full by [`AT_ONCE_FULL_AT`].
+pub(crate) fn picture_shown(warp: f32, dropping: f32, reveal: PictureReveal) -> f32 {
+    let falling = match reveal {
+        PictureReveal::WithStars => 1.0 - smooth(0.15, 0.55, warp),
+        PictureReveal::AtOnce => 1.0 - smooth(AT_ONCE_FULL_AT, 0.55, warp),
     };
-    let rising = 1.0 - smooth(0.0, PICTURE_GONE_AT, warp);
-    let falling = 1.0 - smooth(0.15, 0.55, warp);
-    let dropping = dropping.clamp(0.0, 1.0);
-    rising + (falling - rising) * dropping
+    let shown = dropped(
+        |w| 1.0 - smooth(0.0, PICTURE_GONE_AT, w),
+        falling,
+        warp,
+        dropping,
+    );
+    match reveal {
+        PictureReveal::WithStars => shown.min(deep_shown(warp, dropping)),
+        PictureReveal::AtOnce => shown,
+    }
 }
 
-/// An arrival picture's own opacity, over the deep sky's fade the sky shader puts on it
-/// (`sky.wgsl`'s `deep`), so it shows at [`picture_shown`] in all.
-pub(crate) fn picture_opacity(warp: f32, dropping: f32) -> f32 {
-    let deep = deep_shown(warp, dropping);
-    if deep <= 0.0 {
-        0.0
-    } else {
-        (picture_shown(warp, dropping) / deep).clamp(0.0, 1.0)
+/// An arrival picture's own opacity, for it to show at [`picture_shown`] in all: over the
+/// deep sky's fade the sky shader puts on it (`sky.wgsl`'s `deep`) revealed with the
+/// stars, and as it is revealed at once, which the shader draws without that fade
+/// ([`jstream_render::SkyPicture::with_deep`]).
+pub(crate) fn picture_opacity(warp: f32, dropping: f32, reveal: PictureReveal) -> f32 {
+    let shown = picture_shown(warp, dropping, reveal);
+    match reveal {
+        PictureReveal::AtOnce => shown,
+        PictureReveal::WithStars => {
+            let deep = deep_shown(warp, dropping);
+            if deep <= 0.0 {
+                0.0
+            } else {
+                (shown / deep).clamp(0.0, 1.0)
+            }
+        }
     }
 }
 
@@ -964,7 +1000,7 @@ impl SkyState {
         self.dropping = if target >= self.warp {
             0.0
         } else {
-            ((self.warp - target) / 0.15).min(1.0)
+            ((self.warp - target) / DROP_EASE).min(1.0)
         };
         self.aim_at(at_s, aiming, (still, first), shown);
         // Falling, as a setting that follows a channel or a sequence down out of warp
@@ -4864,6 +4900,7 @@ mod tests {
                 sky_pictures: None,
                 sky_picture_deg: 30.0,
                 sky_picture_light: 1.0,
+                sky_picture_reveal: Default::default(),
                 ground_plane: None,
             }),
         };
@@ -5143,6 +5180,7 @@ mod tests {
                 sky_pictures: None,
                 sky_picture_deg: 30.0,
                 sky_picture_light: 1.0,
+                sky_picture_reveal: Default::default(),
                 ground_plane: None,
             }),
         };
@@ -5309,7 +5347,9 @@ mod tests {
     /// so it fades in with the deep sky rather than popping in at rest.
     #[test]
     fn an_arrival_picture_is_gone_as_the_stars_start_to_move() {
-        use crate::chain::{deep_shown, picture_opacity, picture_shown};
+        use crate::chain::{deep_shown, picture_opacity};
+        use jstream_sources::PictureReveal::WithStars;
+        let picture_shown = |warp, dropping| crate::chain::picture_shown(warp, dropping, WithStars);
         // Going in: full at rest, gone by the first touch of warp, while the
         // deep sky still shows.
         assert!((picture_shown(0.0, 0.0) - 1.0).abs() < 1e-6);
@@ -5328,10 +5368,88 @@ mod tests {
             for dropping in [0.0_f32, 0.3, 1.0] {
                 let (picture, deep) = (picture_shown(warp, dropping), deep_shown(warp, dropping));
                 assert!(picture <= deep + 1e-6, "{warp} {dropping}");
-                let opacity = picture_opacity(warp, dropping);
+                let opacity = picture_opacity(warp, dropping, WithStars);
                 assert!((0.0..=1.0).contains(&opacity));
                 assert!((opacity * deep - picture).abs() < 1e-5, "{warp} {dropping}");
             }
+        }
+    }
+
+    /// Dropping out of warp to rest, the deep sky and an arrival picture only ever grow
+    /// as the warp falls, through the last stretch where the drop eases out too: they
+    /// used to dip there, the picture to a third, and come back at rest, a flicker as
+    /// the warp ended.
+    #[test]
+    fn dropping_to_rest_never_dims_the_deep_sky_or_its_picture() {
+        use jstream_sources::PictureReveal::{AtOnce, WithStars};
+        let mut sky = crate::chain::SkyState::default();
+        sky.step(1, 10.0, (1.0, 0.0), SKY_AIM, (1, 7));
+        let mut last = [0.0_f32; 3];
+        for frame in 2..200_u64 {
+            sky.step(
+                frame,
+                10.0 + frame as f64 / 100.0,
+                (0.0, 1.5),
+                SKY_AIM,
+                (1, 7),
+            );
+            let now = [
+                crate::chain::deep_shown(sky.warp, sky.dropping),
+                crate::chain::picture_shown(sky.warp, sky.dropping, WithStars),
+                crate::chain::picture_shown(sky.warp, sky.dropping, AtOnce),
+            ];
+            for (was, is) in last.iter().zip(now) {
+                assert!(
+                    is >= was - 1e-6,
+                    "dimmed from {was} to {is} at warp {} dropping {}",
+                    sky.warp,
+                    sky.dropping
+                );
+            }
+            last = now;
+        }
+        assert_eq!(sky.warp, 0.0);
+        assert_eq!(last, [1.0; 3]);
+    }
+
+    /// An arrival picture revealed at once is there in full early in the drop, just
+    /// after it is picked, drawn without the deep sky's fade, and goes as one revealed with
+    /// the stars does going into warp.
+    #[test]
+    fn an_arrival_picture_revealed_at_once_is_there_early_in_the_drop() {
+        use crate::chain::{deep_shown, picture_opacity, picture_shown};
+        use jstream_sources::PictureReveal::{AtOnce, WithStars};
+        assert_eq!(
+            picture_shown(0.56, 1.0, AtOnce),
+            0.0,
+            "not before it is picked"
+        );
+        assert_eq!(deep_shown(0.56, 1.0), 0.0);
+        assert!(
+            deep_shown(0.54, 1.0) > 0.0,
+            "picked once the deep sky shows"
+        );
+        for warp in [0.5_f32, 0.4, 0.3, 0.2, 0.1, 0.05, 0.0] {
+            assert!(
+                (picture_shown(warp, 1.0, AtOnce) - 1.0).abs() < 1e-6,
+                "{warp}"
+            );
+            assert_eq!(
+                picture_opacity(warp, 1.0, AtOnce),
+                picture_shown(warp, 1.0, AtOnce)
+            );
+        }
+        assert!(
+            picture_shown(0.4, 1.0, WithStars) < 0.5,
+            "with the stars, still faint"
+        );
+        for i in 0..=100_u8 {
+            let warp = f32::from(i) / 100.0;
+            assert_eq!(
+                picture_shown(warp, 0.0, AtOnce),
+                picture_shown(warp, 0.0, WithStars),
+                "going in, at {warp}"
+            );
         }
     }
 
@@ -5512,6 +5630,7 @@ mod tests {
                 sky_pictures: Some(arrivals.clone()),
                 sky_picture_deg: 60.0,
                 sky_picture_light: 2.0,
+                sky_picture_reveal: Default::default(),
                 ground_plane: None,
             }),
         };
@@ -5764,6 +5883,7 @@ mod tests {
                 sky_pictures: None,
                 sky_picture_deg: 30.0,
                 sky_picture_light: 1.0,
+                sky_picture_reveal: Default::default(),
                 ground_plane: None,
             }),
         };
@@ -7224,6 +7344,7 @@ mod tests {
                 sky_pictures: None,
                 sky_picture_deg: 100.0,
                 sky_picture_light: 0.6,
+                sky_picture_reveal: Default::default(),
                 ground_plane: None,
             }),
         };
@@ -9108,6 +9229,7 @@ mod tests {
                 sky_pictures: None,
                 sky_picture_deg: 100.0,
                 sky_picture_light: 0.6,
+                sky_picture_reveal: Default::default(),
                 ground_plane: None,
             }),
         };

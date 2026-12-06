@@ -91,6 +91,10 @@ impl From<anyhow::Error> for Failure {
 }
 
 fn main() -> ExitCode {
+    // A media-file host serves one file and nothing else (`serve::media_host`).
+    if jstream_platform::media_host::is_host() {
+        return serve::media_host();
+    }
     let mut args = Vec::new();
     for arg in std::env::args_os().skip(1) {
         match arg.into_string() {

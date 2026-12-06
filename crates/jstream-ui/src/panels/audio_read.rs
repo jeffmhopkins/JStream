@@ -1,5 +1,5 @@
-//! Which audio level an `audio` reader hears, for the channel card's audio
-//! input: the program mix, a bus or a source with audio, what it follows (level, peak,
+//! Which audio level an `audio` reader hears, for the channel card's audio input, the
+//! Map control dialog's Audio tab and the Mappings panel's sources: the program mix, a bus or a source with audio, what it follows (level, peak,
 //! beat or a band) and its floor, ceiling, attack and release.
 
 use super::motion::{
@@ -27,6 +27,30 @@ pub fn audio_reader() -> MotionKind {
         from: Finite32::ZERO,
         to: Finite32::ONE,
     }
+}
+
+/// What an audio reader can hear, as Hears offers it: the program mix (`""`), each bus
+/// (its ID), then each source with audio (`source:` and its ID), each with its name.
+pub fn heard_options(c: &Collection) -> Vec<(String, String)> {
+    let buses = c
+        .buses
+        .iter()
+        .map(|b| (b.bus_id.as_str().to_owned(), b.name.clone()));
+    let sources = c
+        .sources
+        .iter()
+        .filter(|s| s.audio.is_some())
+        .map(|s| (format!("source:{}", s.source_id.as_str()), s.name.clone()));
+    std::iter::once((String::new(), "Program mix".to_owned()))
+        .chain(buses)
+        .chain(sources)
+        .collect()
+}
+
+/// A level reader, as [`audio_reader`], of what Hears value `heard` names.
+pub fn audio_reader_of(heard: &str) -> MotionKind {
+    let reader = audio_reader();
+    super::motion::with_hears(&reader, heard).unwrap_or(reader)
 }
 
 /// What an audio `kind` hears, in words: "Program mix", a bus's or a source's name.
@@ -100,26 +124,10 @@ pub fn AudioReads(
         }
         true
     };
-    // The program mix, each bus, then each source with audio.
     let options = move || {
-        studio.collection.with(|c| {
-            let Some(c) = c.as_ref() else {
-                return Vec::new();
-            };
-            let buses = c
-                .buses
-                .iter()
-                .map(|b| (b.bus_id.as_str().to_owned(), b.name.clone()));
-            let sources = c
-                .sources
-                .iter()
-                .filter(|s| s.audio.is_some())
-                .map(|s| (format!("source:{}", s.source_id.as_str()), s.name.clone()));
-            std::iter::once((String::new(), "Program mix".to_owned()))
-                .chain(buses)
-                .chain(sources)
-                .collect::<Vec<_>>()
-        })
+        studio
+            .collection
+            .with(|c| c.as_ref().map(heard_options).unwrap_or_default())
     };
     let fields = move || {
         let shown = kind.with(|k| k.as_ref().map(audio_fields)).unwrap_or(&[]);

@@ -27,7 +27,7 @@ const SHOWN: &[(&str, &str, &str)] = &[
          [item.trigger_motion] [live.cancel] [live.set] [output.clear_key] \
          [output.set_key] [output.start] [output.stop] [output.toggle] \
          [overlay.hide] [overlay.show] [overlay.toggle] [pack.delete] \
-         [pack.write] [pairing.answer] [pairing.start] [plugin.clap_rescan] \
+         [pack.write] [pairing.answer] [pairing.start] [pilot.input] [pilot.set_enabled] [plugin.clap_rescan] \
          [plugin.enable] [plugin.grant] [plugin.install] [plugin.uninstall] \
          [preview.report] [preview.request_keyframe] [preview.set_view] \
          [preview.show] \
@@ -51,8 +51,8 @@ const SHOWN: &[(&str, &str, &str)] = &[
     ("AudioEncoding", "Encoders panel", "codec kbps"),
     (
         "AudioTrack",
-        "Show panel: audio tracks",
-        "clips name track_id",
+        "Show panel: audio tracks, the mute on the head",
+        "clips muted name track_id",
     ),
     (
         "Bezier",
@@ -92,7 +92,7 @@ const SHOWN: &[(&str, &str, &str)] = &[
     ("Crop", "Inspector › Crop", "bottom left right top"),
     (
         "DataOn",
-        "Keys & MIDI › Data trigger form",
+        "Keys & MIDI › Data and Audio trigger forms",
         "[changes] [equals] [equals].value [falls] [falls].level [rises] \
          [rises].level",
     ),
@@ -239,8 +239,8 @@ const SHOWN: &[(&str, &str, &str)] = &[
     ),
     (
         "OverlayTrack",
-        "Show panel: overlay tracks",
-        "clips name track_id",
+        "Show panel: overlay tracks, the mute on the head",
+        "clips muted name track_id",
     ),
     (
         "ProgramClip",
@@ -284,8 +284,8 @@ const SHOWN: &[(&str, &str, &str)] = &[
     ("SendInfo", "Mixer panel: sends", "bus_id gain_db source_id"),
     (
         "SequenceTrack",
-        "Show panel: sequence tracks",
-        "cues name track_id",
+        "Show panel: sequence tracks, the mute on the head",
+        "cues muted name track_id",
     ),
     (
         "ShowBookmark",
@@ -370,10 +370,13 @@ const SHOWN: &[(&str, &str, &str)] = &[
     (
         "Trigger",
         "Keys & MIDI, Mappings › Triggers, Automation tab",
-        "[data] [data].field [data].input [data].key [data].on [midi_cc] \
+        "[audio] [audio].audio [audio].audio_source [audio].high_hz [audio].low_hz \
+         [audio].measure [audio].on \
+         [data] [data].field [data].input [data].key [data].on [midi_cc] \
          [midi_cc].channel [midi_cc].controller [midi_cc].input [midi_note] \
          [midi_note].channel [midi_note].input [midi_note].note [midi_program] \
-         [midi_program].channel [midi_program].input [midi_program].program",
+         [midi_program].channel [midi_program].input [midi_program].program [pilot] \
+         [pilot].item_id [pilot].on",
     ),
     (
         "ValueBinding",

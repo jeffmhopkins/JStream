@@ -1,7 +1,7 @@
 # Stream Deck plugin
 
 A plugin for Elgato's Stream Deck app that controls JStream over the network. Its keys run
-shows, switch scenes, go to keyframes, show, hide and mute sources, play sequences, turn
+shows, switch scenes, go to keyframes, pilot 3D scenes, show, hide and mute sources, play sequences, turn
 effects on and off, start streams and recordings, flip channels and run hotkey actions.
 Each key lights up from JStream's live state, so the deck shows what is on program, what
 is live, what plays and what is muted. It is TypeScript built with npm, outside the Cargo
@@ -68,6 +68,7 @@ refuses flashes Stream Deck's alert.
 | **Show** | Play / Pause / Continue in one key (plays the show, or rehearses it on preview; pauses it while it plays; continues it while it waits or is paused), Restart (`show.stop`, then `show.play`), Next and Prev bookmark (`show.skip`, `show.back`), Stop, and go to a bookmark or to bookmark 1 to 8. A key acts on its picked show or on the **Selected show**: the one running, else the one JStream's Show panel has open, else the only one. Keys set up as Continue only or Pause only keep working | Play / Pause / Continue: the pause glyph while the show plays, ringed with the continue glyph while it waits. Continue only, Pause only: waiting, paused. Stop: a show runs |
 | **Switch scene** | `scene.switch`, with an optional transition. With a **Keyframe** picked from the scene's own, it switches program to that keyframe scene; from the scene or another of its keyframes, that plays as a Move | on program (red; with a keyframe, while that keyframe is) or preview (green) |
 | **Go to keyframe** | With the keyframe's scene, or another of its keyframes, on program: `scene.switch` to the keyframe, a Move with the optional transition. Otherwise `scene.set_keyframe`, which changes the keyframe the scene is drawn through where other scenes place it. It never creates a keyframe | program shows that keyframe, or, with its family off program, it is the placed keyframe |
+| **Pilot** | `pilot.set_enabled` on, off or toggle, for a picked scene or whatever is on program, as Walk or Fly (turning on a pilot that is already on switches it to that). The camera becomes the eyes of someone walking or flying the 3D scene; the mouse and keys that drive it come from JStream's canvas, where a click takes the pointer | pilot mode is on for the scene; ringed while someone drives it |
 | **Show or hide source** | `item.toggle`, `item.show` or `item.hide` on one item of a scene | the item is shown |
 | **Mute source** | `source.set_audio` with `muted` | the source is muted (red) |
 | **Sequence** | `timeline.play` or `timeline.stop` | it plays (ringed while it waits to start) |
@@ -84,8 +85,11 @@ Stream Deck's name. Every other key sends an action, which adds nothing to undo.
 
 - **One connection.** The plugin keeps one WebSocket connection to JStream for every key
   (`hub.ts`, `jstream/client.ts`). It says `hello` as `Stream Deck (<computer name>)` at
-  protocol 0.169, the oldest minor that has every call it makes, and reconnects after
-  1, 2, 5, 10 and then every 20 seconds. A `401` (a revoked or lapsed device) or a
+  protocol 0.169, the oldest minor that has the calls of the scene, source, sequence,
+  effect, output, channel and action keys, so it still connects to an older JStream.
+  Show keys need 0.180 and Pilot keys 0.226; an older JStream refuses their presses, and
+  shows no show to pick and no pilot lit. It reconnects after 1, 2, 5, 10 and then every
+  20 seconds. A `401` (a revoked or lapsed device) or a
   certificate other than the paired one stops the retries until the person pairs again.
 - **Trust.** JStream's network listener has a self-signed certificate, so the plugin
   trusts its SHA-256 fingerprint: the one the person compared with the one JStream shows
@@ -106,8 +110,10 @@ Stream Deck's name. Every other key sends an action, which adds nothing to undo.
   `studio.get`, each output's `output.status` and `channel.values`. `state.changed`
   re-reads the collection. `studio.changed`, `timeline.changed`, `scene.keyframe_changed`
   and `show.changed` re-read the studio, gathering bursts over 80 ms.
-  `output.state_changed` updates one output. No event reports a channel's switch, so
-  `channel.values` is read every second, only while a channel key is on screen. Nor does
+  `output.state_changed` updates one output, and `events.dropped` or
+  `collection.file_changed` re-reads both. While a Pilot key is on screen, `scene.pilot`
+  reads each scene family once and `pilot.changed` keeps it after. No event reports a
+  channel's switch, so `channel.values` is read every second, only while a channel key is on screen. Nor does
   one report the show open in JStream's Show panel, its `show.open` UI setting, so
   `ui_settings.get` reads it every 2 seconds while a show key is on screen, and again
   when one with no show picked is pressed.

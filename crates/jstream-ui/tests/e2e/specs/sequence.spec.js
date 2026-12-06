@@ -1,8 +1,8 @@
 // The Sequence panel against the mock engine, which stores and plays timelines but
 // keeps no clock (jstream-control's README): making a sequence, its lanes and points,
-// Play and Stop, clicks that come before the engine has answered the last one, and the
+// Play and Stop (and Space), clicks that come before the engine has answered the last one, and the
 // on/off gestures: a switch lane's bars and the Events lane's chips.
-import { test, expect, connect, showPanel } from '../fixtures.js';
+import { test, expect, connect, showPanel, liveSources } from '../fixtures.js';
 
 /** Routes the page's WebSocket: every request it sends is recorded, and every message
  * the engine sends waits `delay` ms first, as a busy engine or a large collection makes
@@ -106,6 +106,139 @@ test.describe('Sequence panel', () => {
     await expect(play).toHaveText(/Play/);
   });
 
+  // Learn MIDI binds the next pad played to start the sequence, as a MIDI trigger in
+  // the collection's bindings; its chip lists it beside the sequence's own triggers,
+  // and its ✕ unbinds it.
+  test('Learn MIDI binds the next pad played to start the sequence', async ({ page, daemon }) => {
+    const arriving = await liveSources(page);
+    const pad = (note, count) => ({ input: 'Pads', channel: 10, note, velocity: 100, count });
+    arriving({ notes: [pad(36, 4)] });
+    await connect(page, daemon);
+    const panel = await sequenceWithLane(page, 'Glow');
+    await panel.getByRole('button', { name: 'Learn a MIDI trigger that starts it' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Learn a MIDI trigger that starts it' });
+    const form = dialog.getByRole('group', { name: 'New MIDI trigger' });
+    await form.getByRole('button', { name: 'Learn' }).click();
+    await expect(form.getByRole('button', { name: 'Play a pad or move a control…' })).toBeVisible();
+    arriving({ notes: [pad(38, 6)] });
+    await expect(form.getByRole('textbox', { name: 'Number, 0 to 127' })).toHaveValue('38');
+    await form.getByRole('button', { name: 'Next' }).click();
+    await expect(dialog).toHaveCount(0);
+    const chip = panel.locator('.seq-chip.binding');
+    await expect(chip).toHaveCount(1);
+    await expect(chip).toContainText('Note 38');
+    // Only on the side it was learned for.
+    await expect(panel.locator('.seq-trigger-group').nth(1).locator('.seq-chip.binding')).toHaveCount(0);
+    await chip.getByRole('button', { name: 'Remove this trigger' }).click();
+    await expect(chip).toHaveCount(0);
+  });
+
+  // Space plays or stops the open sequence while the panel has the focus, but not
+  // while a field in it has the focus, where it types.
+  test('Space plays and stops the sequence while the panel has the focus', async ({ page, daemon }) => {
+    const calls = await slowEngine(page, 0);
+    await connect(page, daemon);
+    const panel = await sequenceWithLane(page, 'Glow');
+    const play = panel.locator('.seq-play');
+    await expect(play).toHaveText(/Play/);
+    // A click on the bar's empty middle gives the panel the focus.
+    const gap = await panel.locator('.seq-spacer').boundingBox();
+    const bar = await panel.locator('.seq-bar').boundingBox();
+    await page.mouse.click(gap.x + gap.width / 2, bar.y + bar.height / 2);
+    await page.keyboard.press('Space');
+    await expect(play).toHaveText(/Stop/);
+    await page.keyboard.press('Space');
+    await expect(play).toHaveText(/Play/);
+    expect(calls.sent('timeline.play')).toHaveLength(1);
+    expect(calls.sent('timeline.stop')).toHaveLength(1);
+    // In the Length field, Space is the field's.
+    await panel.getByRole('textbox', { name: 'Length' }).focus();
+    await page.keyboard.press('Space');
+    await page.waitForTimeout(300);
+    await expect(play).toHaveText(/Play/);
+    expect(calls.sent('timeline.play')).toHaveLength(1);
+  });
+
+  // Several points at once: a box dragged across a lane's empty part selects the points
+  // in it, Ctrl+C and Ctrl+V copy them to the spot last clicked, and Delete removes
+  // them. The arrow keys move a focused point, one edit a press.
+  test('points are selected by a box, copied, pasted, deleted and nudged', async ({ page, daemon }) => {
+    const calls = await slowEngine(page, 0);
+    await connect(page, daemon);
+    const panel = await sequenceWithLane(page, 'Glow');
+    const lane = panel.locator('.seq-lane:not(.seq-events)').first();
+    const dots = lane.locator('.seq-dot');
+    const area = await lane.locator('.seq-area').boundingBox();
+    const at = (fx, fy) => [area.x + area.width * fx, area.y + area.height * fy];
+    await page.mouse.dblclick(...at(0.1, 0.5));
+    await page.mouse.dblclick(...at(0.2, 0.3));
+    await expect(dots).toHaveCount(3);
+    // A box around the two new points.
+    await page.mouse.move(...at(0.05, 0.05));
+    await page.mouse.down();
+    await page.mouse.move(...at(0.15, 0.5), { steps: 3 });
+    await page.mouse.move(...at(0.25, 0.95), { steps: 3 });
+    await page.mouse.up();
+    await expect(lane.locator('.seq-dot.selected')).toHaveCount(2);
+    await page.keyboard.press('Control+c');
+    // A click at 60 % puts the cursor there and lets go of the selection.
+    await page.mouse.click(...at(0.6, 0.5));
+    await expect(lane.locator('.seq-dot.selected')).toHaveCount(0);
+    await expect(panel.locator('.seq-cursor')).toHaveCount(1);
+    await page.keyboard.press('Control+v');
+    await expect(dots).toHaveCount(5);
+    // Select the pasted pair with a box, and delete them in one edit.
+    const before = calls.sent('timeline.set').length;
+    await page.mouse.move(...at(0.55, 0.05));
+    await page.mouse.down();
+    await page.mouse.move(...at(0.75, 0.95), { steps: 4 });
+    await page.mouse.up();
+    await expect(lane.locator('.seq-dot.selected')).toHaveCount(2);
+    await page.keyboard.press('Delete');
+    await expect(dots).toHaveCount(3);
+    expect(calls.sent('timeline.set').length).toBe(before + 1);
+
+    // The arrow keys move the focused point, and it keeps the focus.
+    const first = dots.first();
+    await first.focus();
+    const was = calls.sent('timeline.set').at(-1).timeline.lanes[0].points[0].at_ms;
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(() => calls.sent('timeline.set').at(-1).timeline.lanes[0].points[0].at_ms).toBe(was + 200);
+    await expect(lane.locator('.seq-dot:focus')).toHaveCount(1);
+  });
+
+  // The ruler: a drag of its right end sets the length; a drag along it while the
+  // sequence doesn't play previews the lanes' values without playing.
+  test('the length drags on the ruler and a scrub previews without playing', async ({ page, daemon }) => {
+    const calls = await slowEngine(page, 0);
+    await connect(page, daemon);
+    const panel = await sequenceWithLane(page, 'Glow');
+    const ruler = await panel.locator('.seq-ruler').boundingBox();
+    const grip = await panel.locator('.seq-end-grip').boundingBox();
+    await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(ruler.x + ruler.width / 2, grip.y + grip.height / 2, { steps: 5 });
+    await expect(panel.locator('.seq-stretch')).toHaveCount(1);
+    await page.mouse.up();
+    await expect(panel.locator('.seq-stretch')).toHaveCount(0);
+    const length = calls.sent('timeline.set').at(-1).timeline.duration_ms;
+    expect(length).toBeGreaterThan(1000);
+    expect(length).toBeLessThan(10000);
+    expect(length % 100).toBe(0);
+
+    const y = ruler.y + ruler.height / 2;
+    await page.mouse.move(ruler.x + 10, y);
+    await page.mouse.down();
+    await page.mouse.move(ruler.x + ruler.width * 0.3, y, { steps: 6 });
+    await page.mouse.move(ruler.x + ruler.width * 0.6, y, { steps: 6 });
+    await page.mouse.up();
+    await expect.poll(() => calls.sent('channel.set_value').length).toBeGreaterThan(0);
+    expect(calls.sent('timeline.play')).toHaveLength(0);
+    expect(calls.sent('timeline.seek')).toHaveLength(0);
+    await expect(panel.locator('.seq-play')).toHaveText(/Play/);
+  });
+
   // A trigger can't watch a channel the sequence's own lanes drive: the engine refuses
   // it, so the editor doesn't offer it.
   test('a trigger is never offered a channel its own lanes drive', async ({ page, daemon }) => {
@@ -125,6 +258,19 @@ test.describe('Sequence panel', () => {
     await expect(editor.getByRole('combobox', { name: 'Which' }).locator('option')).toHaveText(['Dim']);
     await editor.getByRole('button', { name: 'Add trigger' }).click();
     await expect(panel.locator('.seq-chip')).toHaveText([/Dim rises/]);
+
+    // Dim's card lists the trigger that reads it, which opens the sequence.
+    await page.locator('header.app-header').getByRole('button', { name: 'View' }).click();
+    await page.getByRole('menu', { name: 'View' }).getByRole('menuitemcheckbox', { name: 'Channels', exact: true }).click();
+    await page.keyboard.press('Escape');
+    const channels = page.locator('.chan-panel');
+    await channels.getByLabel('Search channels').fill('Dim');
+    await channels.getByRole('button', { name: /^Dim/ }).first().click();
+    await expect(channels.getByLabel('Channel name')).toHaveValue('Dim');
+    const trigger = channels.locator('.chan-row', { hasText: 'Starts Sequence 1' });
+    await expect(trigger).toContainText('when Dim rises');
+    await trigger.click();
+    await expect(panel.getByRole('combobox', { name: 'Sequence', exact: true })).toHaveValue('seq_1');
   });
 
   // A switch lane's bars: a double-click in a gap adds one,
@@ -335,6 +481,45 @@ test.describe('Sequence lane names', () => {
     await panel.getByRole('button', { name: /^Ship \d/ }).click();
     await expect(panel.getByRole('button', { name: /^Cabin \d/ })).toBeHidden();
     await expect(panel.getByRole('button', { name: 'Stage power', exact: true })).toBeVisible();
+  });
+
+  test('a lane moves by its grip, and a group renames every lane under it', async ({ page, daemon }) => {
+    await connect(page, daemon);
+    const panel = await sequenceWithLane(page, 'Ship.Cabin.Light');
+    await addLane(page, panel, 'Stage power');
+    await addLane(page, panel, 'Ship.Cabin.Door');
+    await addLane(page, panel, 'Ship.Engine.Glow');
+    const names = panel.locator('.seq-lane:not(.seq-events) .seq-lane-name');
+    await expect(names).toHaveText(['Light', 'Door', 'Engine.Glow', 'Stage power']);
+
+    // Door's grip dropped on the top half of Light puts it first.
+    const grip = panel.getByRole('button', { name: 'Move the lane Ship.Cabin.Door' });
+    const from = await grip.boundingBox();
+    const light = await panel.locator('.seq-lane', { has: page.getByRole('button', { name: 'Ship.Cabin.Light', exact: true }) }).boundingBox();
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(light.x + 40, light.y + light.height / 4, { steps: 5 });
+    await expect(panel.locator('.seq-lane.drop-above')).toHaveCount(1);
+    await page.mouse.up();
+    await expect(names).toHaveText(['Door', 'Light', 'Engine.Glow', 'Stage power']);
+    await expect(panel.locator('.drop-above, .drop-below')).toHaveCount(0);
+
+    // Alt+↓ on its grip moves it back past Light.
+    await panel.getByRole('button', { name: 'Move the lane Ship.Cabin.Door' }).focus();
+    await page.keyboard.press('Alt+ArrowDown');
+    await expect(names).toHaveText(['Light', 'Door', 'Engine.Glow', 'Stage power']);
+    await expect(panel.getByRole('button', { name: 'Move the lane Ship.Cabin.Door' })).toBeFocused();
+
+    // A double-click on Cabin's header renames it in both its lanes' channels.
+    await panel.getByRole('button', { name: /^Cabin \d/ }).dblclick();
+    const field = panel.getByRole('textbox', { name: 'Group name' });
+    await expect(field).toHaveValue('Cabin');
+    await field.fill('Cockpit');
+    await field.press('Enter');
+    await expect(panel.locator('.seq-group .seq-group-name')).toHaveText(['Ship', 'Cockpit']);
+    await expect(panel.getByRole('button', { name: 'Ship.Cockpit.Light', exact: true })).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'Ship.Cockpit.Door', exact: true })).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'Ship.Engine.Glow', exact: true })).toBeVisible();
   });
 
   test('the names column and the rows resize, and are kept', async ({ page, daemon }) => {

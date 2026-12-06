@@ -1225,6 +1225,79 @@ fn a_media_file_plays_on_the_clock_and_restarts_when_shown_again() {
     let _ = fs::remove_dir_all(dir);
 }
 
+/// A media file whose decoder is behind when the clock moves shows the frame due once
+/// the decoder catches up, though the clock doesn't move again: the decode wakes the
+/// sources thread for it, where a retry timed on the clock would wait for a clock that
+/// is held (as on a loaded runner, where the decode thread got no CPU before the jump).
+#[test]
+fn a_media_file_decoded_late_shows_its_frame_on_a_held_clock() {
+    let dir = temp_dir("media-late");
+    fs::write(dir.join("clip.mp4"), b"fake").expect("the file");
+    let media = FakeMediaDecoders::new();
+    media.add(
+        dir.join("clip.mp4").canonicalize().expect("the file"),
+        FakeClip {
+            size: FrameSize::new(4, 2).expect("a size"),
+            frame_period: Timebase::new(1, 10).expect("a time base"),
+            frames: 10,
+            key_every: 1,
+            audio: None,
+        },
+    );
+    // The source decodes its first frame as it is made; the decode thread then waits.
+    media.stall_after(1);
+    let engine = Engine::new()
+        .with_collection_file(dir.join("scenes.json"))
+        .expect("collection file");
+    let clock = FakeClock::new(Timebase::MILLIS);
+    engine.set_source_clock(Arc::new(clock.clone()));
+    engine.set_source_media(Arc::new(media.clone()));
+    let control = connected(&engine);
+    let file = Reference::Asset {
+        root: AssetRoot::Collection,
+        path: "clip.mp4".into(),
+    };
+    let video = settings(&[("file", file.to_value()), ("loop", json!(true))]);
+    batch(
+        &control,
+        edits(vec![
+            create("a"),
+            source("video", "media", video),
+            add("a", "i1", "video"),
+        ]),
+    )
+    .expect("created");
+    assert!(plays(&engine, 0), "the first frame");
+    let paints = engine.paints("video");
+    clock.advance(250);
+    // The thread paints for 250 ms with nothing decoded past the first frame.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while engine.paints("video") == paints && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    assert!(engine.paints("video") > paints, "painted for 250 ms");
+    assert_eq!(
+        shown(&engine, "video"),
+        Some(FakeClip::pixel(0)),
+        "not decoded yet"
+    );
+    // The decoder catches up; the clock stays at 250 ms.
+    media.resume();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while shown(&engine, "video") != Some(FakeClip::pixel(2))
+        && std::time::Instant::now() < deadline
+    {
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    assert_eq!(
+        shown(&engine, "video"),
+        Some(FakeClip::pixel(2)),
+        "frame 2 once decoded, on a clock still at 250 ms (the painter holds {:?})",
+        engine.painted_pixel("video"),
+    );
+    let _ = fs::remove_dir_all(dir);
+}
+
 /// A `restart_on_show` file on a warm scene no mix draws is held at its
 /// start with its first frame decoded, so the switch to its scene shows that frame in
 /// its very first plan, with no wait for a seek, and it plays on from there.

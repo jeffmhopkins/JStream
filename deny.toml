@@ -10,13 +10,6 @@ ignore = [
     # time only (a proc-macro). Expires at the M2 exit: by then Leptos has dropped it, or
     # jstream-ui moves to a Leptos release that has (D-051).
     { id = "RUSTSEC-2024-0436", reason = "paste is unmaintained; a build-time proc-macro under Leptos 0.8 (jstream-ui). Expires: M2 exit" },
-    # `proc-macro-error` is unmaintained; gtk-rs 0.18's `gtk3-macros` uses it. It is in the
-    # graph only through Tauri's Linux webview (WebKitGTK), built only with jstream-desktop's
-    # `webkitgtk` feature (D-007), and at build time only (a proc-macro): no code of it
-    # reaches the app. Tauri 2 pins gtk-rs 0.18, so it goes when Tauri moves to GTK 4 or
-    # gtk-rs drops it. The advisory is unmaintained-only, with no vulnerability. The M2
-    # exit stays as the backstop: by then it is gone or looked at again.
-    { id = "RUSTSEC-2024-0370", reason = "proc-macro-error is unmaintained; a build-time proc-macro under Tauri's gtk3-macros, Linux only with jstream-desktop's webkitgtk feature (D-007). Expires: M2 exit, or sooner with Tauri on GTK 4 or gtk-rs without it" },
 ]
 
 [licenses]
@@ -67,7 +60,7 @@ skip = [
     { crate = "miniz_oxide@0.8.9", reason = "png 0.18 uses miniz_oxide 0.8 directly and 0.9 through flate2" },
     { crate = "cpufeatures@0.2.17", reason = "sha1 0.10 (axum and tungstenite WebSocket handshake) uses 0.2; blake3 uses 0.3" },
     { crate = "getrandom@0.3.4", reason = "rand_core 0.9 (tungstenite's rand) uses 0.3; tempfile, uuid and the daemon use 0.4" },
-    { crate = "libloading@0.8.9", reason = "ash 0.38 under wgpu-hal, which is pinned exactly (D-052); cef 154 (jstream-browser, feature `helper`) uses 0.9" },
+    { crate = "libloading@0.8.9", reason = "ash 0.38 under wgpu-hal, which is pinned exactly (D-052); cef 158 (jstream-browser, feature `helper`) uses 0.9" },
     { crate = "hashbrown@0.16.1", reason = "gpu-allocator 0.28 under wgpu-hal, which is pinned exactly (D-052)" },
     { crate = "syn@2.0.119", reason = "windows-implement/windows-interface (windows-core 0.62, pinned exactly) and zerocopy-derive still use syn 2" },
     # Leptos 0.8 (jstream-ui, D-051).
@@ -82,27 +75,17 @@ skip = [
     # other platforms or from its build-time code generation; the notes say which.
     # Among these pairs, only base64 0.22 and 0.23 both reach the Windows app binary.
     { crate = "base64@0.21.7", reason = "swift-rs 1 (macOS only, under Tauri) uses 0.21; never built for Windows" },
-    { crate = "base64@0.22.1", reason = "axum 0.8 and wry 0.57 use 0.22; tauri-codegen and serde_with use 0.23" },
-    { crate = "bit-set@0.8.0", reason = "dom_query 0.28 (tauri-codegen's HTML handling, build time) uses 0.8; wgpu uses 0.10" },
-    { crate = "bit-vec@0.8.0", reason = "bit-set 0.8, for dom_query under tauri-codegen (build time)" },
-    { crate = "bitflags@1.3.2", reason = "png 0.17 (ico, under tauri-codegen at build time) and webkit2gtk (Linux only) use bitflags 1" },
-    { crate = "hashbrown@0.12.3", reason = "indexmap 1, for schemars 0.8 under tauri-build and tauri-utils (build time)" },
-    { crate = "heck@0.4.1", reason = "glib-macros 0.18 (gtk-rs, Linux only under Tauri) uses 0.4; Tauri uses 0.5" },
-    { crate = "indexmap@1.9.3", reason = "schemars 0.8 (tauri-build and tauri-utils, build time) and serde_with use indexmap 1" },
-    { crate = "png@0.17.16", reason = "ico 0.5 (tauri-codegen's icon handling, build time) uses png 0.17; the engine uses 0.18" },
-    { crate = "proc-macro-crate@1.3.1", reason = "gtk3-macros 0.18 (Linux only under Tauri) uses 1" },
-    { crate = "proc-macro-crate@2.0.2", reason = "glib-macros 0.18 (Linux only under Tauri) uses 2; num_enum_derive uses 3" },
+    { crate = "base64@0.22.1", reason = "axum 0.8 and Leptos's server_fn use 0.22; tauri-codegen, wry 0.58 and reqwest use 0.23" },
+    { crate = "bit-set@0.10.0", reason = "naga and wgpu-core (wgpu, pinned exactly by D-052) use 0.10; dom_query 0.30 (tauri-utils and wry) uses 0.11" },
+    { crate = "bit-vec@0.9.1", reason = "bit-set 0.10 and wgpu-core (wgpu, pinned exactly by D-052) use 0.9; bit-set 0.11 (dom_query under Tauri) uses 0.10" },
+    { crate = "sha2@0.10.9", reason = "cranelift-codegen (wasmtime, jstream-plugin-wasm) and wasm_split_macros (Leptos 0.8) use 0.10; tauri-codegen 2.8 (build time) and wry 0.58 use 0.11" },
+    { crate = "digest@0.10.7", reason = "sha1 0.10 (axum and tungstenite WebSocket handshake) and sha2 0.10 use 0.10; sha2 0.11 (tauri-codegen and wry) uses 0.11" },
+    { crate = "block-buffer@0.10.4", reason = "digest 0.10, for sha1 0.10 and sha2 0.10; digest 0.11 (tauri-codegen and wry) uses 0.12" },
+    { crate = "crypto-common@0.1.7", reason = "digest 0.10, for sha1 0.10 and sha2 0.10; digest 0.11 (tauri-codegen and wry) uses 0.2" },
     { crate = "schemars@0.8.22", reason = "tauri-build and tauri-utils (build time: ACL schemas) use schemars 0.8; the protocol uses 1" },
     { crate = "schemars_derive@0.8.22", reason = "schemars 0.8, for tauri-build and tauri-utils (build time)" },
     { crate = "serde_derive_internals@0.29.1", reason = "schemars_derive 0.8, for tauri-build and tauri-utils (build time)" },
-    { crate = "serde_spanned@0.6.9", reason = "toml 0.8 and toml_edit 0.20, for system-deps and proc-macro-crate (gtk-rs builds, Linux only)" },
-    { crate = "syn@1.0.109", reason = "proc-macro-error (gtk3-macros, Linux only under Tauri) uses syn 1" },
-    { crate = "target-lexicon@0.12.16", reason = "cfg-expr 0.15 (system-deps 6, gtk-rs builds, Linux only under Tauri) uses 0.12; cranelift (wasmtime, jstream-plugin-wasm) uses 0.13" },
-    { crate = "toml@0.8.2", reason = "system-deps 6 (gtk-rs -sys builds, Linux only under Tauri) uses toml 0.8" },
-    { crate = "toml_datetime@0.6.3", reason = "toml 0.8 and toml_edit 0.19/0.20 (gtk-rs builds, Linux only under Tauri)" },
-    { crate = "toml_edit@0.19.15", reason = "proc-macro-crate 1 (gtk3-macros, Linux only under Tauri)" },
-    { crate = "toml_edit@0.20.2", reason = "proc-macro-crate 2 and toml 0.8 (gtk-rs, Linux only under Tauri)" },
-    { crate = "winnow@0.5.40", reason = "toml_edit 0.19/0.20 (gtk-rs builds, Linux only under Tauri)" },
+    { crate = "system-deps@7.0.8", reason = "soup3-sys 0.9 (libsoup, under webkit2gtk 3.1; Linux only under Tauri, build time) uses 7; the gtk-rs 0.19/0.22 -sys crates use 9" },
     { crate = "windows-sys@0.45.0", reason = "jni 0.21 (Android only, under Tauri's tao and wry) uses windows-sys 0.45; never built" },
 ]
 deny = [

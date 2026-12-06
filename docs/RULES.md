@@ -484,7 +484,9 @@ match `^[a-zA-Z0-9_-]{1,128}$`
 ([Anthropic tool use](https://docs.anthropic.com/en/docs/agents-and-tools/tool-use/implement-tool-use)),
 which rules out the protocol's `.`. So the tools are generated from the protocol and grouped
 by noun ([ARCH › MCP](ARCHITECTURE.md#mcp)): each command or query `noun.verb` is an `op` of
-the tool named after its noun (`scene`), and reaches exactly one tool. The exceptions are
+the tool named after its noun (`scene`), and reaches exactly one tool. The compact tool
+profile instead gives a few ops a tool of their own, named after the op (`scene_switch`, `undo`), and
+takes every other op in `run`; there too each op reaches exactly one tool. The exceptions are
 the nouns whose ops reach no tool: the people-only nouns (`PEOPLE_ONLY` in
 `crates/jstream-mcp/src/tools.rs`) and the deprecated ones (`DEPRECATED` there). Each
 constant's doc comment says why for each noun. Tool names are unique. IDs are opaque

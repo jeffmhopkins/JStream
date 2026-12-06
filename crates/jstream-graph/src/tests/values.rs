@@ -468,3 +468,56 @@ fn a_ptz_axis_is_bound_without_a_lookup_and_gives_no_edit() {
         "{unnamed:?}"
     );
 }
+
+/// A list setting takes the index of an option: the binding is set, the setter picks
+/// the option the rounded index names within the list, and the stored value reads back
+/// as the index of its option.
+#[test]
+fn a_list_setting_takes_the_index_of_an_option() {
+    let mut g = fixture();
+    let Edit::FilterAdd {
+        owner,
+        chain,
+        settings,
+        ..
+    } = tint_on_cam()
+    else {
+        unreachable!("a filter")
+    };
+    apply_ok(
+        &mut g,
+        vec![Edit::FilterAdd {
+            owner,
+            chain,
+            filter_id: FilterId::new("t1"),
+            kind: "look".into(),
+            settings,
+            enabled: None,
+            index: None,
+        }],
+    );
+    let blend = ValueTarget::FilterSetting {
+        owner: FilterOwner::Source {
+            source_id: SourceId::new("cam"),
+        },
+        filter_id: FilterId::new("t1"),
+        param: "blend".into(),
+    };
+    apply_ok(&mut g, vec![bind("list", blend.clone())]);
+    let range = g.value_range(&blend).expect("a range");
+    assert_eq!(
+        range,
+        ValueRange::List {
+            options: vec!["add".into(), "multiply".into(), "screen".into()]
+        }
+    );
+    assert_eq!(g.stored_value(&blend), Some(1.0), "multiply, the default");
+    assert_eq!(range.json(1.6), json!("screen"));
+    assert_eq!(range.json(-3.0), json!("add"));
+    assert_eq!(range.json(9.0), json!("screen"));
+    assert_eq!(range.json(f64::NAN), json!("add"));
+    let Some(Edit::FilterSetSettings { patch, .. }) = value_edit(&blend, range, 0.2) else {
+        panic!("a filter setting's setter");
+    };
+    assert_eq!(patch.get("blend"), Some(&json!("add")));
+}

@@ -360,9 +360,9 @@ pub enum Event {
         /// losses, or nothing it could switch to): the outputs that drew on it fail.
         recovering: bool,
     },
-    /// An effect-pack kind ran too long on the program stage's GPU (0.102): its
-    /// pass took more than half the frame budget in 30 frames running, as timestamp
-    /// queries measure it where the GPU has them. The engine quarantines it before the
+    /// An effect-pack kind ran too long on the GPU, drawn by the program stage or for a
+    /// preview stream (0.102): its pass took more than half the frame budget in 30
+    /// frames running, as timestamp queries measure it where the GPU has them. The engine quarantines it before the
     /// OS resets a device it hangs, as after a device loss (`gpu.device_lost`): its
     /// filters are bypassed until a person re-enables it (`effect.enable`), and a kind
     /// blamed a second time in a run quarantines its whole pack. Runtime state: a client
@@ -513,6 +513,18 @@ pub enum Event {
     /// so no `rev`. A client that shows them reads `jtunnel.senders` again.
     #[serde(rename = "jtunnel.senders_changed")]
     JtunnelSendersChanged {},
+    /// A scene family's pilot was turned on or off, or a session started or stopped driving it
+    /// (since 0.226). Runtime state, so no `rev`. Not sent as the pilot moves: a client that
+    /// shows where it is reads `scene.pilot`.
+    #[serde(rename = "pilot.changed")]
+    PilotChanged {
+        /// The scene family whose pilot changed: its parent scene.
+        scene_id: crate::SceneId,
+        /// Whether pilot mode is on now.
+        enabled: bool,
+        /// Whether a session drives it now.
+        driven: bool,
+    },
     /// A scan for Google Cast devices ended (0.210), so `cast.devices` lists
     /// what it found. Runtime state, so no `rev`. A client that shows them reads
     /// `cast.devices` again.
@@ -610,6 +622,7 @@ impl Event {
             Event::PairingAsked { .. } => Some("pairing.asked"),
             Event::PairingAskEnded { .. } => Some("pairing.ask_ended"),
             Event::JtunnelSendersChanged {} => Some("jtunnel.senders_changed"),
+            Event::PilotChanged { .. } => Some("pilot.changed"),
             Event::CastDevicesChanged {} => Some("cast.devices_changed"),
             Event::CameraKeyframe { .. } => Some("camera.keyframe"),
             Event::CameraDetached { .. } => Some("camera.detached"),

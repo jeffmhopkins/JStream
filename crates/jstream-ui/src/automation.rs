@@ -1,7 +1,7 @@
 //! Every saved thing that changes what a collection shows while it runs, with nobody
 //! touching the app: an item's or a camera's motion of any kind (a wiggle, an
 //! oscillator, a drift, a shake, audio, MIDI, DAW data, a channel), a value binding, a
-//! channel's inputs, a key, MIDI or DAW-data trigger, a sequence (its starts, lanes and
+//! channel's inputs, a key, MIDI, DAW-data, audio or pilot trigger, a sequence (its starts, lanes and
 //! cues), a camera that follows the pointer, a scene's PTZ shots and a browser page's
 //! live-data grant. The Automation tab lists them all, the Inspector lists what drives
 //! the selected item or scene, and the Sources panel badges each item something drives,

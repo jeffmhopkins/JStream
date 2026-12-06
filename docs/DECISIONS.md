@@ -667,11 +667,18 @@ deleted object go with it in the same edit, and undo restores them.
 <a id="D-065"></a>
 ### D-065 · The MCP surface is generated from the protocol
 MCP tools are generated from the protocol schema, one tool per noun with an `op`, plus
-`batch`, `describe_api` and an `events` tool that reads a bounded, cursor-paged buffer and
+`batch`, `describe_api` and an `events` tool. A compact profile a client asks for
+(`jstream-cli mcp --tools compact`, `/mcp?tools=compact`) instead offers a few hot ops as
+tools of their own and `run` for every other op by name, so a small local model reads a
+few thousand tokens, not about a hundred thousand; in either profile each op reaches one
+tool. Both profiles have the `events` tool that reads a bounded, cursor-paged buffer and
 reports drops. Each tool carries every annotation explicitly: `destructiveHint` marks only
 what undo can't take back (an action outside a short reversible list, or a history call),
 so `batch`, which refuses `output.delete` and `output.set_target`, is not destructive;
-`openWorldHint` marks tools that reach outside JStream. People-only nouns (YouTube per
+`openWorldHint` marks tools that reach outside JStream. A hint is advice a model may skip,
+so the actions that change what is on air or replace the project (going live, stopping,
+opening or reverting a project, playing a show on program) are refused without the
+`expected_rev` of the agent's latest look, and the reads it looks with carry `rev`. People-only nouns (YouTube per
 D-012, plugins, effect quarantine, codecs, agent approval, remote cameras) get no tool. Calls a server answers itself
 (pairing, devices, UI settings) answer `unsupported` where no server is in front.
 *Was ADR-0036, ADR-0057, ADR-0059, ADR-0098, ADR-0110.*
@@ -771,8 +778,9 @@ stable code. There is no silent fallback to software encoding.
 
 <a id="D-080"></a>
 ### D-080 · Motion modifiers
-An item holds up to 32 motion modifiers, each on one property (position, scale, angles,
-opacity, crop, or a number or colour setting of one of its effects). Kinds are wiggle,
+An item holds up to 32 motion modifiers, each on one property (position, depth, distance
+along its heading, size, angles, perspective, opacity, crop, or a number or colour setting
+of one of its effects or its source). Kinds are wiggle,
 oscillate, drift, and readers that follow audio, MIDI, live data or a channel. A modifier
 is evaluated each frame from the animation time and never writes the collection; it adds
 to the value (or replaces it, for a reader set to `replace`). Motion is a keyable override,
@@ -815,7 +823,8 @@ perspective. With one, every item sits in one 3D space whose coordinates are can
 pixels (the canvas at depth 0, z toward the viewer) and is seen through the camera, drawn
 far to near. A camera has depth of field (focus distance and blur, or a fixed aperture
 that behaves like a real lens), can be anchored to an item, and can be aimed live by a
-PTZ controller or a follow-pointer filter. An editor may view a 3D scene from its own
+PTZ controller or a follow-pointer filter, or taken over by pilot mode, a person walking
+or flying the scene in the first person. An editor may view a 3D scene from its own
 view without moving the scene's camera. A scene with no camera of its own that needs one
 draws through the framing camera, which shows exactly the 2D picture until something
 moves it.
