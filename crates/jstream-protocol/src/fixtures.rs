@@ -1869,6 +1869,36 @@ fn controller_bindings() -> Vec<Binding> {
                 output_id: OutputId::new("out_yt"),
             },
         ),
+        // A walker using a lever it looks at, and walking into and out of a doorway.
+        Binding::new(
+            Trigger::Pilot {
+                item_id: ItemId::new("itm_1"),
+                on: crate::PilotOn::Use,
+            },
+            &Action::OutputStart {
+                output_id: OutputId::new("out_yt"),
+            },
+        ),
+        Binding::new(
+            Trigger::Pilot {
+                item_id: ItemId::new("itm_2"),
+                on: crate::PilotOn::Enter,
+            },
+            &Action::SceneSwitch {
+                scene_id: SceneId::new("scn_1"),
+                preset_id: None,
+                via: Vec::new(),
+            },
+        ),
+        Binding::new(
+            Trigger::Pilot {
+                item_id: ItemId::new("itm_2"),
+                on: crate::PilotOn::Exit,
+            },
+            &Action::OutputStop {
+                output_id: OutputId::new("out_yt"),
+            },
+        ),
         // Bitwig's scene 3 selected, any track's playing scene changing, and a Mod
         // crossing up and down.
         Binding::new(
@@ -2276,6 +2306,7 @@ pub(crate) fn actions() -> Vec<Action> {
                 run: true,
                 jump: true,
                 roll: crate::Finite32::new(-0.5).expect("finite"),
+                use_item: true,
             },
         },
         // PTZ heads.
@@ -4381,6 +4412,7 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
                 driven: true,
                 grounded: true,
                 vehicle: None,
+                can_use: None,
                 position: crate::Vec3::new(960.0, 300.0, 1200.0),
                 yaw_deg: crate::Finite32::new(30.0).expect("finite"),
                 pitch_deg: crate::Finite32::new(-5.0).expect("finite"),
@@ -4395,6 +4427,7 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
                 driven: true,
                 grounded: false,
                 vehicle: Some(ItemId::new("itm_ship")),
+                can_use: None,
                 position: crate::Vec3::new(960.0, 300.0, 1200.0),
                 yaw_deg: crate::Finite32::new(30.0).expect("finite"),
                 pitch_deg: crate::Finite32::new(-5.0).expect("finite"),
@@ -4409,6 +4442,7 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
                 driven: false,
                 grounded: false,
                 vehicle: None,
+                can_use: None,
                 position: None,
                 yaw_deg: crate::Finite32::ZERO,
                 pitch_deg: crate::Finite32::ZERO,

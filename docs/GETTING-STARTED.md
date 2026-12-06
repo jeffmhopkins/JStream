@@ -75,12 +75,19 @@ looks around until you press **Save** on the bar that appears; **Revert** puts i
 **Pilot** on the canvas toolbar walks the scene in the first person, on every output that
 shows it: click the canvas, then W A S D walk, Shift runs, Space jumps and the mouse looks.
 The walker stands on the ground and on models, climbs low steps and can't walk through a
-model. F switches to flying, which passes through everything: Space rises and C sinks. Esc
+model's surface, so it can walk across terrain or inside a room or a hangar. F switches to flying,
+which passes through everything: Space rises and C sinks. Esc
 frees the mouse, and Esc again (or **Pilot**) stops piloting, which glides the camera back to the
 scene's own. Switching to a keyframe with its own camera while piloting flies the camera
 there over the transition, and you walk on from that shot; a keyframe that only moves items
 leaves you where you are. A hotkey, a trigger or a Stream Deck **Pilot** key can turn it on
 and off with `pilot.set_enabled`.
+
+A binding with a `pilot` trigger makes an item interactive. With `on: use`, looking at the
+item from within two and a half metres and pressing E runs the binding's actions, so a
+lever or a button in the scene can switch a scene or start a cue. With `on: enter` or
+`on: exit`, walking into or out of the item's box runs them; a flat item standing across a
+path fires both as you walk through it, like a doorway.
 
 Pilot mode can also drive a vehicle: `pilot.set_enabled` with a `vehicle` naming an item
 placed by a geometry (a model, or a 3D group holding one) moves that item instead of the
@@ -127,6 +134,9 @@ another with **+ Add output** › **Record**.
 
 - **Projectors.** **Pop out** on a scene's or a source's right-click menu, or a projector
   under **View**, opens it in its own window. Double-click to fill a screen; Esc closes.
+  In the desktop app on Windows or macOS with more than one monitor, the full-screen
+  entries name each monitor, so you pick the one it fills. On Linux the desktop decides
+  which monitor a window opens on, so there is no choice.
   A multiview tiles the scenes with **Show in multiview** checked.
 - **Cast to a TV.** **+ Add output** › **Cast** lists the Google Cast devices on your
   network. The picture arrives a few seconds late and crosses the network unencrypted,

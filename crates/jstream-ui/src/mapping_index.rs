@@ -1525,8 +1525,10 @@ pub fn midi_text(trigger: &Trigger) -> String {
         Trigger::MidiNote { note, .. } => ("Note", note),
         Trigger::MidiCc { controller, .. } => ("CC", controller),
         Trigger::MidiProgram { program, .. } => ("Program", program),
-        // A live-data or audio trigger says what it reads as the protocol writes it.
-        Trigger::Data { .. } | Trigger::Audio { .. } => return trigger.to_string(),
+        // A live-data, audio or pilot trigger says what it reads as the protocol writes it.
+        Trigger::Data { .. } | Trigger::Audio { .. } | Trigger::Pilot { .. } => {
+            return trigger.to_string();
+        }
     };
     let on = trigger
         .channel()

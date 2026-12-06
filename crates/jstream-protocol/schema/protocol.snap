@@ -1473,6 +1473,10 @@ source: crates/jstream-protocol/src/fixtures.rs
             "type": {
               "const": "pilot.input",
               "type": "string"
+            },
+            "use": {
+              "description": "Whether use is pressed (since 0.235): pressing it while the pilot looks at an item\na `pilot` binding's `use` names, within reach, fires that binding. It fires as it\nis pressed, once, so hold it no longer than a key is held. Default `false`.",
+              "type": "boolean"
             }
           },
           "required": [
@@ -14318,7 +14322,7 @@ source: crates/jstream-protocol/src/fixtures.rs
       "oneOf": [
         {
           "const": "walk",
-          "description": "On foot, in the first person (since 0.226): the move axes walk on the level, the\nlook turns the head, which is held within 89° of level. Since 0.227 a walker has a\nbody: gravity pulls it to the ground (the scene's ground, or where its feet were\nwhen pilot mode started in a scene with none), `jump` lifts it, it climbs low steps\nand stands on gentle slopes, and the scene's 3D models block it by the boxes\naround them, as they are drawn. Flat items never block.",
+          "description": "On foot, in the first person (since 0.226): the move axes walk on the level, the\nlook turns the head, which is held within 89° of level. Since 0.227 a walker has a\nbody: gravity pulls it to the ground (the scene's ground, or where its feet were\nwhen pilot mode started in a scene with none), `jump` lifts it, it climbs low steps\nand stands on gentle slopes, and the scene's 3D models block it as they are drawn:\nby their surfaces, so it walks on terrain and inside a hollow model by its walls\n(a rigged model in its rest pose, and a model whose surface isn't indexed yet, for\na moment after it first loads, by the box around it). Flat items never block.",
           "type": "string"
         },
         {
@@ -14329,6 +14333,26 @@ source: crates/jstream-protocol/src/fixtures.rs
         {
           "const": "vehicle",
           "description": "Driving an item of the scene, a vehicle (since 0.233): the controls move and turn\nthe item `pilot.set_enabled`'s `vehicle` names, and the camera is left to the\nscene, so a camera anchored to the vehicle rides it (a seat in a cockpit, or a\nchase view behind it). Turned off, the item glides back to where it is stored.",
+          "type": "string"
+        }
+      ]
+    },
+    "PilotOn": {
+      "description": "When a [`Trigger::Pilot`] fires.",
+      "oneOf": [
+        {
+          "const": "use",
+          "description": "The pilot presses use (`PilotControls.use`) while the middle of its view meets\nthe item's box within reach, about 2.5 m: a door, a switch, a parked vehicle.",
+          "type": "string"
+        },
+        {
+          "const": "enter",
+          "description": "The pilot's body comes into the item's box, or within its radius of it: a pad\non the floor, a doorway, a zone.",
+          "type": "string"
+        },
+        {
+          "const": "exit",
+          "description": "The pilot's body leaves the item's box, as `enter` came into it.",
           "type": "string"
         }
       ]
@@ -17806,6 +17830,17 @@ source: crates/jstream-protocol/src/fixtures.rs
         {
           "description": "The result of `scene.pilot` (since 0.226).",
           "properties": {
+            "can_use": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ItemId"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The item the pilot would use now (since 0.235): one a `pilot` binding's `use`\nnames that the middle of its view meets within reach, for a crosshair or a prompt.\nOmitted when there is none."
+            },
             "driven": {
               "description": "Whether a session drives it: one has sent `pilot.input` since it was turned on,\nand is still connected.",
               "type": "boolean"
@@ -21051,7 +21086,7 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "object"
         },
         {
-          "description": "A level of the sound crossing a level in dBFS (since 0.235): the program mix, a\nbus or one source, measured as an `audio` motion modifier measures it, after a\n10 ms attack and a 250 ms release. Each fires when its level is crossed and\nreleases when it is crossed back; what it hears when the engine starts following\nit is where it starts from and fires nothing.",
+          "description": "A level of the sound crossing a level in dBFS (since 0.236): the program mix, a\nbus or one source, measured as an `audio` motion modifier measures it, after a\n10 ms attack and a 250 ms release. Each fires when its level is crossed and\nreleases when it is crossed back; what it hears when the engine starts following\nit is where it starts from and fires nothing.",
           "properties": {
             "audio": {
               "anyOf": [
@@ -21111,6 +21146,29 @@ source: crates/jstream-protocol/src/fixtures.rs
           },
           "required": [
             "kind",
+            "on"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A pilot meeting an item of the scene it walks or flies (since 0.235): looking at it\nwithin reach and pressing use, or its body coming into or out of the item's box.\nAn item no piloted scene draws never fires it. What it runs, it runs as a MIDI\nbinding does, credited to the engine.",
+          "properties": {
+            "item_id": {
+              "$ref": "#/$defs/ItemId",
+              "description": "The item."
+            },
+            "kind": {
+              "const": "pilot",
+              "type": "string"
+            },
+            "on": {
+              "$ref": "#/$defs/PilotOn",
+              "description": "When it fires."
+            }
+          },
+          "required": [
+            "kind",
+            "item_id",
             "on"
           ],
           "type": "object"
@@ -22686,5 +22744,5 @@ source: crates/jstream-protocol/src/fixtures.rs
     }
   ],
   "description": "Any message on a JStream control connection: client to server, or server to client.",
-  "title": "JStream protocol 0.235"
+  "title": "JStream protocol 0.236"
 }

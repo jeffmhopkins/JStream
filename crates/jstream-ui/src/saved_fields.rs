@@ -375,7 +375,8 @@ const SHOWN: &[(&str, &str, &str)] = &[
          [data] [data].field [data].input [data].key [data].on [midi_cc] \
          [midi_cc].channel [midi_cc].controller [midi_cc].input [midi_note] \
          [midi_note].channel [midi_note].input [midi_note].note [midi_program] \
-         [midi_program].channel [midi_program].input [midi_program].program",
+         [midi_program].channel [midi_program].input [midi_program].program [pilot] \
+         [pilot].item_id [pilot].on",
     ),
     (
         "ValueBinding",

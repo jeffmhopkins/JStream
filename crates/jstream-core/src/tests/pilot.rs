@@ -284,8 +284,8 @@ fn cube(engine: &Engine, control: &dyn jstream_control::Control) {
     assert!(engine.settle_sources(), "the sources were built in time");
 }
 
-/// A walking pilot meets the scene's models by the boxes around them as they are drawn:
-/// it stops in front of a cube in its way, where it would have walked through it before.
+/// A walking pilot meets the scene's models by their surfaces as they are drawn: it
+/// stops in front of a cube in its way, where it would have walked through it before.
 #[test]
 fn a_walker_stops_in_front_of_a_model() {
     let engine = Engine::new().with_cpu_compositor();
@@ -294,21 +294,31 @@ fn a_walker_stops_in_front_of_a_model() {
     block_on(control.call(switch_call("a"))).expect("program");
     let hub = engine.render_hub();
     let family = SceneId::new("a");
-    let mut solids = 0;
+    let everywhere = ([-1e6; 3], [1e6; 3]);
+    let mut triangles = 0;
     for _ in 0..100 {
         let world = crate::snapshot::pilot_world(
             hub.load().shot(),
-            &family,
+            (&family, everywhere),
             jstream_media::MediaTime::zero(jstream_media::Timebase::NANOS),
             &hub.load_live(),
         );
-        solids = world.solids.len();
-        if solids > 0 {
+        triangles = world.triangles.len();
+        if triangles > 0 {
+            assert!(world.solids.is_empty(), "its surface, not its box");
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
-    assert_eq!(solids, 1, "the cube is a solid");
+    assert_eq!(triangles, 12, "the cube's surface");
+    // Far from the cube, none of it is gathered.
+    let away = crate::snapshot::pilot_world(
+        hub.load().shot(),
+        (&family, ([1e5; 3], [1e5 + 10.0; 3])),
+        jstream_media::MediaTime::zero(jstream_media::Timebase::NANOS),
+        &hub.load_live(),
+    );
+    assert!(away.triangles.is_empty() && away.solids.is_empty());
 
     block_on(control.call(set(Some("a"), PilotSwitch::On))).expect("on");
     let start = pilot(&control, "a").position.expect("on").z.get();
@@ -565,4 +575,60 @@ fn on_with_no_mode_keeps_the_mode_of_a_pilot_that_is_on() {
     block_on(control.call(set(Some("a"), PilotSwitch::Off))).expect("off");
     block_on(control.call(on(None))).expect("on");
     assert_eq!(pilot(&control, "a").mode, Some(PilotMode::Walk));
+}
+
+/// An item bound to `pilot: use` runs its actions when a walker in reach, looking at it,
+/// presses use, and `scene.pilot` names it while it can be used.
+#[test]
+fn a_walker_uses_a_bound_item_it_looks_at() {
+    use jstream_protocol::{BusId, ItemId, MuteTo, PilotOn, Trigger};
+    let engine = Engine::new().with_cpu_compositor();
+    let control = connected(&engine);
+    cube(&engine, &control);
+    block_on(control.call(switch_call("a"))).expect("program");
+    batch(
+        &control,
+        super::edits(vec![Edit::BindingSet {
+            trigger: Trigger::Pilot {
+                item_id: ItemId::new("block"),
+                on: PilotOn::Use,
+            },
+            action: Action::BusMute {
+                bus_id: BusId::master(),
+                to: MuteTo::Muted,
+            },
+        }]),
+    )
+    .expect("binds");
+    let muted = || match query(&control, Query::StateGet).expect("state.get") {
+        QueryResult::StateGet { buses, .. } => buses
+            .iter()
+            .find(|bus| bus.bus_id == BusId::master())
+            .is_some_and(|bus| bus.muted),
+        other => panic!("{other:?}"),
+    };
+
+    block_on(control.call(set(Some("a"), PilotSwitch::On))).expect("on");
+    // Walk up to the cube, where it stops a body radius from it.
+    for _ in 0..30 {
+        block_on(control.call(input("a", 1.0))).expect("walk");
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    assert!(
+        until(|| pilot(&control, "a").can_use == Some(ItemId::new("block"))),
+        "in reach and looked at: {:?}",
+        pilot(&control, "a")
+    );
+    assert!(!muted(), "not used yet");
+    let press = Call::Action {
+        action: Action::PilotInput {
+            scene_id: SceneId::new("a"),
+            controls: PilotControls {
+                use_item: true,
+                ..PilotControls::default()
+            },
+        },
+    };
+    block_on(control.call(press)).expect("use");
+    assert!(until(muted), "the binding ran");
 }

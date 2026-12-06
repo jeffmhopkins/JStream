@@ -17,8 +17,8 @@
 //! [`RELEASE_SECS`] and is forgotten.
 //!
 //! A walker meets the scene as a [`world::World`] built at each step from what is drawn:
-//! the environment light's ground plane, or the floor it started on, and a box around
-//! each visible model as it is placed. It stands on what is under it, steps up low
+//! the environment light's ground plane, or the floor it started on, and the surface of
+//! each visible model near it as it is placed. It stands on what is under it, steps up low
 //! edges, falls under gravity and jumps; a flyer passes through everything.
 //!
 //! A keyframe switch in the family that changes the camera takes the pilot to the
@@ -35,7 +35,7 @@ pub(crate) mod vehicle;
 mod walk;
 pub(crate) mod world;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use jstream_media::MediaTime;
 use jstream_protocol::{
@@ -235,6 +235,14 @@ pub(crate) struct Pilot {
     roll: f64,
     /// The vehicle it drives, in the vehicle mode.
     vehicle: Option<Driving>,
+    /// Whether the driver's use is held, and whether it was pressed since the pilot
+    /// last looked for what to use.
+    use_held: bool,
+    used: bool,
+    /// The item it would use now.
+    can_use: Option<ItemId>,
+    /// The items whose boxes its body is in.
+    inside: BTreeSet<ItemId>,
 }
 
 /// The vehicle a pilot drives.
@@ -364,6 +372,10 @@ impl Pilot {
             going: None,
             roll: 0.0,
             vehicle: None,
+            use_held: false,
+            used: false,
+            can_use: None,
+            inside: BTreeSet::new(),
         }
     }
 
@@ -507,6 +519,7 @@ impl Pilot {
                 driven: self.driver.is_some(),
                 grounded: false,
                 vehicle: Some(driving.item.clone()),
+                can_use: None,
                 position: Vec3::new(at[0] as f32, at[1] as f32, at[2] as f32),
                 yaw_deg: finite(yaw.rem_euclid(360.0)),
                 pitch_deg: finite(pitch),
@@ -524,6 +537,7 @@ impl Pilot {
             driven: self.driver.is_some(),
             grounded: self.body.grounded,
             vehicle: None,
+            can_use: self.can_use.clone(),
             position: Vec3::new(eye[0] as f32, eye[1] as f32, eye[2] as f32),
             yaw_deg: finite(self.body.pose.yaw_deg.rem_euclid(360.0)),
             pitch_deg: finite(self.body.pose.pitch_deg),
@@ -557,6 +571,13 @@ pub(crate) struct Pilots {
     /// Vehicles a pilot that stays on got out of, gliding back to where they are stored.
     leaving: BTreeMap<ItemId, VehicleDrawn>,
 }
+
+/// How far ahead, in metres, a pilot can use an item it looks at.
+const USE_REACH_M: f64 = 2.5;
+
+/// How far around a walker's eye, in metres, the world it collides with is gathered:
+/// past its feet, and past anywhere one step can take it.
+const REACH_M: f64 = 4.0;
 
 fn secs(at: MediaTime) -> f64 {
     at.as_secs_f64()
@@ -740,6 +761,9 @@ impl Pilots {
             jump: controls.jump,
         };
         pilot.roll = get(controls.roll);
+        // Use fires as it is pressed.
+        pilot.used |= controls.use_item && !pilot.use_held;
+        pilot.use_held = controls.use_item;
         pilot.held_at = at;
         pilot.look[0] += get(controls.look[0]);
         pilot.look[1] += get(controls.look[1]);
@@ -808,13 +832,13 @@ impl Pilots {
         changed
     }
 
-    /// Steps every pilot to `at` in what `world_of` gives for its family, and forgets
-    /// those whose glide back is over. Returns whether what the render thread draws
-    /// changed.
+    /// Steps every pilot to `at` in what `world_of` gives for its family around a
+    /// walker (the box, in the scene, its next steps can reach), and forgets those whose
+    /// glide back is over. Returns whether what the render thread draws changed.
     pub(crate) fn tick(
         &mut self,
         at: MediaTime,
-        world_of: impl Fn(&SceneId) -> world::World,
+        world_of: impl Fn(&SceneId, ([f64; 3], [f64; 3])) -> world::World,
     ) -> bool {
         let at = secs(at);
         let before = self.by_family.len();
@@ -831,7 +855,11 @@ impl Pilots {
         for (family, pilot) in &mut self.by_family {
             if pilot.enabled() {
                 let world = match pilot.mode {
-                    PilotMode::Walk => world_of(family),
+                    PilotMode::Walk => {
+                        let reach = REACH_M * pilot.px_per_m;
+                        let eye = pilot.body.pose.eye;
+                        world_of(family, (eye.map(|v| v - reach), eye.map(|v| v + reach)))
+                    }
                     PilotMode::Fly | PilotMode::Vehicle => world::World::default(),
                 };
                 changed |= pilot.advance(at, &world);
@@ -874,6 +902,7 @@ impl Pilots {
                 driven: false,
                 grounded: false,
                 vehicle: None,
+                can_use: None,
                 position: None,
                 yaw_deg: Finite32::ZERO,
                 pitch_deg: Finite32::ZERO,
@@ -882,6 +911,71 @@ impl Pilots {
                     .unwrap_or(Finite32::ONE),
             },
         }
+    }
+
+    /// Looks at what `family`'s pilot meets among `items`, the boxes of the items
+    /// `pilot` bindings name, each with whether one of them uses it and whether one
+    /// walks into or out of it: what it would use now, and what its body came into
+    /// and left since it last looked. Returns the bindings to fire: an item used, as
+    /// use was pressed with it in view within [`USE_REACH_M`], and an item entered or
+    /// left. A pilot on foot or flying only; one in a vehicle, or off, meets nothing.
+    pub(crate) fn interact(
+        &mut self,
+        family: &SceneId,
+        items: &[(ItemId, world::Solid, bool, bool)],
+    ) -> Vec<(ItemId, jstream_protocol::PilotOn)> {
+        use jstream_protocol::PilotOn;
+        let Some(pilot) = self.by_family.get_mut(family) else {
+            return Vec::new();
+        };
+        if !pilot.enabled() || pilot.vehicle.is_some() {
+            pilot.can_use = None;
+            pilot.used = false;
+            pilot.inside.clear();
+            return Vec::new();
+        }
+        let eye = pilot.body.pose.eye;
+        let look = pilot.body.pose.direction();
+        let reach = USE_REACH_M * pilot.px_per_m;
+        pilot.can_use = items
+            .iter()
+            .filter(|(_, _, uses, _)| *uses)
+            .filter_map(|(item, solid, _, _)| Some((item, solid.ray_enter(eye, look, reach)?)))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(item, _)| item.clone());
+        let mut out = Vec::new();
+        if std::mem::take(&mut pilot.used)
+            && let Some(item) = &pilot.can_use
+        {
+            out.push((item.clone(), PilotOn::Use));
+        }
+        // The body: its eye, and its feet a radius above the ground.
+        let radius = walk::RADIUS_M * pilot.px_per_m;
+        let feet = [
+            eye[0],
+            eye[1] + (walk::EYE_M - walk::RADIUS_M) * pilot.px_per_m,
+            eye[2],
+        ];
+        let inside: BTreeSet<ItemId> = items
+            .iter()
+            .filter(|(_, solid, _, zone)| {
+                *zone && (solid.push(eye, radius).is_some() || solid.push(feet, radius).is_some())
+            })
+            .map(|(item, ..)| item.clone())
+            .collect();
+        out.extend(
+            inside
+                .difference(&pilot.inside)
+                .map(|item| (item.clone(), PilotOn::Enter)),
+        );
+        out.extend(
+            pilot
+                .inside
+                .difference(&inside)
+                .map(|item| (item.clone(), PilotOn::Exit)),
+        );
+        pilot.inside = inside;
+        out
     }
 
     /// Whether `family`'s pilot is driven.

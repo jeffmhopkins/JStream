@@ -4,7 +4,7 @@ use world::{Solid, World};
 impl Pilots {
     /// [`Pilots::tick`] in a scene with nothing in it.
     fn tick_flat(&mut self, at: MediaTime) -> bool {
-        self.tick(at, |_| World::default())
+        self.tick(at, |_, _| World::default())
     }
 }
 
@@ -40,6 +40,7 @@ fn forward(run: bool) -> PilotControls {
         run,
         jump: false,
         roll: Finite32::ZERO,
+        use_item: false,
     }
 }
 
@@ -331,7 +332,7 @@ fn run_in(pilots: &mut Pilots, world: &World, from: f64, to: f64) {
     let mut at = from;
     while at < to {
         at = (at + 0.01).min(to);
-        pilots.tick(t(at), |_| world.clone());
+        pilots.tick(t(at), |_, _| world.clone());
     }
 }
 
@@ -357,6 +358,7 @@ fn a_walker_falls_to_the_ground_and_stands_there() {
     let world = World {
         ground: Some(ground),
         solids: Vec::new(),
+        ..World::default()
     };
     run_in(&mut pilots, &world, 0.0, 2.0);
     assert!(
@@ -378,6 +380,7 @@ fn a_wall_stops_a_walker_and_it_slides_along_one_met_at_an_angle() {
     let world = World {
         ground: None,
         solids: vec![wall],
+        ..World::default()
     };
     pilots
         .input(&family(), &me, &forward(true), t(0.0))
@@ -438,6 +441,7 @@ fn a_walker_climbs_a_low_step_but_not_a_high_one() {
             [0.0, floor - rise_m * 360.0, -4000.0],
             [2000.0, floor, 600.0],
         )],
+        ..World::default()
     };
     let low = walk_into(&tread(0.2), 3.0, false);
     assert!(
@@ -460,6 +464,7 @@ fn a_jump_lifts_a_walker_onto_what_it_could_not_step_up() {
             [0.0, floor - 0.6 * 360.0, -4000.0],
             [2000.0, floor, 600.0],
         )],
+        ..World::default()
     };
     let jumped = walk_into(&world, 3.0, true);
     assert!(
@@ -483,6 +488,7 @@ fn a_flyer_goes_where_it_looks_and_up_through_anything() {
     let world = World {
         ground: Some(floor),
         solids: vec![block([0.0, 0.0, 0.0], [2000.0, 500.0, 2000.0])],
+        ..World::default()
     };
     run_in(&mut pilots, &world, 0.0, 0.9);
     let [x, y, z] = eye(&pilots);
@@ -604,4 +610,211 @@ fn a_vehicle_left_while_the_pilot_stays_on_glides_home_from_where_it_was() {
     assert!(!pilots.enable(&family(), Some(PilotMode::Fly), &camera(), 1080, t(at)));
     run(&mut pilots, at, at + RELEASE_SECS + 0.05);
     assert!(pilots.vehicles().is_empty(), "home and let go");
+}
+
+/// The two triangles of the quad `a b c d`, its corners in order.
+fn quad(a: [f64; 3], b: [f64; 3], c: [f64; 3], d: [f64; 3]) -> [world::Triangle; 2] {
+    [[a, b, c], [a, c, d]]
+}
+
+/// A hollow room's surface, by its triangles: a floor at `floor` and four walls from
+/// `x0..x1` and `z0..z1`, `height` tall. No box around it would let a pilot inside.
+fn room(
+    floor: f64,
+    (x0, x1): (f64, f64),
+    (z0, z1): (f64, f64),
+    height: f64,
+) -> Vec<world::Triangle> {
+    let top = floor - height;
+    let mut out = Vec::new();
+    out.extend(quad(
+        [x0, floor, z0],
+        [x1, floor, z0],
+        [x1, floor, z1],
+        [x0, floor, z1],
+    ));
+    for (a, b) in [
+        ([x0, z0], [x1, z0]),
+        ([x1, z0], [x1, z1]),
+        ([x1, z1], [x0, z1]),
+        ([x0, z1], [x0, z0]),
+    ] {
+        out.extend(quad(
+            [a[0], floor, a[1]],
+            [b[0], floor, b[1]],
+            [b[0], top, b[1]],
+            [a[0], top, a[1]],
+        ));
+    }
+    out
+}
+
+/// Inside a hollow model a walker stands on its floor and stops at its walls, and is
+/// never pushed out through its roof as it would be out of a box around it.
+#[test]
+fn a_walker_inside_a_hollow_model_stands_on_its_floor_and_stops_at_its_walls() {
+    let mut pilots = on(0.0);
+    let me = ClientId::new("me");
+    let start = feet(eye(&pilots));
+    // The room's floor is 200 px under the walker's feet, the scene's ground far below.
+    let floor = start + 200.0;
+    let world = World {
+        ground: Some(start + 5000.0),
+        triangles: room(floor, (0.0, 2000.0), (-1000.0, 2000.0), 1500.0),
+        ..World::default()
+    };
+    run_in(&mut pilots, &world, 0.0, 1.0);
+    assert!(
+        (feet(eye(&pilots)) - floor).abs() < 1e-6,
+        "{:?}",
+        eye(&pilots)
+    );
+    assert!(body(&pilots).grounded);
+    pilots
+        .input(&family(), &me, &forward(true), t(1.0))
+        .expect("on");
+    for i in 0..30 {
+        let from = 1.0 + f64::from(i) * 0.1;
+        run_in(&mut pilots, &world, from, from + 0.1);
+        pilots
+            .input(&family(), &me, &forward(true), t(from + 0.1))
+            .expect("on");
+    }
+    let [x, _, z] = eye(&pilots);
+    // A body's radius short of the far wall, still inside, still on the floor.
+    assert!((z - (-1000.0 + 0.3 * 360.0)).abs() < 1.0, "{z}");
+    assert!((0.0..=2000.0).contains(&x));
+    assert!((feet(eye(&pilots)) - floor).abs() < 1e-6);
+}
+
+#[test]
+fn a_triangle_pushes_a_sphere_out_on_the_side_it_is_and_a_line_down_meets_it_from_above() {
+    let t: world::Triangle = [[0.0, 0.0, 0.0], [100.0, 0.0, 0.0], [0.0, 0.0, 100.0]];
+    // A sphere above the triangle (y grows down) is pushed up; one below, down.
+    let (n, depth) = world::triangle_push(&t, [10.0, -5.0, 10.0], 20.0).expect("overlaps");
+    assert!(
+        (n[1] + 1.0).abs() < 1e-9 && (depth - 15.0).abs() < 1e-9,
+        "{n:?} {depth}"
+    );
+    let (n, _) = world::triangle_push(&t, [10.0, 5.0, 10.0], 20.0).expect("overlaps");
+    assert!((n[1] - 1.0).abs() < 1e-9);
+    assert!(world::triangle_push(&t, [10.0, -30.0, 10.0], 20.0).is_none());
+    // Past its edge, the nearest point is on the edge.
+    let (n, _) = world::triangle_push(&t, [-5.0, 0.0, 10.0], 20.0).expect("by its edge");
+    assert!((n[0] + 1.0).abs() < 1e-9, "{n:?}");
+    let (down, normal) = world::triangle_down_hit(&t, [10.0, -50.0, 10.0], 100.0).expect("met");
+    assert!(
+        (down - 50.0).abs() < 1e-9 && normal[1] < 0.0,
+        "{down} {normal:?}"
+    );
+    assert!(
+        world::triangle_down_hit(&t, [10.0, -50.0, 10.0], 40.0).is_none(),
+        "out of reach"
+    );
+    assert!(
+        world::triangle_down_hit(&t, [80.0, -50.0, 80.0], 100.0).is_none(),
+        "beside it"
+    );
+}
+
+fn item(id: &str) -> ItemId {
+    ItemId::new(id)
+}
+
+#[test]
+fn a_walker_uses_the_nearest_item_it_looks_at_within_reach_once_a_press() {
+    use jstream_protocol::PilotOn;
+    let mut pilots = on(0.0);
+    let me = ClientId::new("me");
+    // The eye is at z 1000 looking down -z; reach is 2.5 m, 900 px.
+    let lever = block([900.0, 500.0, 150.0], [1020.0, 600.0, 250.0]);
+    let behind = block([900.0, 500.0, 0.0], [1020.0, 600.0, 100.0]);
+    let far = block([900.0, 500.0, -600.0], [1020.0, 600.0, -500.0]);
+    let items = [
+        (item("behind"), behind, true, false),
+        (item("far"), far, true, false),
+        (item("lever"), lever, true, false),
+    ];
+    assert_eq!(pilots.interact(&family(), &items), Vec::new());
+    assert_eq!(pilots.info(&family(), 1080).can_use, Some(item("lever")));
+
+    let press = |use_item| PilotControls {
+        use_item,
+        ..forward(false)
+    };
+    pilots
+        .input(&family(), &me, &press(true), t(0.0))
+        .expect("on");
+    assert_eq!(
+        pilots.interact(&family(), &items),
+        vec![(item("lever"), PilotOn::Use)]
+    );
+    assert_eq!(
+        pilots.interact(&family(), &items),
+        Vec::new(),
+        "one press, one use"
+    );
+    pilots
+        .input(&family(), &me, &press(true), t(0.01))
+        .expect("on");
+    assert_eq!(
+        pilots.interact(&family(), &items),
+        Vec::new(),
+        "held is not pressed again"
+    );
+    pilots
+        .input(&family(), &me, &press(false), t(0.02))
+        .expect("on");
+    pilots
+        .input(&family(), &me, &press(true), t(0.03))
+        .expect("on");
+    assert_eq!(
+        pilots.interact(&family(), &items),
+        vec![(item("lever"), PilotOn::Use)]
+    );
+
+    let out_of_reach = [(item("far"), far, true, false)];
+    pilots
+        .input(&family(), &me, &press(false), t(0.04))
+        .expect("on");
+    pilots
+        .input(&family(), &me, &press(true), t(0.05))
+        .expect("on");
+    assert_eq!(pilots.interact(&family(), &out_of_reach), Vec::new());
+    assert_eq!(pilots.info(&family(), 1080).can_use, None);
+}
+
+#[test]
+fn a_walker_entering_and_leaving_a_zone_fires_each_once() {
+    use jstream_protocol::PilotOn;
+    let mut pilots = on(0.0);
+    let around = block([800.0, 400.0, 900.0], [1100.0, 1200.0, 1100.0]);
+    let elsewhere = block([3000.0, 400.0, 900.0], [3300.0, 1200.0, 1100.0]);
+    let zone = |solid| [(item("door"), solid, false, true)];
+    assert_eq!(pilots.interact(&family(), &zone(elsewhere)), Vec::new());
+    assert_eq!(
+        pilots.interact(&family(), &zone(around)),
+        vec![(item("door"), PilotOn::Enter)]
+    );
+    assert_eq!(pilots.interact(&family(), &zone(around)), Vec::new());
+    assert_eq!(
+        pilots.interact(&family(), &zone(elsewhere)),
+        vec![(item("door"), PilotOn::Exit)]
+    );
+    assert_eq!(
+        pilots.info(&family(), 1080).can_use,
+        None,
+        "a zone is not used"
+    );
+
+    assert_eq!(
+        pilots.interact(&family(), &zone(around)),
+        vec![(item("door"), PilotOn::Enter)]
+    );
+    assert!(pilots.disable(&family(), t(0.1)));
+    assert_eq!(
+        pilots.interact(&family(), &zone(around)),
+        Vec::new(),
+        "off, it fires nothing"
+    );
 }
