@@ -703,6 +703,23 @@ pub fn cleartext_warning(row: &OutputRow) -> Option<&'static str> {
     })
 }
 
+/// What a screen reader announces for an output row's warning icon, beside the
+/// tooltip that [`cleartext_warning`] or [`unencrypted_key_warning`] gives: a cast's
+/// picture and sound, another output's key sent or stored unencrypted. `None` with no
+/// warning.
+pub fn warning_label(row: &OutputRow) -> Option<&'static str> {
+    if row.cleartext {
+        Some(match row.info.kind {
+            OutputKind::Cast { .. } => "Picture and sound sent unencrypted",
+            _ => "Stream key sent unencrypted",
+        })
+    } else {
+        row.key_unencrypted_file
+            .as_ref()
+            .map(|_| "Stream key stored unencrypted")
+    }
+}
+
 /// A cast device as a person reads it: its name, or with none its ID. The name is
 /// third-party text from the LAN, which Leptos escapes like any text.
 pub fn cast_device_label(device_id: &str, name: &str) -> String {
@@ -1994,11 +2011,7 @@ fn OutputLine(panel: Panel, output_id: OutputId) -> impl IntoView {
                                         class="output-row-warning"
                                         role="img"
                                         aria-label=move || {
-                                            if row.with(|row| row.as_ref().is_some_and(|row| row.cleartext)) {
-                                                "Stream key sent unencrypted"
-                                            } else {
-                                                "Stream key stored unencrypted"
-                                            }
+                                            row.with(|row| row.as_ref().and_then(warning_label))
                                         }
                                         title=warning
                                     >
@@ -4100,6 +4113,30 @@ mod tests {
         };
         assert_eq!(cleartext_warning(&row), Some(CAST_CLEARTEXT_WARNING));
         assert_eq!(start_blocker(&row, Vcam::Unknown), None);
+    }
+
+    /// A screen reader hears what the warning icon's tooltip says: a cast has no stream
+    /// key, so its label names the picture and sound.
+    #[test]
+    fn the_warning_icon_s_label_matches_its_tooltip() {
+        use super::warning_label;
+        let mut row = rtmp("a", OutputState::Stopped, true);
+        assert_eq!(warning_label(&row), Some("Stream key sent unencrypted"));
+        row.cleartext = false;
+        assert_eq!(warning_label(&row), None);
+        row.key_unencrypted_file = Some("/home/me/.config/jstream/secrets".into());
+        assert_eq!(warning_label(&row), Some("Stream key stored unencrypted"));
+
+        let mut cast = rtmp("output-9", OutputState::Stopped, false);
+        cast.cleartext = true;
+        cast.info.kind = OutputKind::Cast {
+            device_id: "abc123".into(),
+            remote_device_name: "TV".into(),
+        };
+        assert_eq!(
+            warning_label(&cast),
+            Some("Picture and sound sent unencrypted")
+        );
     }
 
     /// The device list reads `cast.devices`, and its help follows the scan.
