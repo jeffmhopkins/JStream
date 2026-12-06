@@ -204,7 +204,7 @@ fn share_a_renderer(url: &str, grant: bool) -> bool {
     }
     // Renderers come in no particular order, so the second page's may go first. Whichever
     // page stops first answers it: the second stopping while the first still paints means
-    // they were apart; the first stopping answers by whether the second stopped with it.
+    // they were apart; either stopping with the other means they shared.
     let mut killed = 0;
     let mut shared = None;
     for pid in renderers(&tag) {
@@ -219,7 +219,10 @@ fn share_a_renderer(url: &str, grant: bool) -> bool {
             break;
         }
         if !second_paints {
-            shared = Some(false);
+            // A frame already in flight can keep the first page changing just after the
+            // kill, so look at it again, by now well after the kill, before calling the
+            // pages apart.
+            shared = Some(!painting(&*first));
             break;
         }
     }
