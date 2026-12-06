@@ -144,8 +144,14 @@ impl CastLink {
         Self::open_trusting(addr, config, &CAST_ROOTS)
     }
 
-    /// [`open`](Self::open), with the device certificate checked against `roots`.
-    fn open_trusting(
+    /// [`open`](Self::open), with the device certificate checked against `roots` (DER)
+    /// instead of Google's Cast roots. Test support, not a product option: a fake device
+    /// signs with a test chain.
+    ///
+    /// # Errors
+    /// As [`open`](Self::open).
+    #[doc(hidden)]
+    pub fn open_trusting(
         addr: SocketAddrV4,
         config: SessionConfig,
         roots: &[&[u8]],
