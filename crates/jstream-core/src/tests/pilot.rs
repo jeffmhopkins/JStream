@@ -284,8 +284,8 @@ fn cube(engine: &Engine, control: &dyn jstream_control::Control) {
     assert!(engine.settle_sources(), "the sources were built in time");
 }
 
-/// A walking pilot meets the scene's models by the boxes around them as they are drawn:
-/// it stops in front of a cube in its way, where it would have walked through it before.
+/// A walking pilot meets the scene's models by their surfaces as they are drawn: it
+/// stops in front of a cube in its way, where it would have walked through it before.
 #[test]
 fn a_walker_stops_in_front_of_a_model() {
     let engine = Engine::new().with_cpu_compositor();
@@ -294,21 +294,31 @@ fn a_walker_stops_in_front_of_a_model() {
     block_on(control.call(switch_call("a"))).expect("program");
     let hub = engine.render_hub();
     let family = SceneId::new("a");
-    let mut solids = 0;
+    let everywhere = ([-1e6; 3], [1e6; 3]);
+    let mut triangles = 0;
     for _ in 0..100 {
         let world = crate::snapshot::pilot_world(
             hub.load().shot(),
-            &family,
+            (&family, everywhere),
             jstream_media::MediaTime::zero(jstream_media::Timebase::NANOS),
             &hub.load_live(),
         );
-        solids = world.solids.len();
-        if solids > 0 {
+        triangles = world.triangles.len();
+        if triangles > 0 {
+            assert!(world.solids.is_empty(), "its surface, not its box");
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
-    assert_eq!(solids, 1, "the cube is a solid");
+    assert_eq!(triangles, 12, "the cube's surface");
+    // Far from the cube, none of it is gathered.
+    let away = crate::snapshot::pilot_world(
+        hub.load().shot(),
+        (&family, ([1e5; 3], [1e5 + 10.0; 3])),
+        jstream_media::MediaTime::zero(jstream_media::Timebase::NANOS),
+        &hub.load_live(),
+    );
+    assert!(away.triangles.is_empty() && away.solids.is_empty());
 
     block_on(control.call(set(Some("a"), PilotSwitch::On))).expect("on");
     let start = pilot(&control, "a").position.expect("on").z.get();

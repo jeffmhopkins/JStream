@@ -17,8 +17,8 @@
 //! [`RELEASE_SECS`] and is forgotten.
 //!
 //! A walker meets the scene as a [`world::World`] built at each step from what is drawn:
-//! the environment light's ground plane, or the floor it started on, and a box around
-//! each visible model as it is placed. It stands on what is under it, steps up low
+//! the environment light's ground plane, or the floor it started on, and the surface of
+//! each visible model near it as it is placed. It stands on what is under it, steps up low
 //! edges, falls under gravity and jumps; a flyer passes through everything.
 //!
 //! A keyframe switch in the family that changes the camera takes the pilot to the
@@ -558,6 +558,10 @@ pub(crate) struct Pilots {
     leaving: BTreeMap<ItemId, VehicleDrawn>,
 }
 
+/// How far around a walker's eye, in metres, the world it collides with is gathered:
+/// past its feet, and past anywhere one step can take it.
+const REACH_M: f64 = 4.0;
+
 fn secs(at: MediaTime) -> f64 {
     at.as_secs_f64()
 }
@@ -808,13 +812,13 @@ impl Pilots {
         changed
     }
 
-    /// Steps every pilot to `at` in what `world_of` gives for its family, and forgets
-    /// those whose glide back is over. Returns whether what the render thread draws
-    /// changed.
+    /// Steps every pilot to `at` in what `world_of` gives for its family around a
+    /// walker (the box, in the scene, its next steps can reach), and forgets those whose
+    /// glide back is over. Returns whether what the render thread draws changed.
     pub(crate) fn tick(
         &mut self,
         at: MediaTime,
-        world_of: impl Fn(&SceneId) -> world::World,
+        world_of: impl Fn(&SceneId, ([f64; 3], [f64; 3])) -> world::World,
     ) -> bool {
         let at = secs(at);
         let before = self.by_family.len();
@@ -831,7 +835,11 @@ impl Pilots {
         for (family, pilot) in &mut self.by_family {
             if pilot.enabled() {
                 let world = match pilot.mode {
-                    PilotMode::Walk => world_of(family),
+                    PilotMode::Walk => {
+                        let reach = REACH_M * pilot.px_per_m;
+                        let eye = pilot.body.pose.eye;
+                        world_of(family, (eye.map(|v| v - reach), eye.map(|v| v + reach)))
+                    }
                     PilotMode::Fly | PilotMode::Vehicle => world::World::default(),
                 };
                 changed |= pilot.advance(at, &world);

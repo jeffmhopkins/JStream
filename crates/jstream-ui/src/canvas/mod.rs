@@ -2381,15 +2381,35 @@ pub fn Canvas() -> impl IntoView {
                 pilot_keys.update_value(|keys| keys.set(key, true));
                 return;
             }
-            // F switches between walking and flying.
+            // F switches between walking and flying, from the mode the pilot has now:
+            // another client may have changed it, and a change of mode alone sends no
+            // `pilot.changed`.
             if pilot::switches_mode(&event.code()) && !event.repeat() {
                 event.prevent_default();
-                let mode = pilot_mode.get_value();
-                if let (Some(scene), Some(other)) = (shown_3d.get_untracked(), pilot::other(mode))
-                    && let Some(action) = pilot::other_mode(scene, mode)
+                if let (Some(s), Some(scene)) =
+                    (session.and_then(|s| s.get()), shown_3d.get_untracked())
                 {
-                    pilot_send(action);
-                    pilot_mode.set_value(other);
+                    spawn_local(async move {
+                        let read = query(
+                            &s,
+                            Query::ScenePilot {
+                                scene_id: scene.clone(),
+                            },
+                        )
+                        .await;
+                        let mode = match read {
+                            Ok(QueryResult::ScenePilot { pilot }) => pilot.mode,
+                            _ => None,
+                        }
+                        .or_else(|| pilot_mode.try_get_value())
+                        .unwrap_or_default();
+                        if let (Some(other), Some(action)) =
+                            (pilot::other(mode), pilot::other_mode(scene, mode))
+                        {
+                            pilot_send(action);
+                            _ = pilot_mode.try_set_value(other);
+                        }
+                    });
                 }
                 return;
             }

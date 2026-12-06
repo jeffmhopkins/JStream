@@ -10067,8 +10067,8 @@ impl State {
         changed |= self.pilot_follow_keyframes(now);
         let drawn = self.render.load();
         let live = self.render.load_live();
-        changed |= self.pilots.tick(now, |family| {
-            crate::snapshot::pilot_world(drawn.shot(), family, now, &live)
+        changed |= self.pilots.tick(now, |family, near| {
+            crate::snapshot::pilot_world(drawn.shot(), (family, near), now, &live)
         });
         if changed {
             self.publish_live();
