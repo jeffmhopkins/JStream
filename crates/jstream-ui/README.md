@@ -54,7 +54,7 @@ Each module's rustdoc says what it does in detail. Start at `lib.rs`.
 - `mod.rs`: the component; `model.rs`: what it edits and the calls it sends.
 - `transform.rs`, `group.rs`, `crop.rs`, `snap.rs`: hit tests and the geometry a drag gives, pure.
 - `camera.rs`, `gizmo.rs`, `fly.rs`, `live_aim.rs`, `drawn.rs`: 3D scenes, gizmos, fly mode and the camera's aim.
-- `pilot.rs`: pilot mode, walking a 3D scene in the first person from the canvas.
+- `pilot.rs`: pilot mode from the canvas: the keys and mouse that walk, fly or drive a 3D scene.
 - `live.rs`: a drag's live values on their way to the engine.
 - `preview.rs`: which stream to ask for and what to do with each frame, pure; `screen.rs`: decoding and drawing.
 - `monitor.rs`: a picture of program or one scene in a box of its own; `taps.rs`: other pictures on the channel.

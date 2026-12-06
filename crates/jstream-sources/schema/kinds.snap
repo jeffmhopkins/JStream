@@ -3443,7 +3443,7 @@ source: crates/jstream-sources/tests/kinds.rs
         "step": 0.05,
         "default": 1.0,
         "label": "Animation speed",
-        "description": "How fast it plays: 1 at its own pace, 0 held at its start. `source.restart` plays it again from its start.",
+        "description": "How fast it plays: 1 at its own pace, 0 held at its start, or where Animation position stands it. `source.restart` plays it again from its start.",
         "live": true
       },
       {
