@@ -43,8 +43,10 @@ pub enum PilotMode {
     /// look turns the head, which is held within 89° of level. Since 0.227 a walker has a
     /// body: gravity pulls it to the ground (the scene's ground, or where its feet were
     /// when pilot mode started in a scene with none), `jump` lifts it, it climbs low steps
-    /// and stands on gentle slopes, and the scene's 3D models block it by the boxes
-    /// around them, as they are drawn. Flat items never block.
+    /// and stands on gentle slopes, and the scene's 3D models block it as they are drawn:
+    /// by their surfaces, so it walks on terrain and inside a hollow model by its walls
+    /// (a rigged model in its rest pose, and a model whose surface isn't indexed yet, for
+    /// a moment after it first loads, by the box around it). Flat items never block.
     #[default]
     Walk,
     /// Flying free, in the first person (since 0.227): forward goes the way it looks, up

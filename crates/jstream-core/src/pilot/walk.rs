@@ -165,6 +165,19 @@ fn push_out(eye: &mut [f64; 3], velocity: &mut [f64; 3], world: &World, shape: &
                     pushed = true;
                 }
             }
+            for triangle in &world.triangles {
+                let centre = [eye[0], eye[1] + below, eye[2]];
+                if let Some((n, depth)) =
+                    super::world::triangle_push(triangle, centre, shape.radius)
+                {
+                    *eye = add(*eye, scale(n, depth));
+                    let into = dot(*velocity, n);
+                    if into < 0.0 {
+                        *velocity = add(*velocity, scale(n, -into));
+                    }
+                    pushed = true;
+                }
+            }
         }
         if !pushed {
             break;
@@ -188,10 +201,18 @@ fn ground_under(
     let r = shape.radius * FOOT_SPREAD;
     for (dx, dz) in [(0.0, 0.0), (r, 0.0), (-r, 0.0), (0.0, r), (0.0, -r)] {
         let origin = [x + dx, from, z + dz];
-        for solid in &world.solids {
-            if let Some((t, normal)) = solid.down_hit(origin, to - from)
-                && -normal[1] >= shape.stand
-            {
+        let hits = world
+            .solids
+            .iter()
+            .filter_map(|solid| solid.down_hit(origin, to - from))
+            .chain(
+                world
+                    .triangles
+                    .iter()
+                    .filter_map(|t| super::world::triangle_down_hit(t, origin, to - from)),
+            );
+        for (t, normal) in hits {
+            if -normal[1] >= shape.stand {
                 let y = from + t;
                 best = Some(best.map_or(y, |b| b.min(y)));
             }

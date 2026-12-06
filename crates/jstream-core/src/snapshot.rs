@@ -14343,7 +14343,7 @@ fn centre_distance(
 /// motion and live values. Flat items don't block.
 pub(crate) fn pilot_world(
     shot: &Shot,
-    family: &SceneId,
+    (family, near): (&SceneId, ([f64; 3], [f64; 3])),
     at: MediaTime,
     live: &LiveParams,
 ) -> crate::pilot::world::World {
@@ -14410,12 +14410,70 @@ pub(crate) fn pilot_world(
                 let seen = solid.in_view(p.map(|v| v as f32));
                 [0, 1, 2].map(|i| seen[i] + centre[i])
             };
-            if let Some(solid) = crate::pilot::world::Solid::of(bounds.min, bounds.max, map) {
-                world.solids.push(solid);
+            let Some(boxed) = crate::pilot::world::Solid::of(bounds.min, bounds.max, map) else {
+                continue;
+            };
+            if !boxed.overlaps(near) {
+                continue;
+            }
+            if !model_triangles(&shown.model, &map, near, &mut world.triangles) {
+                // Its surface isn't searchable yet: its box, unless the pilot is in it.
+                let middle = [0, 1, 2].map(|i| (near.0[i] + near.1[i]) / 2.0);
+                if boxed.push(middle, 0.0).is_none() {
+                    world.solids.push(boxed);
+                }
             }
         }
     }
     world
+}
+
+/// Appends to `out` the triangles of `model`, in its rest pose, that `map` (from the
+/// model's space to the scene, affine) places in the scene box `near`, in the scene.
+/// `false` when the model's surface isn't searchable yet, or `map` can't be inverted.
+fn model_triangles(
+    model: &Arc<jstream_media::model::Model>,
+    map: &impl Fn([f64; 3]) -> [f64; 3],
+    (min, max): ([f64; 3], [f64; 3]),
+    out: &mut Vec<crate::pilot::world::Triangle>,
+) -> bool {
+    let origin = map([0.0; 3]);
+    let columns = [0, 1, 2].map(|axis| {
+        let mut p = [0.0; 3];
+        p[axis] = 1.0;
+        let to = map(p);
+        [0, 1, 2].map(|i| to[i] - origin[i])
+    });
+    let Some(inverse) = invert(columns) else {
+        return false;
+    };
+    // The scene box's corners in the model's space, and the box around them.
+    let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+    for corner in 0..8 {
+        let p = [0, 1, 2].map(|i| {
+            if corner & (1 << i) == 0 {
+                min[i]
+            } else {
+                max[i]
+            }
+        });
+        let rel = [0, 1, 2].map(|i| p[i] - origin[i]);
+        let m = [0, 1, 2].map(|r| (0..3).map(|k| inverse[r][k] * rel[k]).sum::<f64>());
+        for i in 0..3 {
+            lo[i] = lo[i].min(m[i]);
+            hi[i] = hi[i].max(m[i]);
+        }
+    }
+    let mut found = Vec::new();
+    if !model.triangles_in((lo, hi), &mut found) {
+        return false;
+    }
+    out.extend(
+        found
+            .into_iter()
+            .map(|t| t.map(|corner| map(corner.map(f64::from)))),
+    );
+    true
 }
 
 /// How far along `view`'s viewing axis the surface the model `shown` draws, placed by
