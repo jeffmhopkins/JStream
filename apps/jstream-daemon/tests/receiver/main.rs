@@ -42,7 +42,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use cast::{Behaviour, FakeCastDevice};
+use cast::{Behaviour, FakeCastDevice, TEST_ROOT};
 use futures_util::StreamExt;
 use jstream_control::Control;
 use jstream_control::protocol::{
@@ -1175,6 +1175,8 @@ async fn a_recording_is_an_mp4_with_the_program_in_it() {
 async fn cast_to_fake_device(rig: &Rig, behaviour: Behaviour) -> FakeCastDevice {
     rig.edit(red_scene_with_mic()).await;
     let device = FakeCastDevice::start(behaviour);
+    // The device authenticates with a test chain, not one Google signed.
+    rig.engine.trust_cast_roots(vec![TEST_ROOT.to_vec()]);
     // On CI's macOS runner the device never hears a query sent to the mDNS group, most
     // likely because Local Network privacy keeps multicast from a binary the runner
     // starts. So there the engine asks the device on loopback; Linux keeps the group.

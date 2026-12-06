@@ -299,27 +299,44 @@ fn real_scan(to: SocketAddrV4) -> ScanFn {
     })
 }
 
-/// The opener that finds its device by asking `to`.
-fn real_open(to: SocketAddrV4) -> OpenFn {
-    Arc::new(move |device_id, title| open_real(to, device_id, title))
+/// The Cast roots a test trusts in place of Google's ([`Casting::trust_roots`]); `None`
+/// trusts Google's.
+type TrustedRoots = Arc<Mutex<Option<Arc<[Vec<u8>]>>>>;
+
+/// The opener that finds its device by asking `to`, and checks it against `roots`.
+fn real_open(to: SocketAddrV4, roots: TrustedRoots) -> OpenFn {
+    Arc::new(move |device_id, title| {
+        let roots = lock(&roots).clone();
+        open_real(to, roots.as_deref(), device_id, title)
+    })
 }
 
-/// Finds the device, starts the media server toward it and opens the channel.
-fn open_real(to: SocketAddrV4, device_id: &str, title: &str) -> Result<CastDest, String> {
+/// Finds the device, starts the media server toward it and opens the channel, checking
+/// the device against `roots` when given, Google's Cast roots otherwise.
+fn open_real(
+    to: SocketAddrV4,
+    roots: Option<&[Vec<u8>]>,
+    device_id: &str,
+    title: &str,
+) -> Result<CastDest, String> {
     let device = discover::find(to, device_id, FIND_FOR).map_err(|err| err.to_string())?;
     let addr: SocketAddrV4 = device.addr;
     let bind = local_addr_toward(*addr.ip()).map_err(|err| err.to_string())?;
     let window: SharedWindow = Arc::new(Mutex::new(LiveWindow::new(LISTED_SEGMENTS)));
     let server =
         MediaServer::start(bind, *addr.ip(), Arc::clone(&window)).map_err(|err| err.to_string())?;
-    let link = CastLink::open(
-        addr,
-        SessionConfig {
-            sender_id: SENDER_ID.into(),
-            url: server.playlist_url(),
-            title: title.to_owned(),
-        },
-    )
+    let config = SessionConfig {
+        sender_id: SENDER_ID.into(),
+        url: server.playlist_url(),
+        title: title.to_owned(),
+    };
+    let link = match roots {
+        None => CastLink::open(addr, config),
+        Some(roots) => {
+            let roots: Vec<&[u8]> = roots.iter().map(Vec::as_slice).collect();
+            CastLink::open_trusting(addr, config, &roots)
+        }
+    }
     .map_err(|err| format!("casting to `{}`: {err}", device.name))?;
     tracing::info!(device = %device.name, %addr, "casting");
     Ok(CastDest {
@@ -354,14 +371,17 @@ pub(crate) struct Casting {
     state: Mutex<ScanState>,
     scan: Mutex<ScanFn>,
     open: Mutex<OpenFn>,
+    roots: TrustedRoots,
 }
 
 impl Casting {
     pub(crate) fn new() -> Self {
+        let roots = TrustedRoots::default();
         Self {
             state: Mutex::new(ScanState::default()),
             scan: Mutex::new(real_scan(discover::MDNS)),
-            open: Mutex::new(real_open(discover::MDNS)),
+            open: Mutex::new(real_open(discover::MDNS, Arc::clone(&roots))),
+            roots,
         }
     }
 
@@ -369,7 +389,13 @@ impl Casting {
     /// device on loopback, which needs none of the system's multicast.
     pub(crate) fn discover_at(&self, to: SocketAddrV4) {
         *lock(&self.scan) = real_scan(to);
-        *lock(&self.open) = real_open(to);
+        *lock(&self.open) = real_open(to, Arc::clone(&self.roots));
+    }
+
+    /// Checks the devices it casts to against `roots` (DER) instead of Google's Cast
+    /// roots: a test's fake device, which signs with a test chain.
+    pub(crate) fn trust_roots(&self, roots: Vec<Vec<u8>>) {
+        *lock(&self.roots) = Some(roots.into());
     }
 
     /// Replaces the scan and the opener (tests).
