@@ -2,29 +2,36 @@
 //! Seatbelt profile, for good, before it parses a byte of its file.
 //!
 //! The profile allows by default and refuses what reaches out of the process: the
-//! network, running or forking a program, writing anywhere but `/dev/null` and the
-//! per-user temporary folders the system's frameworks cache in, reading the person's
-//! home folder (and with it the login keychain and JStream's data folder) or any other
-//! person's, apart from the one file and the host's own app, and the Security services the Keychain is reached
-//! through. It allows by default because what VideoToolbox, AVFoundation and Metal need
+//! network, running or forking a program, opening apps or URLs through LaunchServices,
+//! sending Apple Events, the clipboard, writing anywhere but `/dev/null` and the
+//! person's temporary and cache folders the system's frameworks write to, reading any
+//! person's home folder (and with it the login keychain and JStream's data folder) or
+//! another volume, apart from the one file and the host's own app, and the Security
+//! services the Keychain is reached through. It can still read the system's own
+//! folders, such as `/Applications`, `/Library` and `/private/etc`. It allows by default because what VideoToolbox, AVFoundation and Metal need
 //! (their services, IOKit drivers and system files) isn't documented, and a profile that
 //! misses one would fail every media file; what it refuses is what a parser taken over
 //! could use against the person.
 
-/// The Seatbelt profile (module docs), with `HOME`, `FILE` and `APP` (the folder the
-/// host's own code is in, [`app_folder`]) as parameters.
+/// The Seatbelt profile (module docs), with `HOME`, `FILE`, `APP` (the folder the host's
+/// own code is in, [`app_folder`]), and `TEMP` and `CACHE` (the person's temporary and
+/// cache folders, `confstr`'s `_CS_DARWIN_USER_TEMP_DIR` and `_CS_DARWIN_USER_CACHE_DIR`)
+/// as parameters. Later rules win, so each `allow` comes after the `deny` it narrows.
 #[cfg(any(target_os = "macos", test))]
 const PROFILE: &str = r#"(version 1)
 (allow default)
 (deny network*)
 (deny process-exec*)
 (deny process-fork)
+(deny lsopen)
+(deny appleevent-send)
 (deny file-write*)
-(allow file-write* (literal "/dev/null") (subpath "/private/var/folders"))
+(allow file-write* (literal "/dev/null") (subpath (param "TEMP")) (subpath (param "CACHE")))
 (deny file-write* (subpath (param "HOME")))
-(deny file-read-data (subpath "/Users") (subpath (param "HOME")))
+(deny file-read-data (subpath "/Users") (subpath "/Volumes") (subpath (param "HOME")))
 (allow file-read-data (literal (param "FILE")) (subpath (param "APP")))
 (deny mach-lookup
+  (global-name "com.apple.pasteboard.1")
   (global-name "com.apple.SecurityServer")
   (global-name "com.apple.securityd")
   (global-name "com.apple.securityd.xpc")
@@ -67,6 +74,25 @@ mod os {
         fn sandbox_free_error(errorbuf: *mut c_char);
     }
 
+    /// The folder `confstr` names for `name`, resolved: one of the person's own temporary
+    /// folders.
+    fn user_folder(name: libc::c_int) -> Result<std::path::PathBuf, PlatformError> {
+        let mut buf = [0u8; 1024];
+        // SAFETY: `buf` is valid for `buf.len()` bytes, and `confstr` writes at most that
+        // many, NUL included.
+        let len = unsafe { libc::confstr(name, buf.as_mut_ptr().cast(), buf.len()) };
+        let folder = CStr::from_bytes_until_nul(&buf)
+            .ok()
+            .filter(|_| len > 0 && len <= buf.len())
+            .map(|folder| std::path::PathBuf::from(std::ffi::OsStr::from_bytes(folder.to_bytes())))
+            .filter(|folder| folder.is_absolute() && folder != Path::new("/"))
+            .ok_or(PlatformError::InvalidState {
+                what: "confining the media-file host",
+                state: "the person's temporary folders aren't known",
+            })?;
+        Ok(std::fs::canonicalize(&folder).unwrap_or(folder))
+    }
+
     fn c_string(bytes: &[u8]) -> Result<CString, PlatformError> {
         CString::new(bytes).map_err(|_| PlatformError::InvalidState {
             what: "confining the media-file host",
@@ -79,8 +105,8 @@ mod os {
     ///
     /// # Errors
     /// [`PlatformError::Os`] when Seatbelt refuses the profile, and
-    /// [`PlatformError::InvalidState`] when the home folder or the host's executable
-    /// isn't known, or a path can't be named; the host then opens nothing.
+    /// [`PlatformError::InvalidState`] when the home folder, the person's temporary
+    /// folders or the host's executable aren't known, or a path can't be named; the host then opens nothing.
     pub fn confine_media_host(file: &Path) -> Result<(), PlatformError> {
         // Seatbelt matches resolved paths (`/tmp` is `/private/tmp`).
         let file = std::fs::canonicalize(file).unwrap_or_else(|_| file.to_path_buf());
@@ -99,6 +125,8 @@ mod os {
                 state: "its own executable can't be found",
             })?;
         let app = app_folder(&exe).unwrap_or(&exe);
+        let temp = user_folder(libc::_CS_DARWIN_USER_TEMP_DIR)?;
+        let cache = user_folder(libc::_CS_DARWIN_USER_CACHE_DIR)?;
         let profile = c_string(PROFILE.as_bytes())?;
         let names = [
             c_string(b"HOME")?,
@@ -107,6 +135,10 @@ mod os {
             c_string(file.as_os_str().as_bytes())?,
             c_string(b"APP")?,
             c_string(app.as_os_str().as_bytes())?,
+            c_string(b"TEMP")?,
+            c_string(temp.as_os_str().as_bytes())?,
+            c_string(b"CACHE")?,
+            c_string(cache.as_os_str().as_bytes())?,
         ];
         let mut parameters: Vec<*const c_char> = names.iter().map(|name| name.as_ptr()).collect();
         parameters.push(std::ptr::null());

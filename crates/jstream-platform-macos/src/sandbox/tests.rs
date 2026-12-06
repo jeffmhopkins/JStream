@@ -17,7 +17,7 @@ fn the_profile_is_balanced_and_names_its_parameters() {
         assert!(depth >= 0, "a `)` closes nothing");
     }
     assert_eq!(depth, 0, "a `(` is never closed");
-    for param in ["HOME", "FILE", "APP"] {
+    for param in ["HOME", "FILE", "APP", "TEMP", "CACHE"] {
         assert!(PROFILE.contains(&format!("(param \"{param}\")")), "{param}");
     }
     // Refused before anything is allowed back.
@@ -99,6 +99,24 @@ mod confined {
             "wrote a file"
         );
         assert!(std::fs::read_dir("/System").is_ok(), "system folders read");
+        assert!(
+            std::fs::read_dir("/Volumes").is_err(),
+            "listed other volumes"
+        );
+        // The test's folder is in the person's temporary folder, outside its home.
+        assert!(
+            std::fs::write(dir.join("scratch"), b"x").is_ok(),
+            "the temporary folder writes"
+        );
+        let beside = dir
+            .ancestors()
+            .nth(2)
+            .expect("the temporary folder's parent")
+            .join("jstream-sandbox-escape");
+        assert!(
+            std::fs::write(&beside, b"x").is_err(),
+            "wrote beside the temporary folder"
+        );
         assert!(
             std::fs::write("/dev/null", b"x").is_ok(),
             "/dev/null writes"
