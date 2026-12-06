@@ -11,7 +11,10 @@
 //! Foundation Source Reader (`decode/`):
 //! - **Opening:** `MFCreateSourceReaderFromURL` on the file's host path, with the
 //!   `\\?\` prefix `canonicalize` adds removed, since the source resolver would read it
-//!   as a URL scheme. Advanced video processing is on, so the reader converts the
+//!   as a URL scheme. `open_file` reads a file already open instead, through a read-only
+//!   `IStream` over its handle (`decode/stream.rs`) and `MFCreateSourceReaderFromByteStream`,
+//!   with the path as the byte stream's origin name for its extension; the LAME tag is
+//!   read from the same handle. Advanced video processing is on, so the reader converts the
 //!   decoder's YUV to RGB32 and deinterlaces; `HardwarePreference::Prefer` also turns on
 //!   hardware decoders, `Avoid` leaves them off, and `Require` is `Unsupported`, because
 //!   the reader doesn't say which decoder it picked. Only the first video stream is
@@ -67,6 +70,8 @@ mod gapless;
 mod lame;
 #[cfg(windows)]
 mod reader;
+#[cfg(windows)]
+mod stream;
 
 #[cfg(windows)]
 pub use reader::MfMediaDecoders;

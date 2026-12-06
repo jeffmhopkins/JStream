@@ -30,8 +30,8 @@ module's rustdoc under **Behaviour**, and `lib.rs` lists every test and the open
 | `WgcCapture` | `Capture` | `capture/` | Windows.Graphics.Capture of displays and windows (CPU or GPU path), and Spout2 senders (`capture/spout/`) |
 | `MfCodecs` | `Codecs` | `codec/` | Media Foundation AAC, H.264, HEVC and AV1 encoders with the first-frame software fallback, the H.264 decoder, and the direct NVENC and AMF encoders on the GPU path (`codec/direct/`) |
 | `MfVideoDevices`, `MfMjpegDecoder` | `VideoDevices`, `CaptureDecoder` | `video_device/` | webcams and capture cards, paired with their microphones, their camera controls, and MJPEG decoding |
-| `MfMediaDecoders` | `MediaDecoders` | `decode/` | local media files through the Source Reader |
-| `confine_media_host` | | `sandbox.rs`, `sandbox/` | the media-file host's confinement: a no-read-up label on the data folder, a job with no second process, low integrity |
+| `MfMediaDecoders` | `MediaDecoders` | `decode/` | local media files through the Source Reader, by path or through an open file |
+| `AppContainerHosts`, `InheritedFileDecoders`, `confine_media_host` | `HostLauncher`, `MediaDecoders` | `sandbox.rs`, `sandbox/` | the media-file host's sandbox: started in an app container with no capabilities and no child processes, reading the file the engine opened for it, in a job |
 | `WindowsGpu` | `GpuInterop` | `gpu/` | the DX12 wgpu device on the media adapter, a D3D11 device beside it, shared NV12 encode targets and fences |
 | (GPU and CPU priority) | | `gpu_priority.rs` | the process's GPU scheduling and CPU priority classes, lowered by `JSTREAM_GPU_PRIORITY` and `JSTREAM_CPU_PRIORITY` |
 | `WindowsVcam` | `VcamSink` | `vcam/` | the virtual camera's engine side, publishing to [`jstream-vcam-windows`](../jstream-vcam-windows/README.md#purpose) |
@@ -62,6 +62,8 @@ module's rustdoc under **Behaviour**, and `lib.rs` lists every test and the open
   ([SECURITY-MODEL › Virtual camera](../../docs/SECURITY-MODEL.md#vcam)).
 - Secrets stay in Credential Manager, and private files and crash dumps are user-only
   ([R-SEC-001](../../docs/RULES.md#R-SEC-001)).
+- A media-file host parses its file only inside its app container
+  ([SECURITY-MODEL › Files](../../docs/SECURITY-MODEL.md#files)).
 
 <a id="testing"></a>
 ## Testing
@@ -70,8 +72,10 @@ The helpers that don't call Windows (format choice, target IDs, encoder configur
 first-frame fallback, the direct encoders' vendor choice and FFI layouts, the decoder's
 cropping, the GPU capture ring, credential names and limits, the media-file conversions,
 the dialog filter, the priority classes) run on every platform with
-`cargo test -p jstream-platform-windows`. The clock, the credential round trip, the minidump
-and the Media Foundation probe run in CI's Windows job.
+`cargo test -p jstream-platform-windows`. The clock, the credential round trip, the minidump,
+the Media Foundation probe and the media-file host's sandbox (a host in the app container
+trying the data folder, another file, a saved stream key, loopback and a program) run in
+CI's Windows job.
 
 Tests against real devices, the OS encoders, the GPU and a display are behind the
 `hw-tests` feature and `#[ignore]`d ([R-TEST-004](../../docs/RULES.md#R-TEST-004)). Run them

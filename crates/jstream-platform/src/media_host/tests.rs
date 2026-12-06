@@ -1,8 +1,10 @@
 //! The media-file host's messages, and a host on a thread or in a process driven
 //! through the engine's side.
 
+use std::ffi::OsString;
 use std::io::{Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use jstream_media::{
@@ -10,7 +12,10 @@ use jstream_media::{
 };
 
 use super::wire::{self, Names, Reply, Request, WireError};
-use super::{Host, open_in, serve, serve_confined};
+use super::{
+    HOST_ARG, Host, HostChild, HostCommand, HostLauncher, HostProcess, IsolatedMediaDecoders,
+    KEPT_ENV, open_in, serve, serve_confined,
+};
 use crate::fake::{FakeAudio, FakeClip, FakeMediaDecoders};
 use crate::{HardwarePreference, MediaDecoderConfig, MediaDecoders, PlatformError};
 
@@ -316,4 +321,78 @@ fn messages_round_trip_and_bad_replies_are_refused() {
         wire::read_reply(&mut huge.as_slice(), &names),
         Err(WireError::Malformed("message length"))
     ));
+}
+
+/// What a launcher was asked to start: the executable, arguments, environment and file.
+type Started = (PathBuf, Vec<OsString>, Vec<(OsString, OsString)>, PathBuf);
+
+/// A launcher that serves `backend` on a thread and records what it was asked to start.
+#[derive(Debug)]
+struct ThreadLauncher {
+    backend: FakeMediaDecoders,
+    started: std::sync::Mutex<Vec<Started>>,
+}
+
+/// A thread "process": nothing to kill, and never ended.
+struct NoProcess;
+
+impl HostChild for NoProcess {
+    fn kill(&mut self) {}
+    fn exit_status(&mut self) -> Option<String> {
+        None
+    }
+}
+
+impl HostLauncher for ThreadLauncher {
+    fn launch(&self, command: &HostCommand<'_>) -> Result<HostProcess, PlatformError> {
+        self.started.lock().expect("unpoisoned").push((
+            command.exe.to_owned(),
+            command.args.to_vec(),
+            command.env.to_vec(),
+            command.file.to_owned(),
+        ));
+        let backend = self.backend.clone();
+        let (host_in, to_host) = std::io::pipe().expect("a pipe");
+        let (from_host, host_out) = std::io::pipe().expect("a pipe");
+        std::thread::spawn(move || {
+            let _ = serve(&backend, host_in, host_out);
+        });
+        Ok(HostProcess {
+            stdin: Box::new(to_host),
+            stdout: Box::new(from_host),
+            process: Box::new(NoProcess),
+        })
+    }
+}
+
+/// A launcher starts each host: it is given the executable, the host argument, only the
+/// kept variables and the file the host will open, and the host it starts serves the open.
+#[test]
+fn a_launcher_starts_each_host_with_its_file() {
+    let backend = FakeMediaDecoders::new();
+    backend.add("/clips/a.mp4", clip());
+    let launcher = Arc::new(ThreadLauncher {
+        backend,
+        started: std::sync::Mutex::new(Vec::new()),
+    });
+    let decoders = IsolatedMediaDecoders::new("/opt/jstream/jstream")
+        .keeping_env("JSTREAM_TEST_LAUNCHER_ONLY")
+        .with_launcher(launcher.clone());
+    let mut decoder = decoders
+        .open(Path::new("/clips/a.mp4"), &CONFIG)
+        .expect("opens");
+    assert!(decoder.next_video().expect("decodes").is_some());
+    let started = launcher.started.lock().expect("unpoisoned");
+    let [(exe, args, env, file)] = started.as_slice() else {
+        panic!("one host, not {}", started.len());
+    };
+    assert_eq!(exe, Path::new("/opt/jstream/jstream"));
+    assert_eq!(args, &[OsString::from(HOST_ARG)]);
+    assert_eq!(file, Path::new("/clips/a.mp4"));
+    let kept: Vec<OsString> = KEPT_ENV
+        .iter()
+        .map(OsString::from)
+        .chain(Some("JSTREAM_TEST_LAUNCHER_ONLY".into()))
+        .collect();
+    assert!(env.iter().all(|(name, _)| kept.contains(name)), "{env:?}");
 }

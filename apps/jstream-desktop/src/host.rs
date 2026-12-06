@@ -1263,8 +1263,15 @@ fn opener(engine: Arc<OnceLock<Weak<Engine>>>, keys: Arc<dyn StreamKeyStore>) ->
     all(target_os = "linux", target_pointer_width = "64")
 ))]
 fn isolated_media() -> anyhow::Result<jstream_platform::media_host::IsolatedMediaDecoders> {
-    jstream_platform::media_host::IsolatedMediaDecoders::of_this_exe()
-        .context("could not find the app's executable to decode media files in")
+    let hosts = jstream_platform::media_host::IsolatedMediaDecoders::of_this_exe()
+        .context("could not find the app's executable to decode media files in")?;
+    // On Windows a host is confined as it starts, in an app container.
+    #[cfg(windows)]
+    let hosts = hosts.with_launcher(std::sync::Arc::new(
+        jstream_platform_windows::AppContainerHosts::new()
+            .context("could not set up the media-file hosts' app container")?,
+    ));
+    Ok(hosts)
 }
 
 /// Runs this process as a media-file host (`main` calls it first when
@@ -1275,7 +1282,7 @@ fn isolated_media() -> anyhow::Result<jstream_platform::media_host::IsolatedMedi
 pub fn media_host() -> std::process::ExitCode {
     #[cfg(windows)]
     let code = jstream_platform::media_host::run_host_confined(
-        &jstream_platform_windows::MfMediaDecoders::new(),
+        &jstream_platform_windows::InheritedFileDecoders::from_env(),
         &jstream_platform_windows::confine_media_host,
     );
     #[cfg(target_os = "macos")]
