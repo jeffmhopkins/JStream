@@ -10,7 +10,7 @@ use jstream_media::{
 };
 
 use super::wire::{self, Names, Reply, Request, WireError};
-use super::{Host, IsolatedMediaDecoders, open_in, serve};
+use super::{Host, IsolatedMediaDecoders, open_in, serve, serve_confined};
 use crate::fake::{FakeAudio, FakeClip, FakeMediaDecoders};
 use crate::{HardwarePreference, MediaDecoderConfig, MediaDecoders, PlatformError};
 
@@ -43,6 +43,59 @@ fn threaded(backend: FakeMediaDecoders, timeout: Duration) -> Host {
         let _ = serve(&backend, host_in, host_out);
     });
     Host::new(None, to_host, from_host, timeout, &Names::default())
+}
+
+/// A host confines itself with the file's path before it opens it; if it can't, the
+/// open fails with that error and the file is never opened.
+#[test]
+fn a_host_confines_itself_before_it_opens_the_file() {
+    let backend = FakeMediaDecoders::new();
+    backend.add("/clips/a.mp4", clip());
+    let host = |confine: fn(&Path) -> Result<(), PlatformError>| {
+        let backend = backend.clone();
+        let (host_in, to_host) = std::io::pipe().expect("a pipe");
+        let (from_host, host_out) = std::io::pipe().expect("a pipe");
+        std::thread::spawn(move || {
+            let _ = serve_confined(&backend, &confine, host_in, host_out);
+        });
+        Host::new(
+            None,
+            to_host,
+            from_host,
+            Duration::from_secs(5),
+            &Names::default(),
+        )
+    };
+    let confined = |path: &Path| {
+        if path == Path::new("/clips/a.mp4") {
+            Ok(())
+        } else {
+            Err(PlatformError::InvalidState {
+                what: "confining",
+                state: "another path",
+            })
+        }
+    };
+    assert!(open_in(host(confined), "/clips/a.mp4", &CONFIG).is_ok());
+    let refused = |_: &Path| {
+        Err(PlatformError::MissingComponent {
+            component: "a sandbox",
+            remedy: "this kernel has none".into(),
+        })
+    };
+    let Err(error) = open_in(host(refused), "/clips/a.mp4", &CONFIG) else {
+        panic!("a host that can't confine itself opened the file");
+    };
+    assert!(
+        matches!(
+            error,
+            PlatformError::MissingComponent {
+                component: "a sandbox",
+                ..
+            }
+        ),
+        "{error:?}"
+    );
 }
 
 /// Decodes `path` from `backend` directly and through a host on a thread: the same
