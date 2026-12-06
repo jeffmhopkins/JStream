@@ -87,7 +87,7 @@ fn projector(url: &Url) -> Option<(bool, Option<usize>)> {
     }
     let mut pairs = url.query_pairs();
     pairs.clone().any(|(key, _)| key == PROJECTOR).then(|| {
-        let monitor = crate::monitors::asked(pairs.clone());
+        let monitor = crate::monitors::asked(pairs);
         (
             pairs.any(|(key, value)| key == "full" && value == "1"),
             monitor,

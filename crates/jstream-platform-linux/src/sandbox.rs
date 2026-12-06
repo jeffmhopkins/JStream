@@ -19,6 +19,7 @@
 //! The host's own rights end there; what it can still do is read system files and decode,
 //! and every reply it sends is checked by the engine (`jstream_platform::media_host`).
 
+#[cfg(any(target_os = "linux", test))]
 use std::path::{Path, PathBuf};
 
 /// The folders under `/` the host may read: every entry of `top` (the root's entries)
