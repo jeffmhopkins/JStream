@@ -39,7 +39,12 @@ updates:
     # once its pin moves (PR #389 bumped all three on their own and broke the build or
     # cargo-deny).
     ignore:
-      # `#[implement]` needs windows-core at the version `windows` (pinned exactly) uses.
+      # `windows` and `windows-core` are pinned exactly and move together: `#[implement]`
+      # needs windows-core at the version `windows` uses. A new minor is a port of the
+      # Windows platform code (COM, Media Foundation, the virtual camera) that only a
+      # Windows build can check, so it is done by hand, not by a grouped bump.
+      - dependency-name: windows
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
       - dependency-name: windows-core
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
       # axum 0.8's `ws` uses tokio-tungstenite 0.29; a newer one here is a second
