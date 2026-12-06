@@ -13,7 +13,7 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, PoisonError};
 
 use jstream_platform::{GpuContext, GpuFrame, PlatformError};
-use windows::Win32::Graphics::Direct3D11::{ID3D11Device5, ID3D11Texture2D};
+use windows::Win32::Graphics::Direct3D11::{D3D11_BOX, ID3D11Device5, ID3D11Texture2D};
 
 use super::{Shared, SlotSync};
 use crate::com::OsResult;
@@ -66,6 +66,11 @@ impl EncodeGpu {
     /// `subresource` of `dest`, a texture of the same format and at least the same size
     /// on the context's D3D11 device (an allocator may align its sizes up), and
     /// releases the target to the GPU after it. Never waits for the GPU.
+    ///
+    /// Rows of `dest` below the picture are filled with copies of the picture's last two
+    /// rows ([`fill_rows`]): an encoder that codes more lines than the picture (AMF's
+    /// AV1, #2112) shows them in players that don't crop, and a repeat of the edge is
+    /// all but invisible where black would be a line.
     ///
     /// The caller drops `frame` after this, so the producer can write the target again
     /// once it holds the only clone; that write waits for the copy.
@@ -122,14 +127,27 @@ impl EncodeGpu {
         let released = *last + 1;
         // SAFETY: plain COM calls on live objects on the context's D3D11 device. The
         // source has one mip and the destination's format, and fits inside it (checked
-        // above), so the copy with no box stays within both; `subresource` is the
-        // destination's own (the caller's contract). The wait is
+        // above), so the copy with no box stays within both, and each fill's box is the
+        // source's last two rows, copied to even rows inside the destination
+        // (`fill_rows`); `subresource` is the destination's own (the caller's contract). The wait is
         // queued on the GPU; it does not block this thread.
         unsafe {
             context
                 .Wait(&self.shared.fence.d3d11, written)
                 .os("ID3D11DeviceContext4::Wait")?;
             context.CopySubresourceRegion(dest, subresource, 0, 0, 0, &slot.texture.d3d11, 0, None);
+            for (top, region) in fill_rows(source.Width, source.Height, target.Height) {
+                context.CopySubresourceRegion(
+                    dest,
+                    subresource,
+                    0,
+                    top,
+                    0,
+                    &slot.texture.d3d11,
+                    0,
+                    Some(&region),
+                );
+            }
             context
                 .Signal(&self.shared.release.d3d11, released)
                 .os("ID3D11DeviceContext4::Signal")?;
@@ -144,11 +162,63 @@ impl EncodeGpu {
     }
 }
 
+/// Where the picture's last two rows go to fill a `height`-row texture below a
+/// `width` x `rows` picture: each destination row (even, as NV12's chroma needs) with the
+/// source box to copy there. None when the texture is no taller, or the picture has
+/// fewer than two rows.
+pub(crate) fn fill_rows(width: u32, rows: u32, height: u32) -> Vec<(u32, D3D11_BOX)> {
+    if rows < 2 {
+        return Vec::new();
+    }
+    let edge = D3D11_BOX {
+        left: 0,
+        top: rows - 2,
+        front: 0,
+        right: width,
+        bottom: rows,
+        back: 1,
+    };
+    (rows..height.saturating_sub(1))
+        .step_by(2)
+        .map(|top| (top, edge))
+        .collect()
+}
+
 impl fmt::Debug for EncodeGpu {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("EncodeGpu")
             .field("luid", &self.luid)
             .field("vendor", &self.vendor)
             .finish_non_exhaustive()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fill_rows;
+
+    /// #2112: a 1080-line picture in a 1088-line texture gets its rows 1078 and 1079
+    /// copied to 1080, 1082, 1084 and 1086; an exact fit or a one-row picture gets none.
+    #[test]
+    fn rows_below_the_picture_repeat_its_last_two() {
+        let fills = fill_rows(1920, 1080, 1088);
+        let tops: Vec<u32> = fills.iter().map(|(top, _)| *top).collect();
+        assert_eq!(tops, [1080, 1082, 1084, 1086]);
+        for (_, edge) in &fills {
+            assert_eq!(
+                (
+                    edge.left,
+                    edge.top,
+                    edge.right,
+                    edge.bottom,
+                    edge.front,
+                    edge.back
+                ),
+                (0, 1078, 1920, 1080, 0, 1)
+            );
+        }
+        assert_eq!(fill_rows(1920, 1080, 1082).len(), 1);
+        assert!(fill_rows(1920, 1080, 1080).is_empty());
+        assert!(fill_rows(1920, 1, 1088).is_empty());
     }
 }

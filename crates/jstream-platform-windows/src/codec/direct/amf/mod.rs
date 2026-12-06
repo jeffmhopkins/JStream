@@ -24,7 +24,8 @@
 //!   keyframe interval, profile) must be accepted; the rest are best effort, so an older
 //!   runtime that doesn't know one still opens.
 //! - **Input:** each encode target is copied on the GPU into one of eight NV12 textures
-//!   of the session's (`Ring`), wrapped as an AMF surface (`CreateSurfaceFromDX11Native`)
+//!   of the session's (`Ring`; for AV1 they are [`AV1_ROW_ALIGNMENT`]-aligned in height,
+//!   the rows below the picture repeating its edge, since AMF codes some of them), wrapped as an AMF surface (`CreateSurfaceFromDX11Native`)
 //!   and submitted. The slot is free again once the frame's packet is out (`Slots`). A
 //!   frame is refused as `Busy` when every slot is held or AMF answers `AMF_INPUT_FULL`;
 //!   `can_accept` says no until output has been taken.
@@ -68,6 +69,11 @@ pub(crate) const TARGET_VERSION: u64 = ffi::full_version(1, 4, 29, 0);
 pub(crate) const MIN_VERSION: u64 = ffi::full_version(1, 4, 0, 0);
 /// The oldest runtime with the AV1 encoder.
 pub(crate) const MIN_AV1_VERSION: u64 = ffi::full_version(1, 4, 29, 0);
+
+/// The rows AMF's AV1 encoder aligns a frame's height to before coding it: AMD's
+/// documented fallback for runtimes that don't report `Av1HeightAlignmentFactor`, and a
+/// bound on the extra lines it codes (1080 as 1082 on a Radeon 780M, #2112).
+pub(crate) const AV1_ROW_ALIGNMENT: u32 = 16;
 
 /// An ASCII string literal as a null-terminated UTF-16 slice, the `wchar_t*` AMF names
 /// properties and components with.
@@ -738,7 +744,15 @@ mod session {
                     "AMF AV1 session initialised"
                 );
             }
-            let ring = Ring::new(gpu, config.size, SLOTS)?;
+            // AV1 is coded in more lines than the picture where its height isn't a
+            // multiple of the encoder's alignment (1080 as 1082); the ring's textures
+            // reach the alignment so those lines read the picture's edge, not black.
+            let rows = if settings.format == crate::codec::video::Format::Av1 {
+                h.next_multiple_of(super::AV1_ROW_ALIGNMENT)
+            } else {
+                h
+            };
+            let ring = Ring::new(gpu, config.size, rows, SLOTS)?;
             Ok(Self {
                 component,
                 _context: context,
