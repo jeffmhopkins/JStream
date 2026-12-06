@@ -1,5 +1,5 @@
 //! [`HttpsTransport`]: the real [`HttpTransport`], a small blocking HTTP/1.1 client over
-//! rustls with the `ring` provider (docs/RULES.md#R-DEP-006).
+//! rustls with the `aws-lc-rs` provider (docs/RULES.md#R-DEP-006).
 //!
 //! It sends one request per connection (`Connection: close`) and reads a response
 //! framed by `Content-Length`, by chunked transfer coding, or by the end of the
@@ -57,7 +57,7 @@ impl HttpsTransport {
     /// # Errors
     /// [`YoutubeError::Transport`] when rustls refuses the configuration.
     pub fn with_roots(roots: RootCertStore) -> Result<Self, YoutubeError> {
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         let config = ClientConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
             .map_err(|e| YoutubeError::transport("configuring TLS", io::Error::other(e)))?

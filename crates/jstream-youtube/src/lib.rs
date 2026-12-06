@@ -5,7 +5,7 @@
 //! and [`ChatPoller`] polls it at the pace the API asks for.
 //!
 //! Every request goes through the [`HttpTransport`] seam: [`HttpsTransport`] (rustls
-//! with `ring`) in the app, and the `fake` feature's `FakeTransport` with recorded JSON
+//! with `aws-lc-rs`) in the app, and the `fake` feature's `FakeTransport` with recorded JSON
 //! in tests. Tokens, codes and stream keys only ever travel as
 //! `jstream_platform::Secret`s.
 //!

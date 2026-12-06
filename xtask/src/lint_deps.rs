@@ -58,10 +58,24 @@ const NATIVE_ALLOWLIST: &[(&str, Option<&str>, &str)] = &[
         "build-depends on `cc` for SIMD code; with the `pure` feature its build script compiles no C",
     ),
     (
+        "aws-lc-rs",
+        None,
+        "`links = \"aws_lc_rs_*_sys\"` only enforces one version per graph; its build script \
+         sets cfg flags and compiles nothing. R-DEP-006's crypto provider",
+    ),
+    (
+        "aws-lc-sys",
+        None,
+        "R-DEP-006 names aws-lc-rs as rustls' crypto provider: its build script compiles AWS-LC's \
+         C and assembly for the primitives (no media code), with prebuilt NASM objects on x86-64 \
+         Windows. Used by every TLS connection and the network listener",
+    ),
+    (
         "ring",
         None,
-        "R-DEP-006 names it as rustls' crypto provider: its build script compiles BoringSSL-derived \
-         C and assembly for the primitives (no media code). Used by jstream-outputs for rtmps://",
+        "Build time only: rustls' provider in `ureq`, which `download-cef` uses in cef-dll-sys's \
+         build script (D-055). Its build script compiles BoringSSL-derived C and assembly (no \
+         media code); nothing of it is linked into a JStream binary",
     ),
     (
         "prettyplease",

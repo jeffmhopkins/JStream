@@ -361,7 +361,7 @@ fn server_config() -> (ServerConfig, Vec<u8>) {
     params.not_after = rcgen::date_time_ymd(year, month, day);
     let cert = params.self_signed(&key).expect("a self-signed certificate");
     let der = cert.der().to_vec();
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let config = ServerConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .expect("TLS versions")
@@ -397,11 +397,11 @@ fn auth_answer(challenge: &CastMessage, peer: &[u8]) -> Option<CastMessage> {
         return None;
     };
     let nonce = body.get(4..4 + NONCE_LEN)?;
-    let key = ring::signature::RsaKeyPair::from_pkcs8(TEST_DEVICE_KEY).expect("the test key");
-    let mut signature = vec![0; key.public().modulus_len()];
+    let key = aws_lc_rs::signature::RsaKeyPair::from_pkcs8(TEST_DEVICE_KEY).expect("the test key");
+    let mut signature = vec![0; key.public_modulus_len()];
     key.sign(
-        &ring::signature::RSA_PKCS1_SHA256,
-        &ring::rand::SystemRandom::new(),
+        &aws_lc_rs::signature::RSA_PKCS1_SHA256,
+        &aws_lc_rs::rand::SystemRandom::new(),
         &[nonce, peer].concat(),
         &mut signature,
     )
