@@ -117,8 +117,11 @@ export function urlHost(host: string): string {
 	return host.includes(":") && !host.startsWith("[") ? `[${host}]` : host;
 }
 
-/** The answer to a pairing request. */
-export type PairResult = { deviceId: string; token: string };
+/**
+ * The answer to a pairing or refresh request. `refreshAfter` is when to trade the token
+ * for a new one, in seconds since the Unix epoch; an older JStream gives none.
+ */
+export type PairResult = { deviceId: string; token: string; refreshAfter?: number };
 
 /**
  * Trades a pairing code for a device token (D-031): `POST /api/v1/pair` over a
@@ -141,6 +144,23 @@ export function askToPair(host: string, port: number, fingerprint: string, name:
 	return postForToken(host, port, fingerprint, "/api/v1/pair/ask", JSON.stringify({ name }), ASK_WAIT_MS, askRefusal, signal);
 }
 
+/**
+ * Trades the device token for a new one: `POST /api/v1/pair/refresh` with the current
+ * token, over a connection pinned to `fingerprint`. The old token keeps working until
+ * the new one is first used, so a lost answer costs nothing.
+ */
+export function refreshToken(host: string, port: number, fingerprint: string, token: string): Promise<PairResult> {
+	return postForToken(host, port, fingerprint, "/api/v1/pair/refresh", "", 30_000, refreshRefusal, undefined, token);
+}
+
+/** What a refused refresh means. */
+export function refreshRefusal(status: number, body: string): string {
+	if (status === 404) {
+		return "this JStream doesn't refresh device tokens";
+	}
+	return `JStream refused the refresh (${status}): ${body.trim()}`;
+}
+
 /** Posts `body` to `path` and reads the device token from a `200`. */
 function postForToken(
 	host: string,
@@ -151,6 +171,7 @@ function postForToken(
 	waitMs: number,
 	refusal: (status: number, body: string) => string,
 	signal?: AbortSignal,
+	token?: string,
 ): Promise<PairResult> {
 	const options: RequestOptions = {
 		signal,
@@ -162,6 +183,7 @@ function postForToken(
 			"Content-Type": "application/json",
 			"Content-Length": Buffer.byteLength(body),
 			Host: `${urlHost(host)}:${port}`,
+			...(token ? { Authorization: `Bearer ${token}` } : {}),
 		},
 		createConnection: pinnedConnection(fingerprint) as unknown as RequestOptions["createConnection"],
 	};
@@ -177,9 +199,10 @@ function postForToken(
 			res.on("end", () => {
 				if (res.statusCode === 200) {
 					try {
-						const answer = JSON.parse(text) as { device_id?: string; token?: string };
+						const answer = JSON.parse(text) as { device_id?: string; token?: string; refresh_after?: number };
 						if (answer.device_id && answer.token) {
-							resolve({ deviceId: answer.device_id, token: answer.token });
+							const refreshAfter = typeof answer.refresh_after === "number" ? answer.refresh_after : undefined;
+							resolve({ deviceId: answer.device_id, token: answer.token, refreshAfter });
 							return;
 						}
 					} catch {

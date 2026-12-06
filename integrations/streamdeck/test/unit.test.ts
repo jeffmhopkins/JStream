@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { Collector, SERVICE } from "../src/jstream/discovery.ts";
 import type { StateSnapshot } from "../src/jstream/protocol.ts";
 import { effectKey, findEffect, listEffects, parseEffectKey } from "../src/jstream/studio.ts";
-import { normalizeFingerprint, pairingRefusal, urlHost } from "../src/jstream/tls.ts";
+import { normalizeFingerprint, pairingRefusal, refreshRefusal, urlHost } from "../src/jstream/tls.ts";
 import { fitTitle, lists, outputLabel, wantsOn } from "../src/lists.ts";
 import { keyImage, keySvg } from "../src/render.ts";
 
@@ -134,6 +134,8 @@ test("fingerprints are compared in one form", () => {
 	assert.equal(urlHost("studio.local"), "studio.local");
 	assert.match(pairingRefusal(401, ""), /No pairing code is open/);
 	assert.match(pairingRefusal(403, "wrong code; 4 attempts left"), /4 attempts left/);
+	assert.match(refreshRefusal(404, ""), /doesn't refresh/);
+	assert.match(refreshRefusal(401, "missing or wrong token"), /401/);
 });
 
 test("discovery pieces DNS-SD answers together across packets", () => {

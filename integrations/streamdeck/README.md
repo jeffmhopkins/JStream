@@ -89,7 +89,7 @@ Stream Deck's name. Every other key sends an action, which adds nothing to undo.
   effect, output, channel and action keys, so it still connects to an older JStream.
   Show keys need 0.180 and Pilot keys 0.226; an older JStream refuses their presses, and
   shows no show to pick and no pilot lit. It reconnects after 1, 2, 5, 10 and then every
-  20 seconds. A `401` (a revoked or lapsed device) or a
+  20 seconds. A `401` (a revoked, lapsed or expired device) or a
   certificate other than the paired one stops the retries until the person pairs again.
 - **Trust.** JStream's network listener has a self-signed certificate, so the plugin
   trusts its SHA-256 fingerprint: the one the person compared with the one JStream shows
@@ -106,6 +106,13 @@ Stream Deck's name. Every other key sends an action, which adds nothing to undo.
   name. Either answers with a device token. The token, the fingerprint, the host and the port are kept
   in the plugin's global settings, which the Stream Deck app stores for the plugin on that
   computer. The token admits only this device and can be revoked from JStream at any time.
+- **Token refresh.** JStream's device tokens expire, so once the token is due (the
+  `refresh_after` JStream's answer gave, about a week; at once for a token from an older
+  pairing that gave none) the plugin trades it for a new one with
+  `POST /api/v1/pair/refresh` over the pinned connection, saves it, and presents it from
+  the next connection on; the open connection stays. It checks when it connects and
+  hourly while connected, and after a failed refresh waits a day; the old token keeps
+  working meanwhile.
 - **Live state** (`jstream/studio.ts`). After `welcome`, the plugin reads `state.get`,
   `studio.get`, each output's `output.status` and `channel.values`. `state.changed`
   re-reads the collection. `studio.changed`, `timeline.changed`, `scene.keyframe_changed`

@@ -8,9 +8,11 @@
 //!   name is trimmed and must be 1 to 64 characters, none of them a control character.
 //!   The pairing page adds `"browser": true`, which only a TLS listener
 //!   accepts; `false` or no `browser` is a native client.
-//! - **Answers.** `200` with `{"device_id": "dev_…", "token": "…"}` and
-//!   `Cache-Control: no-store`: the device presents the token from then on, as a client
-//!   presents the control token. To a browser exchange the `200` is
+//! - **Answers.** `200` with `{"device_id": "dev_…", "token": "…", "expires_at": …,
+//!   "refresh_after": …}` and `Cache-Control: no-store`: the device presents the token
+//!   from then on, as a client presents the control token, and trades it at
+//!   [`PAIR_REFRESH_PATH`] after `refresh_after`, before it expires at `expires_at`
+//!   (both seconds since the Unix epoch). To a browser exchange the `200` is
 //!   `{"device_id": "dev_…"}` alone, with the token set as the cookie
 //!   `__Host-jstream_device=<token>; Secure; HttpOnly; SameSite=Strict; Path=/;
 //!   Max-Age=2592000`, so no script, the page's own included, ever sees it. `401` while
@@ -26,8 +28,8 @@
 
 use crate::App;
 use crate::asks::{ASK_TIMEOUT, AskRefused};
-use crate::devices::{Now, PairError, check_name};
-use crate::gate::{Refusal, device_cookie_header};
+use crate::devices::{Now, PairError, RefreshError, check_name, token_schedule};
+use crate::gate::{Credential, Refusal, device_cookie_header};
 use crate::listener::Accepted;
 use axum::body::Body;
 use axum::extract::{ConnectInfo, State};
@@ -42,6 +44,9 @@ pub const PAIR_PATH: &str = "/api/v1/pair";
 
 /// The path a device posts its name to, to ask the person to pair it.
 pub const PAIR_ASK_PATH: &str = "/api/v1/pair/ask";
+
+/// The path a native device posts to, with its token, to trade it for a new one.
+pub const PAIR_REFRESH_PATH: &str = "/api/v1/pair/refresh";
 
 /// The largest body accepted, in bytes: a code and a short name.
 const MAX_BODY_BYTES: usize = 4096;
@@ -130,15 +135,7 @@ pub(crate) async fn handle(
             response.headers_mut().insert(header::SET_COOKIE, cookie);
             response
         }
-        Ok((device_id, token)) => (
-            StatusCode::OK,
-            [
-                (header::CONTENT_TYPE, "application/json"),
-                (header::CACHE_CONTROL, "no-store"),
-            ],
-            json!({"device_id": device_id.as_str(), "token": token}).to_string(),
-        )
-            .into_response(),
+        Ok((device_id, token)) => issued(&device_id, &token, Now::current().unix),
         Err(PairError::NoCode) => {
             Refusal::NoPairingCode.log(peer);
             Refusal::NoPairingCode.into_response()
@@ -173,8 +170,8 @@ pub(crate) async fn handle(
 /// `POST /api/v1/pair/ask` ([`PAIR_ASK_PATH`]): a native device asks the person
 /// to pair it, with `{"name": "Stream Deck"}`, and the request is held until they answer.
 ///
-/// - **Answers.** `200` with `{"device_id": "dev_…", "token": "…"}` and
-///   `Cache-Control: no-store` when the person allows it, as a code would; `403` when
+/// - **Answers.** `200` with the device's ID and token, as a code's answer, when the
+///   person allows it; `403` when
 ///   they deny it, `408` when no one answered in 2 minutes, `429` while 4 asks are open
 ///   or one from this address is, `404` while the server pairs no device (its network
 ///   listener closed and `ServerConfig::pairing` off), `400` for a body that isn't that
@@ -283,15 +280,7 @@ pub(crate) async fn ask(
         Some(true) => match app.devices.add(&name, Now::current()) {
             Ok((device_id, token)) => {
                 pending.finish(PairingAskOutcome::Allowed);
-                (
-                    StatusCode::OK,
-                    [
-                        (header::CONTENT_TYPE, "application/json"),
-                        (header::CACHE_CONTROL, "no-store"),
-                    ],
-                    json!({"device_id": device_id.as_str(), "token": token}).to_string(),
-                )
-                    .into_response()
+                issued(&device_id, &token, Now::current().unix)
             }
             Err(error) => {
                 pending.finish(PairingAskOutcome::Denied);
@@ -304,6 +293,99 @@ pub(crate) async fn ask(
             }
         },
     }
+}
+
+/// `POST /api/v1/pair/refresh` ([`PAIR_REFRESH_PATH`]): a native device presents its
+/// token, as on any request, and gets a new one in its place (`Devices::refresh`). The
+/// old token keeps working until the new one is first presented, and for a short grace
+/// after that, so a device that saves the new token before it uses it loses nothing;
+/// a device that never got the answer may post again with the old one.
+///
+/// - **Answers.** `200` with `{"device_id": "dev_…", "token": "…", "expires_at": …,
+///   "refresh_after": …}` and `Cache-Control: no-store`, as pairing answers; `401` for a
+///   missing, wrong, lapsed or expired token; `403` for the control or UI token, or a
+///   token presented as the device cookie, whose holder can't read a token; `405` for
+///   another method, and `500` when the device file can't be written (the old token is
+///   kept then). The body is ignored.
+/// - **Logs.** A refresh is logged at `info` with the device's ID; never a token.
+pub(crate) async fn refresh(
+    State(app): State<Arc<App>>,
+    ConnectInfo(accepted): ConnectInfo<Accepted>,
+    method: Method,
+    headers: HeaderMap,
+) -> Response {
+    let peer = accepted.peer;
+    let credential = match app.gate.admit(&headers, peer, accepted.on()) {
+        Ok(credential) => credential,
+        Err(refusal) => return refusal.into_response(),
+    };
+    if method != Method::POST {
+        return (
+            StatusCode::METHOD_NOT_ALLOWED,
+            [(header::ALLOW, "POST")],
+            "post with the device token\n",
+        )
+            .into_response();
+    }
+    let device_id = match credential {
+        Credential::Device {
+            id, cookie: None, ..
+        } => id,
+        Credential::Device { .. } => {
+            return (
+                StatusCode::FORBIDDEN,
+                "a browser's token is traded through its cookie\n",
+            )
+                .into_response();
+        }
+        Credential::Control | Credential::Ui => {
+            return (
+                StatusCode::FORBIDDEN,
+                "only a paired device's token is traded here\n",
+            )
+                .into_response();
+        }
+    };
+    let now = Now::current().unix;
+    match app.devices.refresh(&device_id, now) {
+        Ok(token) => issued(&device_id, &token, now),
+        Err(RefreshError::Gone) => {
+            Refusal::Token.log(peer);
+            Refusal::Token.into_response()
+        }
+        Err(RefreshError::Random(error)) => {
+            tracing::warn!(error = %error, "could not draw a device token");
+            (StatusCode::INTERNAL_SERVER_ERROR, "could not refresh\n").into_response()
+        }
+        Err(RefreshError::Store(error)) => {
+            tracing::warn!(error = %error, "could not write the device file; the token is kept");
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "could not save the device\n",
+            )
+                .into_response()
+        }
+    }
+}
+
+/// The `200` that hands a native device its token, issued at `issued_at`.
+fn issued(device_id: &jstream_protocol::DeviceId, token: &str, issued_at: u64) -> Response {
+    let (expires_at, refresh_after) = token_schedule(issued_at);
+    (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "application/json"),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        json!({
+            "device_id": device_id.as_str(),
+            "token": token,
+            "expires_at": expires_at,
+            "refresh_after": refresh_after,
+        })
+        .to_string(),
+    )
+        .into_response()
 }
 
 /// Completes once `stopping` turns true or its sender goes; never for `None`.

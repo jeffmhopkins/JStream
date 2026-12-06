@@ -3117,6 +3117,78 @@ fn a_paired_device_connects_with_its_own_token_until_revoked() {
     assert_eq!(protocol_code(harness.run(host.call(revoke))), "not_found");
 }
 
+impl Harness {
+    /// POSTs to the refresh path with `authorization`, on a new connection.
+    fn post_refresh(&self, method: &str, authorization: &str) -> HttpReply {
+        let addr = self.authority.clone();
+        let headers = [("Host", addr.as_str()), ("Authorization", authorization)];
+        self.run(async {
+            let mut stream = match tokio::net::TcpStream::connect(&addr).await {
+                Ok(stream) => stream,
+                Err(error) => panic!("connect: {error}"),
+            };
+            http_to(&mut stream, method, crate::PAIR_REFRESH_PATH, &headers, "").await
+        })
+    }
+}
+
+/// A paired device trades its token for a new one with a 90-day life, and connects with
+/// it; the control token, a wrong token and another method are refused.
+#[test]
+fn a_paired_device_refreshes_its_token() {
+    let harness = start(&MockEngine::new());
+    let (host, _) = harness.session();
+    let code = harness.start_pairing(&host);
+    let body = serde_json::json!({"code": code, "name": "Deck"}).to_string();
+    let paired = harness.post_pair(&[], &body).json();
+    let (Some(expires_at), Some(refresh_after)) = (
+        paired["expires_at"].as_u64(),
+        paired["refresh_after"].as_u64(),
+    ) else {
+        panic!("no schedule in {paired}");
+    };
+    assert_eq!(expires_at - refresh_after, 83 * 24 * 3600, "{paired}");
+    let old = paired["token"]
+        .as_str()
+        .map(str::to_owned)
+        .unwrap_or_default();
+
+    assert_eq!(harness.post_refresh("POST", "Bearer wrong").status, 401);
+    assert_eq!(
+        harness
+            .post_refresh("POST", &format!("Bearer {TOKEN}"))
+            .status,
+        403
+    );
+    assert_eq!(
+        harness.post_refresh("GET", &format!("Bearer {old}")).status,
+        405
+    );
+
+    let reply = harness.post_refresh("POST", &format!("Bearer {old}"));
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    assert_eq!(reply.header("cache-control"), Some("no-store"));
+    let answer = reply.json();
+    assert_eq!(answer["device_id"], paired["device_id"]);
+    let new = answer["token"]
+        .as_str()
+        .map(str::to_owned)
+        .unwrap_or_default();
+    assert_eq!(new.len(), 64);
+    assert_ne!(new, old);
+    assert!(answer["expires_at"].as_u64() >= Some(expires_at));
+
+    // Both admit until the new one is used; then the old one only for the grace.
+    for token in [&old, &new] {
+        let device = ok(harness.run(WsControl::connect(WsConfig::new(
+            harness.url.clone(),
+            token.clone(),
+        ))));
+        ok(harness.run(device.hello(hello())));
+    }
+    assert_eq!(harness.device_list(&host).len(), 1);
+}
+
 /// The server answers the pairing calls itself, after the handshake like any call, and
 /// the newest code replaces the one open.
 #[test]

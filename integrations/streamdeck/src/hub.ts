@@ -12,7 +12,7 @@ import { discover } from "./jstream/discovery.ts";
 import { DEFAULT_PORT } from "./jstream/protocol.ts";
 import { Studio } from "./jstream/studio.ts";
 import { lists } from "./lists.ts";
-import { askToPair, normalizeFingerprint, pair, probeFingerprint } from "./jstream/tls.ts";
+import { askToPair, normalizeFingerprint, pair, probeFingerprint, refreshToken } from "./jstream/tls.ts";
 
 /** The plugin's global settings: where JStream is and what pairing gave. */
 export type GlobalSettings = {
@@ -20,8 +20,10 @@ export type GlobalSettings = {
 	port?: number;
 	/** The certificate fingerprint the person confirmed, pinned. */
 	fingerprint?: string;
-	/** The device token pairing gave. */
+	/** The device token pairing, or its last refresh, gave. */
 	token?: string;
+	/** When to trade the token for a new one, in seconds since the Unix epoch. */
+	refreshAfter?: number;
 	deviceId?: string;
 	/** The name this Stream Deck paired under, as JStream's device list shows it. */
 	deviceName?: string;
@@ -38,12 +40,70 @@ let settings: GlobalSettings = {};
  */
 let asking: AbortController | undefined;
 
+/** How often a connected plugin checks whether its token is due for a refresh. */
+const REFRESH_CHECK_MS = 60 * 60 * 1000;
+/** When to refresh again after a JStream that gave no due time: a week, in seconds. */
+const DEFAULT_REFRESH_S = 7 * 24 * 3600;
+/** How long to wait after a failed refresh before trying again, in seconds. */
+const RETRY_REFRESH_S = 24 * 3600;
+
+/** Whether a refresh is under way. */
+let refreshing = false;
+/** No refresh is tried before this time, after one failed (seconds since the Unix epoch). */
+let refreshNotBefore = 0;
+
 /** Reads the saved pairing and connects. */
 export async function start(): Promise<void> {
 	settings = await streamDeck.settings.getGlobalSettings<GlobalSettings>();
 	apply();
-	client.on("status", () => pushConnection().catch(logFailure));
+	client.on("status", (status) => {
+		pushConnection().catch(logFailure);
+		if (status.state === "connected") {
+			refreshIfDue().catch(logRefreshFailure);
+		}
+	});
 	studio.on("changed", () => pushLists().catch(logFailure));
+	setInterval(() => {
+		if (client.connected) {
+			refreshIfDue().catch(logRefreshFailure);
+		}
+	}, REFRESH_CHECK_MS).unref();
+}
+
+/**
+ * JStream's device tokens expire, so once the token is due (or its due time is unknown,
+ * from an older pairing) the plugin trades it for a new one and saves that. The open
+ * connection stays; the next one presents the new token. A failed refresh is tried
+ * again a day later; the old token keeps working meanwhile.
+ */
+export async function refreshIfDue(now = Date.now() / 1000): Promise<void> {
+	const { host, port, fingerprint, token, refreshAfter } = settings;
+	if (refreshing || now < refreshNotBefore || !host || !port || !fingerprint || !token) {
+		return;
+	}
+	if (refreshAfter !== undefined && now < refreshAfter) {
+		return;
+	}
+	refreshing = true;
+	try {
+		const result = await refreshToken(host, port, fingerprint, token);
+		// Paired again, or forgotten, meanwhile: that pairing wins.
+		if (settings.token !== token) {
+			return;
+		}
+		settings = { ...settings, token: result.token, refreshAfter: result.refreshAfter ?? now + DEFAULT_REFRESH_S };
+		await streamDeck.settings.setGlobalSettings(settings as JsonObject);
+		client.replaceToken(result.token);
+	} catch (err) {
+		refreshNotBefore = now + RETRY_REFRESH_S;
+		throw err;
+	} finally {
+		refreshing = false;
+	}
+}
+
+function logRefreshFailure(err: unknown): void {
+	streamDeck.logger.warn(`device token refresh failed: ${reason(err)}`);
 }
 
 function apply(): void {
@@ -139,7 +199,15 @@ export async function onInspectorMessage(payload: JsonValue): Promise<boolean> {
 					request.type === "ask"
 						? await askToPair(host, port, fingerprint, name, asking?.signal)
 						: await pair(host, port, fingerprint, String(request.code), name);
-				await save({ host, port, fingerprint, token: result.token, deviceId: result.deviceId, deviceName: name });
+				await save({
+					host,
+					port,
+					fingerprint,
+					token: result.token,
+					refreshAfter: result.refreshAfter,
+					deviceId: result.deviceId,
+					deviceName: name,
+				});
 				await reply({ type: "paired" });
 				await pushConnection();
 			} catch (err) {

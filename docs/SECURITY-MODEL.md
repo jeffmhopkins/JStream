@@ -102,17 +102,17 @@ a controller can only drive its scene camera.
 **Threats:** guessing a code, a leaked device token, a cookie used cross-site, a device that should lose access.
 
 **Controls** (`crates/jstream-server`): one open code at a time, 40 bits, two minutes, void after five wrong attempts
-across all listeners, kept only as a digest. Device tokens are 256 bits, kept as digests, revocable, and dropped after
-30 days unused. A browser's copy is only a `__Host-` cookie that is `Secure`, `HttpOnly` and `SameSite=Strict`, set
-and read only on a TLS listener, and refused when sent twice or cross-site (`Sec-Fetch-Site`, or on a WebSocket
-handshake an `Origin` that isn't the listener's own). The cookie is never compared with the control token.
+across all listeners, kept only as a digest. Device tokens are 256 bits, kept as digests, revocable, dropped after 30
+days unused, and expire 90 days after issue (devices trade them weekly), so recorded traffic yields no lasting token.
+A browser's copy is only a `__Host-` cookie that is `Secure`, `HttpOnly` and `SameSite=Strict`, set and read only on a
+TLS listener, and refused when sent twice or cross-site (`Sec-Fetch-Site`, or on a WebSocket handshake an `Origin`
+that isn't the listener's own). The cookie is never compared with the control token.
 
 Instead of typing a code, a device may ask to pair; the host shows its name (as data) and address with Allow and Deny,
 and asks are few, one per address and short-lived. While the network listener is open the host announces
 `_jstream._tcp.local` (host name and port only) on mDNS unless turned off, answering only that service and only local
 sources. A phone feeding a `remote_camera` source pairs like any device; its QR code carries the code in the URL
-fragment, which no request or log sees, its frames are bounded and decoded by the OS decoder, and `camera.*` reaches
-no MCP tool.
+fragment, which no request or log sees, its frames are bounded and OS-decoded, and `camera.*` reaches no MCP tool.
 
 **Accepted:**
 - A device token has the control token's full power, a phone camera's included.

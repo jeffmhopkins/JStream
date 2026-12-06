@@ -105,3 +105,10 @@ and update or restart the agent's app.
 
 Give stream keys to JStream yourself, in **Outputs** or with `jstream-cli output set-key`,
 never through the agent, so they never enter its context.
+
+An agent on another computer pairs as a device instead and presents its own device token
+at `/mcp` on the network listener. A device token expires 90 days after it was issued,
+however often it is used. To keep working, the agent's app trades it for a new one with
+`POST /api/v1/pair/refresh`, presenting the current token, once the `refresh_after` time
+its last pairing or refresh answer gave has passed; the old token works until the new
+one is first used. An app that never refreshes has to pair again when its token expires.
