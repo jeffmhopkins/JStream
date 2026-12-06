@@ -57,6 +57,7 @@
 
 mod aspect;
 mod assets;
+mod bound;
 mod depth;
 mod external;
 mod multipass;

@@ -165,11 +165,11 @@ pub fn input(scene: SceneId, controls: PilotControls) -> Action {
 }
 
 /// Whether a frame at `now` sends `next`, after `last` was sent at `sent` (both in
-/// milliseconds): when the controls changed, the mouse moved, or a held key is due
-/// to be repeated.
+/// milliseconds): when the controls changed (a roll or use key alone included), the
+/// mouse moved, or a held key is due to be repeated.
 pub fn due(next: &PilotControls, last: Option<&PilotControls>, now: f64, sent: f64) -> bool {
     let looked = next.look != [Finite32::ZERO; 2];
-    let held = next.moves != [Finite32::ZERO; 3];
+    let held = next.moves != [Finite32::ZERO; 3] || next.roll != Finite32::ZERO;
     match last {
         None => true,
         Some(last) => {
@@ -177,6 +177,8 @@ pub fn due(next: &PilotControls, last: Option<&PilotControls>, now: f64, sent: f
                 || next.moves != last.moves
                 || next.run != last.run
                 || next.jump != last.jump
+                || next.roll != last.roll
+                || next.use_item != last.use_item
                 || (held && now - sent >= RESEND_MS)
         }
     }
@@ -267,5 +269,30 @@ mod tests {
         assert!(due(&walk, Some(&walk), RESEND_MS, 0.0), "held and due");
         let look = controls(Keys::default(), (1.0, 0.0));
         assert!(due(&look, Some(&still), 1.0, 0.0), "the mouse moved");
+    }
+
+    #[test]
+    fn e_or_q_alone_goes_and_a_held_roll_repeats() {
+        let still = PilotControls::default();
+        let mut keys = Keys::default();
+        keys.set(Key::RollRight, true);
+        let used = controls(keys, (0.0, 0.0));
+        assert!(
+            due(&used, Some(&still), 10.0, 0.0),
+            "E went down, standing still"
+        );
+        assert!(due(&still, Some(&used), 20.0, 10.0), "and came up");
+        keys.set(Key::RollRight, false);
+        keys.set(Key::RollLeft, true);
+        let rolling = controls(keys, (0.0, 0.0));
+        assert!(due(&rolling, Some(&still), 10.0, 0.0), "Q went down");
+        assert!(
+            !due(&rolling, Some(&rolling), 100.0, 0.0),
+            "held, not yet due"
+        );
+        assert!(
+            due(&rolling, Some(&rolling), RESEND_MS, 0.0),
+            "held and due"
+        );
     }
 }

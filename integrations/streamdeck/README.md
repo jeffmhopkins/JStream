@@ -85,8 +85,11 @@ Stream Deck's name. Every other key sends an action, which adds nothing to undo.
 
 - **One connection.** The plugin keeps one WebSocket connection to JStream for every key
   (`hub.ts`, `jstream/client.ts`). It says `hello` as `Stream Deck (<computer name>)` at
-  protocol 0.169, the oldest minor that has every call it makes, and reconnects after
-  1, 2, 5, 10 and then every 20 seconds. A `401` (a revoked or lapsed device) or a
+  protocol 0.169, the oldest minor that has the calls of the scene, source, sequence,
+  effect, output, channel and action keys, so it still connects to an older JStream.
+  Show keys need 0.180 and Pilot keys 0.226; an older JStream refuses their presses, and
+  shows no show to pick and no pilot lit. It reconnects after 1, 2, 5, 10 and then every
+  20 seconds. A `401` (a revoked or lapsed device) or a
   certificate other than the paired one stops the retries until the person pairs again.
 - **Trust.** JStream's network listener has a self-signed certificate, so the plugin
   trusts its SHA-256 fingerprint: the one the person compared with the one JStream shows
@@ -107,8 +110,10 @@ Stream Deck's name. Every other key sends an action, which adds nothing to undo.
   `studio.get`, each output's `output.status` and `channel.values`. `state.changed`
   re-reads the collection. `studio.changed`, `timeline.changed`, `scene.keyframe_changed`
   and `show.changed` re-read the studio, gathering bursts over 80 ms.
-  `output.state_changed` updates one output. No event reports a channel's switch, so
-  `channel.values` is read every second, only while a channel key is on screen. Nor does
+  `output.state_changed` updates one output, and `events.dropped` or
+  `collection.file_changed` re-reads both. While a Pilot key is on screen, `scene.pilot`
+  reads each scene family once and `pilot.changed` keeps it after. No event reports a
+  channel's switch, so `channel.values` is read every second, only while a channel key is on screen. Nor does
   one report the show open in JStream's Show panel, its `show.open` UI setting, so
   `ui_settings.get` reads it every 2 seconds while a show key is on screen, and again
   when one with no show picked is pressed.

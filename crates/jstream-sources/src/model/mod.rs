@@ -263,7 +263,8 @@ impl ModelKind {
                         },
                         json!(1.0),
                     ),
-                    "How fast it plays: 1 at its own pace, 0 held at its start. \
+                    "How fast it plays: 1 at its own pace, 0 held at its start, or where \
+                     Animation position stands it. \
                      `source.restart` plays it again from its start.",
                 )),
                 live(described(

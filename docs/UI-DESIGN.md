@@ -37,8 +37,8 @@ apart. A sequence's own mark is teal, `--code-type`: its icon in the Scenes pane
 edge of an event chip, as a keyframe's is its purple diamond.
 
 A source's kind has a mark too, a dot on its chip in the Mappings panel: MIDI
-`--code-keyword`, JTunnel and other live data `--code-type`, a channel `--accent` and a key
-`--warn`, only to tell the kinds apart.
+`--code-keyword`, JTunnel and other live data `--code-type`, a channel `--accent`, a key
+`--warn` and an audio level `--code-number`, only to tell the kinds apart.
 
 The Show panel's timeline is the other: its `--show-*` tokens tell its elements apart,
 each with one job. Bookmarks are yellow (`--show-bookmark`), loops and
@@ -202,14 +202,16 @@ The property grid, as OBS's Properties lay a source's settings out:
   + inside its box; a slider fills the row with a 112 px number after it.
 - A setting's reset (↺) sits in a 20 px column of its own and shows only once the value
   differs from its default, so the right edges line up.
-- A setting a controller can drive (live, a number or a switch) has a
+- A setting a controller can drive (live, a number, a switch or a list) has a
   learn button (`button.learn`, the MIDI icon) after its reset, in a third column that
   takes only its width: `--muted` and borderless at rest, `--accent` with a border when
   bound (with its control's short name, `CC 7` or `Mod 20`) or while it is learning. A
   click on it, or a right-click anywhere on the setting's row, opens its one menu (Map
-  control…, Learn, and for a mapped setting what drives it, Edit and Remove; then Copy
-  value and Paste value, which carry a value between settings, and Add to sequence). A setting
-  that follows a channel shows the channel's name as a `--selected` chip in `--link`
+  control…, Learn, and for a mapped setting what drives it, a learned control's
+  smoothing, Edit mapping…, Open channel for one that follows a channel, Bypass and
+  Remove; then Copy value and Paste value, which carry a value between settings, and Add
+  to sequence). A list maps by the place of an option, from the first to the last. A
+  setting that follows a channel shows the channel's name as a `--selected` chip in `--link`
   instead. In mapping mode the button shows the armed source's amount on that setting
   in `--accent`: a share of the range (`+15 %`, or `±15 %` for a centred amount from an
   Alt-drag), or for a number with no range of its own, a difference in its unit
@@ -224,7 +226,8 @@ The property grid, as OBS's Properties lay a source's settings out:
   sent at once as camera motion; a right-click opens the Map control dialog over the
   Scene properties. Its Autofocus checkbox does too, on at one half or more, and names
   what its mapping does (`mapped: on`) beside the box. A mapping is an Offset or an
-  Override, chosen on a segmented control beside the chosen source. With several items
+  Override, chosen on a segmented control beside the chosen source, and switched on its
+  row in the Mappings panel. With several items
   selected, a mapping made on one item's property is made on each, and the Map control dialog says so under its title. A
   bypassed mapping stays where it is, dimmed and struck through, in its row and on the
   control button; the row's Bypass is a small pill, outlined in `--warn` while it is on.
