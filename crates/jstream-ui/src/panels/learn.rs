@@ -1,8 +1,9 @@
 //! The control button beside a live setting or a fader, and its menu. A
 //! right-click on the setting opens the same menu
 //! ([`row_context`]). The menu offers Map control… (the dialog in `map_control.rs`),
-//! Learn, what the setting is mapped to already with its smoothing, Edit and Remove,
-//! and Add to sequence.
+//! Learn, what the setting is mapped to already with a learned control's smoothing,
+//! Edit mapping…, Open channel, Bypass and Remove, then Copy value, Paste value and Add
+//! to sequence. A list setting is mapped by the place of an option, from 0 to the last.
 //!
 //! Learn listens for the first MIDI control or JTunnel Mod that moves and binds it over
 //! the setting's whole range (a fader's over -60 to +6 dB) with `binding.set_value`. A

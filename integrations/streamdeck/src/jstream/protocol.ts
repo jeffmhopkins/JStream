@@ -6,8 +6,10 @@
 
 /**
  * The protocol version this plugin says in `hello`. A server serves any client whose
- * minor is no newer than its own, so this names the oldest minor that has everything
- * used here: `channel.values` and `channel.switch` arrived in 0.169.
+ * minor is no newer than its own, so this names the oldest minor that has the calls of
+ * the older keys: `channel.values` and `channel.switch` arrived in 0.169. Show keys need
+ * 0.180 and Pilot keys 0.226; an older server refuses their calls, and a key that is
+ * refused flashes the alert.
  */
 export const PROTOCOL = { major: 0, minor: 169 } as const;
 
