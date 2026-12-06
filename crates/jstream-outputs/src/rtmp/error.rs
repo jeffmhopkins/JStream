@@ -39,7 +39,7 @@ pub enum RtmpError {
     EmptyStreamKey,
     /// The TLS handshake for `rtmps://` failed: for example the server's certificate
     /// does not name the URL's host, has expired, or chains to no trusted root. Also
-    /// used for a TLS configuration the `ring` provider can't build.
+    /// used for a TLS configuration the `aws-lc-rs` provider can't build.
     #[error("TLS failed")]
     Tls(#[source] rustls::Error),
     /// `rtmps://` needs trusted root certificates, and the operating system's trust

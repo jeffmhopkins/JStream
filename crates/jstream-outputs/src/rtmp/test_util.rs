@@ -158,13 +158,13 @@ impl TestPki {
         }
     }
 
-    /// A server configuration on the `ring` provider that presents the server
+    /// A server configuration on the `aws-lc-rs` provider that presents the server
     /// certificate and speaks only `versions`.
     pub(crate) fn server_config(
         &self,
         versions: &[&'static SupportedProtocolVersion],
     ) -> Arc<ServerConfig> {
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         let key = PrivateKeyDer::Pkcs8(self.key_der.clone().into());
         let config = ServerConfig::builder_with_provider(provider)
             .with_protocol_versions(versions)

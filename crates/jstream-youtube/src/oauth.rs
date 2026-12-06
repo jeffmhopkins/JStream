@@ -463,15 +463,16 @@ fn oauth_error(status: u16, body: &[u8]) -> YoutubeError {
 
 /// The PKCE `S256` challenge: base64url(SHA-256(verifier)), RFC 7636 §4.2.
 pub(crate) fn pkce_challenge(verifier: &Secret) -> String {
-    let digest = ring::digest::digest(&ring::digest::SHA256, verifier.expose().as_bytes());
+    let digest =
+        aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, verifier.expose().as_bytes());
     base64url(digest.as_ref())
 }
 
 /// `N` bytes from the operating system's random source.
 fn random_bytes<const N: usize>() -> Result<[u8; N], YoutubeError> {
-    use ring::rand::SecureRandom;
+    use aws_lc_rs::rand::SecureRandom;
     let mut bytes = [0; N];
-    ring::rand::SystemRandom::new()
+    aws_lc_rs::rand::SystemRandom::new()
         .fill(&mut bytes)
         .map_err(|_| {
             YoutubeError::transport(

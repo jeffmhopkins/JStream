@@ -54,7 +54,7 @@ jstream-platform.workspace = true
 jstream-protocol.workspace = true
 # `tls` for the network listener, "Allow devices on my network".
 jstream-server = { workspace = true, features = ["tls"] }
-# The update check's one GET of GitHub's releases list (R-DEP-006: rustls with ring).
+# The update check's one GET of GitHub's releases list (R-DEP-006: rustls with aws-lc-rs).
 rustls.workspace = true
 rustls-native-certs.workspace = true
 # The JTunnel setting's file and the page's `setJtunnel` argument.

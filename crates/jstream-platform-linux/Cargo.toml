@@ -62,7 +62,7 @@ libloading.workspace = true
 # SHA-256 for checking Cisco's OpenH264 download against its pin, and TLS for fetching it
 # from Cisco's server (R-DEP-006). All three are already in the tree through
 # jstream-youtube and jstream-outputs, so they add no crate.
-ring.workspace = true
+aws-lc-rs.workspace = true
 rustls.workspace = true
 rustls-native-certs.workspace = true
 # The Vulkan backend, for the GPU interop's device and wgpu-hal's DMA-BUF import,

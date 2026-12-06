@@ -86,7 +86,7 @@ impl ServerCertVerifier for AnyDeviceCert {
 }
 
 fn client_config() -> Result<Arc<ClientConfig>, CastError> {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let config = ClientConfig::builder_with_provider(provider.clone())
         .with_safe_default_protocol_versions()?
         .dangerous()
@@ -296,7 +296,7 @@ mod tests {
     fn fake_device() -> (SocketAddrV4, thread::JoinHandle<Vec<String>>) {
         let cert = rcgen::generate_simple_self_signed(vec!["cast-device".into()]).unwrap();
         let key = rustls::pki_types::PrivateKeyDer::Pkcs8(cert.signing_key.serialize_der().into());
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         let config = Arc::new(
             ServerConfig::builder_with_provider(provider)
                 .with_safe_default_protocol_versions()

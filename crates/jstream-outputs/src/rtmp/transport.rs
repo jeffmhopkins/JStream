@@ -1,5 +1,5 @@
 //! Opening the byte stream a session runs over: TCP for `rtmp://`, TLS over TCP for
-//! `rtmps://` (rustls with the `ring` provider, docs/RULES.md#R-DEP-006).
+//! `rtmps://` (rustls with the `aws-lc-rs` provider, docs/RULES.md#R-DEP-006).
 //!
 //! Over `rtmp://` the stream key in `publish` travels in the clear. When that crosses the
 //! network (any host but `localhost` or a loopback address) the engine logs a warning and
@@ -268,10 +268,10 @@ pub fn connect(url: &RtmpUrl, timeout: Option<Duration>) -> Result<Transport, Rt
     }
 }
 
-/// A rustls client configuration on the `ring` provider, with its default (safe)
+/// A rustls client configuration on the `aws-lc-rs` provider, with its default (safe)
 /// protocol versions, TLS 1.3 and 1.2, and no client certificate.
 pub(crate) fn client_config(roots: RootCertStore) -> Result<Arc<ClientConfig>, RtmpError> {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let config = ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .map_err(RtmpError::Tls)?

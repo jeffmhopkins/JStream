@@ -1,4 +1,4 @@
-//! [`HttpsFetch`]: the real [`Fetch`], one blocking `GET` over rustls with the `ring`
+//! [`HttpsFetch`]: the real [`Fetch`], one blocking `GET` over rustls with the `aws-lc-rs`
 //! provider (R-DEP-006), certificates checked against the operating system's trust store.
 //!
 //! It is all the OpenH264 download needs: one request per connection, a response framed
@@ -60,7 +60,7 @@ impl HttpsFetch {
                 "the OS trust store has no usable root",
             ));
         }
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         let config = ClientConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
             .map_err(|e| os("configuring TLS", e))?

@@ -109,7 +109,7 @@ fn tls_for(name: &str) -> Arc<rustls::ServerConfig> {
     let cert = rcgen::generate_simple_self_signed(vec![name.to_owned()]).expect("a certificate");
     let key = rustls::pki_types::PrivateKeyDer::Pkcs8(cert.signing_key.serialize_der().into());
     let config = rustls::ServerConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
+        rustls::crypto::aws_lc_rs::default_provider(),
     ))
     .with_safe_default_protocol_versions()
     .expect("TLS versions")
