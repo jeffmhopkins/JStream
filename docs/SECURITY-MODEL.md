@@ -49,7 +49,7 @@ sends no body, token or version and downloads nothing (`apps/jstream-desktop/src
  CLI, desktop UI ─┼─► jstream-server ─► engine (jstream-core) ─┤
  MCP client ──────┘   WS, /mcp, UI files     │   │   │         └── credential store (OS)
                                              │   │   └── shared memory ─► virtual camera
-               collection, asset files ──────┘   └── helper processes: browser pages, CLAP hosts
+               collection, asset files ──────┘   └── helper processes: browser pages, CLAP hosts, media files
           LAN inputs (JTunnel, PTZ) ─────────┘   cast output ─► one Cast device (LAN)
 ```
 
