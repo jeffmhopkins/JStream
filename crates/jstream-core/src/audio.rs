@@ -386,8 +386,8 @@ fn drawn_buses(state: &State) -> BTreeSet<BusId> {
 }
 
 /// What every audio reader of the collection hears: each audio motion modifier on a
-/// scene's items and in a keyframe scene's motion overrides, and each `audio` input of a
-/// channel or a value binding.
+/// scene's items and in a keyframe scene's motion overrides, each `audio` input of a
+/// channel or a value binding, and each audio trigger.
 pub(crate) fn heard_by_motion(state: &State) -> impl Iterator<Item = crate::reactive::Hearing> {
     let motion = state.scenes().iter().flat_map(|scene| {
         let own = scene.items().iter().flat_map(|item| item.motion().iter());
@@ -405,7 +405,10 @@ pub(crate) fn heard_by_motion(state: &State) -> impl Iterator<Item = crate::reac
     let bindings = state
         .value_bindings()
         .filter_map(|binding| crate::reactive::hearing_of(&binding.input));
-    motion.chain(channels).chain(bindings)
+    let triggers = state.bindings().filter_map(|(trigger, _)| {
+        crate::reactive::hearing_of(&crate::audio_triggers::audio_kind(trigger)?)
+    });
+    motion.chain(channels).chain(bindings).chain(triggers)
 }
 
 /// Every source a scope source's `audio_source` draws (#459), and a shader source's

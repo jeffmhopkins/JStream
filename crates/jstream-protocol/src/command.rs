@@ -2192,7 +2192,9 @@ pub enum Action {
     /// to the session that sends it, so a hotkey, a binding, a show step or a deck key can turn
     /// it on while an operator drives, and turning it off ends it whoever drives. Turned on, the
     /// pilot starts where the family's camera was last drawn and walks at that height; turned
-    /// off, the camera glides back to the scene's own over 0.6 s. Not an edit: nothing is stored
+    /// off, the camera glides back to the scene's own over 0.6 s. In the vehicle mode the
+    /// pilot drives the `vehicle` item instead and the camera is left to the scene; turned
+    /// off, the item glides back to where it is stored. Not an edit: nothing is stored
     /// or undone. A keyframe scene turns on its family's. A pilot whose family is deleted, loses
     /// its camera or starts following a pointer is turned off at once. Off always turns off a pilot
     /// that is on, and does nothing where none is. `not_found` for a scene that doesn't
@@ -2207,10 +2209,15 @@ pub enum Action {
         /// On, off or toggle.
         enabled: crate::pilot::PilotSwitch,
         /// How it moves once on (since 0.227: an `on` naming another mode switches a pilot
-        /// that is already on to it). Omitted, a pilot turned on walks and one already on
-        /// keeps its mode.
+        /// that is already on to it). Omitted, a pilot turned on walks, or drives `vehicle`
+        /// when that is given, and one already on keeps its mode.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         mode: Option<crate::pilot::PilotMode>,
+        /// The vehicle to drive, for the vehicle mode (since 0.233). `invalid_argument` with
+        /// another mode, and for the vehicle mode without it; `not_found` for an item the
+        /// scene doesn't place, and `action_failed` for one placed without a geometry.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        vehicle: Option<crate::pilot::PilotVehicle>,
     },
     /// Drives a scene family's pilot (since 0.226): the move axes held from now until the next
     /// input, and the look to turn once. The first session to send it while pilot mode is on
@@ -2989,9 +2996,16 @@ impl Action {
             | Action::PilotInput { scene_id, .. } => {
                 vec![(EntityKind::Scene, scene_id.as_str())]
             }
-            Action::PilotSetEnabled { scene_id, .. } => scene_id
+            Action::PilotSetEnabled {
+                scene_id, vehicle, ..
+            } => scene_id
                 .iter()
                 .map(|id| (EntityKind::Scene, id.as_str()))
+                .chain(
+                    vehicle
+                        .iter()
+                        .map(|vehicle| (EntityKind::Item, vehicle.item_id.as_str())),
+                )
                 .collect(),
             Action::ItemShow { item_id, scene_id }
             | Action::ItemHide { item_id, scene_id }

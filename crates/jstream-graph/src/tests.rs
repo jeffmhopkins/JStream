@@ -30,7 +30,8 @@ fn param(id: &str, ty: ParamType, default: Value) -> ParamDescriptor {
 /// The kinds the tests create: `color`, a video kind with a scalar, a reference of each
 /// sort, and an asset; `tone`, an audio kind with no parameters; `scope`, a video kind that
 /// draws a bus (as `waveform` and `spectrum` do); and the filter kinds `tint` (video, with
-/// a scene reference), `follow_pointer` (the follow camera) and `gain` (audio).
+/// a scene reference), `follow_pointer` (the follow camera), `gain` (audio) and `look`
+/// (video, with a list setting).
 fn kinds() -> Vec<KindDescriptor> {
     vec![
         KindDescriptor {
@@ -128,6 +129,27 @@ fn kinds() -> Vec<KindDescriptor> {
                     unit: Some("dB".into()),
                 },
                 json!(0.0),
+            )],
+        },
+        KindDescriptor {
+            kind_id: "look".into(),
+            category: KindCategory::VideoFilter,
+            name: "Look".into(),
+            version: 1,
+            video: true,
+            audio: false,
+            max_outset_px: None,
+            params: vec![param(
+                "blend",
+                ParamType::Enum {
+                    options: ["add", "multiply", "screen"]
+                        .map(|v| jstream_protocol::EnumOption {
+                            value: v.into(),
+                            label: v.into(),
+                        })
+                        .to_vec(),
+                },
+                json!("multiply"),
             )],
         },
         jstream_protocol::follow_pointer_descriptor(),

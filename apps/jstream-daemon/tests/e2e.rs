@@ -149,6 +149,15 @@ impl Mcp {
         body
     }
 
+    /// The state's `rev`, from a `studio.get` look: what going live or stopping needs.
+    fn rev(&mut self) -> u64 {
+        let body = self.call("studio", r#"{"op":{"type":"studio.get"}}"#);
+        let reply: serde_json::Value = serde_json::from_str(&body).expect("a JSON reply");
+        reply["result"]["structuredContent"]["rev"]
+            .as_u64()
+            .expect("studio.get carries `rev` over MCP")
+    }
+
     /// POSTs one JSON-RPC request and returns the body of a 200 answer. The I/O blocks,
     /// so it runs in `block_in_place`: the server under test shares this runtime, and
     /// its tasks move off this worker meanwhile.
@@ -639,9 +648,10 @@ async fn streams_and_records_on_the_fakes_driven_over_websocket_and_mcp() {
         seen.live.last() == Some(&OutputState::Active)
     })
     .await;
+    let rev = mcp.rev();
     mcp.call(
         "output",
-        &format!(r#"{{"op":{{"type":"output.start","output_id":"{REC}"}}}}"#),
+        &format!(r#"{{"op":{{"type":"output.start","output_id":"{REC}"}},"expected_rev":{rev}}}"#),
     );
     seen.until(&mut events, |seen| {
         seen.rec.last() == Some(&OutputState::Active)
@@ -686,9 +696,10 @@ async fn streams_and_records_on_the_fakes_driven_over_websocket_and_mcp() {
     }
 
     // Stop both, one over each interface.
+    let rev = mcp.rev();
     mcp.call(
         "output",
-        &format!(r#"{{"op":{{"type":"output.stop","output_id":"{REC}"}}}}"#),
+        &format!(r#"{{"op":{{"type":"output.stop","output_id":"{REC}"}},"expected_rev":{rev}}}"#),
     );
     timely(control.call(stop(LIVE))).await.expect("output.stop");
     seen.until(&mut events, |seen| {

@@ -4536,15 +4536,12 @@ impl<'a> Planner<'a, '_> {
     }
 
     /// Plans the effects of item `item_id` as scene `scene_id` draws it, for a
-    /// transition that retargets one with it on screen: whether they still run.
+    /// transition that retargets one with it on screen: whether they still run. The
+    /// item is one of the scene's own or, in a 3D scene, a child of a 3D group it
+    /// places ([`Self::drawn_item`]), whose box is keyed by the 3D scene.
     fn reboxed(&mut self, scene_id: &SceneId, item_id: &ItemId, out: &mut Shot) -> bool {
         let state = self.state;
-        let keyframe = self.keyframe_of(scene_id);
-        let Some(item) = self
-            .items_of(scene_id)
-            .into_iter()
-            .find(|item| item.as_ref().id() == item_id)
-        else {
+        let Some((item, keyframe)) = self.drawn_item(scene_id, item_id) else {
             return false;
         };
         let item = item.as_ref();
@@ -4562,6 +4559,43 @@ impl<'a> Planner<'a, '_> {
             },
         };
         self.boxed(scene_id, item, &image, out).is_some()
+    }
+
+    /// Item `item_id` as scene `scene_id` draws it, with the keyframe of the scene
+    /// that holds it: one of the scene's own items or, when the scene is 3D, a child of
+    /// a 3D group that shares its space, at any depth below `MAX_NESTING`, found
+    /// through the views the scene's keyframes give the groups, as
+    /// [`Self::visuals_into`] finds it.
+    fn drawn_item(
+        &self,
+        scene_id: &SceneId,
+        item_id: &ItemId,
+    ) -> Option<(std::borrow::Cow<'a, GraphItem>, Option<&'a GraphScene>)> {
+        let three_d = self.camera(scene_id).is_some();
+        let mut path = BTreeSet::new();
+        let mut scenes = vec![(scene_id.clone(), 0)];
+        while let Some((id, depth)) = scenes.pop() {
+            if !path.insert(id.clone()) {
+                continue;
+            }
+            let keyframe = self.keyframe_of(&id);
+            for item in self.items_of(&id) {
+                if item.as_ref().id() == item_id {
+                    return Some((item, keyframe));
+                }
+                if three_d
+                    && depth + 1 < MAX_NESTING
+                    && let Some((group, _)) = GroupLink::of(
+                        self.state,
+                        item.as_ref(),
+                        keyframe.and_then(|keyframe| Through::of(keyframe, item.as_ref().id())),
+                    )
+                {
+                    scenes.push((self.nested(keyframe, &group), depth + 1));
+                }
+            }
+        }
+        None
     }
 
     /// Plans the effects of `item`, as scene `scene` draws it over `source`, into `out`:
@@ -6717,6 +6751,9 @@ pub(crate) struct LiveParams {
     /// Each piloted scene family's pilot (`pilot.set_enabled`): it replaces the family's
     /// camera as everything else places it, the live aim's zoom kept.
     pilots: BTreeMap<SceneId, crate::pilot::Drawn>,
+    /// Each vehicle a pilot drives, by its item: it replaces the item's position and
+    /// turn as its live values place it, before its motion.
+    vehicles: BTreeMap<ItemId, crate::pilot::VehicleDrawn>,
     /// An editor's view of one scene (`preview.set_view`): that scene's pass
     /// is drawn through this camera as it is, nothing moving it. Only the preview
     /// thread sets it, on its own copy, for the one stream that shows the view.
@@ -6850,6 +6887,7 @@ impl LiveParams {
             zooms: BTreeMap::new(),
             aims: BTreeMap::new(),
             pilots: BTreeMap::new(),
+            vehicles: BTreeMap::new(),
             view: None,
         }
     }
@@ -6910,6 +6948,49 @@ impl LiveParams {
     pub(crate) fn with_pilots(mut self, pilots: BTreeMap<SceneId, crate::pilot::Drawn>) -> Self {
         self.pilots = pilots;
         self
+    }
+
+    /// With `vehicles` as each driven vehicle, by its item.
+    pub(crate) fn with_vehicles(
+        mut self,
+        vehicles: BTreeMap<ItemId, crate::pilot::VehicleDrawn>,
+    ) -> Self {
+        self.vehicles = vehicles;
+        self
+    }
+
+    /// Whether a pilot moves a vehicle, or glides one home: a picture of it changes with
+    /// time.
+    pub(crate) fn vehicles_move(&self) -> bool {
+        self.vehicles
+            .values()
+            .any(crate::pilot::VehicleDrawn::moves)
+    }
+
+    /// Each driven vehicle, for tests.
+    #[cfg(test)]
+    pub(crate) fn vehicles(&self) -> &BTreeMap<ItemId, crate::pilot::VehicleDrawn> {
+        &self.vehicles
+    }
+
+    /// [`Self::apply_to`], then the pose a pilot drives `item` to at `at`, if it drives it.
+    fn apply_at(
+        &self,
+        item: &ItemId,
+        through: Option<&Through>,
+        (placement, crop): (Placement, Crop),
+        at: MediaTime,
+    ) -> (Placement, Crop) {
+        let (placement, crop) = self.apply_to(item, through, placement, crop);
+        let Some(driven) = self.vehicles.get(item) else {
+            return (placement, crop);
+        };
+        let placement = match placement {
+            Placement::Geometry(geometry) => Placement::Geometry(driven.apply(geometry, at)),
+            Placement::Layer(geometry) => Placement::Layer(driven.apply(geometry, at)),
+            other => other,
+        };
+        (placement, crop)
     }
 
     /// Each piloted scene family's pilot, for tests.
@@ -6997,16 +7078,6 @@ impl LiveParams {
                 .and_then(|fields| fields.crop)
                 .or(live.own.crop.filter(|_| !through.crop))
                 .unwrap_or(crop),
-        )
-    }
-
-    /// `layer`'s placement and crop, with this item's live values applied.
-    fn apply(&self, layer: &Layer) -> (Placement, Crop) {
-        self.apply_to(
-            &layer.item,
-            layer.through.as_ref(),
-            layer.placement,
-            layer.crop,
         )
     }
 }
@@ -9246,11 +9317,11 @@ fn draw_box(
     let [width, height] = boxed.boxed.pixels(chains.model_percent.get());
     cache.layer(compositor, &key, width, height)?;
     let input = box_input(shot, &boxed.source).filter(|input| !chains.failed(input));
-    let (placement, crop) = live.apply_to(
+    let (placement, crop) = live.apply_at(
         &boxed.item,
         boxed.through.as_ref(),
-        boxed.placement,
-        boxed.crop,
+        (boxed.placement, boxed.crop),
+        at,
     );
     let by = shot.motion_at(&boxed.item, &boxed.motion, at);
     // Where a lit card's box is in the scene: placed, then moved by its motion.
@@ -9460,11 +9531,11 @@ fn model_geometry(
     at: MediaTime,
     live: &LiveParams,
 ) -> Option<ItemGeometry> {
-    let (placement, crop) = live.apply_to(
+    let (placement, crop) = live.apply_at(
         &boxed.item,
         boxed.through.as_ref(),
-        boxed.placement,
-        boxed.crop,
+        (boxed.placement, boxed.crop),
+        at,
     );
     let by = shot.motion_at(&boxed.item, &boxed.motion, at);
     let (placement, _) = boxed.boxed.moved_inside(&by, placement, crop);
@@ -9626,28 +9697,13 @@ fn nearer_models<'c>(
         let writes = if item_shares(shot, scene, item, Some(camera)) {
             posed.opacity >= 1.0 && posed.blend == BlendMode::Normal
         } else {
-            posed.opacity >= 0.5
-                && posed.blend == BlendMode::Normal
-                && model_occludes(shot, &layer.image)
+            layer_occludes(shot, &layer.image, posed.opacity, posed.blend)
         };
         if !writes {
             continue;
         }
         pose((compositor, chains), model, shown);
-        nearer.push(jstream_render::ModelDraw {
-            model,
-            geometry,
-            camera: Some(camera),
-            lighting: shown.lighting,
-            lights: None,
-            shadows: &[],
-            environment: None,
-            floor: None,
-            materials: &[],
-            textures: &[],
-            reflection: None,
-            probe: None,
-        });
+        nearer.push(occluder_draw(model, geometry, camera, shown));
     }
     nearer
 }
@@ -9707,8 +9763,7 @@ fn nearer_tracked<'c>(
         else {
             continue;
         };
-        if sampled.opacity < 0.5 || sampled.blend != BlendMode::Normal || !model_occludes(shot, key)
-        {
+        if !layer_occludes(shot, key, sampled.opacity, sampled.blend) {
             continue;
         }
         let Some(geometry) = tracked_model_geometry(shot, (entry, boxed), (elapsed, at), live)
@@ -9716,22 +9771,43 @@ fn nearer_tracked<'c>(
             continue;
         };
         pose((compositor, chains), model, shown);
-        nearer.push(jstream_render::ModelDraw {
-            model,
-            geometry,
-            camera: Some(camera),
-            lighting: shown.lighting,
-            lights: None,
-            shadows: &[],
-            environment: None,
-            floor: None,
-            materials: &[],
-            textures: &[],
-            reflection: None,
-            probe: None,
-        });
+        nearer.push(occluder_draw(model, geometry, camera, shown));
     }
     nearer
+}
+
+/// Whether a model with a layer of its own, placed by `image` at `opacity` with
+/// `blend`, writes depth that the models drawn behind it test against: it occludes
+/// ([`model_occludes`]) and is drawn with the `normal` blend at half opacity or more.
+/// [`nearer_models`] and [`nearer_tracked`] both judge their occluders by it.
+fn layer_occludes(shot: &Shot, image: &GpuKey, opacity: f32, blend: BlendMode) -> bool {
+    opacity >= 0.5 && blend == BlendMode::Normal && model_occludes(shot, image)
+}
+
+/// The depth-only draw of an occluding `model` at `geometry`, seen through `camera`,
+/// that [`nearer_models`] and [`nearer_tracked`] hand to the model drawn behind it:
+/// no lights, shadows, environment, floor, material drives or reflection, as only
+/// its depth is kept.
+fn occluder_draw<'c>(
+    model: &'c jstream_render::GpuModel,
+    geometry: ItemGeometry,
+    camera: SceneCamera,
+    shown: &jstream_sources::ShownModel,
+) -> jstream_render::ModelDraw<'c> {
+    jstream_render::ModelDraw {
+        model,
+        geometry,
+        camera: Some(camera),
+        lighting: shown.lighting,
+        lights: None,
+        shadows: &[],
+        environment: None,
+        floor: None,
+        materials: &[],
+        textures: &[],
+        reflection: None,
+        probe: None,
+    }
 }
 
 /// Whether the models of scene `scene` share the scene depth, through a
@@ -11906,11 +11982,11 @@ fn place_lights(
         else {
             continue;
         };
-        let (placement, crop) = live.apply_to(
+        let (placement, crop) = live.apply_at(
             &placed.item,
             placed.through.as_ref(),
-            placed.placement,
-            placed.crop,
+            (placed.placement, placed.crop),
+            at,
         );
         let (item, modifiers) = &placed.motion.to;
         let by = shot.motion_at(item, modifiers, at);
@@ -12067,11 +12143,11 @@ fn environment_now(
     crate::sourced::SkyLook,
     f32,
 ) {
-    let (placement, crop) = live.apply_to(
+    let (placement, crop) = live.apply_at(
         &placed.item,
         placed.through.as_ref(),
-        placed.placement,
-        placed.crop,
+        (placed.placement, placed.crop),
+        at,
     );
     let (item, modifiers) = &placed.motion.to;
     let by = shot.motion_at(item, modifiers, at);
@@ -13543,7 +13619,12 @@ fn layer_posed(
             blend: sampled.blend,
         });
     }
-    let (placement, crop) = live.apply(layer);
+    let (placement, crop) = live.apply_at(
+        &layer.item,
+        layer.through.as_ref(),
+        (layer.placement, layer.crop),
+        at,
+    );
     // Its motion moves it on top of its live values.
     let (item, modifiers) = &layer.motion.to;
     let by = shot.motion_at(item, modifiers, at);
@@ -14256,17 +14337,16 @@ fn centre_distance(
     nearest
 }
 
-/// What a walking pilot of scene family `family` collides with at `at`
-/// ([`crate::pilot::world`]): the ground of the family's scene, and a box around each
-/// model its passes draw, placed as it is drawn, through its 3D groups and with its
-/// motion and live values. Flat items don't block.
-pub(crate) fn pilot_world(
-    shot: &Shot,
+/// Each item scene family `family`'s passes draw, once, placed as it is drawn at `at`:
+/// through its 3D groups, with its motion and live values, and not faded out. `f` gets
+/// the pass, the layer, its geometry and the model it draws, if it is a model.
+fn each_placed<'s>(
+    shot: &'s Shot,
     family: &SceneId,
     at: MediaTime,
     live: &LiveParams,
-) -> crate::pilot::world::World {
-    let mut world = crate::pilot::world::World::default();
+    mut f: impl FnMut(&'s Pass, &'s Layer, ItemGeometry, Option<&'s ShownModel>),
+) {
     let chain_passes = shot.chain_steps.iter().filter_map(|step| match step {
         ChainStep::Pass(pass) => Some(&**pass),
         ChainStep::Run(_) | ChainStep::Box(_) => None,
@@ -14276,24 +14356,23 @@ pub(crate) fn pilot_world(
         if pass.camera.as_ref().is_none_or(|c| c.family != *family) {
             continue;
         }
-        if world.ground.is_none()
-            && let (Some((_, _, sky)), _) = first_environment(shot, &pass.scene)
-            && let Some(plane) = sky.ground_plane
-        {
-            world.ground = Some(f64::from(plane.height_px));
-        }
         for layer in &pass.layers {
-            if !layer.boxed.is_some_and(|boxed| boxed.model) || !seen.insert(&layer.item) {
+            if !seen.insert(&layer.item) {
                 continue;
             }
-            let Some(shown) = shot.shown_model(&layer.image) else {
-                continue;
+            let model = if layer.boxed.is_some_and(|boxed| boxed.model) {
+                let Some(shown) = shot.shown_model(&layer.image) else {
+                    continue;
+                };
+                Some(shown)
+            } else {
+                None
             };
-            let (placement, crop) = live.apply_to(
+            let (placement, crop) = live.apply_at(
                 &layer.item,
                 layer.through.as_ref(),
-                layer.placement,
-                layer.crop,
+                (layer.placement, layer.crop),
+                at,
             );
             let (item, modifiers) = &layer.motion.to;
             let by = shot.motion_at(item, modifiers, at);
@@ -14306,35 +14385,165 @@ pub(crate) fn pilot_world(
             let (Placement::Geometry(geometry) | Placement::Layer(geometry)) = placement else {
                 continue;
             };
-            // A model faded out isn't there to walk into.
+            // Faded out, it isn't there.
             if opacity <= 0.0 {
                 continue;
             }
-            let bounds = shown.model.bounds();
-            let solid_bounds = jstream_protocol::SolidBounds {
-                min: bounds.min,
-                max: bounds.max,
-            };
-            let Ok(solid) = geometry.solid(solid_bounds, None) else {
-                continue;
-            };
-            // Without a view, a solid maps a model point into the scene less the item's
-            // centre in x and y, as `model_distance` reads it.
-            let centre = [
-                f64::from(geometry.center.x.get()),
-                f64::from(geometry.center.y.get()),
-                0.0,
-            ];
-            let map = |p: [f64; 3]| {
-                let seen = solid.in_view(p.map(|v| v as f32));
-                [0, 1, 2].map(|i| seen[i] + centre[i])
-            };
-            if let Some(solid) = crate::pilot::world::Solid::of(bounds.min, bounds.max, map) {
-                world.solids.push(solid);
-            }
+            f(pass, layer, geometry, model);
         }
     }
+}
+
+/// The map from `bounds`' space into the scene that `geometry` places them by, with no
+/// view: a model's, or a flat item's own box. `None` for a placement that isn't valid.
+fn placed_map(
+    geometry: ItemGeometry,
+    bounds: jstream_protocol::SolidBounds,
+) -> Option<impl Fn([f64; 3]) -> [f64; 3] + Copy> {
+    let solid = geometry.solid(bounds, None).ok()?;
+    // Without a view, a solid maps a model point into the scene less the item's centre
+    // in x and y, as `model_distance` reads it.
+    let centre = [
+        f64::from(geometry.center.x.get()),
+        f64::from(geometry.center.y.get()),
+        0.0,
+    ];
+    Some(move |p: [f64; 3]| {
+        let seen = solid.in_view(p.map(|v| v as f32));
+        [0, 1, 2].map(|i| seen[i] + centre[i])
+    })
+}
+
+/// What a walking pilot of scene family `family` collides with at `at`
+/// ([`crate::pilot::world`]) in the scene box `near`: the ground of the family's scene,
+/// and the surface of each model its passes draw near it, placed as it is drawn. Flat
+/// items don't block.
+pub(crate) fn pilot_world(
+    shot: &Shot,
+    (family, near): (&SceneId, ([f64; 3], [f64; 3])),
+    at: MediaTime,
+    live: &LiveParams,
+) -> crate::pilot::world::World {
+    let mut world = crate::pilot::world::World::default();
+    each_placed(shot, family, at, live, |pass, _, geometry, model| {
+        if world.ground.is_none()
+            && let (Some((_, _, sky)), _) = first_environment(shot, &pass.scene)
+            && let Some(plane) = sky.ground_plane
+        {
+            world.ground = Some(f64::from(plane.height_px));
+        }
+        let Some(shown) = model else {
+            return;
+        };
+        let bounds = shown.model.bounds();
+        let solid_bounds = jstream_protocol::SolidBounds {
+            min: bounds.min,
+            max: bounds.max,
+        };
+        let Some(map) = placed_map(geometry, solid_bounds) else {
+            return;
+        };
+        let Some(boxed) = crate::pilot::world::Solid::of(bounds.min, bounds.max, map) else {
+            return;
+        };
+        if !boxed.overlaps(near) {
+            return;
+        }
+        if !model_triangles(&shown.model, &map, near, &mut world.triangles) {
+            // Its surface isn't searchable yet: its box, unless the pilot is in it.
+            let middle = [0, 1, 2].map(|i| (near.0[i] + near.1[i]) / 2.0);
+            if boxed.push(middle, 0.0).is_none() {
+                world.solids.push(boxed);
+            }
+        }
+    });
     world
+}
+
+/// The boxes, in the scene, of the items in `items` that scene family `family`'s passes
+/// draw at `at`, placed as they are drawn: a model's around its bounds, a flat item's
+/// its own rectangle. What a pilot uses and walks into ([`crate::pilot::Pilots::interact`]).
+pub(crate) fn pilot_items(
+    shot: &Shot,
+    family: &SceneId,
+    at: MediaTime,
+    live: &LiveParams,
+    items: &BTreeSet<ItemId>,
+) -> Vec<(ItemId, crate::pilot::world::Solid)> {
+    let mut out = Vec::new();
+    if items.is_empty() {
+        return out;
+    }
+    each_placed(shot, family, at, live, |_, layer, geometry, model| {
+        if !items.contains(&layer.item) {
+            return;
+        }
+        let (min, max) = match model {
+            Some(shown) => {
+                let b = shown.model.bounds();
+                (b.min, b.max)
+            }
+            None => {
+                let (w, h) = (geometry.size.width.get(), geometry.size.height.get());
+                ([-w / 2.0, -h / 2.0, 0.0], [w / 2.0, h / 2.0, 0.0])
+            }
+        };
+        let Some(map) = placed_map(geometry, jstream_protocol::SolidBounds { min, max }) else {
+            return;
+        };
+        if let Some(solid) = crate::pilot::world::Solid::of(min, max, map) {
+            out.push((layer.item.clone(), solid));
+        }
+    });
+    out
+}
+
+/// Appends to `out` the triangles of `model`, in its rest pose, that `map` (from the
+/// model's space to the scene, affine) places in the scene box `near`, in the scene.
+/// `false` when the model's surface isn't searchable yet, or `map` can't be inverted.
+fn model_triangles(
+    model: &Arc<jstream_media::model::Model>,
+    map: &impl Fn([f64; 3]) -> [f64; 3],
+    (min, max): ([f64; 3], [f64; 3]),
+    out: &mut Vec<crate::pilot::world::Triangle>,
+) -> bool {
+    let origin = map([0.0; 3]);
+    let columns = [0, 1, 2].map(|axis| {
+        let mut p = [0.0; 3];
+        p[axis] = 1.0;
+        let to = map(p);
+        [0, 1, 2].map(|i| to[i] - origin[i])
+    });
+    let Some(inverse) = invert(columns) else {
+        return false;
+    };
+    // The scene box's corners in the model's space, and the box around them.
+    let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+    for corner in 0..8 {
+        let p = [0, 1, 2].map(|i| {
+            if corner & (1 << i) == 0 {
+                min[i]
+            } else {
+                max[i]
+            }
+        });
+        let rel = [0, 1, 2].map(|i| p[i] - origin[i]);
+        let m = [0, 1, 2].map(|r| (0..3).map(|k| inverse[r][k] * rel[k]).sum::<f64>());
+        for i in 0..3 {
+            lo[i] = lo[i].min(m[i]);
+            hi[i] = hi[i].max(m[i]);
+        }
+    }
+    let mut found = Vec::new();
+    if !model.triangles_in((lo, hi), &mut found) {
+        return false;
+    }
+    out.extend(
+        found
+            .into_iter()
+            .map(|t| t.map(|corner| map(corner.map(f64::from)))),
+    );
+    true
 }
 
 /// How far along `view`'s viewing axis the surface the model `shown` draws, placed by

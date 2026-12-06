@@ -11,9 +11,10 @@
 //!   the filter below, and the host says so on standard error).
 //! - A **seccomp** filter refuses, with `EPERM`, the calls that reach out of the process
 //!   other ways: opening any socket (so no D-Bus, and with it no Secret Service), running
-//!   a program, tracing or reading another process's memory, the kernel keyring,
-//!   `io_uring` (whose operations a filter can't see) and `bpf`. A call made in another
-//!   architecture's convention kills the host.
+//!   a program, tracing, reading or advising another process's memory or taking its
+//!   descriptors, the kernel keyring, `io_uring` (whose operations a filter can't see)
+//!   and `bpf`. A call made in another architecture's convention kills the host; an x32
+//!   call on x86_64 is refused.
 //!
 //! The host's own rights end there; what it can still do is read system files and decode,
 //! and every reply it sends is checked by the engine (`jstream_platform::media_host`).
@@ -110,6 +111,8 @@ mod os {
         libc::SYS_ptrace,
         libc::SYS_process_vm_readv,
         libc::SYS_process_vm_writev,
+        libc::SYS_pidfd_getfd,
+        libc::SYS_process_madvise,
         libc::SYS_keyctl,
         libc::SYS_add_key,
         libc::SYS_request_key,

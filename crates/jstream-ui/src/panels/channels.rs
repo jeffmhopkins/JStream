@@ -2,7 +2,8 @@
 //! channels, and the open channel's card. The card shows the live value with what drives
 //! it now, the on switch, the inputs that drive it (learned from a MIDI control, or read
 //! from another channel), its shaping (fades, averaging, curve, combine, the value it
-//! takes when off), the settings that follow it and the sequences with a lane on it.
+//! takes when off), the settings that follow it, the sequences with a lane on it, and
+//! the triggers that start or stop a sequence when it changes.
 //!
 //! The control button beside each live setting (`learn.rs`) makes a channel or follows
 //! one through [`ChannelSearch`], the same search the Sequence panel's Add lane uses.
@@ -19,7 +20,7 @@ use crate::workspace::DockState;
 use jstream_control::protocol::{
     Action, Call, ChannelCombine, ChannelDriver, ChannelInfo, ChannelSwitch, ChannelValueInfo,
     Edit, Finite32, MidiControlInfo, MotionCurve, MotionKind, MotionMidiControl, Query,
-    QueryResult, SceneId, ValueTarget,
+    QueryResult, SceneId, TimelineTrigger, ValueTarget,
 };
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -367,6 +368,11 @@ pub fn ChannelSearch(
 }
 
 /// The Channels panel: a search with the channels, and the open channel's card.
+///
+/// The card lives in this panel, docked beside the Inspector by default and moved like
+/// any panel, rather than in the Inspector: the Inspector follows the canvas selection,
+/// so a card there would close at the next click on an item, while mapping a channel
+/// onto items needs both in view at once.
 #[component]
 pub fn Channels() -> impl IntoView {
     let studio = expect_context::<Studio>();
@@ -807,6 +813,39 @@ fn ChannelCard(
             })
         })
     };
+    // The sequences this channel starts or stops: their triggers that read it.
+    let triggers = move || {
+        studio.collection.with(|c| {
+            let c = c.as_ref()?;
+            let rows: Vec<_> = reading_triggers(c, &id.get_value())
+                .into_iter()
+                .map(|t| {
+                    let tid = t.timeline_id.clone();
+                    let open = move |_| {
+                        studio.sequence.set(Some(tid.clone()));
+                        if let Some(dock) = use_context::<DockState>() {
+                            dock.0.update(|d| d.show(PanelId::Sequence));
+                        }
+                    };
+                    let verb = if t.stops { "Stops" } else { "Starts" };
+                    let when = crate::panels::sequence::trigger_text(c, &t.trigger);
+                    view! {
+                        <li class="chan-row link" on:click=open title="Open the sequence">
+                            <Icon name="sequence" size=13 />
+                            <span class="chan-row-name">{format!("{verb} {}", t.name)}</span>
+                            <span class="hint">{format!("when {when}")}</span>
+                        </li>
+                    }
+                })
+                .collect();
+            (!rows.is_empty()).then(|| {
+                view! {
+                    <div class="section-head chan-head"><span class="eyebrow">"Triggers"</span></div>
+                    <ul class="chan-rows">{rows}</ul>
+                }
+            })
+        })
+    };
     let delete = move |_| {
         if let Some(s) = session.0.get_value() {
             studio.channel.set(None);
@@ -943,12 +982,7 @@ fn ChannelCard(
                 </div>
             })}
             {inputs}
-            <div class="chan-key">
-                <crate::panels::inspector::HotkeyRow
-                    label="Key"
-                    action=Action::ChannelSwitch { channel_id: id.get_value(), to: ChannelSwitch::Toggle }
-                />
-            </div>
+            <ChannelKeys channel_id=id.get_value() />
 
             <div class="section-head chan-head"><span class="eyebrow">"Shaping"</span></div>
             <div class="chan-grid">
@@ -985,6 +1019,7 @@ fn ChannelCard(
 
             {drives}
             {lanes}
+            {triggers}
 
             <button type="button" class="menuitem danger chan-delete" on:click=delete>
                 "Delete channel"
@@ -1067,9 +1102,180 @@ pub fn midi_input(control: &MidiControlInfo) -> MotionKind {
     }
 }
 
+/// The keys of channel `channel_id`: a Toggle row always, a row for each other press
+/// a key is bound to (a hold, a set to a value or a nudge by a step, as
+/// [`bound_presses`] lists them), and "Add a key", which picks a press and binds the next
+/// chord to it. A row whose last key is unbound goes, unless it is the one being added.
+#[component]
+fn ChannelKeys(channel_id: String) -> impl IntoView {
+    use crate::panels::inspector::HotkeyRow;
+    use crate::panels::map_control::KeyPress;
+    let studio = expect_context::<Studio>();
+    let id = StoredValue::new(channel_id);
+    let action = move |p: KeyPress| p.action(&id.get_value(), 0);
+    let press = RwSignal::new(KeyPress::Set(1.0));
+    let amount = RwSignal::new(100.0);
+    let pending = Memo::new(move |_| match press.get() {
+        KeyPress::Set(_) => KeyPress::Set((amount.get() / 100.0) as f32),
+        KeyPress::Nudge(_) => KeyPress::Nudge((amount.get() / 100.0) as f32),
+        p => p,
+    });
+    let bound = Memo::new(move |_| {
+        studio.collection.with(|c| {
+            c.as_ref()
+                .map(|c| bound_presses(c, &id.get_value()))
+                .unwrap_or_default()
+        })
+    });
+    let listed = move || {
+        let pending = pending.get();
+        bound
+            .get()
+            .into_iter()
+            .filter(|p| *p != pending)
+            .map(|p| (p.describe(), p))
+            .collect::<Vec<_>>()
+    };
+    view! {
+        <div class="chan-key">
+            <HotkeyRow label="Toggle" action=action(KeyPress::Toggle) />
+            <For each=listed key=|(name, _)| name.clone() let((name, p))>
+                <HotkeyRow label=name action=action(p) />
+            </For>
+            <div class="chan-key-add">
+                <div class="segmented chan-key-press" role="radiogroup" aria-label="What a new key does">
+                    {[KeyPress::Hold, KeyPress::Set(1.0), KeyPress::Nudge(0.1)].into_iter().map(|p| {
+                        let on = move || std::mem::discriminant(&press.get()) == std::mem::discriminant(&p);
+                        view! {
+                            <button type="button" role="radio" class:on=on aria-checked=move || on().to_string()
+                                on:click=move |_| {
+                                    if !on() {
+                                        press.set(p);
+                                        amount.set(match p { KeyPress::Nudge(_) => 10.0, _ => 100.0 });
+                                    }
+                                }>
+                                {p.label()}
+                            </button>
+                        }
+                    }).collect_view()}
+                </div>
+                {move || match press.get() {
+                    KeyPress::Set(_) => Some(view! {
+                        <NumberField label="Value" unit="%" value=Signal::derive(move || Some(amount.get())) step=5.0 decimals=0 min=0.0 max=100.0
+                            send=move |v| { amount.set(v); true } />
+                    }.into_any()),
+                    KeyPress::Nudge(_) => Some(view! {
+                        <NumberField label="Step" unit="%" value=Signal::derive(move || Some(amount.get())) step=1.0 decimals=0 min=-100.0 max=100.0
+                            send=move |v| { amount.set(v); true } />
+                    }.into_any()),
+                    _ => None,
+                }}
+            </div>
+            {move || {
+                let p = pending.get();
+                view! { <HotkeyRow label=p.describe() action=action(p) /> }
+            }}
+        </div>
+    }
+}
+
+/// The presses other than a toggle that a key on channel `channel_id` is bound to, each
+/// once, in the order the keys are listed.
+pub fn bound_presses(
+    collection: &Collection,
+    channel_id: &str,
+) -> Vec<crate::panels::map_control::KeyPress> {
+    use crate::panels::map_control::KeyPress;
+    let mut presses: Vec<KeyPress> = Vec::new();
+    for binding in &collection.hotkeys {
+        let Some(p) = binding.action().and_then(|a| KeyPress::of(&a, channel_id)) else {
+            continue;
+        };
+        if p != KeyPress::Toggle && !presses.contains(&p) {
+            presses.push(p);
+        }
+    }
+    presses
+}
+
+/// The triggers that start or stop a sequence when channel `channel_id` changes, in the
+/// order the scenes and their sequences are listed.
+pub fn reading_triggers(
+    collection: &Collection,
+    channel_id: &str,
+) -> Vec<crate::mapping_index::SequenceTrigger> {
+    crate::mapping_index::sequence_triggers(collection)
+        .into_iter()
+        .filter(|t| {
+            matches!(&t.trigger, TimelineTrigger::Channel { channel_id: id, .. } if id == channel_id)
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_channel_lists_its_set_and_nudge_keys_once_each() {
+        use crate::panels::map_control::KeyPress;
+        use jstream_control::protocol::{Chord, HotkeyBinding};
+        let key = |chord: &str, p: KeyPress, on: &str| {
+            HotkeyBinding::new(Chord::new(chord), &p.action(on, 0))
+        };
+        let c = Collection {
+            channels: vec![ChannelInfo::new("power"), ChannelInfo::new("other")],
+            hotkeys: vec![
+                key("F1", KeyPress::Toggle, "power"),
+                key("F2", KeyPress::Set(0.5), "power"),
+                key("F3", KeyPress::Nudge(-0.1), "power"),
+                key("F4", KeyPress::Set(0.5), "power"),
+                key("F5", KeyPress::Hold, "power"),
+                key("F6", KeyPress::Set(1.0), "other"),
+            ],
+            ..Collection::default()
+        };
+        let presses = bound_presses(&c, "power");
+        assert_eq!(
+            presses,
+            [KeyPress::Set(0.5), KeyPress::Nudge(-0.1), KeyPress::Hold]
+        );
+        let names: Vec<String> = presses.into_iter().map(KeyPress::describe).collect();
+        assert_eq!(names, ["Set to 50%", "Nudge by \u{2212}10%", "Hold"]);
+        assert_eq!(bound_presses(&c, "other"), [KeyPress::Set(1.0)]);
+        assert!(bound_presses(&c, "nothing").is_empty());
+    }
+
+    #[test]
+    fn a_channel_lists_the_triggers_that_read_it() {
+        let scene: jstream_control::protocol::SceneInfo =
+            serde_json::from_value(serde_json::json!({
+                "scene_id": "main",
+                "name": "Main",
+                "items": [],
+                "timelines": [{
+                    "timeline_id": "seq_1",
+                    "name": "Glow",
+                    "duration_ms": 4000,
+                    "starts": [{ "type": "channel", "channel_id": "power", "edge": "rises" }],
+                    "stops": [
+                        { "type": "channel", "channel_id": "power", "edge": "off" },
+                        { "type": "channel", "channel_id": "other", "edge": "on" }
+                    ]
+                }]
+            }))
+            .expect("a scene");
+        let c = Collection {
+            scenes: vec![scene],
+            channels: vec![ChannelInfo::new("power")],
+            ..Collection::default()
+        };
+        let rows = reading_triggers(&c, "power");
+        assert_eq!(rows.len(), 2);
+        assert_eq!((rows[0].stops, rows[0].name.as_str()), (false, "Glow"));
+        assert!(rows[1].stops);
+        assert!(reading_triggers(&c, "nothing").is_empty());
+    }
 
     #[test]
     fn a_channel_id_is_the_name_in_lower_case_and_free() {

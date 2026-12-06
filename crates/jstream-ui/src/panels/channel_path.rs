@@ -9,7 +9,10 @@
 //! The Sequence panel groups its lanes by these paths ([`lane_rows`]): lanes whose
 //! names share a first part sit under a header named after it, which folds them away,
 //! and each lane shows the rest of its name. Renaming a channel moves its lane to
-//! another group, so a group is made by naming, not by a separate list.
+//! another group, so a group is made by naming, not by a separate list; renaming a
+//! group ([`rename_group`]) renames that part of every channel whose lane sits under it.
+//! Within a group, lanes keep the timeline's order, which a drag on a lane's grip
+//! changes.
 
 use crate::panels::map_target::MapTarget;
 use crate::store::Collection;
@@ -217,6 +220,13 @@ pub fn map_path(
                 None => join(&[setting]),
             }
         }
+        // A scene's camera: `Main.Camera.Field of view`.
+        MapTarget::Camera { scene, .. } => {
+            let name = collection
+                .scene(scene)
+                .map_or_else(|| scene.to_string(), |s| s.name.clone());
+            join(&[name.as_str(), "Camera", setting])
+        }
     }
 }
 
@@ -257,6 +267,10 @@ pub enum LaneRow {
         lanes: usize,
         /// The keys of the groups it sits in, outermost first.
         within: Vec<String>,
+        /// Its whole path, as parts: those of the groups it sits in, then its own.
+        path: Vec<String>,
+        /// How many of the path's last parts are its own, the ones its label shows.
+        own: usize,
     },
     /// A lane.
     Lane {
@@ -363,12 +377,49 @@ pub fn lane_rows(names: &[(usize, String)]) -> Vec<LaneRow> {
         root.add(*index, &path);
     }
     let mut rows = Vec::new();
-    emit(&root.items, 0, &[], &mut rows);
+    emit(&root.items, 0, &[], &[], &mut rows);
     rows
 }
 
-/// The rows for `items`, `depth` deep, inside the groups `within`.
-fn emit(items: &[Item], depth: usize, within: &[String], rows: &mut Vec<LaneRow>) {
+/// The names lanes get when the group at `path`, whose last `own` parts are its own,
+/// is renamed `to`: for each of `names` (a channel's ID and name) whose path runs
+/// through the group, its ID and its name with the group's own parts made `to`'s.
+/// Nothing, when `to` has no parts or changes nothing.
+pub fn rename_group(
+    names: &[(String, String)],
+    path: &[String],
+    own: usize,
+    to: &str,
+) -> Vec<(String, String)> {
+    let to = parts(to);
+    let own = own.min(path.len());
+    let above = &path[..path.len() - own];
+    if to.is_empty() || to[..] == path[path.len() - own..] {
+        return Vec::new();
+    }
+    names
+        .iter()
+        .filter_map(|(id, name)| {
+            let mut p = parts(name);
+            if p.len() <= path.len() || p[..path.len()] != path[..] {
+                return None;
+            }
+            let rest = p.split_off(path.len());
+            let renamed: Vec<&String> = above.iter().chain(&to).chain(&rest).collect();
+            Some((id.clone(), join(&renamed)))
+        })
+        .collect()
+}
+
+/// The rows for `items`, `depth` deep, inside the groups `within`, whose parts are
+/// `above`.
+fn emit(
+    items: &[Item],
+    depth: usize,
+    within: &[String],
+    above: &[String],
+    rows: &mut Vec<LaneRow>,
+) {
     let key = |label: &str| {
         within
             .last()
@@ -394,6 +445,8 @@ fn emit(items: &[Item], depth: usize, within: &[String], rows: &mut Vec<LaneRow>
                     label.push(only.part.clone());
                     node = only;
                 }
+                let own = label.len();
+                let path: Vec<String> = above.iter().cloned().chain(label.clone()).collect();
                 let label = label.join(".");
                 let key = key(&label);
                 rows.push(LaneRow::Group {
@@ -402,10 +455,12 @@ fn emit(items: &[Item], depth: usize, within: &[String], rows: &mut Vec<LaneRow>
                     depth,
                     lanes: node.lanes(),
                     within: within.to_vec(),
+                    path: path.clone(),
+                    own,
                 });
                 let mut inside = within.to_vec();
                 inside.push(key);
-                emit(&node.items, depth + 1, &inside, rows);
+                emit(&node.items, depth + 1, &inside, &path, rows);
             }
         }
     }
@@ -504,6 +559,8 @@ mod tests {
             depth,
             lanes,
             within: within.iter().map(|s| (*s).to_owned()).collect(),
+            path: parts(key),
+            own: parts(label).len(),
         }
     }
 
@@ -583,5 +640,62 @@ mod tests {
     #[test]
     fn an_unnamed_lane_keeps_its_name() {
         assert_eq!(lane_rows(&named(&[" "])), vec![lane(0, "", " ", 0, &[])]);
+    }
+
+    #[test]
+    fn renaming_a_group_renames_its_part_in_every_lane_under_it() {
+        let names: Vec<(String, String)> = [
+            ("a", "Ship.Cabin.Light.Intensity"),
+            ("b", "Ship.Cabin.Fan"),
+            ("c", "Ship.Deck.Light"),
+            ("d", "Ship"),
+        ]
+        .iter()
+        .map(|(id, n)| ((*id).to_owned(), (*n).to_owned()))
+        .collect();
+        let path = |p: &[&str]| p.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        let out = |v: &[(&str, &str)]| {
+            v.iter()
+                .map(|(id, n)| ((*id).to_owned(), (*n).to_owned()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            rename_group(&names, &path(&["Ship", "Cabin"]), 1, "Cockpit"),
+            out(&[
+                ("a", "Ship.Cockpit.Light.Intensity"),
+                ("b", "Ship.Cockpit.Fan")
+            ])
+        );
+        // A header that merges two parts renames both, and may take more or fewer.
+        assert_eq!(
+            rename_group(&names, &path(&["Ship", "Cabin"]), 2, "Boat"),
+            out(&[("a", "Boat.Light.Intensity"), ("b", "Boat.Fan")])
+        );
+        // The top group: every lane under it, not the lane named only for it.
+        assert_eq!(rename_group(&names, &path(&["Ship"]), 1, "Boat").len(), 3);
+        assert!(rename_group(&names, &path(&["Ship"]), 1, " ").is_empty());
+        assert!(rename_group(&names, &path(&["Ship"]), 1, "Ship").is_empty());
+    }
+
+    #[test]
+    fn a_group_knows_its_path_and_its_own_parts() {
+        let rows = lane_rows(&named(&[
+            "Ship.Cabin.Light",
+            "Ship.Cabin.Fan",
+            "Ship.Deck.A",
+            "Ship.Deck.B",
+        ]));
+        let LaneRow::Group { path, own, .. } = &rows[0] else {
+            panic!("a group first");
+        };
+        assert_eq!((path.clone(), *own), (vec!["Ship".to_owned()], 1));
+        let LaneRow::Group { path, own, key, .. } = &rows[1] else {
+            panic!("then its first group");
+        };
+        assert_eq!(key, "Ship.Cabin");
+        assert_eq!(
+            (path.clone(), *own),
+            (vec!["Ship".to_owned(), "Cabin".to_owned()], 1)
+        );
     }
 }

@@ -412,3 +412,30 @@ test('dragging a live setting in the dialog shows it before the release, and OK 
   const [commit] = sent('"ends_gesture"');
   expect(commit).toContain('"size":120');
 });
+
+test('a live list setting has the control menu, which opens Map control on it', async ({ page, daemon }) => {
+  const SHAPED = {
+    ...COLOR,
+    params: [
+      ...COLOR.params,
+      {
+        id: 'shape', type: 'enum', default: 'circle', label: 'Shape', live: true,
+        options: [
+          { value: 'circle', label: 'Circle' },
+          { value: 'square', label: 'Square' },
+          { value: 'star', label: 'Star' },
+        ],
+      },
+    ],
+  };
+  await describeKinds(page, [SHAPED]);
+  await connect(page, daemon);
+  const dialog = await openProperties(page);
+  const row = dialog.locator('.field', { hasText: 'Shape' });
+  await expect(row.locator('button.learn')).toBeVisible();
+  await row.locator('select').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Map control…' }).click();
+  const map = page.getByRole('dialog', { name: /^Map control/ });
+  await expect(map).toBeVisible();
+  await expect(map).toContainText('Shape');
+});

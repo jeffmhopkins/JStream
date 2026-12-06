@@ -1,7 +1,9 @@
 //! The Sequence panel: the open sequence of the selected
 //! scene, a timeline with lanes. Its top bar picks the sequence (or makes one), plays or
 //! stops it, loops it, sets its length and adds a lane by searching the channels. Its
-//! trigger bar lists what starts and stops it as sentences, with "+ Trigger" to add one.
+//! trigger bar lists what starts and stops it as sentences, with "+ Trigger" to add one,
+//! and the keys and MIDI triggers bound to start or stop it, with "Learn MIDI" to bind
+//! the next pad played or control moved ([`bound`]).
 //!
 //! Each lane is one channel over the timeline's length: a double-click adds a point
 //! (snapped to a tenth of a second, Shift for free), a drag moves one, and a click or a
@@ -19,6 +21,7 @@
 //! panel has the focus ([`plays_on_space`]).
 
 use crate::app::SessionContext;
+use crate::bindings;
 use crate::dialog::Info;
 use crate::dock::SequenceSizes;
 use crate::icons::Icon;
@@ -280,6 +283,45 @@ pub fn toggle_start(t: &mut TimelineInfo, trigger: &TimelineTrigger) {
     } else {
         t.starts.push(trigger.clone());
     }
+}
+
+/// The action a key or MIDI trigger runs to start (`stop` false) or stop sequence `id`.
+pub fn bound_action(id: &TimelineId, stop: bool) -> Action {
+    if stop {
+        Action::TimelineStop {
+            timeline_id: id.clone(),
+        }
+    } else {
+        Action::TimelinePlay {
+            timeline_id: id.clone(),
+            delay_ms: None,
+        }
+    }
+}
+
+/// The keys and MIDI triggers that start (`stop` false) or stop sequence `id`, each with
+/// the action of theirs that does it, in the bindings' order: a play with a wait counts
+/// as a start.
+pub fn bound(
+    collection: &Collection,
+    id: &TimelineId,
+    stop: bool,
+) -> Vec<(bindings::When, Action)> {
+    bindings::rows(collection)
+        .into_iter()
+        .flat_map(|row| {
+            let when = row.when;
+            row.does
+                .into_iter()
+                .filter(|a| match a {
+                    Action::TimelinePlay { timeline_id, .. } => !stop && timeline_id == id,
+                    Action::TimelineStop { timeline_id } => stop && timeline_id == id,
+                    _ => false,
+                })
+                .map(move |a| (when.clone(), a))
+                .collect::<Vec<_>>()
+        })
+        .collect()
 }
 
 /// Whether a key press in the panel plays or stops the open sequence: Space alone, not
@@ -1123,7 +1165,11 @@ fn RenameField(
     value: String,
     /// Takes the new name, or `None` when dropped.
     done: impl Fn(Option<String>) + Copy + Send + Sync + 'static,
+    /// What the field is called, for a screen reader.
+    #[prop(optional, into)]
+    label: Option<String>,
 ) -> impl IntoView {
+    let label = label.unwrap_or_else(|| "Sequence name".to_owned());
     let input = NodeRef::<leptos::html::Input>::new();
     Effect::new(move |_| {
         if let Some(el) = input.get() {
@@ -1131,16 +1177,17 @@ fn RenameField(
             el.select();
         }
     });
-    // Enter and Escape end it before the blur that follows, which then sends nothing.
+    // Enter and Escape end it before the blur that follows, which then sends nothing; so
+    // does a blur once the field is gone, as it goes when the name is taken.
     let ended = StoredValue::new(false);
     let finish = move |name: Option<String>| {
-        if !ended.get_value() {
+        if ended.try_get_value() == Some(false) {
             ended.set_value(true);
             done(name);
         }
     };
     view! {
-        <input class="seq-name" aria-label="Sequence name" node_ref=input prop:value=value
+        <input class="seq-name" aria-label=label node_ref=input prop:value=value
             on:keydown=move |e: leptos::ev::KeyboardEvent| match e.key().as_str() {
                 "Enter" => {
                     e.prevent_default();
@@ -1326,6 +1373,7 @@ fn Triggers(
     change: impl Fn(&dyn Fn(&mut TimelineInfo)) -> bool + Copy + Send + Sync + 'static,
 ) -> impl IntoView {
     let studio = expect_context::<Studio>();
+    let session = expect_context::<SessionContext>();
     // The editor open: whether it adds a stop, and where it opens (below its button).
     let editing = RwSignal::new(None::<(bool, f64, f64)>);
     let open_editor = move |stop: bool, e: leptos::ev::MouseEvent| {
@@ -1364,6 +1412,52 @@ fn Triggers(
     };
     let starts = chips(false, timeline.starts.clone());
     let stops = chips(true, timeline.stops.clone());
+    // The keys and MIDI triggers bound to start or stop it, which live with the
+    // collection's bindings: ✕ unbinds the one action.
+    let id = StoredValue::new(timeline.timeline_id.clone());
+    let apply = move |edits: Vec<Edit>| {
+        if !edits.is_empty()
+            && let Some(s) = session.0.get_value()
+        {
+            studio.apply(&s, edits);
+        }
+    };
+    let keyed = move |stop: bool| {
+        move || {
+            let list = studio.collection.with(|c| {
+                c.as_ref()
+                    .map(|c| id.with_value(|id| bound(c, id, stop)))
+                    .unwrap_or_default()
+            });
+            list.into_iter()
+                .map(|(when, action)| {
+                    let text = match &when {
+                        bindings::When::Key(_) => format!("Key {}", when.label()),
+                        bindings::When::Midi(_) => when.label(),
+                    };
+                    let unbind = when.unbind(Some(action));
+                    view! {
+                        <span class="seq-chip binding">
+                            {text}
+                            <button type="button" class="chip-x" aria-label="Remove this trigger"
+                                on:click=move |_| apply(vec![unbind.clone()])>"×"</button>
+                        </span>
+                    }
+                })
+                .collect_view()
+        }
+    };
+    // Learn MIDI: the MIDI trigger form, whose Learn takes the next pad played or control
+    // moved; Next binds the trigger to start or stop the sequence.
+    let learning = RwSignal::new(None::<(bool, f64, f64)>);
+    let open_learn = move |stop: bool, e: leptos::ev::MouseEvent| {
+        let at = e
+            .current_target()
+            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+            .map(|b| crate::ui_scale::rect(&b));
+        let (x, y) = at.map_or_else(|| crate::ui_scale::pointer(&e), |r| (r.left(), r.bottom()));
+        learning.set(Some((stop, x, y)));
+    };
     let own = timeline.timeline_id.clone();
     let driven: Vec<String> = timeline
         .lanes
@@ -1375,13 +1469,45 @@ fn Triggers(
             <div class="seq-trigger-group">
                 <span class="eyebrow">"Starts when"</span>
                 {starts}
+                {keyed(false)}
                 <button type="button" class="seq-plus" aria-label="Add a trigger that starts it" on:click=move |e| open_editor(false, e)>"+ Trigger"</button>
+                <button type="button" class="seq-plus" aria-label="Learn a MIDI trigger that starts it" on:click=move |e| open_learn(false, e)>"Learn MIDI"</button>
             </div>
             <div class="seq-trigger-group">
                 <span class="eyebrow">"Stops when"</span>
                 {stops}
+                {keyed(true)}
                 <button type="button" class="seq-plus" aria-label="Add a trigger that stops it" on:click=move |e| open_editor(true, e)>"+ Trigger"</button>
+                <button type="button" class="seq-plus" aria-label="Learn a MIDI trigger that stops it" on:click=move |e| open_learn(true, e)>"Learn MIDI"</button>
             </div>
+            {move || learning.get().map(|(stop, x, y)| {
+                let done = move |trigger: Option<jstream_control::protocol::Trigger>| {
+                    learning.set(None);
+                    let Some(trigger) = trigger else { return };
+                    let action = id.with_value(|id| bound_action(id, stop));
+                    let edits = studio.collection.with_untracked(|c| {
+                        c.as_ref()
+                            .map(|c| bindings::add_edits(c, &bindings::When::Midi(trigger), vec![action]))
+                            .unwrap_or_default()
+                    });
+                    apply(edits);
+                };
+                let (left, top) = crate::panels::events::place(x, y, 260.0);
+                view! {
+                    <div class="ctx-catcher" on:pointerdown=move |_| learning.set(None)></div>
+                    <div class="context-menu seq-learn-midi" role="dialog"
+                        aria-label=if stop { "Learn a MIDI trigger that stops it" } else { "Learn a MIDI trigger that starts it" }
+                        style:left=left style:top=top
+                        on:keydown=move |e: leptos::ev::KeyboardEvent| if e.key() == "Escape" {
+                            e.prevent_default();
+                            e.stop_propagation();
+                            learning.set(None);
+                        }>
+                        <div class="ctx-head">{if stop { "MIDI trigger that stops it" } else { "MIDI trigger that starts it" }}</div>
+                        <crate::panels::triggers::MidiTriggerForm done=done />
+                    </div>
+                }
+            })}
             {move || editing.get().map(|(stop, x, y)| {
                 let own = own.clone();
                 let driven = driven.clone();
@@ -1642,6 +1768,12 @@ fn Lanes(
     let bar_drag = RwSignal::new(None::<BarDrag>);
     let bar_menu = RwSignal::new(None::<BarMenu>);
     let marquee = RwSignal::new(None::<Marquee>);
+    // Lanes being moved by their grip, and the row they would land by: its `data-row`,
+    // whether below it, and the lane they would go before.
+    let moving_lanes = StoredValue::new(None::<Vec<usize>>);
+    let landing = RwSignal::new(None::<(String, bool, usize)>);
+    // The group whose name is being edited, by its key.
+    let renaming = RwSignal::new(None::<String>);
     // Gives point `p` of lane `n` the focus once the lanes are drawn again after an edit.
     let refocus = move |n: usize, p: usize| {
         request_animation_frame(move || {
@@ -1891,9 +2023,119 @@ fn Lanes(
         let id = id.get_value();
         channel_path::hidden(row, |k| folds.folded(&id, k))
     };
+    // Moves `from` to before lane `before`, as one edit; the selection, which names lanes
+    // by place, goes.
+    let move_to = move |from: Vec<usize>, before: usize| {
+        let moved = change(&|t| {
+            seq_edit::move_lanes(&mut t.lanes, &from, before);
+        });
+        if moved {
+            selected.set(BTreeSet::new());
+            cursor.set(None);
+        }
+    };
+    // A press on a grip: the lanes `from` follow the pointer until it is let go.
+    let grip_down = move |from: Vec<usize>, e: leptos::ev::PointerEvent| {
+        if e.button() != 0 {
+            return;
+        }
+        e.prevent_default();
+        e.stop_propagation();
+        if let Some(el) = e
+            .current_target()
+            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+        {
+            _ = el.set_pointer_capture(e.pointer_id());
+        }
+        moving_lanes.set_value(Some(from));
+    };
+    let grip_move = move |e: leptos::ev::PointerEvent| {
+        if moving_lanes.with_value(Option::is_none) {
+            return;
+        }
+        let (x, y) = (e.client_x(), e.client_y());
+        let row = document()
+            .element_from_point(x as f32, y as f32)
+            .and_then(|el| el.closest("[data-row]").ok().flatten());
+        let found = row.and_then(|row| {
+            let name = row.get_attribute("data-row")?;
+            let rect = row.get_bounding_client_rect();
+            let below = f64::from(y) > rect.top() + rect.height() / 2.0;
+            let at = if below { "data-after" } else { "data-before" };
+            let before = row.get_attribute(at)?.parse().ok()?;
+            Some((name, below, before))
+        });
+        if landing.get_untracked() != found {
+            landing.set(found);
+        }
+    };
+    let grip_up = move |_: leptos::ev::PointerEvent| {
+        let from = moving_lanes.get_value();
+        moving_lanes.set_value(None);
+        if let (Some(from), Some((_, _, before))) = (from, landing.get_untracked()) {
+            move_to(from, before);
+        }
+        landing.set(None);
+    };
+    let grip_cancel = move |_: leptos::ev::PointerEvent| {
+        moving_lanes.set_value(None);
+        landing.set(None);
+    };
+    let lands = move |row: &str, below: bool| {
+        landing.with(|l| l.as_ref().is_some_and(|(r, b, _)| r == row && *b == below))
+    };
+    // Renames the group at `path` (its last `own` parts its own) to `to`, in the name of
+    // every channel whose lane sits under it.
+    let rename_group = move |path: Vec<String>, own: usize, to: String| {
+        renaming.set(None);
+        let Some(s) = session.0.get_value() else {
+            return;
+        };
+        let edits: Vec<Edit> = studio.collection.with_untracked(|c| {
+            let Some(c) = c.as_ref() else {
+                return Vec::new();
+            };
+            let names: Vec<(String, String)> = all_lanes.with_value(|lanes| {
+                lanes
+                    .iter()
+                    .map(|l| (l.target.channel.clone(), c.channel_name(&l.target.channel)))
+                    .collect()
+            });
+            channel_path::rename_group(&names, &path, own, &to)
+                .into_iter()
+                .filter_map(|(id, name)| {
+                    let mut channel = c.channel(&id)?.clone();
+                    channel.name = name;
+                    Some(Edit::ChannelSet { channel })
+                })
+                .collect()
+        });
+        if !edits.is_empty() {
+            studio.apply(&s, edits);
+        }
+    };
     let lanes = move || {
         let names = names.get();
         let rows = channel_path::lane_rows(&names);
+        // The lanes in the order shown, and where a drop above or below each row lands.
+        let order: Vec<usize> = rows
+            .iter()
+            .filter_map(|r| match r {
+                LaneRow::Lane { index, .. } => Some(*index),
+                LaneRow::Group { .. } => None,
+            })
+            .collect();
+        let end = names.len();
+        let order = StoredValue::new(order);
+        let next_of = move |n: usize| {
+            order.with_value(|order| {
+                order
+                    .iter()
+                    .position(|&i| i == n)
+                    .and_then(|p| order.get(p + 1).copied())
+                    .unwrap_or(end)
+            })
+        };
         let mut place: HashMap<usize, (String, String, usize, LaneRow)> = HashMap::new();
         for row in &rows {
             if let LaneRow::Lane {
@@ -2370,11 +2612,55 @@ fn Lanes(
             let open = move |_| open_channel(studio, ch.get_value());
             let title = format!("{name} · open the channel in the Channels panel");
             let lead = (!lead.is_empty()).then(|| view! { <span class="seq-lane-lead">{lead}</span> });
+            let row_id = format!("lane-{n}");
+            let (above_id, below_id) = (row_id.clone(), row_id.clone());
+            let after = next_of(n);
+            // Alt+↑ and Alt+↓ on the grip move the lane past the one shown before or after.
+            let grip_keys = move |e: leptos::ev::KeyboardEvent| {
+                let up = match e.key().as_str() {
+                    "ArrowUp" => true,
+                    "ArrowDown" => false,
+                    _ => return,
+                };
+                e.prevent_default();
+                let before = order.with_value(|o| {
+                    let p = o.iter().position(|&i| i == n)?;
+                    if up {
+                        o.get(p.checked_sub(1)?).copied()
+                    } else {
+                        o.get(p + 1)?;
+                        Some(o.get(p + 2).copied().unwrap_or(end))
+                    }
+                });
+                if let Some(before) = before {
+                    // Read now: the lanes are drawn again by the time the frame comes.
+                    let channel = ch.get_value();
+                    move_to(vec![n], before);
+                    request_animation_frame(move || {
+                        if let Ok(Some(el)) = document().query_selector(&format!(
+                            ".seq-lane[data-lane-of='{channel}'] .seq-lane-grip"
+                        )) && let Ok(el) = el.dyn_into::<web_sys::HtmlElement>()
+                        {
+                            _ = el.focus();
+                        }
+                    });
+                }
+            };
             (n, view! {
-                <div class=colour class:off=!on class:hidden=gone>
+                <div class=colour class:off=!on class:hidden=gone
+                    data-row=row_id data-before=n data-after=after data-lane-of=ch.get_value()
+                    class:drop-above=move || lands(&above_id, false)
+                    class:drop-below=move || lands(&below_id, true)>
                     <div class="seq-lane-head" style:padding-left=indent>
                         <div class="seq-lane-title">
-                            <span class="seq-swatch"></span>
+                            <button type="button" class="seq-lane-grip seq-swatch"
+                                aria-label=format!("Move the lane {name}")
+                                title="Drag to move this lane; Alt+↑ or Alt+↓ moves it by one"
+                                on:pointerdown=move |e| grip_down(vec![n], e)
+                                on:pointermove=grip_move
+                                on:pointerup=grip_up
+                                on:pointercancel=grip_cancel
+                                on:keydown=move |e: leptos::ev::KeyboardEvent| if e.alt_key() { grip_keys(e) }></button>
                             <button type="button" class="seq-lane-name" on:click=open title=title aria-label=name.clone()>
                                 {lead}<span class="seq-lane-leaf">{leaf}</span>
                             </button>
@@ -2427,13 +2713,50 @@ fn Lanes(
         .collect();
         // The rows in order: each group's header, then what it holds.
         let tl = id.get_value();
+        let rows_again = rows.clone();
         rows
         .into_iter()
         .map(|row| match row {
             LaneRow::Lane { index, .. } => lane_views.remove(&index).unwrap_or_else(|| ().into_any()),
-            LaneRow::Group { ref key, ref label, depth, lanes, .. } => {
+            LaneRow::Group { ref key, ref label, depth, lanes, ref path, own, .. } => {
                 let key = key.clone();
                 let label = label.clone();
+                let path = path.clone();
+                // Its lanes, and the first shown, before which a drop on it lands.
+                let members: Vec<usize> = rows_again
+                    .iter()
+                    .filter_map(|r| match r {
+                        LaneRow::Lane { index, within, .. } if within.contains(&key) => Some(*index),
+                        _ => None,
+                    })
+                    .collect();
+                let first = members.first().copied().unwrap_or(end);
+                let row_id = format!("group-{key}");
+                let (above_id, below_id) = (row_id.clone(), row_id.clone());
+                let members = StoredValue::new(members);
+                let editing = {
+                    let key = key.clone();
+                    move || renaming.with(|r| r.as_ref() == Some(&key))
+                };
+                let start_rename = {
+                    let key = key.clone();
+                    move || renaming.set(Some(key.clone()))
+                };
+                let start_rename_too = start_rename.clone();
+                let own_name = path[path.len().saturating_sub(own)..].join(".");
+                let (name_view, field_view) = {
+                    let label = label.clone();
+                    let path = StoredValue::new(path.clone());
+                    let done = move |to: Option<String>| match to {
+                        Some(to) => rename_group(path.get_value(), own, to),
+                        None => renaming.set(None),
+                    };
+                    let editing_too = editing.clone();
+                    (
+                        move || (!editing()).then(|| view! { <span class="seq-group-name">{label.clone()}</span> }),
+                        move || editing_too().then(|| view! { <RenameField value=own_name.clone() label="Group name" done=done /> }),
+                    )
+                };
                 let row = StoredValue::new(row);
                 let gone = move || row.with_value(|r| hidden(r));
                 let tl = tl.clone();
@@ -2445,15 +2768,30 @@ fn Lanes(
                 let count = if lanes == 1 { "1 lane".to_owned() } else { format!("{lanes} lanes") };
                 let folded_too = folded.clone();
                 view! {
-                    <div class="seq-group" class:hidden=gone>
+                    <div class="seq-group" class:hidden=gone
+                        data-row=row_id data-before=first data-after=first
+                        class:drop-above=move || lands(&above_id, false)
+                        class:drop-below=move || lands(&below_id, true)>
                         <div class="seq-lane-head seq-group-head" style:padding-left=indent(depth)>
+                            <button type="button" class="seq-lane-grip"
+                                aria-label=format!("Move the group {label}")
+                                title="Drag to move this group's lanes"
+                                on:pointerdown=move |e| grip_down(members.get_value(), e)
+                                on:pointermove=grip_move
+                                on:pointerup=grip_up
+                                on:pointercancel=grip_cancel>
+                                <span aria-hidden="true">"⋮⋮"</span>
+                            </button>
                             <button type="button" class="seq-fold" on:click=toggle
+                                on:dblclick=move |_| start_rename()
+                                on:keydown=move |e: leptos::ev::KeyboardEvent| if e.key() == "F2" { e.prevent_default(); start_rename_too() }
                                 aria-expanded=move || if folded() { "false" } else { "true" }
-                                title=format!("{label} · click to fold or unfold its lanes")>
+                                title=format!("{label} · click to fold or unfold its lanes; double-click or F2 to rename it")>
                                 <span class="caret" aria-hidden="true">{move || if folded_too() { "▸" } else { "▾" }}</span>
-                                <span class="seq-group-name">{label.clone()}</span>
+                                {name_view}
                                 <span class="hint seq-group-count">{count}</span>
                             </button>
+                            {field_view}
                         </div>
                         <div class="seq-group-area"></div>
                     </div>
@@ -2832,5 +3170,43 @@ mod tests {
         );
         let (id, name) = fresh_sequence(&collection);
         assert_eq!((id.as_str(), name.as_str()), ("seq_1", "Sequence 1"));
+    }
+
+    #[test]
+    fn keys_and_midi_that_start_or_stop_a_sequence_are_listed_by_side() {
+        use jstream_control::protocol::{Binding, Chord, HotkeyBinding, Trigger};
+        let mut c = Collection::default();
+        let id = TimelineId::new("seq_1");
+        let other = TimelineId::new("seq_2");
+        let pad = Trigger::MidiNote {
+            note: 36,
+            channel: None,
+            input: None,
+        };
+        c.bindings
+            .push(Binding::new(pad.clone(), &bound_action(&id, false)));
+        c.bindings
+            .push(Binding::new(pad.clone(), &bound_action(&other, false)));
+        let waits = Action::TimelinePlay {
+            timeline_id: id.clone(),
+            delay_ms: Some(500),
+        };
+        c.hotkeys
+            .push(HotkeyBinding::new(Chord::new("Ctrl+KeyP"), &waits));
+        c.hotkeys.push(HotkeyBinding::new(
+            Chord::new("Ctrl+KeyS"),
+            &bound_action(&id, true),
+        ));
+        let starts = bound(&c, &id, false);
+        assert_eq!(starts.len(), 2, "the key's play with a wait, and the pad's");
+        assert!(matches!(&starts[0].0, bindings::When::Key(k) if k.as_str() == "Ctrl+KeyP"));
+        assert_eq!(
+            starts[1],
+            (bindings::When::Midi(pad), bound_action(&id, false))
+        );
+        let stops = bound(&c, &id, true);
+        assert_eq!(stops.len(), 1);
+        assert_eq!(stops[0].1, bound_action(&id, true));
+        assert!(bound(&c, &TimelineId::new("seq_9"), false).is_empty());
     }
 }

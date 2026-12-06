@@ -137,8 +137,9 @@ the camera or microphone; probing the LAN.
   folder or below, compared by name and again after resolving links. Popups are not shown.
 - A public origin is refused loopback, private, link-local and local-name targets, redirects included, unless it is
   the source's own origin and the source opts in with `local_network`. It is decided per requesting origin, so the
-  opt-in never covers a third-party frame. A page given as HTML loads from an `https` origin of its own under a
-  reserved domain the helper answers itself.
+  opt-in never covers a third-party frame, nor an opaque frame one made (judged by the frames above it); in a file or
+  blank page a frame from the web can't become a `data:` or `about:` document. A page given as HTML loads from an
+  `https` origin of its own under a reserved domain the helper answers itself.
 - Chromium's Local Network Access checks back that up at the network layer, catching public names that resolve locally
   and DNS rebinding. The Linux helper's end-to-end tests check it for fetches, frames, service workers and `ws://`
   (`crates/jstream-browser/tests/linux_page/local_network.rs`).
@@ -154,7 +155,8 @@ the camera or microphone; probing the LAN.
 visibility, and, each on its own checkbox, the scenes, named shared values, one bus's levels, the tempo, one MIDI
 input's state and a JTunnel sender's DAW state (`crates/jstream-sources/src/page_api.rs`). The engine filters data to
 the grant before it leaves; the API exists only in the main frame while it shows the source's own document; data flows
-one way, and the helper drops every message a renderer sends. The Sources panel badges a granted source.
+one way, and the helper drops every message a renderer sends. A granted page gets a request context of its own, so it
+never shares a renderer with another page (`tests/linux_page/isolation.rs`). The Sources panel badges a granted source.
 
 **Accepted:**
 - Whatever a page is granted, a web page can send off the machine (preview scene names, mic bands, MIDI).
@@ -205,8 +207,8 @@ disabled until a person re-enables it. No grant lets a plugin create or retarget
 
 **WGSL.** Validation doesn't bound run time. The engine survives a lost GPU device (outputs repeat their last frame
 meanwhile) and quarantines the effects blamed for it, by shader digest, until a person re-enables them. Where the GPU
-has timestamp queries, an effect over half the frame budget on the program stage is quarantined before a reset.
-Without timestamp queries, for a shader that hangs at once, and on the preview, only the loss guard holds (a gap).
+has timestamp queries, an effect over half the frame budget on the program stage or in a preview is quarantined before a
+reset. Without timestamp queries, and for a shader that hangs at once, only the loss guard holds (a gap).
 
 <a id="mcp"></a>
 ## MCP agents
@@ -316,11 +318,12 @@ media server reaching anything but the stream; a host answering for the device; 
 **Controls** (`crates/jstream-outputs/src/cast`):
 - The media server exists only while a cast is live, takes connections only from the device's address, and serves
   `GET` and `HEAD` of one stream under a fresh 128-bit path token, nothing else. `Host` must name it; it is bounded.
-- The control channel is TLS on rustls. The device's self-made certificate is accepted unchecked, but the handshake's
-  signature is verified with it. It carries no key or token of JStream's; messages are bounded and fuzzed.
+- The control channel is TLS with the device's self-made certificate. First the device must sign a fresh nonce and
+  that certificate with a key chaining to Google's Cast roots (`jstream-cast/src/auth.rs`), or it is sent nothing.
+  The channel carries no key or token of JStream's; messages are bounded and fuzzed.
 - Discovery is a one-shot mDNS query with bounded parsing. Nothing is announced.
 
-**Accepted:** the program crosses the LAN unencrypted while a cast is live, and the device isn't authenticated.
+**Accepted:** the program crosses the LAN unencrypted while a cast is live; Google's device revocation list isn't read.
 
 <a id="gaps"></a>
 ## Known gaps
@@ -330,10 +333,7 @@ Each is a GitHub issue; the area names the section. Severity is this model's est
 | Issue | Area | Gap | Severity |
 |---|---|---|---|
 | [#2107](https://github.com/jeffmhopkins/JStream/issues/2107) | Plugins | A WGSL shader can still reset the GPU where the GPU-time guard doesn't reach | Medium |
-| [#2082](https://github.com/jeffmhopkins/JStream/issues/2082) | Browser | An opaque frame made by a third-party frame in a local file page gets the page's access | Low |
 | [#2193](https://github.com/jeffmhopkins/JStream/issues/2193) | Files | On Windows the media host can still read the person's files and use the network | Low |
-| [#2079](https://github.com/jeffmhopkins/JStream/issues/2079) | Browser | A granted page running alone in its renderer is unchecked | Low |
-| [#2078](https://github.com/jeffmhopkins/JStream/issues/2078) | Cast | No Cast device authentication | Low |
 
 <a id="hardware"></a>
 Controls still to be run on real hardware (Windows DACLs, the virtual camera's registration, a forced GPU reset, the

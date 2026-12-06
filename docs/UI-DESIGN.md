@@ -202,22 +202,32 @@ The property grid, as OBS's Properties lay a source's settings out:
   + inside its box; a slider fills the row with a 112 px number after it.
 - A setting's reset (↺) sits in a 20 px column of its own and shows only once the value
   differs from its default, so the right edges line up.
-- A setting a controller can drive (live, a number with both ends or a switch) has a
+- A setting a controller can drive (live, a number or a switch) has a
   learn button (`button.learn`, the MIDI icon) after its reset, in a third column that
   takes only its width: `--muted` and borderless at rest, `--accent` with a border when
   bound (with its control's short name, `CC 7` or `Mod 20`) or while it is learning. A
   click on it, or a right-click anywhere on the setting's row, opens its one menu (Map
-  control…, Learn, and for a mapped setting what drives it, Edit and Remove). A setting
+  control…, Learn, and for a mapped setting what drives it, Edit and Remove; then Copy
+  value and Paste value, which carry a value between settings, and Add to sequence). A setting
   that follows a channel shows the channel's name as a `--selected` chip in `--link`
   instead. In mapping mode the button shows the armed source's amount on that setting
-  (`+15 %`) in `--accent`, and a bar under the header in `--selected` with an `--accent`
-  edge names the armed source. An Inspector number that takes mappings has no button:
+  in `--accent`: a share of the range (`+15 %`, or `±15 %` for a centred amount from an
+  Alt-drag), or for a number with no range of its own, a difference in its unit
+  (`+2.5 dB`). Along the button's foot, a 2 px `--border` track holds an `--accent` band
+  over the part of the range the mapping reaches. A bar under the header in `--selected`
+  with an `--accent` edge names the armed source; the same bar asks for a setting after
+  "+ Mapping", and the next click on one opens its Map control dialog. An Inspector
+  number that takes mappings has no button:
   its mappings' offset is a 10 px `--accent` tag on a `--selected` pill over the
   field's top right corner, its border turns `--accent`, and a right-click on the number
-  opens its menu. A mapping is an Offset or an Override, chosen on a segmented control
-  beside the chosen source. A bypassed mapping stays where it is, dimmed and struck
-  through, in its row and on the control button; the row's Bypass is a small pill,
-  outlined in `--warn` while it is on.
+  opens its menu. A scene camera's numbers in Scene properties take mappings the same way,
+  sent at once as camera motion; a right-click opens the Map control dialog over the
+  Scene properties. Its Autofocus checkbox does too, on at one half or more, and names
+  what its mapping does (`mapped: on`) beside the box. A mapping is an Offset or an
+  Override, chosen on a segmented control beside the chosen source. With several items
+  selected, a mapping made on one item's property is made on each, and the Map control dialog says so under its title. A
+  bypassed mapping stays where it is, dimmed and struck through, in its row and on the
+  control button; the row's Bypass is a small pill, outlined in `--warn` while it is on.
 - The settings forms built from a kind's descriptor (`.field.prop`) get this layout by
   themselves; any other dialog form uses `.prop-grid` with `.prop-row`s.
 - Booleans: a toggle (`input.toggle`) for a setting that applies at once, a checkbox for
