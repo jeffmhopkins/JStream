@@ -14,8 +14,10 @@
 //!    host's executable, the only file it is given (a folder that has no security, such as
 //!    on FAT32, needs nothing, and one under Program Files is open to every app container
 //!    already). It inherits only its pipes, the engine's standard error and the file,
-//!    through an explicit handle list, starts in the system folder, and may start no
-//!    process (the child-process policy).
+//!    through an explicit handle list, starts in the system folder with no console (a
+//!    console host would be a child process), and may start no process (the
+//!    child-process policy). Its environment always has `LOCALAPPDATA`, which Windows
+//!    points at the container's own folder and won't start a container process without.
 //!
 //! **In the host** ([`confine_media_host`], before it parses a byte): it checks it is in
 //! an app container, and refuses to open the file if it isn't, so a host started some
@@ -158,7 +160,7 @@ mod os {
         JobObjectExtendedLimitInformation, SetInformationJobObject,
     };
     use windows::Win32::System::Threading::{
-        CREATE_NO_WINDOW, CREATE_UNICODE_ENVIRONMENT, CreateProcessW,
+        CREATE_UNICODE_ENVIRONMENT, CreateProcessW, DETACHED_PROCESS,
         DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT, GetCurrentProcess,
         GetExitCodeProcess, INFINITE, InitializeProcThreadAttributeList,
         LPPROC_THREAD_ATTRIBUTE_LIST, OpenProcessToken, PROC_THREAD_ATTRIBUTE_CHILD_PROCESS_POLICY,
@@ -515,6 +517,15 @@ mod os {
                 .filter(|(name, _)| name != FILE_ENV)
                 .map(|(name, value)| (wide(name), wide(value)))
                 .collect();
+            // Windows points LOCALAPPDATA at the container's own folder as it starts the
+            // process, and refuses to start it without the variable to rewrite.
+            if !env
+                .iter()
+                .any(|(name, _)| name == &wide("LOCALAPPDATA".as_ref()))
+                && let Some(value) = std::env::var_os("LOCALAPPDATA")
+            {
+                env.push((wide("LOCALAPPDATA".as_ref()), wide(&value)));
+            }
             let handle_value = file.as_raw_handle() as usize;
             env.push((
                 wide(FILE_ENV.as_ref()),
@@ -582,7 +593,7 @@ mod os {
                     None,
                     None,
                     true,
-                    EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW,
+                    EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT | DETACHED_PROCESS,
                     Some(env.as_ptr().cast()),
                     PCWSTR(system.as_ptr()),
                     &raw const startup.StartupInfo,
