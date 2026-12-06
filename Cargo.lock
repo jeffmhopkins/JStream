@@ -3047,6 +3047,7 @@ dependencies = [
  "anyhow",
  "futures-util",
  "getrandom 0.4.3",
+ "gtk",
  "jstream-browser",
  "jstream-control",
  "jstream-core",
