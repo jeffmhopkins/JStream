@@ -35,9 +35,11 @@
 //! which it can't use for more than the host could.
 
 /// The app container media-file hosts run in. Windows derives its SID from the name.
+#[cfg(windows)]
 pub const APP_CONTAINER: &str = "JStream.MediaHost";
 
 /// The environment variable that gives a host its file's inherited handle, in decimal.
+#[cfg(windows)]
 pub const FILE_ENV: &str = "JSTREAM_MEDIA_FILE";
 
 /// Appends `arg` to a command line as the C runtime's parser reads it back: quoted when it
@@ -131,7 +133,7 @@ mod os {
     use windows::Win32::Foundation::{
         DUPLICATE_SAME_ACCESS, DuplicateHandle, ERROR_ALREADY_EXISTS, ERROR_SUCCESS, HANDLE,
         HANDLE_FLAG_INHERIT, HANDLE_FLAGS, HLOCAL, LocalFree, STILL_ACTIVE, SetHandleInformation,
-        WAIT_OBJECT_0,
+        WAIT_ABANDONED, WAIT_OBJECT_0,
     };
     use windows::Win32::Security::Authorization::{
         ConvertSecurityDescriptorToStringSecurityDescriptorW, ConvertSidToStringSidW,
@@ -160,15 +162,15 @@ mod os {
         JobObjectExtendedLimitInformation, SetInformationJobObject,
     };
     use windows::Win32::System::Threading::{
-        CREATE_UNICODE_ENVIRONMENT, CreateProcessW, DETACHED_PROCESS,
+        CREATE_UNICODE_ENVIRONMENT, CreateMutexW, CreateProcessW, DETACHED_PROCESS,
         DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT, GetCurrentProcess,
         GetExitCodeProcess, INFINITE, InitializeProcThreadAttributeList,
         LPPROC_THREAD_ATTRIBUTE_LIST, OpenProcessToken, PROC_THREAD_ATTRIBUTE_CHILD_PROCESS_POLICY,
         PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES,
-        PROCESS_INFORMATION, STARTF_USESTDHANDLES, STARTUPINFOEXW, TerminateProcess,
+        PROCESS_INFORMATION, ReleaseMutex, STARTF_USESTDHANDLES, STARTUPINFOEXW, TerminateProcess,
         UpdateProcThreadAttribute, WaitForSingleObject,
     };
-    use windows::core::{PCWSTR, PWSTR};
+    use windows::core::{PCWSTR, PWSTR, w};
 
     use super::{APP_CONTAINER, FILE_ENV, env_block, parse_handle, push_arg};
     use crate::com::OsResult;
@@ -242,6 +244,38 @@ mod os {
         }
     }
 
+    /// The named mutex every JStream process holds while it creates or finds the
+    /// container's profile, so none launches into a profile another is still creating.
+    struct ProfileLock(Handle);
+
+    impl ProfileLock {
+        fn acquire() -> Result<Self, PlatformError> {
+            // SAFETY: the name is a NUL-terminated constant; no security attributes.
+            let mutex = Handle(
+                unsafe { CreateMutexW(None, false, w!("Local\\JStream.MediaHost.Profile")) }
+                    .os("CreateMutexW")?,
+            );
+            // SAFETY: the mutex handle is live. An abandoned mutex (its holder died) is
+            // still ours, and the profile call after it is safe to repeat.
+            let waited = unsafe { WaitForSingleObject(mutex.0, INFINITE) };
+            if waited != WAIT_OBJECT_0 && waited != WAIT_ABANDONED {
+                return Err(PlatformError::Os {
+                    call: "WaitForSingleObject",
+                    code: Some(waited.0),
+                    message: "waiting for the media-file host's profile lock".into(),
+                });
+            }
+            Ok(Self(mutex))
+        }
+    }
+
+    impl Drop for ProfileLock {
+        fn drop(&mut self) {
+            // SAFETY: this thread owns the mutex (acquired above) and releases it once.
+            let _ = unsafe { ReleaseMutex(self.0.0) };
+        }
+    }
+
     impl AppContainerHosts {
         /// The launcher, creating the container's profile if this user has none yet.
         ///
@@ -250,6 +284,9 @@ mod os {
         pub fn new() -> Result<Self, PlatformError> {
             let name = nul(APP_CONTAINER.as_ref());
             let display = nul("JStream media-file host".as_ref());
+            // Another thread or process may be creating the profile now; a SID derived
+            // before it is done names a container Windows can't start a process in yet.
+            let _creating = ProfileLock::acquire()?;
             // SAFETY: the strings are NUL-terminated and outlive the call; no
             // capabilities are given.
             let created = unsafe {
@@ -263,11 +300,10 @@ mod os {
             let sid = match created {
                 Ok(sid) => sid,
                 Err(error) => {
-                    // The profile exists already, or another process (a second engine,
-                    // or a parallel test) is creating it at this moment, when Windows can
-                    // answer E_UNEXPECTED instead. Either way the SID is derived from
-                    // the name; a profile that truly can't be made shows when a host
-                    // fails to start.
+                    // The profile exists already (or, should another creator slip past
+                    // the lock, Windows answers E_UNEXPECTED). Either way the SID is
+                    // derived from the name; a profile that truly can't be made shows
+                    // when a host fails to start.
                     if error.code() != ERROR_ALREADY_EXISTS.to_hresult() {
                         tracing::debug!(%error, "CreateAppContainerProfile; deriving the SID");
                     }
