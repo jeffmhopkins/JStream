@@ -19,13 +19,13 @@
 //! The host's own rights end there; what it can still do is read system files and decode,
 //! and every reply it sends is checked by the engine (`jstream_platform::media_host`).
 
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", all(test, unix)))]
 use std::path::{Path, PathBuf};
 
 /// The folders under `/` the host may read: every entry of `top` (the root's entries)
 /// that doesn't hold one of `private` (the person's home, data and config folders) and
 /// isn't `/home` or `/root`, which hold every person's.
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", all(test, unix)))]
 fn readable_roots(top: &[PathBuf], private: &[PathBuf]) -> Vec<PathBuf> {
     top.iter()
         .filter(|entry| {
@@ -39,7 +39,7 @@ fn readable_roots(top: &[PathBuf], private: &[PathBuf]) -> Vec<PathBuf> {
 /// The folders a variable that lists them (`LD_LIBRARY_PATH`, `LIBVA_DRIVERS_PATH`)
 /// names, as absolute paths, leaving out any that holds or is one of `private`: libraries
 /// the person put outside the system folders.
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", all(test, unix)))]
 fn listed_folders(list: &str, private: &[PathBuf]) -> Vec<PathBuf> {
     list.split(':')
         .map(Path::new)
@@ -380,5 +380,5 @@ mod os {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests;
