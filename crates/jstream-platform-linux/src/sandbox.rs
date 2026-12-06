@@ -50,7 +50,7 @@ fn listed_folders(list: &str, private: &[PathBuf]) -> Vec<PathBuf> {
 }
 
 #[cfg(target_os = "linux")]
-pub use os::confine_media_host;
+pub use os::{confine_media_host, take_reply_channel};
 
 #[cfg(target_os = "linux")]
 mod os {
@@ -124,6 +124,40 @@ mod os {
     /// The error for a call that just failed, with its `errno`.
     fn failed(call: &'static str) -> PlatformError {
         let error = std::io::Error::last_os_error();
+        PlatformError::Os {
+            call,
+            code: error
+                .raw_os_error()
+                .and_then(|code| u32::try_from(code).ok()),
+            message: error.to_string(),
+        }
+    }
+
+    /// Moves this process's standard output, a media-file host's reply channel, to a
+    /// descriptor of its own, and points standard output at standard error, so whatever
+    /// a library prints goes to the engine's log instead of into a reply. Call it once,
+    /// first thing, before any library is loaded; the host replies on what it returns
+    /// (`jstream_platform::media_host::run_host_confined`).
+    ///
+    /// # Errors
+    /// [`PlatformError::Os`] when the descriptor can't be copied or standard output
+    /// can't be moved.
+    pub fn take_reply_channel() -> Result<std::fs::File, PlatformError> {
+        use std::os::fd::AsFd as _;
+        let reply = std::io::stdout()
+            .as_fd()
+            .try_clone_to_owned()
+            .map_err(|error| os_error("fcntl(F_DUPFD_CLOEXEC)", &error))?;
+        // SAFETY: both are standard descriptors this process holds open; `dup2` only
+        // makes 1 another name for 2's file, and `reply` keeps the old one.
+        if unsafe { libc::dup2(libc::STDERR_FILENO, libc::STDOUT_FILENO) } < 0 {
+            return Err(os_error("dup2", &std::io::Error::last_os_error()));
+        }
+        Ok(std::fs::File::from(reply))
+    }
+
+    /// The error for `call`, which failed with `error`.
+    fn os_error(call: &'static str, error: &std::io::Error) -> PlatformError {
         PlatformError::Os {
             call,
             code: error

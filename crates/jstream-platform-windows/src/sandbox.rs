@@ -118,7 +118,7 @@ fn parse_handle(text: &str) -> Option<usize> {
 }
 
 #[cfg(windows)]
-pub use os::{AppContainerHosts, InheritedFileDecoders, confine_media_host};
+pub use os::{AppContainerHosts, InheritedFileDecoders, confine_media_host, take_reply_channel};
 
 #[cfg(windows)]
 mod os {
@@ -150,6 +150,9 @@ mod os {
     };
     use windows::Win32::Storage::FileSystem::{
         FILE_GENERIC_EXECUTE, FILE_GENERIC_READ, FILE_TYPE_DISK, GetFileType,
+    };
+    use windows::Win32::System::Console::{
+        GetStdHandle, STD_ERROR_HANDLE, STD_OUTPUT_HANDLE, SetStdHandle,
     };
     use windows::Win32::System::JobObjects::{
         AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_ACTIVE_PROCESS,
@@ -734,6 +737,42 @@ mod os {
         // SAFETY: the engine passed this handle for this process to own, and it is a
         // live disk file's (checked above); nothing else here takes it.
         Some(unsafe { File::from_raw_handle(handle.0) })
+    }
+
+    // The C runtime's descriptor calls (`io.h`), for what a library prints with `printf`.
+    unsafe extern "C" {
+        fn _dup2(from: i32, to: i32) -> i32;
+        fn _close(fd: i32) -> i32;
+    }
+
+    /// Moves this process's standard output, a media-file host's reply channel, to a
+    /// handle of its own, and points standard output (the process's and the C runtime's)
+    /// at standard error, so whatever a library prints goes to the engine's log instead
+    /// of into a reply. Call it once, first thing, before any library is loaded; the host
+    /// replies on what it returns (`jstream_platform::media_host::run_host_confined`).
+    ///
+    /// # Errors
+    /// [`PlatformError::Os`] when the handle can't be copied or standard output can't be
+    /// moved.
+    pub fn take_reply_channel() -> Result<File, PlatformError> {
+        use std::os::windows::io::AsHandle as _;
+        let reply = std::io::stdout()
+            .as_handle()
+            .try_clone_to_owned()
+            .map_err(|error| io_error("DuplicateHandle", &error))?;
+        // SAFETY: both calls only read or write this process's standard-handle slots.
+        let stderr = unsafe { GetStdHandle(STD_ERROR_HANDLE) }.os("GetStdHandle")?;
+        // SAFETY: as above.
+        unsafe { SetStdHandle(STD_OUTPUT_HANDLE, stderr) }.os("SetStdHandle")?;
+        // SAFETY: plain C-runtime descriptor numbers. If standard error has no
+        // descriptor, standard output's is closed instead, so a `printf` fails rather
+        // than writing into a reply; `reply` is a copy, so closing doesn't touch it.
+        unsafe {
+            if _dup2(2, 1) != 0 {
+                _close(1);
+            }
+        }
+        Ok(File::from(reply))
     }
 
     /// Confines this process, a media-file host about to open a file (module docs). Call
