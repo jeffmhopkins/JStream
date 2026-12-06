@@ -256,7 +256,7 @@ fn make(names: &[String]) -> Result<Identity, String> {
 
 /// SHA-256 of the certificate's DER, as `AB:CD:…`.
 fn fingerprint(cert: &[u8]) -> String {
-    let digest = ring::digest::digest(&ring::digest::SHA256, cert);
+    let digest = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, cert);
     digest
         .as_ref()
         .iter()

@@ -24,7 +24,7 @@ fake = []
 # `Secret`, the one type tokens travel in (R-SEC-001).
 jstream-platform.workspace = true
 # SHA-256 for the PKCE challenge, and the OS random source for the verifier and `state`.
-ring.workspace = true
+aws-lc-rs.workspace = true
 rustls.workspace = true
 rustls-native-certs.workspace = true
 serde.workspace = true

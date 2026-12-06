@@ -310,7 +310,7 @@ fn server_config() -> ServerConfig {
         .expect("certificate params")
         .self_signed(&key)
         .expect("a self-signed certificate");
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     ServerConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .expect("TLS versions")

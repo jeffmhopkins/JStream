@@ -3,14 +3,15 @@
 //! ([`ServerConfig::network`](crate::ServerConfig::network)); the loopback listener is
 //! unchanged beside it.
 //!
-//! - **TLS.** rustls on the ring provider (R-DEP-006), TLS 1.3 and 1.2 with rustls'
-//!   default cipher suites for them, no client certificates, ALPN `http/1.1` (the
-//!   server speaks HTTP/1.1 only). The certificate is the host's [`Identity`].
-//! - **Key exchange.** P-384 only (`KX_GROUPS`): X25519 and P-256 are 256-bit curves,
-//!   which the NSA's post-quantum advisory lists among those to move off. rustls takes
-//!   the client's order, so offering only P-384 is how the listener prefers it. A client
-//!   that sent only an X25519 share gets a HelloRetryRequest for P-384, one more round
-//!   trip; every current browser, and Node, supports it.
+//! - **TLS.** rustls on the aws-lc-rs provider (R-DEP-006), TLS 1.3 and 1.2 with
+//!   rustls' default cipher suites for them, no client certificates, ALPN `http/1.1`
+//!   (the server speaks HTTP/1.1 only). The certificate is the host's [`Identity`].
+//! - **Key exchange.** X25519MLKEM768, the post-quantum hybrid, else P-384 (`KX_GROUPS`).
+//!   No 256-bit curve on its own: X25519 and P-256 are among the curves the NSA's
+//!   post-quantum advisory lists to move off. rustls takes the client's order, so leaving
+//!   them out is how the listener prefers the others. Current browsers send a hybrid
+//!   share; a client that sent only an X25519 share gets a HelloRetryRequest for one
+//!   it offers, one more round trip.
 //! - **Limits.** It has its own pool of open TCP connections, the size of the loopback
 //!   listener's ([`ServerConfig::max_tcp_connections`](crate::ServerConfig::max_tcp_connections)),
 //!   so connections from the network that never authenticate can't use up the host's own
@@ -57,8 +58,10 @@ pub struct NetworkConfig {
 }
 
 /// The key exchange groups the listener offers (module docs).
-pub(crate) const KX_GROUPS: &[&dyn rustls::crypto::SupportedKxGroup] =
-    &[rustls::crypto::ring::kx_group::SECP384R1];
+pub(crate) const KX_GROUPS: &[&dyn rustls::crypto::SupportedKxGroup] = &[
+    rustls::crypto::aws_lc_rs::kx_group::X25519MLKEM768,
+    rustls::crypto::aws_lc_rs::kx_group::SECP384R1,
+];
 
 /// The TLS setup for `identity` (#1129 N2).
 ///
@@ -69,7 +72,7 @@ pub(crate) fn acceptor(identity: &Identity) -> Result<TlsAcceptor, ServerError> 
     let tls = |error: rustls::Error| ServerError::Tls(error.to_string());
     let provider = Arc::new(rustls::crypto::CryptoProvider {
         kx_groups: KX_GROUPS.to_vec(),
-        ..rustls::crypto::ring::default_provider()
+        ..rustls::crypto::aws_lc_rs::default_provider()
     });
     let mut config = rustls::ServerConfig::builder_with_provider(provider)
         .with_protocol_versions(&[&rustls::version::TLS13, &rustls::version::TLS12])

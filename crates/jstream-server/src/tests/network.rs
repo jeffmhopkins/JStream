@@ -33,7 +33,7 @@ impl ServerCertVerifier for Pin {
         _ocsp: &[u8],
         _now: UnixTime,
     ) -> Result<ServerCertVerified, rustls::Error> {
-        let digest = ring::digest::digest(&ring::digest::SHA256, end_entity.as_ref());
+        let digest = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, end_entity.as_ref());
         let offered = digest
             .as_ref()
             .iter()
@@ -64,7 +64,7 @@ impl ServerCertVerifier for Pin {
             message,
             cert,
             dss,
-            &rustls::crypto::ring::default_provider().signature_verification_algorithms,
+            &rustls::crypto::aws_lc_rs::default_provider().signature_verification_algorithms,
         )
     }
 
@@ -78,12 +78,12 @@ impl ServerCertVerifier for Pin {
             message,
             cert,
             dss,
-            &rustls::crypto::ring::default_provider().signature_verification_algorithms,
+            &rustls::crypto::aws_lc_rs::default_provider().signature_verification_algorithms,
         )
     }
 
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-        rustls::crypto::ring::default_provider()
+        rustls::crypto::aws_lc_rs::default_provider()
             .signature_verification_algorithms
             .supported_schemes()
     }
@@ -232,7 +232,7 @@ type TlsSocket =
 
 /// A TLS connector that pins `pin`, as a native client does.
 fn pinned(pin: &str) -> tokio_rustls::TlsConnector {
-    pinned_with(pin, rustls::crypto::ring::default_provider())
+    pinned_with(pin, rustls::crypto::aws_lc_rs::default_provider())
 }
 
 /// [`pinned`], on `provider` (to choose the key exchange groups it offers).
@@ -340,14 +340,18 @@ fn the_network_listener_is_tls_only_and_takes_device_tokens_only() {
 
 /// The host UI's own token is the host's alone: the network listener
 /// refuses it as it refuses the control token.
-/// The key exchange is P-384 even with a client that prefers X25519 (it is asked to
-/// retry), and a client that offers only 256-bit curves gets no connection.
+/// The key exchange is the post-quantum hybrid with a client that offers it, P-384 with
+/// one that doesn't, and a client that offers only 256-bit curves gets no connection.
 #[test]
-fn the_network_listener_negotiates_p384_only() {
-    use rustls::crypto::ring::{default_provider, kx_group};
+fn the_network_listener_negotiates_the_hybrid_or_p384_only() {
+    use rustls::crypto::aws_lc_rs::{default_provider, kx_group};
     let (harness, identity) = start_network(|_| {});
     let addr = harness.network_addr();
-    let handshake = |provider: rustls::crypto::CryptoProvider| {
+    let handshake = |groups: Vec<&'static dyn rustls::crypto::SupportedKxGroup>| {
+        let provider = rustls::crypto::CryptoProvider {
+            kx_groups: groups,
+            ..default_provider()
+        };
         let connector = pinned_with(identity.fingerprint(), provider);
         harness.run(async move {
             let tcp = tokio::net::TcpStream::connect(addr).await.expect("connect");
@@ -365,17 +369,14 @@ fn the_network_listener_negotiates_p384_only() {
         })
     };
 
-    let group = handshake(default_provider()).expect("the default client connects");
-    assert_eq!(group, Some(rustls::NamedGroup::secp384r1));
+    let hybrid = handshake(default_provider().kx_groups).expect("the default client");
+    assert_eq!(hybrid, Some(rustls::NamedGroup::X25519MLKEM768));
 
-    let short = rustls::crypto::CryptoProvider {
-        kx_groups: vec![kx_group::X25519, kx_group::SECP256R1],
-        ..default_provider()
-    };
-    assert!(
-        handshake(short).is_err(),
-        "a 256-bit key exchange was accepted"
-    );
+    let classic = handshake(vec![kx_group::X25519, kx_group::SECP384R1]).expect("asked to retry");
+    assert_eq!(classic, Some(rustls::NamedGroup::secp384r1));
+
+    let short = handshake(vec![kx_group::X25519, kx_group::SECP256R1]);
+    assert!(short.is_err(), "a 256-bit key exchange was accepted");
 }
 
 #[test]

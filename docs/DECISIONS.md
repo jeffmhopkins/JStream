@@ -292,6 +292,19 @@ Version that may not be called IBM Plex; that would need a new entry that rename
 Another weight, style or script is a change to the list, not a new entry.
 *Was ADR-0077.*
 
+<a id="D-138"></a>
+### D-138 · TLS and crypto through aws-lc-rs
+**Maintainer.** Replaces the `ring` provider named in [D-032](#D-032) and
+[D-137](#D-137). rustls runs on the aws-lc-rs provider with `prefer-post-quantum`, so
+every TLS connection, the network listener's and the outbound ones (RTMPS, the update
+check, downloads), offers the X25519MLKEM768 post-quantum hybrid first. JStream's own
+SHA-256, random bytes and signature checks use aws-lc-rs as well. aws-lc-sys is licensed
+under ISC, Apache-2.0, MIT and BSD-3-Clause, all on the allow list. It builds AWS-LC's C
+and assembly; on x86-64 Windows its prebuilt NASM objects stand in when NASM isn't
+installed.
+*Why:* the NSA's post-quantum advisory asks for hybrid key exchange now, and the ring
+provider has no ML-KEM.
+
 ## Security and privacy
 
 <a id="D-030"></a>

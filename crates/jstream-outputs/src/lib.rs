@@ -1,6 +1,6 @@
 //! Stream outputs. For now these are the RTMP publish client ([`rtmp`]), which sends
 //! already-built FLV tag bodies to an ingest server such as YouTube's, over TCP
-//! (`rtmp://`) or TLS (`rtmps://`, rustls with the `ring` provider), and reconnects
+//! (`rtmp://`) or TLS (`rtmps://`, rustls with the `aws-lc-rs` provider), and reconnects
 //! with backoff when the connection drops, and the recording file sink ([`record`]),
 //! which writes encoded packets as fragmented MP4, and the cast output's sockets
 //! ([`cast`]): the mDNS scan for Cast devices, the media server they fetch the live

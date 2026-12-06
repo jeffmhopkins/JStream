@@ -19,7 +19,7 @@ workspace = true
 # The network listener: a second, TLS-only listener for devices on the network,
 # with a self-signed certificate made on the host. The daemon and the desktop app turn it
 # on; without it the server listens on loopback only.
-tls = ["dep:rcgen", "dep:ring", "dep:rustls", "dep:socket2", "dep:tokio-rustls"]
+tls = ["dep:rcgen", "dep:aws-lc-rs", "dep:rustls", "dep:socket2", "dep:tokio-rustls"]
 
 [dependencies]
 axum.workspace = true
@@ -44,7 +44,7 @@ tokio = { workspace = true, features = ["macros", "net", "rt", "sync", "time"] }
 rcgen = { workspace = true, optional = true }
 # The certificate's SHA-256 fingerprint, as a browser's certificate viewer shows it, and
 # rustls' crypto provider (R-DEP-006). `tls` only.
-ring = { workspace = true, optional = true }
+aws-lc-rs = { workspace = true, optional = true }
 rustls = { workspace = true, optional = true }
 tokio-rustls = { workspace = true, optional = true }
 # The mDNS socket that announces the network listener: port 5353 shared with
