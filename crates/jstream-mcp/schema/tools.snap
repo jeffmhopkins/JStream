@@ -952,6 +952,71 @@ source: crates/jstream-mcp/src/tests.rs
                 "type": "object"
               },
               {
+                "description": "A level of the sound crossing a level in dBFS (since 0.236): the program mix, a\nbus or one source, measured as an `audio` motion modifier measures it, after a\n10 ms attack and a 250 ms release. Each fires when its level is crossed and\nreleases when it is crossed back; what it hears when the engine starts following\nit is where it starts from and fires nothing.",
+                "properties": {
+                  "audio": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/BusId"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "The bus it hears, after its fader. Omitted for the program mix."
+                  },
+                  "audio_source": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/SourceId"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "A source to hear instead of the bus, after its own filters, fader and mute."
+                  },
+                  "high_hz": {
+                    "description": "A `band` measure's highest frequency, in hertz, above `low_hz` and at most\n20000. Only with `band`.",
+                    "format": "uint16",
+                    "maximum": 65535,
+                    "minimum": 0,
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "kind": {
+                    "const": "audio",
+                    "type": "string"
+                  },
+                  "low_hz": {
+                    "description": "A `band` measure's lowest frequency, in hertz, `20..=20000`. Only with `band`.",
+                    "format": "uint16",
+                    "maximum": 65535,
+                    "minimum": 0,
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "measure": {
+                    "$ref": "#/$defs/MotionMeasure",
+                    "default": "level",
+                    "description": "What it measures. Default `level`. An `onset` reads 0 dBFS on a jump of the\nlevel and silence otherwise, so `rises` fires on each beat."
+                  },
+                  "on": {
+                    "$ref": "#/$defs/DataOn",
+                    "description": "When it fires: `rises` or `falls`, with `level` in dBFS, `-90..=0`."
+                  }
+                },
+                "required": [
+                  "kind",
+                  "on"
+                ],
+                "type": "object"
+              },
+              {
                 "description": "A pilot meeting an item of the scene it walks or flies (since 0.235): looking at it\nwithin reach and pressing use, or its body coming into or out of the item's box.\nAn item no piloted scene draws never fires it. What it runs, it runs as a MIDI\nbinding does, credited to the engine.",
                 "properties": {
                   "item_id": {

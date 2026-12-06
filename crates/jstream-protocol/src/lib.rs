@@ -66,8 +66,9 @@ pub use audio::{
     gain_db_problem,
 };
 pub use binding::{
-    Binding, DataOn, MAX_DATA_VALUE_LEN, MAX_INPUT_NAME_LEN, MAX_VALUE_BINDINGS, MidiControlInfo,
-    MidiNoteInfo, PilotOn, PtzAxis, Trigger, ValueBinding, ValueTarget,
+    AUDIO_TRIGGER_FLOOR_DB, Binding, DataOn, MAX_DATA_VALUE_LEN, MAX_INPUT_NAME_LEN,
+    MAX_VALUE_BINDINGS, MidiControlInfo, MidiNoteInfo, PilotOn, PtzAxis, Trigger, ValueBinding,
+    ValueTarget,
 };
 pub use camera::{CAMERA_AUDIO_RATE, CameraFacing, CameraFormat, MAX_CAMERA_FRAME_BYTES};
 pub use camera_aim::{

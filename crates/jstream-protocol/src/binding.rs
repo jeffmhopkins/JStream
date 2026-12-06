@@ -13,7 +13,8 @@ use crate::filter::FilterOwner;
 use crate::finite::Finite32;
 use crate::id::{BusId, FilterId, ItemId, SceneId, SourceId};
 use crate::motion::{
-    MAX_DATA_FIELD_LEN, MAX_DATA_KEY_LEN, MAX_MOTION_PARAM_LEN, MotionKind, check_motion_id,
+    MAX_DATA_FIELD_LEN, MAX_DATA_KEY_LEN, MAX_MOTION_PARAM_LEN, MotionKind, MotionMeasure,
+    check_motion_id,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -90,6 +91,32 @@ pub enum Trigger {
         /// When it fires.
         on: DataOn,
     },
+    /// A level of the sound crossing a level in dBFS (since 0.236): the program mix, a
+    /// bus or one source, measured as an `audio` motion modifier measures it, after a
+    /// 10 ms attack and a 250 ms release. Each fires when its level is crossed and
+    /// releases when it is crossed back; what it hears when the engine starts following
+    /// it is where it starts from and fires nothing.
+    Audio {
+        /// The bus it hears, after its fader. Omitted for the program mix.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        audio: Option<BusId>,
+        /// A source to hear instead of the bus, after its own filters, fader and mute.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        audio_source: Option<SourceId>,
+        /// What it measures. Default `level`. An `onset` reads 0 dBFS on a jump of the
+        /// level and silence otherwise, so `rises` fires on each beat.
+        #[serde(default)]
+        measure: MotionMeasure,
+        /// A `band` measure's lowest frequency, in hertz, `20..=20000`. Only with `band`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        low_hz: Option<u16>,
+        /// A `band` measure's highest frequency, in hertz, above `low_hz` and at most
+        /// 20000. Only with `band`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        high_hz: Option<u16>,
+        /// When it fires: `rises` or `falls`, with `level` in dBFS, `-90..=0`.
+        on: DataOn,
+    },
     /// A pilot meeting an item of the scene it walks or flies (since 0.235): looking at it
     /// within reach and pressing use, or its body coming into or out of the item's box.
     /// An item no piloted scene draws never fires it. What it runs, it runs as a MIDI
@@ -117,6 +144,9 @@ pub enum PilotOn {
     /// The pilot's body leaves the item's box, as `enter` came into it.
     Exit,
 }
+
+/// The quietest level an [`Trigger::Audio`] crosses, in dBFS: what it reads at silence.
+pub const AUDIO_TRIGGER_FLOOR_DB: f32 = -90.0;
 
 /// When a [`Trigger::Data`] fires. Each fires when its condition starts to
 /// hold and releases when it stops, except `changes`, which only fires. What a field
@@ -199,6 +229,13 @@ impl Trigger {
                 field,
                 on,
             } => return data_problem(input.as_deref(), key, field, on),
+            Trigger::Audio {
+                measure,
+                low_hz,
+                high_hz,
+                on,
+                ..
+            } => return audio_problem(*measure, *low_hz, *high_hz, on),
             Trigger::Pilot { .. } => return None,
             Trigger::MidiNote {
                 note,
@@ -254,13 +291,17 @@ impl Trigger {
             | Trigger::MidiCc { input, .. }
             | Trigger::MidiProgram { input, .. }
             | Trigger::Data { input, .. } => input.as_deref(),
+            Trigger::Audio { .. } => None,
             Trigger::Pilot { .. } => None,
         }
     }
 
-    /// Whether a MIDI message fires it, rather than live data.
+    /// Whether a MIDI message fires it, rather than live data or the sound.
     pub fn is_midi(&self) -> bool {
-        !matches!(self, Trigger::Data { .. } | Trigger::Pilot { .. })
+        !matches!(
+            self,
+            Trigger::Data { .. } | Trigger::Audio { .. } | Trigger::Pilot { .. }
+        )
     }
 
     /// The channel the trigger is limited to, 1 to 16, if any.
@@ -269,7 +310,7 @@ impl Trigger {
             Trigger::MidiNote { channel, .. }
             | Trigger::MidiCc { channel, .. }
             | Trigger::MidiProgram { channel, .. } => *channel,
-            Trigger::Data { .. } | Trigger::Pilot { .. } => None,
+            Trigger::Data { .. } | Trigger::Audio { .. } | Trigger::Pilot { .. } => None,
         }
     }
 }
@@ -311,6 +352,48 @@ fn data_problem(
     None
 }
 
+/// Why an audio trigger isn't valid, as [`Trigger::problem`] gives it.
+fn audio_problem(
+    measure: MotionMeasure,
+    low_hz: Option<u16>,
+    high_hz: Option<u16>,
+    on: &DataOn,
+) -> Option<(&'static str, String)> {
+    if measure == MotionMeasure::Unknown {
+        return Some((
+            "measure",
+            "must be `level`, `peak`, `onset` or `band`".into(),
+        ));
+    }
+    if measure == MotionMeasure::Band {
+        let (Some(low), Some(high)) = (low_hz, high_hz) else {
+            return Some(("low_hz", "a `band` needs `low_hz` and `high_hz`".into()));
+        };
+        if !(20..=20_000).contains(&low) {
+            return Some(("low_hz", "must be 20 to 20000".into()));
+        }
+        if high <= low || high > 20_000 {
+            return Some(("high_hz", "must be above `low_hz` and at most 20000".into()));
+        }
+    } else if low_hz.is_some() || high_hz.is_some() {
+        return Some((
+            "low_hz",
+            "only a `band` measure takes `low_hz` and `high_hz`".into(),
+        ));
+    }
+    match on {
+        DataOn::Rises { level } | DataOn::Falls { level }
+            if (AUDIO_TRIGGER_FLOOR_DB..=0.0).contains(&level.get()) =>
+        {
+            None
+        }
+        DataOn::Rises { .. } | DataOn::Falls { .. } => {
+            Some(("on.level", "must be -90 to 0 dBFS".into()))
+        }
+        _ => Some(("on", "must be `rises` or `falls`".into())),
+    }
+}
+
 /// Why an input name isn't valid, as a trigger names one.
 fn input_problem(name: &str) -> Option<(&'static str, String)> {
     if name.is_empty() {
@@ -333,6 +416,34 @@ fn input_problem(name: &str) -> Option<(&'static str, String)> {
 
 impl fmt::Display for Trigger {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if let Trigger::Audio {
+            audio,
+            audio_source,
+            measure,
+            low_hz,
+            high_hz,
+            on,
+        } = self
+        {
+            match (audio_source, audio) {
+                (Some(source), _) => write!(f, "audio of source {source}")?,
+                (None, Some(bus)) => write!(f, "audio of bus {bus}")?,
+                (None, None) => f.write_str("audio of the program mix")?,
+            }
+            match (measure, low_hz, high_hz) {
+                (MotionMeasure::Band, Some(low), Some(high)) => {
+                    write!(f, " band {low} to {high} Hz")?
+                }
+                (MotionMeasure::Peak, ..) => f.write_str(" peak")?,
+                (MotionMeasure::Onset, ..) => f.write_str(" onset")?,
+                _ => {}
+            }
+            return match on {
+                DataOn::Rises { level } => write!(f, " rising to {} dBFS", level.get()),
+                DataOn::Falls { level } => write!(f, " falling below {} dBFS", level.get()),
+                _ => Ok(()),
+            };
+        }
         if let Trigger::Pilot { item_id, on } = self {
             return match on {
                 PilotOn::Use => write!(f, "using {item_id}"),
@@ -367,7 +478,7 @@ impl fmt::Display for Trigger {
             Trigger::MidiNote { note, .. } => ("note", note),
             Trigger::MidiCc { controller, .. } => ("CC", controller),
             Trigger::MidiProgram { program, .. } => ("program", program),
-            Trigger::Data { .. } | Trigger::Pilot { .. } => return Ok(()),
+            Trigger::Data { .. } | Trigger::Audio { .. } | Trigger::Pilot { .. } => return Ok(()),
         };
         write!(f, "MIDI {what} {n}")?;
         match self.channel() {
@@ -804,6 +915,103 @@ mod tests {
                 note(1, None, Some("Pads\n")),
                 "input",
                 "must not hold control characters",
+            ),
+        ];
+        for (trigger, field, reason) in cases {
+            assert_eq!(
+                trigger.problem(),
+                Some((field, reason.to_owned())),
+                "{trigger:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_audio_trigger_crosses_a_level_in_dbfs() {
+        use crate::{DataOn, Finite32, MotionMeasure};
+        let level = |db: f32| Finite32::new(db).expect("finite");
+        let audio = |measure, low_hz, high_hz, on| Trigger::Audio {
+            audio: None,
+            audio_source: None,
+            measure,
+            low_hz,
+            high_hz,
+            on,
+        };
+        let loud = audio(
+            MotionMeasure::Level,
+            None,
+            None,
+            DataOn::Rises {
+                level: level(-12.0),
+            },
+        );
+        assert_eq!(
+            serde_json::to_value(&loud).expect("serializes"),
+            json!({"kind": "audio", "measure": "level", "on": {"type": "rises", "level": -12.0}})
+        );
+        assert_eq!(
+            serde_json::from_value::<Trigger>(
+                json!({"kind": "audio", "on": {"type": "rises", "level": -12.0}})
+            )
+            .ok(),
+            Some(loud.clone()),
+            "the program mix's level by default"
+        );
+        assert_eq!(loud.problem(), None);
+        assert_eq!(
+            loud.to_string(),
+            "audio of the program mix rising to -12 dBFS"
+        );
+        assert!(!loud.is_midi());
+        let kick = audio(
+            MotionMeasure::Band,
+            Some(40),
+            Some(120),
+            DataOn::Falls {
+                level: level(-30.0),
+            },
+        );
+        assert_eq!(kick.problem(), None);
+        assert_eq!(
+            kick.to_string(),
+            "audio of the program mix band 40 to 120 Hz falling below -30 dBFS"
+        );
+        let cases = [
+            (
+                audio(MotionMeasure::Level, None, None, DataOn::Changes),
+                "on",
+                "must be `rises` or `falls`",
+            ),
+            (
+                audio(
+                    MotionMeasure::Level,
+                    None,
+                    None,
+                    DataOn::Rises { level: level(3.0) },
+                ),
+                "on.level",
+                "must be -90 to 0 dBFS",
+            ),
+            (
+                audio(
+                    MotionMeasure::Band,
+                    Some(200),
+                    Some(100),
+                    DataOn::Rises { level: level(-6.0) },
+                ),
+                "high_hz",
+                "must be above `low_hz` and at most 20000",
+            ),
+            (
+                audio(
+                    MotionMeasure::Peak,
+                    Some(200),
+                    None,
+                    DataOn::Rises { level: level(-6.0) },
+                ),
+                "low_hz",
+                "only a `band` measure takes `low_hz` and `high_hz`",
             ),
         ];
         for (trigger, field, reason) in cases {

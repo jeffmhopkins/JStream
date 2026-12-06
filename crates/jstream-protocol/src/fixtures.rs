@@ -1847,8 +1847,8 @@ fn value_bindings() -> Vec<ValueBinding> {
     ]
 }
 
-/// The controller bindings the fixtures report: a pad's note switching scene, and a
-/// footswitch's CC starting the stream.
+/// The controller bindings the fixtures report: a pad's note switching scene, a
+/// footswitch's CC starting the stream, data triggers and an audio level.
 fn controller_bindings() -> Vec<Binding> {
     vec![
         Binding::new(
@@ -1945,6 +1945,22 @@ fn controller_bindings() -> Vec<Binding> {
                 field: "values.20".into(),
                 on: crate::DataOn::Falls {
                     level: Finite32::new(0.25).expect("finite"),
+                },
+            },
+            &Action::OutputStart {
+                output_id: OutputId::new("out_yt"),
+            },
+        ),
+        // The music bus getting loud.
+        Binding::new(
+            Trigger::Audio {
+                audio: Some(BusId::new("bus_music")),
+                audio_source: None,
+                measure: crate::MotionMeasure::Level,
+                low_hz: None,
+                high_hz: None,
+                on: crate::DataOn::Rises {
+                    level: Finite32::new(-12.0).expect("finite"),
                 },
             },
             &Action::OutputStart {

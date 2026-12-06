@@ -6640,6 +6640,8 @@ struct State {
     action_bindings: crate::action_bindings::ActionBindings,
     /// What each data trigger's field last read, and its held press.
     data_triggers: crate::data_triggers::DataTriggers,
+    /// What each audio trigger hears, and its held press.
+    audio_triggers: crate::audio_triggers::AudioTriggers,
     /// Whether the `jstream-values` thread is running: it ticks [`State::channels`],
     /// [`State::action_bindings`] and [`State::driver`] while the collection holds a
     /// channel, an action binding or a value binding.
@@ -10293,6 +10295,8 @@ impl State {
         let mut fired = self.action_bindings.tick(&self.graph, midi.as_deref());
         // Then the data triggers, from senders whose state is used.
         fired.extend(self.data_triggers.tick(&self.graph, data, now));
+        // Then the audio triggers, over the scopes the collection keeps.
+        fired.extend(self.audio_triggers.tick(&self.graph, data, heard, now));
         let binding = ClientId::new(crate::history::ENGINE_CLIENT);
         for action in fired {
             let name = action.name();
