@@ -294,7 +294,7 @@ Another weight, style or script is a change to the list, not a new entry.
 
 <a id="D-138"></a>
 ### D-138 · TLS and crypto through aws-lc-rs
-**Maintainer, proposed.** Replaces the `ring` provider named in [D-032](#D-032) and
+**Maintainer.** Replaces the `ring` provider named in [D-032](#D-032) and
 [D-137](#D-137). rustls runs on the aws-lc-rs provider with `prefer-post-quantum`, so
 every TLS connection, the network listener's and the outbound ones (RTMPS, the update
 check, downloads), offers the X25519MLKEM768 post-quantum hybrid first. JStream's own
