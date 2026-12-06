@@ -2409,6 +2409,14 @@ impl Engine {
         self.shared.casting.discover_at(to);
     }
 
+    /// Test support, not a product option: a cast checks its device's certificate
+    /// against `roots` (DER) instead of Google's Cast roots, for a fake device that
+    /// signs with a test chain. Nothing in the protocol reaches it.
+    #[doc(hidden)]
+    pub fn trust_cast_roots(&self, roots: Vec<Vec<u8>>) {
+        self.shared.casting.trust_roots(roots);
+    }
+
     /// Replaces the Cast scan and opener with fakes.
     #[cfg(test)]
     pub(crate) fn replace_casting(&self, scan: crate::cast::ScanFn, open: crate::cast::OpenFn) {

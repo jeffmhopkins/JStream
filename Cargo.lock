@@ -3030,6 +3030,7 @@ dependencies = [
  "jstream-server",
  "jstream-youtube",
  "rcgen",
+ "ring",
  "rustls",
  "serde_json",
  "socket2",
