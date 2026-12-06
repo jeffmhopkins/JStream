@@ -86,7 +86,7 @@ enum ToolKind {
 /// list, about 100k tokens of it. That suits a hosted model with a large context, and
 /// costs a small local one minutes of prompt processing before its first call, and
 /// accuracy in choosing among nearly fifty tools. `Compact` offers the ops a show runs on
-/// most as tools of their own ([`HOT_TOOLS`]), `run` for every other op by name, and
+/// most as tools of their own (`HOT_TOOLS`), `run` for every other op by name, and
 /// `batch`, `describe_api` and `events`: a few thousand tokens. In it each op reaches one
 /// tool too: `run` refuses an op that has its own tool and names that tool.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -94,7 +94,7 @@ pub enum ToolProfile {
     /// Every op through the tool of its noun.
     #[default]
     Full,
-    /// The [`HOT_TOOLS`], `run`, `batch`, `describe_api` and `events`.
+    /// The `HOT_TOOLS`, `run`, `batch`, `describe_api` and `events`.
     Compact,
 }
 
