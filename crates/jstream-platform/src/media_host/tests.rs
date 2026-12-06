@@ -10,7 +10,7 @@ use jstream_media::{
 };
 
 use super::wire::{self, Names, Reply, Request, WireError};
-use super::{Host, IsolatedMediaDecoders, open_in, serve, serve_confined};
+use super::{Host, open_in, serve, serve_confined};
 use crate::fake::{FakeAudio, FakeClip, FakeMediaDecoders};
 use crate::{HardwarePreference, MediaDecoderConfig, MediaDecoders, PlatformError};
 
@@ -217,7 +217,7 @@ fn a_silent_host_times_out() {
 #[cfg(unix)]
 #[test]
 fn a_host_process_that_dies_or_hangs_fails_the_open() {
-    let dies = IsolatedMediaDecoders::with_args("/bin/sh", ["-c", "exit 3"])
+    let dies = super::IsolatedMediaDecoders::with_args("/bin/sh", ["-c", "exit 3"])
         .with_timeout(Duration::from_secs(10));
     let failed = dies
         .open(Path::new("/clips/a.mp4"), &CONFIG)
@@ -225,7 +225,7 @@ fn a_host_process_that_dies_or_hangs_fails_the_open() {
         .expect("fails");
     assert!(failed.to_string().contains("stopped"), "{failed}");
 
-    let hangs = IsolatedMediaDecoders::with_args("/bin/sh", ["-c", "exec sleep 30"])
+    let hangs = super::IsolatedMediaDecoders::with_args("/bin/sh", ["-c", "exec sleep 30"])
         .with_timeout(Duration::from_millis(200));
     let started = std::time::Instant::now();
     let failed = hangs
