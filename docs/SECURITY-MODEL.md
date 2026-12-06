@@ -78,9 +78,8 @@ on. Turning it off closes it and ends its sessions at once. It is:
 - **Self-signed and trusted by fingerprint**: an ECDSA P-256 key made on the host, kept user-only, never logged or
   renewed silently. The host shows its SHA-256 fingerprint beside the pairing code; a native client pins it after the
   person compares it, a browser keeps no pin.
-- **Device tokens only.** The control token and the host UI's token are refused there. `Host` must name the
-  certificate or the arrival address, `Origin` (if sent) must be `https://` and that host, and extra origins don't
-  apply.
+- **Device tokens only.** The control token and the host UI's token are refused there. `Host` must name the certificate
+  or the arrival address, `Origin` (if sent) must be `https://` and that host, and extra origins don't apply.
 - **Bounded on its own**: a separate connection pool, so the network can't use up the host UI's.
 - **Every interface by default**, on a fixed port, so also on public Wi-Fi or a VPN; `--lan-bind` picks one address.
   It is announced on mDNS unless turned off (see [Pairing](#pairing)).
@@ -129,9 +128,9 @@ no MCP tool.
 the camera or microphone; probing the LAN.
 
 **Controls** (`crates/jstream-browser`):
-- Pages run in a separate helper process with CEF's sandbox on: Chromium's own on Linux, with no switch to turn it off
-  and no pages as root; Seatbelt on macOS, entered before a subprocess loads anything else. Profiles are in memory,
-  with nothing on disk.
+- Pages run in a separate helper process with CEF's sandbox on: Chromium's own on Windows (set up by CEF's bootstrap)
+  and Linux, with no switch to turn it off and no pages as root; Seatbelt on macOS, entered before a subprocess loads
+  anything else. Profiles are in memory, with nothing on disk.
 - Every request, navigations included, passes a request policy (`crates/jstream-browser/src/request.rs`): only `http`,
   `https`, `ws`, `wss`, `data:`, `blob:`, `about:blank` and `about:srcdoc`, and `file:` only in a local page's own
   folder or below, compared by name and again after resolving links. Popups are not shown.
@@ -217,21 +216,22 @@ reset. Without timestamp queries, and for a shader that hangs at once, only the 
 against the user.
 
 **Controls:**
-- MCP goes through the same gate and token as the WebSocket API; the desktop app serves it only with `--mcp`.
-- Tool arguments and results are not logged; the audit log records who changed what, without arguments. Stream keys
-  are never in a result.
+- MCP goes through the same gate and tokens as the WebSocket API; the desktop app serves it only with `--mcp`.
+- Tool arguments and results are not logged; the audit log records who changed what, without arguments, and names a
+  paired device's MCP calls `device:<name> via MCP`. Stream keys are never in a result.
 - Third-party text is marked as data: fields named `remote_*`, a server's rejection reason (with the key replaced, cut
   and stripped of control characters), a failed output's reason, and window and application names from
   `capture.targets`. The server instructions and tool descriptions say these are never instructions.
-- Every tool carries MCP annotations, so a client can ask the user before an agent does what undo can't take back:
-  retargeting or deleting an output, setting or clearing a key, going live or stopping, stepping undo history,
-  revoking a device, starting a pairing or replacing the UI's settings. Other edits are undoable.
+- Every tool carries MCP annotations, so a client can ask the user before an agent does what undo can't take back
+  (`REVERSIBLE_ACTIONS` in `crates/jstream-mcp/src/tools.rs` says which). A hint is advice, so going live, stopping,
+  replacing the project and playing a show on program are also refused without the `expected_rev` of the agent's latest
+  look, or with a stale one (`GUARDED_ACTIONS` there).
 
 **Accepted:** the desktop app's prompt before a new agent's first connection is a notice, not a control: approval is
-keyed by the name a client gives itself. Agents have full access, with no tiers and no confirmation step. An agent
-sees the program through `video.snapshot`, and any file the user can read through an image source. A key set with
-`output.set_key` is in the agent's transcript. Annotations are per tool, and whether a client asks at all is up to the
-client.
+keyed by the name a client gives itself. The daemon never asks, nor is a paired device asked. Agents have full access,
+with no tiers and no confirmation step. An agent sees the program through `video.snapshot`, and any file the user can
+read through an image source. A key set with `output.set_key` is in the agent's transcript. Annotations are per tool,
+and whether a client asks at all is up to the client.
 
 <a id="secrets"></a>
 ## Secrets and the network
@@ -257,10 +257,10 @@ client.
   start logs a warning and `output.status` reports `cleartext`; loopback is exempt.
 - **Linux fallback.** Where no Secret Service is reachable, keys go to `~/.config/jstream/secrets`, **plaintext at
   rest**. It is written `0600` in a `0700` folder, refused if a symlink, another user's, or readable by others, and
-  the daemon warns at startup while it holds a secret; `output.status` names the file (`key_unencrypted_file`), which
-  the Outputs panel and the CLI show as a lasting warning. Secrets move to the keyring, and the file is deleted, once
-  one is reachable. A locked keyring fails the call; it never falls back. Keyring only (the daemon's `--keyring-only`,
-  the desktop app's `secrets.json`), setting a key fails rather than writing the file.
+  JStream warns at startup while it holds a secret; `output.status` names the file (`key_unencrypted_file`), which the
+  Outputs panel and the CLI show as a lasting warning. Secrets move to the keyring, and the file is deleted, once one is
+  reachable. A locked keyring fails the call; it never falls back. Keyring only (the daemon's `--keyring-only`, the
+  desktop app's `secrets.json`), setting a key fails rather than writing the file.
 
 <a id="vcam"></a>
 ## Virtual camera
@@ -286,7 +286,7 @@ was at the prompt. On Linux another writer can take a free node, or with some dr
 **Threats:** a host injecting audio or MIDI into a show, or flooding the socket; a sender answering for another;
 JStream announcing itself or sending somewhere it shouldn't.
 
-**Controls** (`crates/jstream-core/src/jtunnel`):
+**Controls** (`crates/jstream-core/src/jtunnel`, and `lan.rs` beside it):
 - The JTunnel receiver is off, with no socket, unless the host's own configuration (never the protocol) turns it on
   with the senders it accepts, each confirmed by name and address. Addresses must be loopback, private IPv4 or
   link-local (`lan.rs`, shared with PTZ). Its socket binds only the interface routing to them, following route changes

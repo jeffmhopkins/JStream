@@ -19,7 +19,8 @@ password agents use in a file named `token` in its data folder, readable only by
 
 If another program uses port 4455, the window says so: add `--port 4460`, or any free
 port, after `--mcp`, and use that port below. The [headless daemon](headless.md) serves
-agents the same way, on the port you give it.
+agents the same way, on the port you give it, but has no window to ask you in: any agent
+with its token connects.
 
 <a id="client"></a>
 ## 2. Point the agent at JStream
@@ -83,15 +84,16 @@ asking off.
 Then ask the agent to build a scene and watch the window. **Agent activity** lists each
 change it makes. An agent on another computer that paired as a device and connects to
 `/mcp` is listed too, as `device:<name> via MCP`; a device's other connections, such as a
-Stream Deck's, are left out as your own. An agent may ask before going live, changing a stream key, or another
-step undo can't take back. JStream lets it go live, stop an output, open another project or
-play a show only right after it has read where things stand: if anything changed since,
-the step is refused and the agent has to look again. It can undo its own edits; your
-**Undo** steps through yours, and neither undo overwrites a later change by the other. Give
-each agent its own connection: two agents on one connection share one undo history, and can
-undo each other's edits. Before a change you care
-about, such as the minute before a show, ask it to dry-run the change first: it can show
-you each setting the change would alter, before and after, and then apply exactly that.
+Stream Deck's, are left out as your own. An agent may ask before going live, changing a
+stream key, or another step undo can't take back. JStream lets it go live, stop an output,
+open, start or revert a project, or play a show only right after it has read where things
+stand: if anything changed since, the step is refused and the agent has to look again. It
+can undo its own edits; your **Undo** steps through yours, and neither undo overwrites a
+later change by the other. Give each agent its own connection: two agents on one
+connection share one undo history, and can undo each other's edits. Before a change you
+care about, such as the minute before a show, ask it to dry-run the change first: it can
+show you each setting the change would alter, before and after, and then apply exactly
+that.
 
 <a id="token"></a>
 ## The token
