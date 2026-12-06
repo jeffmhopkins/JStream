@@ -1662,6 +1662,11 @@ pub(crate) struct ModelRuntime {
     /// [`Self::depth_only`] and [`Self::depth_tested`] for a [`GpuPrimitive::lean`] one,
     /// from its positions alone.
     lean_depth: [wgpu::RenderPipeline; 2],
+    /// [`Self::depth_only`] culling the faces a layer's draw culls ([`Cull`]), by
+    /// [`Cull::index`], for [`Self::draw_behind`]: the depth another model goes behind
+    /// is only that of the faces it is drawn with, so the two agree on which is nearer.
+    /// The first for a primitive in full, the second for a [`GpuPrimitive::lean`] one.
+    behind_depth: [[wgpu::RenderPipeline; Cull::COUNT]; 2],
     /// The depth buffers [`Self::depth_tested`] tests against, by size, the latest used
     /// first, with the tick each was last used: a shadow map's and the canvas's.
     depth_test: Vec<(u32, u32, wgpu::TextureView, u64)>,
@@ -1913,6 +1918,17 @@ impl ModelRuntime {
             gpu.built.render(device, SOURCE, &(), &desc)
         };
         let lean_depth = [lean(&depth_only), lean(&depth_only_tested)];
+        let culled = |cull: Cull| wgpu::RenderPipelineDescriptor {
+            primitive: wgpu::PrimitiveState {
+                cull_mode: cull.face(),
+                ..depth_only.primitive
+            },
+            ..depth_only.clone()
+        };
+        let behind_depth = [
+            Cull::ALL.map(|cull| gpu.built.render(device, SOURCE, &(), &culled(cull))),
+            Cull::ALL.map(|cull| lean(&culled(cull))),
+        ];
         let depth_tested = gpu.built.render(device, SOURCE, &(), &depth_only_tested);
         let depth_only = gpu.built.render(device, SOURCE, &(), &depth_only);
         // What a screen-space reflection reads: three targets, and
@@ -2058,6 +2074,7 @@ impl ModelRuntime {
             faded_depth: None,
             depth_tested,
             lean_depth,
+            behind_depth,
             depth_test: Vec::new(),
             depth_resolve: depth_resolve::DepthResolve::new(gpu),
             surface,
@@ -4564,10 +4581,11 @@ impl ModelRuntime {
 
     /// Replaces `target`, the depth a model's own layer goes behind, with the
     /// opaque and masked view depth of `draws`, the other models of its scene, drawn
-    /// through `target`'s part of the canvas as [`Self::draw_depth`] draws a model's:
-    /// cleared, then all of them in one pass of one submit, each with its own slot of the
-    /// frame uniform. A draw without a camera, or
-    /// whose placement can't be drawn, adds nothing.
+    /// through `target`'s part of the canvas as [`Self::draw_depth`] draws a model's, but
+    /// of only the faces each one's own layer draws ([`Cull::of`]): a one-sided
+    /// material's back face, which shows nothing, hides nothing either. Cleared, then all
+    /// of them in one pass of one submit, each with its own slot of the frame uniform. A
+    /// draw without a camera, or whose placement can't be drawn, adds nothing.
     pub(crate) fn draw_behind(
         &mut self,
         gpu: &Gpu,
@@ -4622,11 +4640,11 @@ impl ModelRuntime {
                 (&[], None, floor_cut(draw.floor, Some(&camera)), None),
                 (1.0, false, 0.0),
             );
-            frames.push((model, frame, clip));
+            frames.push((model, frame, clip, solid.mirrored()));
         }
         let lock = gpu.submit.clone();
         let submitting = lock.lock();
-        for (slot, (_, frame, _)) in frames.iter().enumerate() {
+        for (slot, (_, frame, ..)) in frames.iter().enumerate() {
             let offset = (slot as u64 + 1) * self.frame_stride;
             gpu.queue
                 .write_buffer(&self.frame, offset, f32_bytes(frame));
@@ -4649,8 +4667,8 @@ impl ModelRuntime {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            let mut lean = None;
-            for (slot, (model, _, clip)) in frames.iter().enumerate() {
+            let mut current = None;
+            for (slot, (model, _, clip, mirrored)) in frames.iter().enumerate() {
                 let offset = u32::try_from((slot as u64 + 1) * self.frame_stride).unwrap_or(0);
                 pass.set_bind_group(0, &self.frame_bind, &[offset]);
                 for p in &model.primitives {
@@ -4660,13 +4678,13 @@ impl ModelRuntime {
                     if material.blended || culled(model, p, clip) {
                         continue;
                     }
-                    if lean != Some(p.lean) {
-                        pass.set_pipeline(if p.lean {
-                            &self.lean_depth[0]
-                        } else {
-                            &self.depth_only
-                        });
-                        lean = Some(p.lean);
+                    // Only the faces its own draw keeps: a one-sided material's back
+                    // faces hide nothing, as they show nothing.
+                    let cull = Cull::of(material.double_sided, *mirrored);
+                    let pick = (p.lean, cull);
+                    if current != Some(pick) {
+                        pass.set_pipeline(&self.behind_depth[usize::from(p.lean)][cull.index()]);
+                        current = Some(pick);
                     }
                     pass.set_bind_group(1, &material.bind, &[]);
                     pass.set_bind_group(2, model.pose_for(p, &self.rest_pose), &[]);

@@ -73,7 +73,8 @@ Each module's rustdoc says what it does in detail. Start at `lib.rs`.
 - `outputs.rs`, `encoders.rs`, `stats.rs`, `codec_downloads.rs`: outputs, encoders and mixes, stream stats.
 - `studio.rs`: Studio mode and the Transitions panel.
 - `number.rs`, `gesture.rs`: the shared number field and a number drag's live gesture.
-- `learn.rs`, `map_control.rs`, `mapping_mode.rs`, `map_target.rs`, `item_map.rs`: mapping a control onto a setting.
+- `learn.rs`, `map_control.rs`, `mapping_mode.rs`, `map_target.rs`, `item_map.rs`,
+  `camera_map.rs`: mapping a control onto a setting.
 - `audio_read.rs`, `data_read.rs`: what an audio or data reader hears.
 - `channels.rs`, `channel_path.rs`: the Channels panel.
 - `mappings.rs`, `automation.rs`: the Mappings panel and its Automation tab.

@@ -3,7 +3,7 @@
 //!
 //! It defines `window.__JSTREAM_DESKTOP__` as a frozen `{ url, token, vcam, collection,
 //! network, networkOpen, announce, wheelFocusOnly, browse, allowNetwork, setAnnounce, jtunnel, setJtunnel, ptz,
-//! setPtz, ptzCameras, setPtzCameras, saveScreenshot, openSaved, showSaved, setZoom, answerClose }` that can't be reassigned, and only on a page from the
+//! setPtz, ptzCameras, setPtzCameras, saveScreenshot, openSaved, showSaved, monitors, setZoom, answerClose }` that can't be reassigned, and only on a page from the
 //! app's own origin: the webview also refuses to navigate anywhere else (see `shell.rs`),
 //! so no other page ever sees the token. `collection` is the default project's folder,
 //! which `collection` asset paths are relative to until the engine names
@@ -33,6 +33,8 @@
 //! Downloads, or rejects with why not; `openSaved(path)` and `showSaved(path)` ask
 //! `open_saved` and `show_saved` to open such a file or show it in its folder
 //! (`screenshots.rs`).
+//! `monitors()` asks the `list_monitors` command for the machine's monitors, resolving to
+//! `[{name, width, height, primary}]` in the system's order, or `[]` (`monitors.rs`).
 //! `setZoom(factor)` asks the `set_zoom` command to zoom the window's webview for the
 //! UI scale (`zoom.rs`) and returns at once: true when it could ask, false when the page
 //! has no Tauri bridge (the UI then zooms itself).
@@ -240,6 +242,11 @@ pub fn script(origin: &str, url: &str, token: &str, page: &Page<'_>) -> String {
          var internals = window.__TAURI_INTERNALS__;\
          if (!internals || typeof internals.invoke !== \"function\") return Promise.resolve(false);\
          return internals.invoke(\"show_saved\", {{ path: String(path) }}).then(function (shown) {{ return shown === true; }}, function () {{ return false; }});\
+         }},\
+         monitors: function () {{\
+         var internals = window.__TAURI_INTERNALS__;\
+         if (!internals || typeof internals.invoke !== \"function\") return Promise.resolve([]);\
+         return internals.invoke(\"list_monitors\").then(function (list) {{ return Array.isArray(list) ? list : []; }}, function () {{ return []; }});\
          }},\
          setZoom: function (factor) {{\
          var internals = window.__TAURI_INTERNALS__;\

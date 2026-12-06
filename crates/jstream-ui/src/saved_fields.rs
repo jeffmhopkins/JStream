@@ -92,7 +92,7 @@ const SHOWN: &[(&str, &str, &str)] = &[
     ("Crop", "Inspector › Crop", "bottom left right top"),
     (
         "DataOn",
-        "Keys & MIDI › Data trigger form",
+        "Keys & MIDI › Data and Audio trigger forms",
         "[changes] [equals] [equals].value [falls] [falls].level [rises] \
          [rises].level",
     ),
@@ -370,10 +370,13 @@ const SHOWN: &[(&str, &str, &str)] = &[
     (
         "Trigger",
         "Keys & MIDI, Mappings › Triggers, Automation tab",
-        "[data] [data].field [data].input [data].key [data].on [midi_cc] \
+        "[audio] [audio].audio [audio].audio_source [audio].high_hz [audio].low_hz \
+         [audio].measure [audio].on \
+         [data] [data].field [data].input [data].key [data].on [midi_cc] \
          [midi_cc].channel [midi_cc].controller [midi_cc].input [midi_note] \
          [midi_note].channel [midi_note].input [midi_note].note [midi_program] \
-         [midi_program].channel [midi_program].input [midi_program].program",
+         [midi_program].channel [midi_program].input [midi_program].program [pilot] \
+         [pilot].item_id [pilot].on",
     ),
     (
         "ValueBinding",

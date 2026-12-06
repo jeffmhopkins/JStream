@@ -117,6 +117,7 @@ mod activity_log;
 mod aim;
 mod audio;
 mod audio_sources;
+mod audio_triggers;
 mod audit;
 mod camera_controls;
 mod cameras;

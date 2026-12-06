@@ -318,11 +318,12 @@ media server reaching anything but the stream; a host answering for the device; 
 **Controls** (`crates/jstream-outputs/src/cast`):
 - The media server exists only while a cast is live, takes connections only from the device's address, and serves
   `GET` and `HEAD` of one stream under a fresh 128-bit path token, nothing else. `Host` must name it; it is bounded.
-- The control channel is TLS on rustls. The device's self-made certificate is accepted unchecked, but the handshake's
-  signature is verified with it. It carries no key or token of JStream's; messages are bounded and fuzzed.
+- The control channel is TLS with the device's self-made certificate. First the device must sign a fresh nonce and
+  that certificate with a key chaining to Google's Cast roots (`jstream-cast/src/auth.rs`), or it is sent nothing.
+  The channel carries no key or token of JStream's; messages are bounded and fuzzed.
 - Discovery is a one-shot mDNS query with bounded parsing. Nothing is announced.
 
-**Accepted:** the program crosses the LAN unencrypted while a cast is live, and the device isn't authenticated.
+**Accepted:** the program crosses the LAN unencrypted while a cast is live; Google's device revocation list isn't read.
 
 <a id="gaps"></a>
 ## Known gaps
@@ -333,7 +334,6 @@ Each is a GitHub issue; the area names the section. Severity is this model's est
 |---|---|---|---|
 | [#2193](https://github.com/jeffmhopkins/JStream/issues/2193) | Files | On macOS and Windows the media host runs with the person's own rights, with no OS sandbox | Medium |
 | [#2107](https://github.com/jeffmhopkins/JStream/issues/2107) | Plugins | A WGSL shader can still reset the GPU where the GPU-time guard doesn't reach | Medium |
-| [#2078](https://github.com/jeffmhopkins/JStream/issues/2078) | Cast | No Cast device authentication | Low |
 
 <a id="hardware"></a>
 Controls still to be run on real hardware (Windows DACLs, the virtual camera's registration, a forced GPU reset, the

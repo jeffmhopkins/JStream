@@ -14,6 +14,9 @@
 //! is on the Filters segment beside Settings, as in the source Properties
 //! dialog ([`PropertiesAndFilters`]): a picked filter's settings show beside the list,
 //! each change sent at once, and Cancel puts back every filter edit the dialog sent.
+//! The camera's numbers take mappings ([`super::camera_map`]): a right-click opens the
+//! Map control dialog and a mapping-mode drag maps the armed source, each sent at once as
+//! camera motion, which the draft then follows.
 
 use crate::app::SessionContext;
 use crate::dialog::{Info, Modal};
@@ -522,10 +525,44 @@ fn SceneBody(
     // names the control. `label` is the input's accessible name.
     // Each is the shared click-drag field (#1734), and a drag follows into the draft as
     // it goes; OK sends it.
+    // The camera's numbers take mappings: camera motion, sent at once. A keyframe
+    // scene draws its parent's motion, so its own camera takes none.
+    let mapper = (!keyframe).then(|| {
+        crate::panels::camera_map::CameraMapper::new(scene_id.clone(), move |property| {
+            if property == jstream_control::protocol::CameraProperty::Autofocus {
+                return draft
+                    .with_untracked(|d| d.camera.map(|c| f64::from(u8::from(c.autofocus))));
+            }
+            let field = CameraField::of(property)?;
+            draft.with_untracked(|d| d.camera.map(|c| f64::from(field.get(&c))))
+        })
+    });
+    // A mapping sent from here changes the scene's camera motion: the draft follows it,
+    // unless the motion list was edited here since the dialog opened.
+    {
+        let scene = scene_id.clone();
+        Effect::new(move |_| {
+            let now = studio.collection.with(|c| {
+                c.as_ref()
+                    .and_then(|c| c.scene(&scene))
+                    .map(|s| s.camera_motion.clone())
+            });
+            let Some(now) = now else {
+                return;
+            };
+            let untouched =
+                before.with_value(|b| draft.with_untracked(|d| d.camera_motion == b.camera_motion));
+            if untouched && before.with_value(|b| b.camera_motion != now) {
+                before.update_value(|b| b.camera_motion = now.clone());
+                draft.update(|d| d.camera_motion = now);
+            }
+        });
+    }
     let number = move |caption: &'static str,
                        label: &'static str,
                        field: CameraField,
                        step: f64| {
+        let map = mapper.map(|m| m.mark(field.property()));
         let value =
             Signal::derive(move || draft.with(|d| d.camera.map(|c| f64::from(field.get(&c)))));
         let put = move |v: f64| {
@@ -537,21 +574,35 @@ fn SceneBody(
             true
         };
         let live = into_draft(move |v| _ = put(v));
-        let field = if caption.is_empty() {
-            view! {
+        let field = match (caption.is_empty(), map) {
+            (true, Some(map)) => view! {
+                <NumberField named=Signal::stored(label.to_owned()) value step decimals=2
+                    send=put live=live map=map />
+            }
+            .into_any(),
+            (true, None) => view! {
                 <NumberField named=Signal::stored(label.to_owned()) value step decimals=2
                     send=put live=live />
             }
-        } else {
-            view! {
+            .into_any(),
+            (false, Some(map)) => view! {
+                <NumberField label caption inline=true value step decimals=2 send=put live=live map=map />
+            }
+            .into_any(),
+            (false, None) => view! {
                 <NumberField label caption inline=true value step decimals=2 send=put live=live />
             }
+            .into_any(),
         };
         view! { <span class="camera-number">{field}</span> }
     };
     // Whether the scene has a camera and depth of field: memos, so a field's drag into
     // the draft doesn't draw its fields again under the pointer.
     let has_camera = Memo::new(move |_| draft.with(|d| d.camera.is_some()));
+    // The autofocus switch takes mappings too: on at one half or more.
+    let autofocus_map = StoredValue::new(
+        mapper.map(|m| m.mark(jstream_control::protocol::CameraProperty::Autofocus)),
+    );
     let has_focus =
         Memo::new(move |_| draft.with(|d| d.camera.is_some_and(|c| c.focus_px.is_some())));
     let camera_fields = move || {
@@ -659,7 +710,7 @@ fn SceneBody(
                     </label>
                     {move || has_focus.get().then(|| view! {
                         <div class="camera-sub">
-                            <label class="camera-check">
+                            <label class="camera-check" data-map=autofocus_map.get_value().map(|m| m.id)>
                                 <input
                                     type="checkbox"
                                     aria-label="Autofocus"
@@ -675,6 +726,9 @@ fn SceneBody(
                                     }
                                 />
                                 <span>"Autofocus"</span>
+                                {autofocus_map.get_value().map(|m| view! {
+                                    <span class="camera-hint">{move || m.amount.get().map(|a| format!("mapped: {a}"))}</span>
+                                })}
                             </label>
                             <label class="camera-check">
                                 <input
@@ -1254,6 +1308,41 @@ enum CameraField {
 }
 
 impl CameraField {
+    /// The camera motion property this number is.
+    fn property(self) -> jstream_control::protocol::CameraProperty {
+        use jstream_control::protocol::CameraProperty as C;
+        match self {
+            CameraField::Position(0) => C::PositionX,
+            CameraField::Position(1) => C::PositionY,
+            CameraField::Position(_) => C::PositionZ,
+            CameraField::Target(0) => C::TargetX,
+            CameraField::Target(1) => C::TargetY,
+            CameraField::Target(_) => C::TargetZ,
+            CameraField::Fov => C::Fov,
+            CameraField::Roll => C::Roll,
+            CameraField::Focus => C::Focus,
+            CameraField::Blur => C::Blur,
+        }
+    }
+
+    /// The field that shows camera motion property `property`, if the dialog shows it.
+    fn of(property: jstream_control::protocol::CameraProperty) -> Option<CameraField> {
+        [
+            CameraField::Position(0),
+            CameraField::Position(1),
+            CameraField::Position(2),
+            CameraField::Target(0),
+            CameraField::Target(1),
+            CameraField::Target(2),
+            CameraField::Fov,
+            CameraField::Roll,
+            CameraField::Focus,
+            CameraField::Blur,
+        ]
+        .into_iter()
+        .find(|f| f.property() == property)
+    }
+
     fn get(self, camera: &SceneCamera) -> f32 {
         let axis = |v: &jstream_control::protocol::Vec3, i: usize| match i {
             0 => v.x.get(),
