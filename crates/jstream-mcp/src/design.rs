@@ -288,7 +288,12 @@ Use a built-in `shape` (`cube`, `sphere`, `cylinder`, `cone`, `plane`) with `col
 `metallic` and `roughness` for simple set pieces, and `shape` `file` with a glTF file \
 (`.glb`) for an asset made in a 3D tool. `lighting` `studio` lights it well from any \
 angle with no setup; `unlit` shows its colours as authored, for flat-shaded or baked \
-assets; `scene` lights it with the scene's light sources. To put a live picture on it \
+assets; `scene` lights it with the scene's light sources. A file's materials keep their \
+own metalness and roughness unless `override_surface` puts `metallic` and `roughness` \
+over them all. A file with animations plays the one `animation` names, or the one \
+`animation_clip` picks by number (from 1); `animation_position` (0-1) moves it along, \
+and at `animation_speed` 0 holds it there, so a value binding scrubs it. \
+To put a live picture on it \
 (a camera on a screen, a page on a panel, a shader on a sphere), set `texture` to that \
 source; `texture_material` names what of a file it goes on: a material, or a node or \
 mesh by its name, such as its screen. A model with several screens takes a picture on \

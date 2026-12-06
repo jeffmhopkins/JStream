@@ -2191,8 +2191,8 @@ pub enum Action {
     /// of a person walking the scene in the first person, driven by `pilot.input`. It isn't tied
     /// to the session that sends it, so a hotkey, a binding, a show step or a deck key can turn
     /// it on while an operator drives, and turning it off ends it whoever drives. Turned on, the
-    /// pilot starts where the family's camera was last drawn and walks at that height; turned
-    /// off, the camera glides back to the scene's own over 0.6 s. In the vehicle mode the
+    /// pilot starts where the family's camera was last drawn, a walker settling onto what is
+    /// under it; turned off, the camera glides back to the scene's own over 0.6 s. In the vehicle mode the
     /// pilot drives the `vehicle` item instead and the camera is left to the scene; turned
     /// off, the item glides back to where it is stored. Not an edit: nothing is stored
     /// or undone. A keyframe scene turns on its family's. A pilot whose family is deleted, loses
