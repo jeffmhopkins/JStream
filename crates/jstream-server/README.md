@@ -30,8 +30,8 @@ rustdoc of its module (`cargo doc -p jstream-server --features tls`).
 | `src/preview.rs` | The session's binary preview channel, dropping to the next keyframe for a slow reader |
 | `src/admitted.rs` | The `Control` wrapper each session gets: answers pairing, device and agent-approval calls itself |
 | `src/approvals.rs` | Asking the person before a new agent connects |
-| `src/devices.rs` | Paired devices, the open pairing code, and the device file |
-| `src/pair.rs` | `POST /api/v1/pair` (code for a token or the device cookie) and `POST /api/v1/pair/ask` |
+| `src/devices.rs` | Paired devices, their tokens' lifetime and rotation, the open pairing code, and the device file |
+| `src/pair.rs` | `POST /api/v1/pair` (code for a token or the device cookie), `POST /api/v1/pair/ask` and `POST /api/v1/pair/refresh` |
 | `src/asks.rs` | Devices waiting for the person to answer their ask |
 | `src/pair_page.rs`, `src/pair.html` | `GET /pair`, the token-free page a browser pairs on |
 | `src/camera_page.rs`, `src/camera.html`, `src/camera-worklet.js` | `GET /camera/<source id>`: the page a paired phone sends its camera from, its microphone worklet and its manifest |
@@ -56,6 +56,9 @@ rustdoc of its module (`cargo doc -p jstream-server --features tls`).
 - Tokens are kept only as BLAKE3 digests and compared in constant time.
 - A device token is accepted only over loopback or TLS, and the network listener accepts
   device tokens only, never the control token.
+- A device token has a fixed lifetime from when it was issued, however often it is used,
+  so one read later from recorded traffic opens nothing; devices keep working by
+  trading theirs for a new one. `devices.rs`'s tests hold this.
 - No token, pairing code, device cookie, stream key, session ID or message content is
   logged, echoed or put in an event ([R-SEC-001](../../docs/RULES.md#R-SEC-001)). The
   tests `tests::pairing_codes_and_device_tokens_are_never_logged`,

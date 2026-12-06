@@ -392,7 +392,7 @@ async fn stopping(shutdown: &mut watch::Receiver<bool>) {
     let _ = shutdown.wait_for(|stopping| *stopping).await;
 }
 
-/// Completes once the device that admitted the connection is revoked or lapses; never
+/// Completes once the device that admitted the connection is revoked, lapses or expires; never
 /// for a connection the control token admitted.
 async fn revocation(revoked: &mut Option<watch::Receiver<bool>>) {
     match revoked {

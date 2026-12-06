@@ -11,14 +11,24 @@
 //!   host starts pairing again; it can't get more guesses at a code than that.
 //! - **Device tokens.** A right code gets a new 256-bit token, written as 64 hex digits
 //!   like the control token. The server keeps only its BLAKE3 digest, with the device's
-//!   ID, its name, when it paired and when its token was last presented. A token unused
-//!   for [`LAPSE`] lapses and its device is dropped.
+//!   ID, its name, when it paired, when its token was issued and when it was last
+//!   presented. A token unused for [`LAPSE`] lapses and its device is dropped.
+//! - **Token lifetime.** A token expires [`TOKEN_LIFETIME`] after it was issued, used or
+//!   not, and its device is dropped then too, so a token read years later from recorded
+//!   traffic opens nothing. A device keeps working by trading its token for a new one
+//!   ([`Devices::refresh`]) once it is [`ROTATE_AFTER`] old; a browser's is traded for it
+//!   ([`Devices::admit_cookie`]). The traded token stays valid beside its successor until
+//!   the successor is first presented, and [`PREVIOUS_GRACE`] after that, so requests
+//!   already on their way, or a device that never got the answer, are not locked out;
+//!   never past its own expiry. A device read from a file that has no issue time for its
+//!   token is taken to have been issued it when the file was read.
 //! - **The browser cookie**. A device token held as the
 //!   `__Host-jstream_device` cookie is admitted through [`Devices::admit_cookie`], which
 //!   also says when to re-set the cookie with a fresh `Max-Age`: on a use that renews
-//!   the lapse, at most once every [`COOKIE_RENEW_EVERY`]. When it was last set is kept
-//!   in memory only; a device read from the file is taken to have had it set at its last
-//!   use.
+//!   the lapse, at most once every [`COOKIE_RENEW_EVERY`]. That re-set carries a new token
+//!   once the presented one is [`ROTATE_AFTER`] old, or is the one already traded. When
+//!   the cookie was last set is kept in memory only; a device read from the file is taken
+//!   to have had it set at its last use.
 //! - **The device file.** With `ServerConfig::device_file` the devices are kept in that
 //!   file, user-only like the token file (mode 0600 on Unix; on Windows a protected DACL
 //!   for SYSTEM and the user, #344), rewritten whole through a temporary file on every
@@ -26,7 +36,8 @@
 //!   digests, never tokens. Without it they live in memory and are gone when the server
 //!   stops.
 //! - **Revocation.** Each open connection a device token admitted watches its device;
-//!   revoking it, or its lapse, signals the watch, and the connection closes.
+//!   revoking it, its lapse or its token's expiry signals the watch, and the connection
+//!   closes. Trading the token closes nothing.
 //!
 //! Nothing here logs a code or a token (R-SEC-001): the log lines carry device IDs and
 //! names only.
@@ -52,6 +63,18 @@ pub(crate) const MAX_WRONG_ATTEMPTS: u32 = 5;
 
 /// How long a device token may go unused before it lapses: 30 days, in seconds.
 pub(crate) const LAPSE: u64 = 30 * 24 * 3600;
+
+/// How long a device token lives after it was issued, however often it is used: 90 days,
+/// in seconds.
+pub(crate) const TOKEN_LIFETIME: u64 = 90 * 24 * 3600;
+
+/// How old a device token gets before it should be traded for a new one: 7 days, in
+/// seconds.
+pub(crate) const ROTATE_AFTER: u64 = 7 * 24 * 3600;
+
+/// How long a traded token stays valid after its successor was first presented, in
+/// seconds.
+pub(crate) const PREVIOUS_GRACE: u64 = 120;
 
 /// How stale a device's stored `last_used_at` may get before a use rewrites the file, in
 /// seconds. Recording every use would rewrite it on every request.
@@ -102,7 +125,12 @@ impl Now {
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Device {
     name: String,
+    /// The digest of its token.
     digest: blake3::Hash,
+    /// When its token was issued.
+    issued_at: u64,
+    /// The token it traded for this one, while that is still valid.
+    previous: Option<Previous>,
     paired_at: u64,
     last_used_at: u64,
     /// When its cookie was last set or re-set, as far as this run of the server knows.
@@ -111,9 +139,75 @@ struct Device {
 }
 
 impl Device {
-    fn lapsed(&self, now: u64) -> bool {
-        now.saturating_sub(self.last_used_at) >= LAPSE
+    /// Whether its token lapsed unused or expired: the device is dropped.
+    fn gone(&self, now: u64) -> bool {
+        now.saturating_sub(self.last_used_at) >= LAPSE || expired(self.issued_at, now)
     }
+}
+
+/// A device's traded token.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Previous {
+    digest: blake3::Hash,
+    issued_at: u64,
+    /// When it stops working: set once its successor is first presented.
+    until: Option<u64>,
+}
+
+impl Previous {
+    fn valid(&self, now: u64) -> bool {
+        !expired(self.issued_at, now) && self.until.is_none_or(|until| now < until)
+    }
+}
+
+/// Whether a token issued at `issued_at` has expired at `now`.
+fn expired(issued_at: u64, now: u64) -> bool {
+    now.saturating_sub(issued_at) >= TOKEN_LIFETIME
+}
+
+/// When a token issued at `issued_at` expires, and when its holder should trade it.
+pub(crate) fn token_schedule(issued_at: u64) -> (u64, u64) {
+    (issued_at + TOKEN_LIFETIME, issued_at + ROTATE_AFTER)
+}
+
+/// What the answer to a request the device cookie admitted sets the cookie to.
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) enum CookieUpdate {
+    /// Nothing: the cookie stays as it is.
+    Keep,
+    /// The presented token again, with a fresh `Max-Age`.
+    Renew,
+    /// A new token, which replaced the presented one.
+    Rotated(String),
+}
+
+impl std::fmt::Debug for CookieUpdate {
+    /// Never the token (R-SEC-001).
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            CookieUpdate::Keep => "Keep",
+            CookieUpdate::Renew => "Renew",
+            CookieUpdate::Rotated(_) => "Rotated(..)",
+        })
+    }
+}
+
+/// Which of a device's tokens was presented.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Presented {
+    Current,
+    Previous,
+}
+
+/// Why [`Devices::refresh`] issued no token.
+#[derive(Debug)]
+pub(crate) enum RefreshError {
+    /// The device is no longer paired.
+    Gone,
+    /// The OS's random source failed.
+    Random(getrandom::Error),
+    /// The device file could not be written; the old token still works.
+    Store(io::Error),
 }
 
 /// The open pairing code.
@@ -142,26 +236,43 @@ pub(crate) enum PairError {
 struct State {
     devices: BTreeMap<DeviceId, Device>,
     pairing: Option<Pairing>,
-    /// One watch per device that has open connections; signalled when it is revoked or
-    /// lapses.
+    /// One watch per device that has open connections; signalled when it is revoked,
+    /// lapses or expires.
     watches: HashMap<DeviceId, watch::Sender<bool>>,
 }
 
 impl State {
-    /// Drops the devices whose tokens lapsed, closing their connections. Whether any was.
+    /// Drops the devices whose tokens lapsed or expired, closing their connections, and
+    /// forgets traded tokens that stopped working. Whether anything was.
     fn drop_lapsed(&mut self, now: u64) -> bool {
-        let lapsed: Vec<DeviceId> = self
+        let gone: Vec<DeviceId> = self
             .devices
             .iter()
-            .filter(|(_, device)| device.lapsed(now))
+            .filter(|(_, device)| device.gone(now))
             .map(|(id, _)| id.clone())
             .collect();
-        for id in &lapsed {
-            self.devices.remove(id);
+        for id in &gone {
+            if let Some(device) = self.devices.remove(id) {
+                if expired(device.issued_at, now) {
+                    tracing::info!(device_id = %id, "device dropped: its token expired");
+                } else {
+                    tracing::info!(device_id = %id, "device dropped: its token was unused for 30 days");
+                }
+            }
             self.signal(id);
-            tracing::info!(device_id = %id, "device dropped: its token was unused for 30 days");
         }
-        !lapsed.is_empty()
+        let mut forgot = false;
+        for device in self.devices.values_mut() {
+            if device
+                .previous
+                .as_ref()
+                .is_some_and(|previous| !previous.valid(now))
+            {
+                device.previous = None;
+                forgot = true;
+            }
+        }
+        !gone.is_empty() || forgot
     }
 
     fn signal(&mut self, id: &DeviceId) {
@@ -180,18 +291,30 @@ pub(crate) struct Devices {
 impl Devices {
     /// The devices kept in `file`, read now (a missing file means none), or kept in
     /// memory only without one.
+    /// A device whose token has no issue time in the file is given the current time, and
+    /// the file is rewritten with it.
     pub(crate) fn load(file: Option<PathBuf>) -> Result<Devices, ServerError> {
+        Devices::load_at(file, Now::current().unix)
+    }
+
+    fn load_at(file: Option<PathBuf>, now: u64) -> Result<Devices, ServerError> {
         let mut state = State::default();
+        let mut undated = false;
         if let Some(path) = &file {
-            state.devices = read_file(path).map_err(|reason| ServerError::DeviceFile {
-                path: path.clone(),
-                reason,
-            })?;
+            (state.devices, undated) =
+                read_file(path, now).map_err(|reason| ServerError::DeviceFile {
+                    path: path.clone(),
+                    reason,
+                })?;
         }
-        Ok(Devices {
+        let devices = Devices {
             file,
             state: Mutex::new(state),
-        })
+        };
+        if undated && let Err(error) = devices.save(&lock(&devices.state)) {
+            tracing::warn!(error = %error, "could not date the device tokens in the device file");
+        }
+        Ok(devices)
     }
 
     /// Opens a new pairing code, replacing any open one, and returns it as `XXXX-XXXX`.
@@ -257,23 +380,18 @@ impl Devices {
         name: &str,
         now: Now,
     ) -> Result<(DeviceId, String), PairError> {
-        let mut bytes = [0u8; TOKEN_BYTES + 8];
+        let token = draw_token().map_err(PairError::Random)?;
+        let mut bytes = [0u8; 8];
         getrandom::fill(&mut bytes).map_err(PairError::Random)?;
-        let token: String = bytes[..TOKEN_BYTES]
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect();
-        let id: String = bytes[TOKEN_BYTES..]
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect();
-        let id = DeviceId::new(format!("dev_{id}"));
+        let id = DeviceId::new(format!("dev_{}", hex(&bytes)));
         state.drop_lapsed(now.unix);
         state.devices.insert(
             id.clone(),
             Device {
                 name: name.to_owned(),
                 digest: blake3::hash(token.as_bytes()),
+                issued_at: now.unix,
+                previous: None,
                 paired_at: now.unix,
                 last_used_at: now.unix,
                 cookie_set_at: now.unix,
@@ -288,21 +406,24 @@ impl Devices {
     }
 
     /// The device whose token `presented` is, with its name, marking it used now. The
-    /// presented value is hashed and compared digest to digest with every device's, so
-    /// the compare reveals nothing about any token.
+    /// presented value is hashed and compared digest to digest with every device's
+    /// tokens, so the compare reveals nothing about any token. A device's traded token
+    /// admits it while it is still valid.
     pub(crate) fn admit(&self, presented: &[u8], now: u64) -> Option<(DeviceId, String)> {
         self.admit_as(presented, now, false)
             .map(|(id, name, _)| (id, name))
     }
 
-    /// [`admit`](Devices::admit) for a token presented as the browser cookie, and
-    /// whether to re-set the cookie: this use renewed the lapse, and the cookie was last
-    /// set at least [`COOKIE_RENEW_EVERY`] ago.
+    /// [`admit`](Devices::admit) for a token presented as the browser cookie, and what to
+    /// set the cookie to: [`CookieUpdate::Renew`] when this use renewed the lapse and the
+    /// cookie was last set at least [`COOKIE_RENEW_EVERY`] ago, [`CookieUpdate::Rotated`]
+    /// instead when the presented token is also [`ROTATE_AFTER`] old or already traded.
+    /// A rotation the file can't record is not made, and the cookie is only renewed.
     pub(crate) fn admit_cookie(
         &self,
         presented: &[u8],
         now: u64,
-    ) -> Option<(DeviceId, String, bool)> {
+    ) -> Option<(DeviceId, String, CookieUpdate)> {
         self.admit_as(presented, now, true)
     }
 
@@ -311,25 +432,55 @@ impl Devices {
         presented: &[u8],
         now: u64,
         cookie: bool,
-    ) -> Option<(DeviceId, String, bool)> {
+    ) -> Option<(DeviceId, String, CookieUpdate)> {
         let digest = blake3::hash(presented);
         let mut state = lock(&self.state);
         let mut changed = state.drop_lapsed(now);
         let mut found = None;
         for (id, device) in &mut state.devices {
-            if device.digest == digest {
-                let mut renew = false;
-                if now.saturating_sub(device.last_used_at) >= TOUCH_EVERY {
-                    device.last_used_at = now;
+            let which = if device.digest == digest {
+                // The successor is in use: the traded token's grace starts.
+                if let Some(previous) = &mut device.previous
+                    && previous.until.is_none()
+                {
+                    previous.until = Some(now + PREVIOUS_GRACE);
                     changed = true;
-                    renew =
-                        cookie && now.saturating_sub(device.cookie_set_at) >= COOKIE_RENEW_EVERY;
-                    if renew {
-                        device.cookie_set_at = now;
-                    }
                 }
-                found = Some((id.clone(), device.name.clone(), renew));
+                Presented::Current
+            } else if device
+                .previous
+                .as_ref()
+                .is_some_and(|previous| previous.digest == digest && previous.valid(now))
+            {
+                Presented::Previous
+            } else {
+                continue;
+            };
+            let mut update = CookieUpdate::Keep;
+            if now.saturating_sub(device.last_used_at) >= TOUCH_EVERY {
+                device.last_used_at = now;
+                changed = true;
+                if cookie && now.saturating_sub(device.cookie_set_at) >= COOKIE_RENEW_EVERY {
+                    device.cookie_set_at = now;
+                    let stale = which == Presented::Previous
+                        || now.saturating_sub(device.issued_at) >= ROTATE_AFTER;
+                    update = if stale {
+                        CookieUpdate::Rotated(String::new())
+                    } else {
+                        CookieUpdate::Renew
+                    };
+                }
             }
+            found = Some((id.clone(), device.name.clone(), update));
+        }
+        if let Some((id, _, update @ CookieUpdate::Rotated(_))) = &mut found {
+            *update = match self.rotate(&mut state, id, now) {
+                Ok(token) => CookieUpdate::Rotated(token),
+                Err(error) => {
+                    tracing::warn!(device_id = %id, ?error, "could not rotate a browser's device token");
+                    CookieUpdate::Renew
+                }
+            };
         }
         if changed && let Err(error) = self.save(&state) {
             tracing::warn!(error = %error, "could not update the device file");
@@ -337,16 +488,60 @@ impl Devices {
         found
     }
 
-    /// Whether `id` is paired (and not lapsed).
+    /// Trades `id`'s token for a new one, which it returns: the old one keeps working
+    /// until the new one is first presented, and [`PREVIOUS_GRACE`] after that. A device
+    /// that trades again before presenting the new one (it never got it) gets another new
+    /// one in its place, and its oldest token stays the traded one.
+    pub(crate) fn refresh(&self, id: &DeviceId, now: u64) -> Result<String, RefreshError> {
+        let mut state = lock(&self.state);
+        if state.drop_lapsed(now)
+            && let Err(error) = self.save(&state)
+        {
+            tracing::warn!(error = %error, "could not update the device file");
+        }
+        self.rotate(&mut state, id, now)
+    }
+
+    /// Gives `id` a new token and saves the file; on failure nothing changes.
+    fn rotate(&self, state: &mut State, id: &DeviceId, now: u64) -> Result<String, RefreshError> {
+        let token = draw_token().map_err(RefreshError::Random)?;
+        let device = state.devices.get_mut(id).ok_or(RefreshError::Gone)?;
+        let before = device.clone();
+        // Its successor was never presented, so the device still holds the traded token:
+        // that one stays the traded one.
+        let unclaimed = device
+            .previous
+            .as_ref()
+            .is_some_and(|previous| previous.until.is_none());
+        if !unclaimed {
+            device.previous = Some(Previous {
+                digest: device.digest,
+                issued_at: device.issued_at,
+                until: None,
+            });
+        }
+        device.digest = blake3::hash(token.as_bytes());
+        device.issued_at = now;
+        if let Err(error) = self.save(state) {
+            if let Some(device) = state.devices.get_mut(id) {
+                *device = before;
+            }
+            return Err(RefreshError::Store(error));
+        }
+        tracing::info!(device_id = %id, "device token rotated");
+        Ok(token)
+    }
+
+    /// Whether `id` is paired (and its token neither lapsed nor expired).
     pub(crate) fn contains(&self, id: &DeviceId, now: u64) -> bool {
         lock(&self.state)
             .devices
             .get(id)
-            .is_some_and(|device| !device.lapsed(now))
+            .is_some_and(|device| !device.gone(now))
     }
 
-    /// A watch that turns `true` (or closes) when `id` is revoked or lapses; `None` if it
-    /// is not paired.
+    /// A watch that turns `true` (or closes) when `id` is revoked, lapses or expires;
+    /// `None` if it is not paired.
     pub(crate) fn watch(&self, id: &DeviceId) -> Option<watch::Receiver<bool>> {
         let mut state = lock(&self.state);
         if !state.devices.contains_key(id) {
@@ -401,6 +596,17 @@ impl Devices {
     }
 }
 
+/// A new device token: [`TOKEN_BYTES`] random bytes as hex digits.
+fn draw_token() -> Result<String, getrandom::Error> {
+    let mut bytes = [0u8; TOKEN_BYTES];
+    getrandom::fill(&mut bytes)?;
+    Ok(hex(&bytes))
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
 /// The open pairing code, after dropping one that expired.
 fn open_pairing(state: &mut State, now: Now) -> Option<&mut Pairing> {
     if state
@@ -447,11 +653,12 @@ pub(crate) fn check_name(name: &str) -> Result<&str, &'static str> {
 }
 
 /// Reads the device file: a missing one holds no devices. A file other users may access
-/// is refused, as the token file is ([`read_private`]).
-fn read_file(path: &Path) -> Result<BTreeMap<DeviceId, Device>, String> {
+/// is refused, as the token file is ([`read_private`]). Also whether any device's token
+/// had no issue time, and was given `now`.
+fn read_file(path: &Path, now: u64) -> Result<(BTreeMap<DeviceId, Device>, bool), String> {
     match read_private(path)? {
-        Some(text) => parse_file(&text),
-        None => Ok(BTreeMap::new()),
+        Some(text) => parse_file(&text, now),
+        None => Ok((BTreeMap::new(), false)),
     }
 }
 
@@ -487,7 +694,7 @@ pub(crate) fn read_private(path: &Path) -> Result<Option<String>, String> {
     Ok(Some(text))
 }
 
-fn parse_file(text: &str) -> Result<BTreeMap<DeviceId, Device>, String> {
+fn parse_file(text: &str, now: u64) -> Result<(BTreeMap<DeviceId, Device>, bool), String> {
     let value: Value = serde_json::from_str(text).map_err(|error| error.to_string())?;
     if value.get("version").and_then(Value::as_u64) != Some(FILE_VERSION) {
         return Err(format!("it is not a version {FILE_VERSION} device file"));
@@ -497,6 +704,7 @@ fn parse_file(text: &str) -> Result<BTreeMap<DeviceId, Device>, String> {
         .and_then(Value::as_array)
         .ok_or("it has no `devices` list")?;
     let mut devices = BTreeMap::new();
+    let mut undated = false;
     for (n, entry) in entries.iter().enumerate() {
         let text = |key: &str| entry.get(key).and_then(Value::as_str);
         let number = |key: &str| entry.get(key).and_then(Value::as_u64);
@@ -506,29 +714,68 @@ fn parse_file(text: &str) -> Result<BTreeMap<DeviceId, Device>, String> {
             .and_then(|hex| blake3::Hash::from_hex(hex).ok())
             .ok_or_else(broken)?;
         let last_used_at = number("last_used_at").ok_or_else(broken)?;
+        let issued_at = match entry.get("issued_at") {
+            None => {
+                undated = true;
+                now
+            }
+            Some(value) => value.as_u64().ok_or_else(broken)?,
+        };
+        let previous = match entry.get("previous") {
+            None => None,
+            Some(previous) => Some(Previous {
+                digest: previous
+                    .get("digest")
+                    .and_then(Value::as_str)
+                    .and_then(|hex| blake3::Hash::from_hex(hex).ok())
+                    .ok_or_else(broken)?,
+                issued_at: previous
+                    .get("issued_at")
+                    .and_then(Value::as_u64)
+                    .ok_or_else(broken)?,
+                until: match previous.get("until") {
+                    None => None,
+                    Some(until) => Some(until.as_u64().ok_or_else(broken)?),
+                },
+            }),
+        };
         let device = Device {
             name: text("name").ok_or_else(broken)?.to_owned(),
             digest,
+            issued_at,
+            previous,
             paired_at: number("paired_at").ok_or_else(broken)?,
             last_used_at,
             cookie_set_at: last_used_at,
         };
         devices.insert(DeviceId::new(id), device);
     }
-    Ok(devices)
+    Ok((devices, undated))
 }
 
 fn render_file(devices: &BTreeMap<DeviceId, Device>) -> String {
     let entries: Vec<Value> = devices
         .iter()
         .map(|(id, device)| {
-            json!({
+            let mut entry = json!({
                 "device_id": id.as_str(),
                 "name": device.name,
                 "digest": device.digest.to_hex().as_str(),
+                "issued_at": device.issued_at,
                 "paired_at": device.paired_at,
                 "last_used_at": device.last_used_at,
-            })
+            });
+            if let Some(previous) = &device.previous {
+                let mut traded = json!({
+                    "digest": previous.digest.to_hex().as_str(),
+                    "issued_at": previous.issued_at,
+                });
+                if let Some(until) = previous.until {
+                    traded["until"] = json!(until);
+                }
+                entry["previous"] = traded;
+            }
+            entry
         })
         .collect();
     let mut text = json!({"version": FILE_VERSION, "devices": entries}).to_string();
@@ -581,8 +828,9 @@ pub(crate) fn create_private(path: &Path) -> io::Result<fs::File> {
 #[cfg(test)]
 mod tests {
     use super::{
-        CODE_LIFETIME, COOKIE_RENEW_EVERY, Devices, LAPSE, MAX_WRONG_ATTEMPTS, Now, PairError,
-        TOUCH_EVERY, check_name, normalize,
+        CODE_LIFETIME, COOKIE_RENEW_EVERY, CookieUpdate, Devices, LAPSE, MAX_WRONG_ATTEMPTS, Now,
+        PREVIOUS_GRACE, PairError, ROTATE_AFTER, RefreshError, TOKEN_LIFETIME, TOUCH_EVERY,
+        check_name, normalize,
     };
     use std::fs;
     use std::path::PathBuf;
@@ -755,7 +1003,7 @@ mod tests {
         let renews = |at: u64| {
             devices
                 .admit_cookie(token.as_bytes(), at)
-                .map(|(_, _, renew)| renew)
+                .map(|(_, _, update)| update == CookieUpdate::Renew)
         };
         assert_eq!(renews(t.unix), Some(false), "just set");
         assert_eq!(
@@ -773,6 +1021,157 @@ mod tests {
         assert_eq!(renews(next + 1), Some(false), "lapse already renewed");
         assert_eq!(renews(next + TOUCH_EVERY), Some(true));
         assert_eq!(devices.admit_cookie(b"not-the-token", next), None);
+    }
+
+    /// A token expires 90 days after it was issued even when it is used every day, and
+    /// its device is dropped and its connections closed then.
+    #[test]
+    fn a_token_used_every_day_still_expires() {
+        let devices = memory();
+        let t = now();
+        let code = devices.start_pairing(t).expect("random");
+        let (id, token) = devices.pair(&code, "Agent", t).expect("paired");
+        let watch = devices.watch(&id).expect("paired");
+        let mut day = t.unix;
+        while day + 24 * 3600 < t.unix + TOKEN_LIFETIME {
+            day += 24 * 3600;
+            assert!(devices.admit(token.as_bytes(), day).is_some(), "day {day}");
+        }
+        assert!(devices.contains(&id, t.unix + TOKEN_LIFETIME - 1));
+        assert_eq!(
+            devices.admit(token.as_bytes(), t.unix + TOKEN_LIFETIME),
+            None
+        );
+        assert!(*watch.borrow() || watch.has_changed().is_err());
+        assert!(devices.list(t.unix + TOKEN_LIFETIME).is_empty());
+    }
+
+    /// Refreshing hands out a new token and starts a new lifetime; the old token admits
+    /// until the new one is first presented and the grace after that has passed, and an
+    /// open connection stays open.
+    #[test]
+    fn a_refreshed_token_replaces_the_old_one_after_a_grace() {
+        let devices = memory();
+        let t = now();
+        let code = devices.start_pairing(t).expect("random");
+        let (id, old) = devices.pair(&code, "Deck", t).expect("paired");
+        let watch = devices.watch(&id).expect("paired");
+        let at = t.unix + ROTATE_AFTER;
+        let new = devices.refresh(&id, at).expect("refreshed");
+        assert_ne!(new, old);
+        assert!(!*watch.borrow() && watch.has_changed().is_ok_and(|changed| !changed));
+        // The old token still admits: the device may not have the new one yet.
+        assert_eq!(
+            devices.admit(old.as_bytes(), at + 3600),
+            Some((id.clone(), "Deck".to_owned()))
+        );
+        // The new one is presented: the old one works for the grace, then not.
+        let used = at + 7200;
+        assert!(devices.admit(new.as_bytes(), used).is_some());
+        assert!(
+            devices
+                .admit(old.as_bytes(), used + PREVIOUS_GRACE - 1)
+                .is_some()
+        );
+        assert_eq!(devices.admit(old.as_bytes(), used + PREVIOUS_GRACE), None);
+        // The new token lives its own 90 days, used often enough not to lapse.
+        for month in 1..=3 {
+            assert!(
+                devices
+                    .admit(new.as_bytes(), at + month * 29 * 24 * 3600)
+                    .is_some()
+            );
+        }
+        assert!(devices.contains(&id, at + TOKEN_LIFETIME - 1));
+        assert!(!devices.contains(&id, at + TOKEN_LIFETIME));
+        assert!(matches!(
+            devices.refresh(&id, at + TOKEN_LIFETIME),
+            Err(RefreshError::Gone)
+        ));
+    }
+
+    /// A device that refreshes again before it presented its new token never got it: it
+    /// gets another, and the token it holds keeps working, but never past its own expiry.
+    #[test]
+    fn a_lost_refresh_leaves_the_held_token_working() {
+        let devices = memory();
+        let t = now();
+        let code = devices.start_pairing(t).expect("random");
+        let (id, held) = devices.pair(&code, "Deck", t).expect("paired");
+        let first = devices.refresh(&id, t.unix + 10).expect("refreshed");
+        let second = devices.refresh(&id, t.unix + 20).expect("refreshed again");
+        assert_eq!(
+            devices.admit(first.as_bytes(), t.unix + 30),
+            None,
+            "replaced"
+        );
+        assert!(devices.admit(held.as_bytes(), t.unix + 40).is_some());
+        assert!(devices.admit(second.as_bytes(), t.unix + 50).is_some());
+        assert!(
+            devices
+                .admit(held.as_bytes(), t.unix + 50 + PREVIOUS_GRACE)
+                .is_none()
+        );
+
+        // Unclaimed, the traded token still dies at its own expiry.
+        let (id, held) = {
+            let code = devices.start_pairing(t).expect("random");
+            devices.pair(&code, "Agent", t).expect("paired")
+        };
+        for month in 1..=3 {
+            assert!(
+                devices
+                    .admit(held.as_bytes(), t.unix + month * 29 * 24 * 3600)
+                    .is_some()
+            );
+        }
+        let late = t.unix + TOKEN_LIFETIME - 10;
+        devices.refresh(&id, late).expect("refreshed");
+        assert!(devices.admit(held.as_bytes(), late + 5).is_some());
+        assert_eq!(
+            devices.admit(held.as_bytes(), t.unix + TOKEN_LIFETIME),
+            None
+        );
+        assert!(
+            devices.contains(&id, t.unix + TOKEN_LIFETIME),
+            "the new one lives on"
+        );
+    }
+
+    /// A browser's cookie gets a new token on the daily renewal once its token is a week
+    /// old, and the old cookie keeps admitting until the new one comes back.
+    #[test]
+    fn a_week_old_cookie_is_rotated_on_its_renewal() {
+        let devices = memory();
+        let t = now();
+        let code = devices.start_pairing(t).expect("random");
+        let (id, old) = devices.pair(&code, "Browser", t).expect("paired");
+        let day6 = t.unix + ROTATE_AFTER - 24 * 3600;
+        assert!(matches!(
+            devices.admit_cookie(old.as_bytes(), day6),
+            Some((_, _, CookieUpdate::Renew))
+        ));
+        let day7 = t.unix + ROTATE_AFTER;
+        let Some((admitted, _, CookieUpdate::Rotated(new))) =
+            devices.admit_cookie(old.as_bytes(), day7)
+        else {
+            panic!("expected a rotation");
+        };
+        assert_eq!(admitted, id);
+        assert_eq!(new.len(), 64);
+        assert!(matches!(
+            devices.admit_cookie(old.as_bytes(), day7 + 1),
+            Some((_, _, CookieUpdate::Keep))
+        ));
+        assert!(matches!(
+            devices.admit_cookie(new.as_bytes(), day7 + 2),
+            Some((_, _, CookieUpdate::Keep))
+        ));
+        assert_eq!(
+            devices.admit_cookie(old.as_bytes(), day7 + 2 + PREVIOUS_GRACE),
+            None
+        );
+        assert!(devices.contains(&id, day7 + LAPSE - 1));
     }
 
     #[test]
@@ -807,6 +1206,40 @@ mod tests {
 
         fs::write(&path, "not json").expect("written");
         assert!(Devices::load(Some(path.clone())).is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A device file without token issue times dates them when it is read, and writes
+    /// them back, so a restart never starts a token's lifetime again; a traded token is
+    /// kept across a restart too.
+    #[cfg(unix)]
+    #[test]
+    fn the_file_dates_undated_tokens_and_keeps_traded_ones() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = scratch("dated");
+        let path = dir.join("token.devices");
+        let token = "ab".repeat(32);
+        let digest = blake3::hash(token.as_bytes()).to_hex();
+        let old = format!(
+            "{{\"version\":1,\"devices\":[{{\"device_id\":\"dev_1\",\"name\":\"Deck\",\
+             \"digest\":\"{digest}\",\"paired_at\":100,\"last_used_at\":100}}]}}\n"
+        );
+        fs::write(&path, old).expect("written");
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).expect("chmod");
+        let read_at = 1_000;
+        let devices = Devices::load_at(Some(path.clone()), read_at).expect("reads");
+        let text = fs::read_to_string(&path).expect("rewritten");
+        assert!(text.contains("\"issued_at\":1000"), "{text}");
+        let id = jstream_protocol::DeviceId::new("dev_1");
+        assert!(devices.contains(&id, read_at + 1));
+
+        let new = devices.refresh(&id, read_at + 10).expect("refreshed");
+        let reloaded = Devices::load_at(Some(path.clone()), read_at + 20).expect("reads");
+        assert!(reloaded.admit(token.as_bytes(), read_at + 30).is_some());
+        assert!(reloaded.admit(new.as_bytes(), read_at + 40).is_some());
+        let text = fs::read_to_string(&path).expect("written");
+        assert!(!text.contains(&new) && !text.contains(&token), "{text}");
+        assert!(text.contains("\"until\""), "{text}");
         let _ = fs::remove_dir_all(&dir);
     }
 

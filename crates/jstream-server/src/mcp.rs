@@ -23,8 +23,9 @@
 //!   token or one paired device's token, and a request presenting another one
 //!   doesn't find it (`404`). Requests without a session ID share one stateless server
 //!   per credential. A session or stateless server a device opened ends once that device
-//!   is revoked or lapses, checked whenever a request arrives; its token is refused at
-//!   once anyway.
+//!   is revoked, lapses or its token expires, checked whenever a request arrives; its
+//!   token is refused at once anyway. A device trading its token for a new one keeps its
+//!   sessions.
 //! - **Limits.** At most `ServerConfig::max_mcp_sessions` sessions are open; an
 //!   `initialize` beyond that is `503`. A session unused for
 //!   `ServerConfig::mcp_idle_timeout` is ended, checked whenever a request arrives.
