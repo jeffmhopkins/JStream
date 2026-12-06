@@ -15,12 +15,12 @@
 //! with an Auto box where the device can set it itself. The fields of one form share
 //! one `capture.targets` answer.
 //! A whole or decimal number is the shared click-drag [`NumberField`], with the
-//! descriptor's range, step and unit (#1734). A form whose changes go to a draft (the
+//! descriptor's range, step and unit. A form whose changes go to a draft (the
 //! Properties dialog, whose live settings show at once) takes a drag's value
 //! as it goes, once per animation frame, and a slider's as it moves. A form given `live`
 //! (a filter's settings, where each change is an undo step) hands a drag's or a slider's
 //! values of a parameter its kind marks `live` to it as they go, for a gesture's
-//! `live.set`, and commits once, on release, which ends the gesture (#1739);
+//! `live.set`, and commits once, on release, which ends the gesture;
 //! any other number is committed once, on release.
 
 use crate::app::SessionContext;

@@ -1,5 +1,5 @@
 //! The Mappings panel: everything that is mapped, in one
-//! dock panel with two tabs.
+//! dock panel with four tabs.
 //!
 //! - **Mappings**: every mapping grouped by source: each channel (a named Mod shown as
 //!   its name) with what sets it and everything that follows it or that it scales, then
@@ -10,9 +10,13 @@
 //!   A search, "On program now", a kind of source and "Find by moving a control" narrow
 //!   the list. Clicking a channel opens it in the Channels panel.
 //! - **Sources**: each JTunnel sender's 32 Mods, four by eight, to name and arm; what the
-//!   armed source drives; and the other sources (MIDI controls, channels, keys). A
+//!   armed source drives; and the other sources (MIDI controls, channels, keys, and the
+//!   program mix, each bus and each source with audio as a level). A
 //!   sender's mappings move to another sender in one go ("Move to…"), from its grid or,
 //!   for one that isn't sending, from its own row.
+//! - **Triggers**: every key and MIDI trigger with what it runs, as Settings › Keys & MIDI
+//!   lists them, then what starts and stops each sequence.
+//! - **Automation**: everything that changes the scenes by itself (`panels/automation.rs`).
 //!
 //! The rows come from [`crate::mapping_index`]; live values from `channel.values` and
 //! [`crate::live_sources`], read while the panel is open.

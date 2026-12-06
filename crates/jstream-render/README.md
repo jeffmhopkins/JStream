@@ -81,6 +81,9 @@ antialiased edges; through a scene camera it is placed by its pose. Details in `
   `[0, MAX_OPACITY]`, an image from another compositor, a depth draw into a colour layer:
   `RenderError::Invalid`. A placement too large for `f32` draws nothing rather than
   failing the frame.
+- **A pack's shader can't loop forever.** Before an effect pack's shader is built, every
+  loop in it is bounded: an invocation runs at most `LOOP_LIMIT` loop iterations in all
+  (`filter/bound.rs`, `a_pack_shader_s_endless_loop_ends_at_the_limit`).
 - **A lost device never panics.** The uncaptured-error handler keeps the first error and
   `render` returns `RenderError::Uncaptured`; the caller opens a new compositor.
 - **Bounded filters keep their promise.** A kind that reports a reach draws nothing

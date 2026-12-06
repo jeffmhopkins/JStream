@@ -2,7 +2,8 @@
 //! setting. A right-click on a mappable setting, or its control button, offers "Map
 //! control…", which opens it on that setting. The person picks a source from what is
 //! arriving now, each with its live value and what it drives already: a JTunnel
-//! sender's Mod or any field of its live data, a MIDI control, a channel, or a key.
+//! sender's Mod or any field of its live data, a MIDI control, a channel, an audio level
+//! (the program mix, a bus or a source), or a key.
 //! Learn takes whichever MIDI control or Mod moves first. The foot sets the range the
 //! source maps onto, its smoothing and its curve.
 //!

@@ -33,7 +33,7 @@ module's rustdoc:
 | `AvFoundationVideoDevices` | `VideoDevices` | `video_device.rs`, `video_device/` | cameras, NV12 CPU frames or BGRA IOSurface frames on `MetalGpu`; no camera controls |
 | `MetalGpu` | `GpuInterop` | `gpu.rs`, `gpu/` | the engine's wgpu device on Metal; NV12 IOSurface encode targets as planar `GpuFrame`s |
 | `NoGpuInterop` | `GpuInterop` | `unbuilt.rs` | a stand-in with no device, for hosts that want the CPU frame paths |
-| `confine_media_host` | | `sandbox.rs`, `sandbox/` | the media-file host's Seatbelt profile: no network, programs, writes, home folder or Keychain |
+| `confine_media_host` | | `sandbox.rs`, `sandbox/` | the media-file host's Seatbelt profile: no network, programs, apps, Apple Events, clipboard, writes outside its temporary folders, home folder, other volumes or Keychain |
 | `MacosKeychain` | `StreamKeyStore`, `OAuthTokenStore` | `keychain.rs` | generic-password items in the login keychain |
 | `GlobalHotkeys` | | `hotkeys.rs` | Carbon hotkeys for keys, and a Quartz event tap for wheel chords |
 | `pick_path`, `Pick` | | `dialog.rs` | AppKit's open and save panels, app-modal on the main thread |

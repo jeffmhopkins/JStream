@@ -2,8 +2,9 @@
 //! channels, and the open channel's card. The card shows the live value with what drives
 //! it now, the on switch, the inputs that drive it (learned from a MIDI control, or read
 //! from another channel), its shaping (fades, averaging, curve, combine, the value it
-//! takes when off), the settings that follow it, the sequences with a lane on it, and
-//! the triggers that start or stop a sequence when it changes.
+//! takes when off), the keys bound to it (Toggle, and each hold, set or nudge, with "Add a
+//! key"), the settings that follow it, the sequences with a lane on it, and the triggers
+//! that start or stop a sequence when it changes.
 //!
 //! The control button beside each live setting (`learn.rs`) makes a channel or follows
 //! one through [`ChannelSearch`], the same search the Sequence panel's Add lane uses.

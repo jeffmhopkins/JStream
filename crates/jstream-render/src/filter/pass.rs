@@ -154,6 +154,9 @@ pub(crate) struct ShaderRef<'a> {
     pub source: &'a str,
     /// As [`Shader::blend`].
     pub blend: Blend,
+    /// Whether its loops are bounded before it is built (`bound.rs`): an effect pack's
+    /// shader is, a built-in one isn't.
+    pub bounded: bool,
 }
 
 impl From<Shader> for ShaderRef<'static> {
@@ -162,6 +165,7 @@ impl From<Shader> for ShaderRef<'static> {
             label: shader.label,
             source: shader.source,
             blend: shader.blend,
+            bounded: false,
         }
     }
 }
@@ -475,14 +479,26 @@ fn build(
         }
     };
     let source = format!("{prelude}\n{}", shader.source);
+    // A pack's shader goes to wgpu as naga's module, its loops bounded; wgpu validates
+    // it as it does WGSL.
+    let mut read_source = Some(if shader.bounded {
+        match super::bound::bounded(&source) {
+            Ok(module) => wgpu::ShaderSource::Naga(std::borrow::Cow::Owned(module)),
+            Err(error) => return (Err(error), None),
+        }
+    } else {
+        wgpu::ShaderSource::Wgsl(source.as_str().into())
+    });
     // The module is this compositor's own, so a source wgpu can't read is refused
     // here, whether or not another compositor tried it.
     let mut module = None;
     let read = caught(&mut || {
-        module = Some(device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some(shader.label),
-            source: wgpu::ShaderSource::Wgsl(source.as_str().into()),
-        }));
+        if let Some(source) = read_source.take() {
+            module = Some(device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some(shader.label),
+                source,
+            }));
+        }
         None
     });
     if let Err(error) = read {
@@ -522,7 +538,8 @@ fn build(
     };
     // The scopes are the making thread's, so a refusal is kept with the pipeline's key
     // for every compositor that asks after.
-    let key = Key::of(&source, layout, &desc);
+    // A bounded pipeline is never shared with an unbounded one of the same source.
+    let key = Key::of(&source, &(layout, shader.bounded), &desc);
     let made = gpu.built.get(key.clone(), || {
         caught(&mut || Some(device.create_render_pipeline(&desc)))?
             .ok_or_else(|| "no pipeline".to_owned())

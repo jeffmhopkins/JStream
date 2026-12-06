@@ -21,13 +21,16 @@ jstream-media.workspace = true
 jstream-platform.workspace = true
 # The shared 0.3 placement. Layer 1, so a layer-2 compositor may call it (R-ARCH-002).
 jstream-protocol.workspace = true
+# Parses an effect pack's WGSL to bound its loops (`filter/bound.rs`); wgpu's own naga.
+naga.workspace = true
 # Filter settings values and the video filter descriptors' defaults.
 serde_json.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 # Backends are additive (R-RS-010): Vulkan for lavapipe, DX12 for WARP, Metal on macOS.
-# `wgsl` compiles the compositor shaders. The version is the workspace pin.
-wgpu = { workspace = true, features = ["vulkan", "dx12", "metal", "wgsl"] }
+# `wgsl` compiles the compositor shaders; `naga-ir` takes an effect pack's shader as the
+# naga module its loops were bounded in. The version is the workspace pin.
+wgpu = { workspace = true, features = ["vulkan", "dx12", "metal", "wgsl", "naga-ir"] }
 
 [dev-dependencies]
 # The video filter kinds' snapshot, reviewed like an API diff.

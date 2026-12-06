@@ -90,11 +90,12 @@ lever or a button in the scene can switch a scene or start a cue. With `on: ente
 path fires both as you walk through it, like a doorway.
 
 Pilot mode can also drive a vehicle: `pilot.set_enabled` with a `vehicle` naming an item
-placed by a geometry (a model, or a 3D group holding one) moves that item instead of the
-camera, in free flight or on the ground. Anchor the scene's camera to the vehicle's group to
-ride in it or chase it. Driving from the canvas, W A S D thrust and strafe, Space and C go
-up and down, the mouse turns and pitches it, Q and E roll it and Shift boosts. Nothing is
-stored: turning pilot mode off glides the vehicle back to where it was placed.
+placed by a geometry (usually a model, or a 3D group holding one) moves that item instead of
+the camera, in free flight or on the ground. Anchor the scene's camera to the vehicle's group
+to ride in it or chase it. Driving from the canvas in free flight, W A S D thrust and strafe,
+Space and C go up and down, the mouse turns and pitches it, Q and E roll it and Shift boosts.
+On the ground, W and S drive, and A and D or the mouse steer. Nothing is stored: turning
+pilot mode off glides the vehicle back to where it was placed.
 
 <a id="live"></a>
 ## Going live
@@ -155,9 +156,10 @@ the V1 track end to end, drop media files onto the tracks, and mark the points w
 show waits for you with the Bookmark tool (B). At show time switch to **Run**, press
 **▶ Play show**, and press **Continue** at each bookmark.
 
-To run a show, or anything else, from keys, a MIDI controller or a Stream Deck, add a
-trigger in **File › Settings… › Keys & MIDI**. The Stream Deck plugin is on the releases
-page; its [README](../integrations/streamdeck/README.md) says how to pair it.
+To run a show, or anything else, from keys, a MIDI controller, a DAW's live data or the
+sound crossing a level, add a trigger in **File › Settings… › Keys & MIDI**, or use a
+Stream Deck. The Stream Deck plugin is on the releases page; its
+[README](../integrations/streamdeck/README.md) says how to pair it.
 
 <a id="agents"></a>
 ## Connect an agent

@@ -1,7 +1,8 @@
 //! Mapping a control onto an item's placement: the Inspector's
-//! position, size, rotation and opacity fields as targets of the Map control dialog and
-//! of mapping mode. A mapping is a motion modifier on the item that reads the source and
-//! adds its offset to the property, one per source, so several
+//! position, size, scale, rotation, crop and opacity fields, and in a 3D scene its tilt,
+//! turn, depth and perspective, as targets of the Map control dialog and of mapping mode.
+//! A mapping is a motion modifier on the item that reads the source and adds its offset
+//! to the property (or, as an override, is the property), one per source, so several
 //! sources can move one property and one source many.
 //!
 //! [`ItemMapper`] is made once per item shown. It gives each field its [`MapMark`],

@@ -752,8 +752,9 @@ stable code. There is no silent fallback to software encoding.
 
 <a id="D-080"></a>
 ### D-080 · Motion modifiers
-An item holds up to 32 motion modifiers, each on one property (position, scale, angles,
-opacity, crop, or a number or colour setting of one of its effects). Kinds are wiggle,
+An item holds up to 32 motion modifiers, each on one property (position, depth, distance
+along its heading, size, angles, perspective, opacity, crop, or a number or colour setting
+of one of its effects or its source). Kinds are wiggle,
 oscillate, drift, and readers that follow audio, MIDI, live data or a channel. A modifier
 is evaluated each frame from the animation time and never writes the collection; it adds
 to the value (or replaces it, for a reader set to `replace`). Motion is a keyable override,
@@ -796,7 +797,8 @@ perspective. With one, every item sits in one 3D space whose coordinates are can
 pixels (the canvas at depth 0, z toward the viewer) and is seen through the camera, drawn
 far to near. A camera has depth of field (focus distance and blur, or a fixed aperture
 that behaves like a real lens), can be anchored to an item, and can be aimed live by a
-PTZ controller or a follow-pointer filter. An editor may view a 3D scene from its own
+PTZ controller or a follow-pointer filter, or taken over by pilot mode, a person walking
+or flying the scene in the first person. An editor may view a 3D scene from its own
 view without moving the scene's camera. A scene with no camera of its own that needs one
 draws through the framing camera, which shows exactly the 2D picture until something
 moves it.

@@ -1,5 +1,5 @@
-//! Which audio level an `audio` reader hears, for the channel card's audio
-//! input: the program mix, a bus or a source with audio, what it follows (level, peak,
+//! Which audio level an `audio` reader hears, for the channel card's audio input, the
+//! Map control dialog's Audio tab and the Mappings panel's sources: the program mix, a bus or a source with audio, what it follows (level, peak,
 //! beat or a band) and its floor, ceiling, attack and release.
 
 use super::motion::{
