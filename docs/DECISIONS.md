@@ -356,7 +356,7 @@ applies at once and closes the sessions it admitted.
 
 <a id="D-137"></a>
 ### D-137 · The network listener uses P-384, not 256-bit curves
-**Maintainer, proposed.** Replaces [D-032](#D-032)'s ECDSA P-256 key, and its rule that the
+**Maintainer.** Replaces [D-032](#D-032)'s ECDSA P-256 key, and its rule that the
 certificate is never replaced but by a renewal. The network listener's key is ECDSA
 P-384, and its TLS key exchange offers P-384 only. A certificate file whose key is on
 another curve is replaced when the listener starts, with a note at startup, so every
