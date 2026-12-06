@@ -81,7 +81,9 @@ next time. If nobody answers within two minutes, the agent is turned away.
 asking off.
 
 Then ask the agent to build a scene and watch the window. **Agent activity** lists each
-change it makes. An agent may ask before going live, changing a stream key, or another
+change it makes. An agent on another computer that paired as a device and connects to
+`/mcp` is listed too, as `device:<name> via MCP`; a device's other connections, such as a
+Stream Deck's, are left out as your own. An agent may ask before going live, changing a stream key, or another
 step undo can't take back. JStream lets it go live, stop an output, open another project or
 play a show only right after it has read where things stand: if anything changed since,
 the step is refused and the agent has to look again. It can undo its own edits; your
