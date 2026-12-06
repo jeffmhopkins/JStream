@@ -11,13 +11,14 @@
 //!    handles, the desktop and system settings.
 //! 3. The host lowers its own token to low integrity. From then on it can't write any
 //!    file, registry key or process at medium integrity (no-write-up), read the data
-//!    folder, drive other windows, or reach Credential Manager, which refuses low
-//!    integrity callers.
+//!    folder or drive other windows.
 //!
-//! What it can still do is read files the person can, its own included, and use the
-//! network: Windows gives a process no way to give those up by itself (an app container
-//! would, but it must be chosen when the process is started, and it couldn't load
-//! JStream from a portable folder). Every reply it sends is checked by the engine.
+//! What it can still do is read files the person can, its own included, read the
+//! person's saved credentials (Credential Manager answers a low integrity caller, so the
+//! stream keys too), and use the network: Windows gives a process no way to give those
+//! up by itself (an app container would, but it must be chosen when the process is
+//! started, and it could read no media file the person hasn't shared with it). Every
+//! reply it sends is checked by the engine.
 
 /// Whether `sddl`, a descriptor's label part as SDDL text, already gives the object a
 /// medium or higher integrity label with no-read-up that its children inherit.

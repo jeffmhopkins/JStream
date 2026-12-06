@@ -333,7 +333,7 @@ Each is a GitHub issue; the area names the section. Severity is this model's est
 
 | Issue | Area | Gap | Severity |
 |---|---|---|---|
-| [#2193](https://github.com/jeffmhopkins/JStream/issues/2193) | Files | On Windows the media host can still read the person's files and use the network; on macOS it allows by default, so it can still reach any system service its profile doesn't refuse | Medium |
+| [#2193](https://github.com/jeffmhopkins/JStream/issues/2193) | Files | On Windows the media host can still read the person's files and saved credentials, stream keys included, and use the network; on macOS it allows by default, so it can still reach any system service its profile doesn't refuse | Medium |
 
 <a id="hardware"></a>
 Controls still to be run on real hardware (Windows DACLs, the virtual camera's registration, a forced GPU reset, the

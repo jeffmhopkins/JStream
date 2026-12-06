@@ -20,20 +20,11 @@ mod confined {
     use std::path::Path;
     use std::process::Command;
 
-    use windows::Win32::Security::Credentials::{
-        CRED_PERSIST_SESSION, CRED_TYPE_GENERIC, CREDENTIALW, CredDeleteW, CredFree, CredReadW,
-        CredWriteW,
-    };
-    use windows::core::{HSTRING, PCWSTR, PWSTR};
-
-    /// Where a child test finds its folder, and the name of the credential it may not
-    /// read.
+    /// Where a child test finds its folder.
     const CHILD: &str = "JSTREAM_SANDBOX_TEST_DIR";
-    const CREDENTIAL: &str = "JSTREAM_SANDBOX_TEST_CREDENTIAL";
 
     /// Runs [`a_confined_process_reaches_only_what_it_may`] in a process of its own, with
-    /// its data folder inside a fresh folder and a credential of its user's to find: it
-    /// passes only if every check there does.
+    /// its data folder inside a fresh folder: it passes only if every check there does.
     #[test]
     fn a_media_host_is_confined() {
         let dir = std::env::temp_dir().join(format!("jstream-sandbox-{}", std::process::id()));
@@ -41,18 +32,6 @@ mod confined {
         std::fs::create_dir_all(dir.join("JStream")).expect("a data folder");
         std::fs::write(dir.join("clip.bin"), b"media").expect("the file");
         std::fs::write(dir.join("JStream/token"), b"secret").expect("a token");
-        let target = HSTRING::from(format!("jstream-sandbox-test-{}", std::process::id()));
-        let mut blob = *b"secret";
-        let credential = CREDENTIALW {
-            Type: CRED_TYPE_GENERIC,
-            TargetName: PWSTR(target.as_ptr().cast_mut()),
-            CredentialBlobSize: u32::try_from(blob.len()).expect("a size"),
-            CredentialBlob: blob.as_mut_ptr(),
-            Persist: CRED_PERSIST_SESSION,
-            ..Default::default()
-        };
-        // SAFETY: `credential` and the buffers it points to live for the call.
-        unsafe { CredWriteW(&raw const credential, 0) }.expect("a credential");
         let exe = std::env::current_exe().expect("the test binary");
         let out = Command::new(exe)
             .args([
@@ -62,12 +41,9 @@ mod confined {
                 "--nocapture",
             ])
             .env(CHILD, &dir)
-            .env(CREDENTIAL, target.to_string())
             .env("APPDATA", &dir)
             .output()
             .expect("the child runs");
-        // SAFETY: `target` is a NUL-terminated name that lives for the call.
-        let _ = unsafe { CredDeleteW(PCWSTR(target.as_ptr()), CRED_TYPE_GENERIC, None) };
         let _ = std::fs::remove_dir_all(&dir);
         let stdout = String::from_utf8_lossy(&out.stdout);
         let stderr = String::from_utf8_lossy(&out.stderr);
@@ -81,8 +57,7 @@ mod confined {
     #[test]
     #[ignore = "run by a_media_host_is_confined in a process of its own"]
     fn a_confined_process_reaches_only_what_it_may() {
-        let (Some(dir), Some(target)) = (std::env::var_os(CHILD), std::env::var_os(CREDENTIAL))
-        else {
+        let Some(dir) = std::env::var_os(CHILD) else {
             return;
         };
         let dir = Path::new(&dir);
@@ -104,22 +79,5 @@ mod confined {
                 .is_err(),
             "ran a program"
         );
-        let target = HSTRING::from(target.to_string_lossy().as_ref());
-        let mut found = std::ptr::null_mut::<CREDENTIALW>();
-        // SAFETY: `target` is a NUL-terminated name that lives for the call, and `found`
-        // receives a credential the call allocates, freed below.
-        let read = unsafe {
-            CredReadW(
-                PCWSTR(target.as_ptr()),
-                CRED_TYPE_GENERIC,
-                None,
-                &raw mut found,
-            )
-        };
-        if read.is_ok() {
-            // SAFETY: `found` was allocated by `CredReadW`.
-            unsafe { CredFree(found.cast()) };
-        }
-        assert!(read.is_err(), "read a credential");
     }
 }
