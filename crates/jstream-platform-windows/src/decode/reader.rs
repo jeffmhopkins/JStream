@@ -5,7 +5,9 @@
 //! its channel count has no layout here, and cut to its content without the encoder's
 //! priming and padding ([`gapless`](super::gapless)).
 
+use std::fs::File;
 use std::path::Path;
+use std::sync::Arc;
 
 use jstream_platform::media::{
     AudioBuffer, AudioFormat, ChannelLayout, ColorInfo, ColorRange, ColorSpace, FrameSize,
@@ -18,17 +20,19 @@ use jstream_platform::{
 use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND};
 use windows::Win32::Media::MediaFoundation::{
     IMF2DBuffer, IMFAttributes, IMFMediaBuffer, IMFMediaType, IMFSample, IMFSourceReader,
-    MF_E_INVALID_POSITION, MF_E_INVALIDMEDIATYPE, MF_E_INVALIDSTREAMNUMBER,
-    MF_E_TOPO_CODEC_NOT_FOUND, MF_E_UNSUPPORTED_BYTESTREAM_TYPE, MF_E_UNSUPPORTED_FORMAT,
-    MF_MT_AUDIO_NUM_CHANNELS, MF_MT_AUDIO_SAMPLES_PER_SECOND, MF_MT_DEFAULT_STRIDE,
-    MF_MT_FRAME_RATE, MF_MT_FRAME_SIZE, MF_MT_MAJOR_TYPE, MF_MT_MINIMUM_DISPLAY_APERTURE,
-    MF_MT_SUBTYPE, MF_PD_DURATION, MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS,
-    MF_SD_AUDIO_ENCODER_DELAY, MF_SD_AUDIO_ENCODER_PADDING, MF_SOURCE_READER_ALL_STREAMS,
+    MF_BYTESTREAM_ORIGIN_NAME, MF_E_INVALID_POSITION, MF_E_INVALIDMEDIATYPE,
+    MF_E_INVALIDSTREAMNUMBER, MF_E_TOPO_CODEC_NOT_FOUND, MF_E_UNSUPPORTED_BYTESTREAM_TYPE,
+    MF_E_UNSUPPORTED_FORMAT, MF_MT_AUDIO_NUM_CHANNELS, MF_MT_AUDIO_SAMPLES_PER_SECOND,
+    MF_MT_DEFAULT_STRIDE, MF_MT_FRAME_RATE, MF_MT_FRAME_SIZE, MF_MT_MAJOR_TYPE,
+    MF_MT_MINIMUM_DISPLAY_APERTURE, MF_MT_SUBTYPE, MF_PD_DURATION,
+    MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, MF_SD_AUDIO_ENCODER_DELAY,
+    MF_SD_AUDIO_ENCODER_PADDING, MF_SOURCE_READER_ALL_STREAMS,
     MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, MF_SOURCE_READER_FIRST_AUDIO_STREAM,
     MF_SOURCE_READER_FIRST_VIDEO_STREAM, MF_SOURCE_READER_MEDIASOURCE,
     MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED, MF_SOURCE_READERF_ENDOFSTREAM,
     MF_SOURCE_READERF_ERROR, MFAudioFormat_AAC, MFAudioFormat_Float, MFAudioFormat_MP3,
-    MFCreateAttributes, MFCreateMediaType, MFCreateSourceReaderFromURL, MFMediaType_Audio,
+    MFCreateAttributes, MFCreateMFByteStreamOnStream, MFCreateMediaType,
+    MFCreateSourceReaderFromByteStream, MFCreateSourceReaderFromURL, MFMediaType_Audio,
     MFMediaType_Video, MFVideoArea, MFVideoFormat_RGB32,
 };
 use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
@@ -66,62 +70,90 @@ impl MfMediaDecoders {
     }
 }
 
+impl MfMediaDecoders {
+    /// Opens `file`, already open for reading, as [`MediaDecoders::open`] opens a path:
+    /// Media Foundation reads it through the handle and never opens a path itself.
+    /// `path` is the file's name, which picks the container by its extension where the
+    /// bytes don't, and names it in errors. A media-file host in an app container opens
+    /// its file this way (`sandbox`).
+    ///
+    /// # Errors
+    /// As [`MediaDecoders::open`].
+    pub fn open_file(
+        &self,
+        file: File,
+        path: &Path,
+        config: &MediaDecoderConfig,
+    ) -> Result<Box<dyn MediaDecoder>, PlatformError> {
+        open(path, Some(Arc::new(file)), config)
+    }
+}
+
 impl MediaDecoders for MfMediaDecoders {
     fn open(
         &self,
         path: &Path,
         config: &MediaDecoderConfig,
     ) -> Result<Box<dyn MediaDecoder>, PlatformError> {
-        if !matches!(config.video_format, PixelFormat::Rgba8 | PixelFormat::Bgra8) {
-            return Err(PlatformError::Unsupported {
-                what: format!("decoding media files to {:?}", config.video_format),
-            });
-        }
-        if config.hardware == HardwarePreference::Require {
-            // The reader picks its decoder itself, and doesn't say which.
-            return Err(PlatformError::Unsupported {
-                what: "requiring a hardware decoder for media files".into(),
-            });
-        }
-        // This thread joins the MTA for the calls below. The objects they make are
-        // free-threaded, and the MTA outlives them (`MfStarted` holds it).
-        let _com = Com::init()?;
-        let mf = MfStarted::start()?;
-        let reader = create_reader(path, config.hardware)?;
-        let shape = select_video(&reader)?;
-        let video = shape.map(|shape| MediaVideoInfo {
-            size: shape.size,
-            frame_period: frame_period(&reader),
-        });
-        let audio = if config.audio {
-            select_audio(&reader)?
-        } else {
-            None
-        };
-        let info = MediaInfo {
-            video,
-            audio: audio.map(|format| MediaAudioInfo { format }),
-            duration: duration(&reader),
-        };
-        let (gapless, mp3) = match audio {
-            Some(format) => {
-                let (gapless, mp3) = gapless(&reader, path, format, info.duration);
-                (Some(gapless), mp3)
-            }
-            None => (None, None),
-        };
-        Ok(Box::new(MfMediaDecoder {
-            reader,
-            info,
-            shape,
-            format: config.video_format,
-            at_end: false,
-            gapless,
-            mp3,
-            audio_ended: false,
-            _mf: mf,
-        }))
+        open(path, None, config)
     }
+}
+
+/// Opens the file at `path`, or `file` when given (named `path`).
+fn open(
+    path: &Path,
+    file: Option<Arc<File>>,
+    config: &MediaDecoderConfig,
+) -> Result<Box<dyn MediaDecoder>, PlatformError> {
+    if !matches!(config.video_format, PixelFormat::Rgba8 | PixelFormat::Bgra8) {
+        return Err(PlatformError::Unsupported {
+            what: format!("decoding media files to {:?}", config.video_format),
+        });
+    }
+    if config.hardware == HardwarePreference::Require {
+        // The reader picks its decoder itself, and doesn't say which.
+        return Err(PlatformError::Unsupported {
+            what: "requiring a hardware decoder for media files".into(),
+        });
+    }
+    // This thread joins the MTA for the calls below. The objects they make are
+    // free-threaded, and the MTA outlives them (`MfStarted` holds it).
+    let _com = Com::init()?;
+    let mf = MfStarted::start()?;
+    let reader = create_reader(path, file.as_ref(), config.hardware)?;
+    let shape = select_video(&reader)?;
+    let video = shape.map(|shape| MediaVideoInfo {
+        size: shape.size,
+        frame_period: frame_period(&reader),
+    });
+    let audio = if config.audio {
+        select_audio(&reader)?
+    } else {
+        None
+    };
+    let info = MediaInfo {
+        video,
+        audio: audio.map(|format| MediaAudioInfo { format }),
+        duration: duration(&reader),
+    };
+    let (gapless, mp3) = match audio {
+        Some(format) => {
+            let (gapless, mp3) = gapless(&reader, path, file.as_deref(), format, info.duration);
+            (Some(gapless), mp3)
+        }
+        None => (None, None),
+    };
+    Ok(Box::new(MfMediaDecoder {
+        reader,
+        info,
+        shape,
+        format: config.video_format,
+        at_end: false,
+        gapless,
+        mp3,
+        audio_ended: false,
+        _mf: mf,
+    }))
 }
 
 fn attributes(count: u32) -> Result<IMFAttributes, PlatformError> {
@@ -135,10 +167,12 @@ fn attributes(count: u32) -> Result<IMFAttributes, PlatformError> {
     })
 }
 
-/// A reader on the file at `path` that may convert video (YUV to RGB32, deinterlacing),
-/// using hardware decoders unless told to avoid them.
+/// A reader on the file at `path`, or on `file` (named `path`) when given, that may
+/// convert video (YUV to RGB32, deinterlacing), using hardware decoders unless told to
+/// avoid them.
 fn create_reader(
     path: &Path,
+    file: Option<&Arc<File>>,
     hardware: HardwarePreference,
 ) -> Result<IMFSourceReader, PlatformError> {
     let attrs = attributes(2)?;
@@ -157,8 +191,23 @@ fn create_reader(
         Some(path) => HSTRING::from(convert::url_path(path)),
         None => HSTRING::from(path),
     };
-    // SAFETY: `url` is a live string for the duration of the call.
-    unsafe { MFCreateSourceReaderFromURL(&url, &attrs) }.map_err(|e| open_error(path, &e))
+    let Some(file) = file else {
+        // SAFETY: `url` is a live string for the duration of the call.
+        return unsafe { MFCreateSourceReaderFromURL(&url, &attrs) }
+            .map_err(|e| open_error(path, &e));
+    };
+    // SAFETY: plain call on a live stream; the byte stream holds its own reference.
+    let bytes =
+        unsafe { MFCreateMFByteStreamOnStream(&super::stream::file_stream(Arc::clone(file))) }
+            .os("MFCreateMFByteStreamOnStream")?;
+    // The name the source resolver picks a container by when the bytes don't say, as it
+    // does from a URL's extension. Best effort: the bytes decide for every common one.
+    if let Ok(named) = bytes.cast::<IMFAttributes>() {
+        // SAFETY: plain COM call; `url` outlives it.
+        let _ = unsafe { named.SetString(&MF_BYTESTREAM_ORIGIN_NAME, &url) };
+    }
+    // SAFETY: plain call on the live byte stream and attributes.
+    unsafe { MFCreateSourceReaderFromByteStream(&bytes, &attrs) }.map_err(|e| open_error(path, &e))
 }
 
 /// Maps an error from opening the file: a missing file is `NotFound`, a format Media
@@ -355,6 +404,7 @@ fn audio_format(reader: &IMFSourceReader) -> Result<Option<AudioFormat>, Platfor
 fn gapless(
     reader: &IMFSourceReader,
     path: &Path,
+    file: Option<&File>,
     format: AudioFormat,
     duration: Option<MediaTime>,
 ) -> (Gapless, Option<Mp3Pass>) {
@@ -383,7 +433,7 @@ fn gapless(
         "the audio stream's reported priming and padding"
     );
     let mp3 = (subtype == Some(MFAudioFormat_MP3) && reported == (None, None))
-        .then(|| read_lame(path))
+        .then(|| read_lame(path, file))
         .flatten();
     let end = duration
         .and_then(|d| d.rescale(format.timebase(), Rounding::Nearest).ok())
@@ -405,13 +455,30 @@ fn gapless(
     (Gapless::new(format.channels(), delay, padding, end), None)
 }
 
-/// The LAME tag in the first bytes of the MP3 at `path`, when it has one.
-fn read_lame(path: &Path) -> Option<Mp3Gapless> {
+/// The LAME tag in the first bytes of the MP3 at `path`, or of `file` when given, when it
+/// has one.
+fn read_lame(path: &Path, file: Option<&File>) -> Option<Mp3Gapless> {
     use std::io::Read as _;
+    use std::os::windows::fs::FileExt as _;
     let mut head = Vec::new();
-    std::fs::File::open(path)
-        .and_then(|file| file.take(LAME_HEAD).read_to_end(&mut head))
-        .ok()?;
+    if let Some(file) = file {
+        // Positional, so the reader's own position over the handle is left alone.
+        head.resize(usize::try_from(LAME_HEAD).unwrap_or(usize::MAX), 0);
+        let mut done = 0;
+        while done < head.len() {
+            match file.seek_read(&mut head[done..], done as u64) {
+                Ok(0) => break,
+                Ok(n) => done += n,
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(_) => return None,
+            }
+        }
+        head.truncate(done);
+    } else {
+        File::open(path)
+            .and_then(|file| file.take(LAME_HEAD).read_to_end(&mut head))
+            .ok()?;
+    }
     lame::read(&head)
 }
 

@@ -1,8 +1,8 @@
 //! The daemon's executable as a media-file host on Windows: started with
-//! `--jstream-media-host`, as the engine starts it for every file it opens, it confines
-//! itself (low integrity, in a job) and still decodes a clip with Media Foundation to the
-//! same frames and samples Media Foundation gives in process; a missing file fails as it
-//! does in process.
+//! `--jstream-media-host` in its app container, as the engine starts it for every file it
+//! opens, it confines itself (in a job) and still decodes a clip, through the handle the
+//! engine opened, to the same frames and samples Media Foundation gives in process, with
+//! hardware decoders too; a missing file fails as it does in process.
 
 #![cfg(windows)]
 
@@ -11,8 +11,9 @@ use jstream_platform::media_host::IsolatedMediaDecoders;
 use jstream_platform::{
     HardwarePreference, MediaDecoder, MediaDecoderConfig, MediaDecoders, PlatformError,
 };
-use jstream_platform_windows::MfMediaDecoders;
+use jstream_platform_windows::{AppContainerHosts, MfMediaDecoders};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 /// Software decoding, so the frames in process and in the host are bit for bit the same.
 const CONFIG: MediaDecoderConfig = MediaDecoderConfig {
@@ -22,7 +23,9 @@ const CONFIG: MediaDecoderConfig = MediaDecoderConfig {
 };
 
 fn hosts() -> IsolatedMediaDecoders {
-    IsolatedMediaDecoders::new(env!("CARGO_BIN_EXE_jstream-daemon"))
+    IsolatedMediaDecoders::new(env!("CARGO_BIN_EXE_jstream-daemon")).with_launcher(Arc::new(
+        AppContainerHosts::new().expect("the media-file hosts' app container"),
+    ))
 }
 
 fn clip(name: &str) -> PathBuf {
@@ -70,6 +73,17 @@ fn same_as_in_process(name: &str) {
 fn a_confined_host_decodes_what_the_engine_would() {
     same_as_in_process("h264-high.mp4");
     same_as_in_process("tone-aac.m4a");
+}
+
+#[test]
+fn a_confined_host_decodes_with_hardware_decoders_allowed() {
+    let path = clip("h264-high.mp4");
+    let config = MediaDecoderConfig {
+        hardware: HardwarePreference::Prefer,
+        ..CONFIG
+    };
+    let mut decoder = hosts().open(&path, &config).expect("opens in a host");
+    assert!(decoder.next_video().expect("decodes").is_some(), "a frame");
 }
 
 #[test]

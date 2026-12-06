@@ -29,7 +29,7 @@ crate docs: `cargo doc -p jstream-platform --open`.
 | `audio.rs` | `AudioIo`: devices, processes, input, output and loopback streams and their real-time handlers |
 | `codec.rs` | `Codecs`: video and audio encoders, video decoders, codec downloads (OpenH264 on Linux) |
 | `media_file.rs` | `MediaDecoders`: a local file demuxed and decoded by the platform |
-| `media_host/` | `IsolatedMediaDecoders`: a platform's `MediaDecoders` run in a host process per file, and the host's side (`serve`, `run_host_confined` with the platform crate's `confine_media_host`) |
+| `media_host/` | `IsolatedMediaDecoders`: a platform's `MediaDecoders` run in a host process per file, started by a `HostLauncher` (`StdLauncher`, or a platform's sandboxed one), and the host's side (`serve`, `run_host_confined` with the platform crate's `confine_media_host`) |
 | `vcam.rs` | `VcamSink`, the virtual camera's engine side |
 | `keys.rs` | `StreamKeyStore`, `OAuthTokenStore` and `Secret` |
 | `plugin_host.rs` | `PluginHosts`: CLAP plugins scanned and hosted out of process |

@@ -79,6 +79,8 @@ windows = { workspace = true, features = [
     "Win32_Security",
     "Win32_Security_Authorization",
     "Win32_Security_Credentials",
+    # CreateAppContainerProfile: the media-file host's app container.
+    "Win32_Security_Isolation",
     "Win32_Storage_FileSystem",
     "Win32_System_Com",
     "Win32_System_Diagnostics_Debug",
