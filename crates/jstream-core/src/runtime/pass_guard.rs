@@ -1,7 +1,10 @@
 //! The GPU-time guard of #349: it turns an effect-pack kind off before the OS resets a
 //! GPU the kind hangs (Windows' TDR fires after about 2 s). naga validation bounds a
-//! pack's shader in everything but its loops, so a loop that runs long is caught here,
-//! at run time.
+//! pack's shader in everything but its loops, and the compositor bounds those (a loop
+//! breaks past a fixed count, `filter/bound.rs` in `jstream-render`), so a shader can't
+//! loop forever. The cap bounds how long a pass runs, not that it fits a frame: one that
+//! is heavy within it is caught here, from times that come back after the pass, so a
+//! first draw long enough for the OS to reset the GPU is left to the device-loss guard.
 //!
 //! The program stage's render thread asks its compositor to time each pack kind's pass
 //! with timestamp queries, where the GPU has them, and hands the times to a
@@ -11,7 +14,9 @@
 //! extra (`ambient_occlusion`, `volumetric_fog`, `screen_space_reflections`) is timed
 //! too, under its kind, which has no `/`: one reported is not quarantined, but taken by
 //! the render thread ([`PassGuard::take_built_in`]), which holds the 3D extras at their
-//! cheapest for the rest of the run. On a GPU without timestamp queries
+//! cheapest for the rest of the run. The preview hub guards its pictures the same way,
+//! each picture a tick, and hands a pack kind it finds to the engine
+//! (`PreviewSource::slow_pass`); a built-in one it drops. On a GPU without timestamp queries
 //! nothing is timed, and a device loss is the only guard.
 
 use std::time::Duration;

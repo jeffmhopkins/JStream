@@ -119,6 +119,11 @@ fn without_a_keyring_secrets_go_to_a_private_file() {
     );
     assert!(StreamKeyStore::is_set(&store, "out_1").expect("is_set"));
     assert!(!StreamKeyStore::is_set(&store, "out_2").expect("is_set"));
+    assert_eq!(
+        StreamKeyStore::unencrypted_file(&store).expect("reads"),
+        Some(store.file_path().display().to_string()),
+        "clients are told the file while it holds a secret"
+    );
     let warning = store.fallback_warning().expect("reads").expect("a warning");
     assert!(
         warning.contains(&store.file_path().display().to_string()),
@@ -136,9 +141,58 @@ fn without_a_keyring_secrets_go_to_a_private_file() {
         None,
         "cleared entries hold no secret"
     );
+    assert_eq!(
+        StreamKeyStore::unencrypted_file(&store).expect("reads"),
+        None
+    );
     assert!(memory.ids().is_empty(), "the keyring was never reached");
     assert!(StreamKeyStore::set(&store, "out_1", &Secret::new("")).is_err());
     assert!(StreamKeyStore::set(&store, "", &Secret::new("k")).is_err());
+}
+
+/// Keyring only, a store with no keyring reachable never writes a secret to the file:
+/// storing fails and says why. A file left from before can still be read and cleared,
+/// and its secrets move into a keyring once one is reachable.
+#[test]
+fn keyring_only_never_writes_the_file() {
+    let scratch = scratch("keyring-only");
+    let dir = scratch.0.join("jstream");
+    let memory = Memory::default();
+    let reachable = Arc::new(Mutex::new(false));
+    let before = store(&dir, &memory, &reachable);
+    StreamKeyStore::set(&before, "old", &Secret::new("live_old")).expect("set");
+
+    let store = store(&dir, &memory, &reachable).keyring_only(true);
+    let refused =
+        StreamKeyStore::set(&store, "out_1", &Secret::new("live_abc")).expect_err("no file write");
+    assert!(
+        matches!(refused, PlatformError::MissingComponent { .. }),
+        "{refused:?}"
+    );
+    assert!(!refused.to_string().contains("live_abc"), "{refused}");
+    assert!(OAuthTokenStore::set(&store, "acct", &Secret::new("1//t")).is_err());
+    let text = fs::read_to_string(store.file_path()).expect("the old file");
+    assert!(
+        !text.contains("live_abc") && !text.contains("1//t"),
+        "{text}"
+    );
+    assert_eq!(get(&store, "out_1"), None);
+    assert_eq!(
+        get(&store, "old").as_deref(),
+        Some("live_old"),
+        "the old file reads"
+    );
+
+    *reachable.lock().expect("lock") = true;
+    StreamKeyStore::set(&store, "out_1", &Secret::new("live_abc")).expect("a keyring takes it");
+    assert_eq!(
+        memory.ids(),
+        [
+            "JStream/stream-key/old=live_old".to_owned(),
+            "JStream/stream-key/out_1=live_abc".to_owned()
+        ]
+    );
+    assert!(!store.file_path().exists(), "moved into the keyring");
 }
 
 /// Clones of one store take turns, so writing from several threads at once loses
@@ -254,6 +308,11 @@ fn a_reachable_keyring_takes_the_files_secrets_and_clears() {
     // Back: the file moves into the keyring, and the cleared key doesn't come back.
     *reachable.lock().expect("lock") = true;
     assert_eq!(store.fallback_warning().expect("moves"), None);
+    assert_eq!(
+        StreamKeyStore::unencrypted_file(&store).expect("reads"),
+        None,
+        "nothing unencrypted once moved"
+    );
     assert!(!store.file_path().exists(), "the empty file is deleted");
     assert_eq!(
         memory.ids(),

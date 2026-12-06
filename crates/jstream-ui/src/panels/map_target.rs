@@ -14,8 +14,8 @@ use crate::panels::learn::learn_id;
 use crate::panels::map_control::{ends, same_source};
 use crate::store::Collection;
 use jstream_control::protocol::{
-    Edit, ItemId, MappingMode, MotionClock, MotionKind, MotionModifier, MotionProperty, SceneId,
-    ValueBinding, ValueTarget,
+    CameraMotionModifier, CameraProperty, Edit, ItemId, ItemInfo, MappingMode, MotionClock,
+    MotionKind, MotionModifier, MotionProperty, SceneId, ValueBinding, ValueTarget,
 };
 
 /// What a mapping drives.
@@ -32,6 +32,72 @@ pub enum MapTarget {
         /// The property.
         property: MotionProperty,
     },
+    /// A number of a scene's 3D camera, which camera motion modifiers drive.
+    Camera {
+        /// The scene.
+        scene: SceneId,
+        /// The number.
+        property: CameraProperty,
+    },
+}
+
+/// How a camera number's offset is shown: degrees for its field of view, roll, pan and
+/// tilt, a switch for its autofocus (on at one half or more), and pixels for the rest.
+pub fn camera_unit(property: CameraProperty) -> Option<ItemUnit> {
+    use CameraProperty as C;
+    match property {
+        C::Fov | C::Roll | C::Pan | C::Tilt => Some(ItemUnit::Degrees),
+        C::PositionX
+        | C::PositionY
+        | C::PositionZ
+        | C::TargetX
+        | C::TargetY
+        | C::TargetZ
+        | C::Focus
+        | C::Blur => Some(ItemUnit::Pixels),
+        C::Autofocus => Some(ItemUnit::Switch),
+        _ => None,
+    }
+}
+
+/// The offset a camera number's mapping made without a drag gets: 200 pixels, a
+/// 30-degree wider view, or a quarter turn.
+pub fn camera_first_ends(property: CameraProperty) -> (f64, f64) {
+    match (property, camera_unit(property)) {
+        (CameraProperty::Fov, _) => (0.0, 30.0),
+        (_, Some(ItemUnit::Degrees)) => (0.0, 90.0),
+        (_, Some(ItemUnit::Switch)) => (0.0, 1.0),
+        _ => (0.0, 200.0),
+    }
+}
+
+/// The lowest and highest a camera number's override may reach.
+pub fn camera_limits(property: CameraProperty) -> (f64, f64) {
+    match (property, camera_unit(property)) {
+        (CameraProperty::Fov, _) => (1.0, 179.0),
+        (CameraProperty::Focus | CameraProperty::Blur, _) => (0.0, 100_000.0),
+        (_, Some(ItemUnit::Switch)) => (0.0, 1.0),
+        (_, Some(ItemUnit::Degrees)) => (-3600.0, 3600.0),
+        _ => (-100_000.0, 100_000.0),
+    }
+}
+
+/// The name a camera number goes by in a property's snake case: `position_x`, `fov`.
+fn camera_key(property: CameraProperty) -> String {
+    serde_json::to_string(&property)
+        .unwrap_or_default()
+        .trim_matches('"')
+        .to_owned()
+}
+
+/// The camera number a mark's ID names, when the mark is one of `scene`'s.
+pub fn camera_property_of(id: &str, scene: &SceneId) -> Option<CameraProperty> {
+    let name = id
+        .strip_prefix("camera:")?
+        .strip_prefix(scene.as_str())?
+        .strip_prefix(':')?;
+    let property: CameraProperty = serde_json::from_str(&format!("\"{name}\"")).ok()?;
+    camera_unit(property).map(|_| property)
 }
 
 /// The mark a field carries when a control can be mapped onto it.
@@ -94,6 +160,8 @@ pub enum ItemUnit {
     Degrees,
     /// A share of the stored value, which is multiplied by one plus it.
     Share,
+    /// A switch, on at one half or more: an offset of +1 turns it on, -1 off.
+    Switch,
 }
 
 impl ItemUnit {
@@ -101,9 +169,15 @@ impl ItemUnit {
     pub fn of(property: MotionProperty) -> Option<Self> {
         use MotionProperty as P;
         match property {
-            P::X | P::Y | P::Depth | P::CropLeft | P::CropTop | P::CropRight | P::CropBottom => {
-                Some(ItemUnit::Pixels)
-            }
+            P::X
+            | P::Y
+            | P::Depth
+            | P::Perspective
+            | P::Forward
+            | P::CropLeft
+            | P::CropTop
+            | P::CropRight
+            | P::CropBottom => Some(ItemUnit::Pixels),
             P::Rotation | P::Tilt | P::Turn => Some(ItemUnit::Degrees),
             P::Scale | P::Opacity | P::Width | P::Height => Some(ItemUnit::Share),
             _ => None,
@@ -116,25 +190,32 @@ impl ItemUnit {
         match self {
             ItemUnit::Pixels => 1000.0,
             ItemUnit::Degrees => 360.0,
-            ItemUnit::Share => 1.0,
+            ItemUnit::Share | ItemUnit::Switch => 1.0,
         }
     }
 
     /// The offset a mapping made without a drag gets (Learn, or a source picked in the
     /// dialog): enough to see, in the direction that makes sense for `property`.
-    /// Opacity only goes down from what is stored, so its source fades it in.
+    /// Opacity only goes down from what is stored, so its source fades it in, and the
+    /// perspective shortens, so its source deepens the 3D.
     pub fn first_ends(self, property: MotionProperty) -> (f64, f64) {
         match (self, property) {
             (_, MotionProperty::Opacity) => (-1.0, 0.0),
+            (_, MotionProperty::Perspective) => (0.0, -600.0),
             (ItemUnit::Pixels, _) => (0.0, 200.0),
             (ItemUnit::Degrees, _) => (0.0, 90.0),
             (ItemUnit::Share, _) => (0.0, 0.5),
+            (ItemUnit::Switch, _) => (0.0, 1.0),
         }
     }
 
-    /// An offset as the field shows it: `+120 px`, `-15°`, `+20 %`.
+    /// An offset as the field shows it: `+120 px`, `-15°`, `+20 %`, or for a switch
+    /// whether it turns it `on` or `off`.
     pub fn label(self, offset: f64) -> String {
         let (value, unit, decimals) = match self {
+            ItemUnit::Switch if offset >= 0.5 => return "on".to_owned(),
+            ItemUnit::Switch if offset <= -0.5 => return "off".to_owned(),
+            ItemUnit::Switch => (offset, "", 1),
             ItemUnit::Pixels => (offset, " px", 0),
             ItemUnit::Degrees => (offset, "°", 1),
             ItemUnit::Share => (offset * 100.0, " %", 0),
@@ -150,27 +231,93 @@ impl ItemUnit {
         }
     }
 
+    /// How far a mapping's offset `ends` reach, as the field shows it: the signed offset,
+    /// or for a centred one, its reach either way (`±120 px`).
+    pub fn reach(self, ends: (f32, f32)) -> String {
+        if crate::panels::mapping_mode::is_centred(ends) {
+            let label = self.label(f64::from(ends.1));
+            return label.replacen(['+', '-'], "±", 1);
+        }
+        self.label(f64::from(ends.1) - f64::from(ends.0))
+    }
+
     /// The ends an override gets at first, in the property's own unit: opacity from
     /// clear to solid, a size from as stored to half as big again, a turn of 90
-    /// degrees, a move of 200 pixels from the origin.
+    /// degrees, a move of 200 pixels from the origin, a perspective from the one an item
+    /// is drawn with by default to half of it.
     pub fn first_override(self, property: MotionProperty) -> (f64, f64) {
         match (self, property) {
             (_, MotionProperty::Opacity) => (0.0, 1.0),
+            (_, MotionProperty::Perspective) => {
+                let default = f64::from(crate::panels::inspector::DEFAULT_PERSPECTIVE);
+                (default, default / 2.0)
+            }
             (ItemUnit::Pixels, _) => (0.0, 200.0),
             (ItemUnit::Degrees, _) => (0.0, 90.0),
             (ItemUnit::Share, _) => (1.0, 1.5),
+            (ItemUnit::Switch, _) => (0.0, 1.0),
         }
+    }
+
+    /// The ends an override gets at first: from the property's `stored` value, as far
+    /// as [`first_override`](Self::first_override) reaches, or as far the other way
+    /// when that would pass the [`override_limits`](Self::override_limits) (an opaque
+    /// item's opacity fades it out); with nothing stored, `first_override` itself.
+    pub fn first_override_from(self, property: MotionProperty, stored: Option<f64>) -> (f64, f64) {
+        let first = self.first_override(property);
+        let Some(from) = stored else {
+            return first;
+        };
+        let (low, high) = self.override_limits(property);
+        let from = from.clamp(low, high);
+        let reach = first.1 - first.0;
+        let up = (from + reach).clamp(low, high);
+        let to = if (up - from).abs() < reach.abs() / 2.0 {
+            (from - reach).clamp(low, high)
+        } else {
+            up
+        };
+        (from, to)
     }
 
     /// The lowest and highest an override's ends may be.
     pub fn override_limits(self, property: MotionProperty) -> (f64, f64) {
         match (self, property) {
             (_, MotionProperty::Opacity) => (0.0, 1.0),
+            (_, MotionProperty::Perspective) => (1.0, 100_000.0),
             (ItemUnit::Pixels, _) => (-100_000.0, 100_000.0),
             (ItemUnit::Degrees, _) => (-3600.0, 3600.0),
             (ItemUnit::Share, _) => (0.0, 100.0),
+            (ItemUnit::Switch, _) => (0.0, 1.0),
         }
     }
+}
+
+/// What `item` stores for `property`, in the unit an override of it takes: where its
+/// centre is, its turn, opacity or crop. `None` for a property that is no single
+/// number of the item's, and for a size, which an override sets as a factor of it.
+pub fn stored(item: &ItemInfo, property: MotionProperty) -> Option<f64> {
+    use MotionProperty as P;
+    let g = item.geometry.as_ref();
+    let t = &item.transform;
+    let crop = |edge: u32| Some(f64::from(edge));
+    Some(f64::from(match property {
+        P::X => g.map_or(t.position.x.get(), |g| g.center.x.get()),
+        P::Y => g.map_or(t.position.y.get(), |g| g.center.y.get()),
+        P::Rotation => g.map_or(t.rotation_deg.get(), |g| g.rotation_deg.get()),
+        P::Tilt => g.map_or(0.0, |g| g.tilt_deg.get()),
+        P::Turn => g.map_or(0.0, |g| g.turn_deg.get()),
+        P::Depth => g.map_or(0.0, |g| g.depth_px.get()),
+        P::Perspective => g
+            .and_then(|g| g.perspective_px)
+            .map_or(crate::panels::inspector::DEFAULT_PERSPECTIVE, |p| p.get()),
+        P::Opacity => item.opacity.get(),
+        P::CropLeft => return crop(item.crop.left),
+        P::CropTop => return crop(item.crop.top),
+        P::CropRight => return crop(item.crop.right),
+        P::CropBottom => return crop(item.crop.bottom),
+        _ => return None,
+    }))
 }
 
 /// The offset ends a drag of `amount` leaves: from nothing to the offset `existing`
@@ -199,6 +346,9 @@ impl MapTarget {
                 let property = serde_json::to_string(property).unwrap_or_default();
                 format!("item:{}:{}", item.as_str(), property.trim_matches('"'))
             }
+            MapTarget::Camera { scene, property } => {
+                format!("camera:{}:{}", scene.as_str(), camera_key(*property))
+            }
         }
     }
 
@@ -208,17 +358,19 @@ impl MapTarget {
     pub fn first_mode(&self) -> MappingMode {
         match self {
             MapTarget::Value(_) => MappingMode::Replace,
-            MapTarget::Item { .. } => MappingMode::Add,
+            MapTarget::Item { .. } | MapTarget::Camera { .. } => MappingMode::Add,
         }
     }
 
     /// The ends a new mapping of `mode` gets, and the lowest and highest they may be,
     /// given the `range` and `limits` of the target's [`first_mode`](Self::first_mode).
+    /// An item property's override starts from `current`, its stored value, when known.
     pub fn shape(
         &self,
         mode: MappingMode,
         range: (f64, f64),
         limits: (f64, f64),
+        current: Option<f64>,
     ) -> ((f64, f64), (f64, f64)) {
         if mode == self.first_mode() {
             return (range, limits);
@@ -232,11 +384,44 @@ impl MapTarget {
             }
             MapTarget::Item { property, .. } => match ItemUnit::of(*property) {
                 Some(unit) => (
-                    unit.first_override(*property),
+                    unit.first_override_from(*property, current),
                     unit.override_limits(*property),
                 ),
                 None => (range, limits),
             },
+            // An override starts where the camera's number is, and reaches as far as a
+            // first offset would.
+            MapTarget::Camera { property, .. } => {
+                let (low, high) = camera_limits(*property);
+                let reach = camera_first_ends(*property).1;
+                let from = current.unwrap_or(0.0).clamp(low, high);
+                let up = (from + reach).clamp(low, high);
+                let to = if (up - from).abs() < reach / 2.0 {
+                    (from - reach).clamp(low, high)
+                } else {
+                    up
+                };
+                ((from, to), (low, high))
+            }
+        }
+    }
+
+    /// The scene's camera motion modifiers.
+    fn camera_motion(&self, collection: &Collection) -> Vec<CameraMotionModifier> {
+        match self {
+            MapTarget::Camera { scene, .. } => collection
+                .scene(scene)
+                .map(|s| s.camera_motion.clone())
+                .unwrap_or_default(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The edit that sets the scene's camera motion to `motion`.
+    fn set_camera_motion(scene: &SceneId, motion: Vec<CameraMotionModifier>) -> Edit {
+        Edit::SceneSetCameraMotion {
+            scene_id: scene.clone(),
+            motion,
         }
     }
 
@@ -247,7 +432,7 @@ impl MapTarget {
                 .item_in(Some(scene), item)
                 .map(|(_, i)| i.motion.clone())
                 .unwrap_or_default(),
-            MapTarget::Value(_) => Vec::new(),
+            MapTarget::Value(_) | MapTarget::Camera { .. } => Vec::new(),
         }
     }
 
@@ -268,6 +453,18 @@ impl MapTarget {
                 .collect(),
             MapTarget::Item { property, .. } => self
                 .motion(collection)
+                .into_iter()
+                .filter(|m| m.property == *property && reads(&m.kind))
+                .map(|m| Mapping {
+                    key: m.modifier_id,
+                    input: m.kind,
+                    amount: m.amount,
+                    mode: m.mode,
+                    enabled: m.enabled,
+                })
+                .collect(),
+            MapTarget::Camera { property, .. } => self
+                .camera_motion(collection)
                 .into_iter()
                 .filter(|m| m.property == *property && reads(&m.kind))
                 .map(|m| Mapping {
@@ -393,6 +590,42 @@ impl MapTarget {
                     motion,
                 }]
             }
+            MapTarget::Camera { scene, property } => {
+                let mut motion = self.camera_motion(collection);
+                let kept = existing.map(|m| m.key.clone());
+                if overrides {
+                    motion.retain(|m| {
+                        !(m.property == *property
+                            && reads(&m.kind)
+                            && m.mode == MappingMode::Replace
+                            && kept.as_deref() != Some(m.modifier_id.as_str()))
+                    });
+                }
+                let at = kept.and_then(|key| motion.iter().position(|m| m.modifier_id == key));
+                match at {
+                    Some(n) => {
+                        motion[n].kind = input;
+                        motion[n].amount = amount;
+                        motion[n].mode = mode;
+                    }
+                    None => {
+                        let modifier_id = (1..)
+                            .map(|n| format!("map_{n}"))
+                            .find(|id| motion.iter().all(|m| &m.modifier_id != id))
+                            .unwrap_or_default();
+                        motion.push(CameraMotionModifier {
+                            modifier_id,
+                            property: *property,
+                            kind: input,
+                            clock: MotionClock::default(),
+                            enabled: true,
+                            amount,
+                            mode,
+                        });
+                    }
+                }
+                vec![Self::set_camera_motion(scene, motion)]
+            }
         }
     }
 
@@ -426,6 +659,17 @@ impl MapTarget {
                     motion,
                 }]
             }
+            MapTarget::Camera { scene, .. } => {
+                let mut motion = self.camera_motion(collection);
+                let Some(row) = motion
+                    .iter_mut()
+                    .find(|m| m.modifier_id == key && m.enabled != enabled)
+                else {
+                    return Vec::new();
+                };
+                row.enabled = enabled;
+                vec![Self::set_camera_motion(scene, motion)]
+            }
         }
     }
 
@@ -453,6 +697,15 @@ impl MapTarget {
                     motion,
                 }]
             }
+            MapTarget::Camera { scene, .. } => {
+                let mut motion = self.camera_motion(collection);
+                let before = motion.len();
+                motion.retain(|m| m.modifier_id != key);
+                if motion.len() == before {
+                    return Vec::new();
+                }
+                vec![Self::set_camera_motion(scene, motion)]
+            }
         }
     }
 
@@ -461,9 +714,8 @@ impl MapTarget {
     pub fn amount_label(&self, input: &MotionKind, range: (f64, f64)) -> Option<String> {
         let (from, to) = ends(input)?;
         Some(match self {
-            MapTarget::Item { property, .. } => {
-                ItemUnit::of(*property)?.label(f64::from(to) - f64::from(from))
-            }
+            MapTarget::Item { property, .. } => ItemUnit::of(*property)?.reach((from, to)),
+            MapTarget::Camera { property, .. } => camera_unit(*property)?.reach((from, to)),
             MapTarget::Value(_) => crate::panels::mapping_mode::amount_label((from, to), range),
         })
     }
@@ -484,6 +736,33 @@ mod tests {
         assert_eq!(ItemUnit::Share.label(0.0), "0 %");
         assert_eq!(ItemUnit::of(MotionProperty::Opacity), Some(ItemUnit::Share));
         assert_eq!(ItemUnit::of(MotionProperty::Effect), None);
+        assert_eq!(ItemUnit::Pixels.reach((-120.0, 120.0)), "±120 px");
+        assert_eq!(ItemUnit::Degrees.reach((15.0, -15.0)), "±15°");
+        assert_eq!(ItemUnit::Pixels.reach((10.0, 130.0)), "+120 px");
+    }
+
+    #[test]
+    fn perspective_maps_in_pixels_and_overrides_from_the_drawn_one() {
+        use crate::panels::inspector::DEFAULT_PERSPECTIVE;
+        let p = MotionProperty::Perspective;
+        assert_eq!(ItemUnit::of(p), Some(ItemUnit::Pixels));
+        assert_eq!(ItemUnit::Pixels.first_ends(p), (0.0, -600.0));
+        assert_eq!(ItemUnit::Pixels.override_limits(p), (1.0, 100_000.0));
+        let mut item = crate::automation::tests::item("i", "s", Vec::new());
+        let mut g = jstream_control::protocol::ItemGeometry::try_new(
+            jstream_control::protocol::Vec2::new(0.0, 0.0).expect("finite"),
+            jstream_control::protocol::Size::try_new(100.0, 100.0).expect("a size"),
+        )
+        .expect("geometry");
+        item.geometry = Some(g);
+        assert_eq!(stored(&item, p), Some(f64::from(DEFAULT_PERSPECTIVE)));
+        g.perspective_px = jstream_control::protocol::Finite32::new(800.0);
+        item.geometry = Some(g);
+        assert_eq!(stored(&item, p), Some(800.0));
+        assert_eq!(
+            ItemUnit::Pixels.first_override_from(p, Some(800.0)),
+            (800.0, 200.0)
+        );
     }
 
     #[test]
@@ -548,6 +827,94 @@ mod tests {
             }
         }
         collection
+    }
+
+    #[test]
+    fn the_autofocus_switch_is_mapped_from_off_to_on() {
+        let target = MapTarget::Camera {
+            scene: SceneId::new("main"),
+            property: CameraProperty::Autofocus,
+        };
+        assert_eq!(
+            camera_unit(CameraProperty::Autofocus),
+            Some(ItemUnit::Switch)
+        );
+        assert_eq!(camera_first_ends(CameraProperty::Autofocus), (0.0, 1.0));
+        assert_eq!(ItemUnit::Switch.reach((0.0, 1.0)), "on");
+        assert_eq!(ItemUnit::Switch.reach((1.0, 0.0)), "off");
+        // An override flips it from what is stored.
+        for (stored, ends) in [(0.0, (0.0, 1.0)), (1.0, (1.0, 0.0))] {
+            let (first, limits) =
+                target.shape(MappingMode::Replace, (0.0, 1.0), (-1.0, 1.0), Some(stored));
+            assert_eq!((first, limits), (ends, (0.0, 1.0)));
+        }
+    }
+
+    #[test]
+    fn a_camera_number_keeps_one_override_and_any_number_of_offsets() {
+        let scene: jstream_control::protocol::SceneInfo = serde_json::from_value(
+            serde_json::json!({ "scene_id": "main", "name": "Main", "items": [] }),
+        )
+        .expect("a scene");
+        let target = MapTarget::Camera {
+            scene: SceneId::new("main"),
+            property: CameraProperty::Fov,
+        };
+        let roll = MapTarget::Camera {
+            scene: SceneId::new("main"),
+            property: CameraProperty::Roll,
+        };
+        let apply = |mut c: Collection, edits: Vec<Edit>| {
+            for edit in edits {
+                match edit {
+                    Edit::SceneSetCameraMotion { scene_id, motion } => {
+                        let s = c.scenes.iter_mut().find(|s| s.scene_id == scene_id);
+                        s.expect("the scene").camera_motion = motion;
+                    }
+                    other => panic!("a scene.set_camera_motion, got {other:?}"),
+                }
+            }
+            c
+        };
+        let c = Collection {
+            scenes: vec![scene],
+            ..Collection::default()
+        };
+        let set = |c: Collection, t: &MapTarget, slot: usize, mode: MappingMode| {
+            let edits = t.set(&c, mod_reader(None, slot), None, mode, None);
+            apply(c, edits)
+        };
+        let c = set(c, &target, 0, MappingMode::Add);
+        let c = set(c, &target, 1, MappingMode::Replace);
+        let c = set(c, &roll, 2, MappingMode::Add);
+        assert_eq!(target.mappings(&c).len(), 2);
+        assert_eq!(roll.mappings(&c).len(), 1);
+        // A second override takes the place of the first.
+        let c = set(c, &target, 3, MappingMode::Replace);
+        let all = target.mappings(&c);
+        assert_eq!(all.len(), 2);
+        assert_eq!(all.iter().filter(|m| m.overrides()).count(), 1);
+        // Bypass, then remove.
+        let key = all[0].key.clone();
+        let c = apply(c.clone(), target.set_enabled(&c, &key, false));
+        assert!(!target.mappings(&c)[0].enabled);
+        let c = apply(c.clone(), target.clear(&c, &key));
+        assert_eq!(target.mappings(&c).len(), 1);
+        assert_eq!(roll.mappings(&c).len(), 1);
+        // An override starts where the number is.
+        assert_eq!(
+            target.shape(
+                MappingMode::Replace,
+                (0.0, 30.0),
+                (-360.0, 360.0),
+                Some(50.0)
+            ),
+            ((50.0, 80.0), (1.0, 179.0))
+        );
+        assert_eq!(
+            target.amount_label(&with_ends(mod_reader(None, 0), 0.0, 30.0), (0.0, 0.0)),
+            Some("+30°".to_owned())
+        );
     }
 
     #[test]
@@ -624,11 +991,16 @@ mod tests {
     fn the_other_mode_gets_its_own_ends_and_limits() {
         let value = MapTarget::Value(gain());
         assert_eq!(
-            value.shape(MappingMode::Replace, (-60.0, 6.0), (-60.0, 6.0)),
+            value.shape(
+                MappingMode::Replace,
+                (-60.0, 6.0),
+                (-60.0, 6.0),
+                Some(-10.0)
+            ),
             ((-60.0, 6.0), (-60.0, 6.0))
         );
         assert_eq!(
-            value.shape(MappingMode::Add, (-60.0, 6.0), (-60.0, 6.0)),
+            value.shape(MappingMode::Add, (-60.0, 6.0), (-60.0, 6.0), None),
             ((0.0, 16.5), (-66.0, 66.0))
         );
         let opacity = MapTarget::Item {
@@ -637,8 +1009,25 @@ mod tests {
             property: MotionProperty::Opacity,
         };
         assert_eq!(
-            opacity.shape(MappingMode::Replace, (-1.0, 0.0), (-1.0, 1.0)),
+            opacity.shape(MappingMode::Replace, (-1.0, 0.0), (-1.0, 1.0), None),
             ((0.0, 1.0), (0.0, 1.0))
+        );
+        // An override starts from what the item stores: an opaque item fades out.
+        assert_eq!(
+            opacity.shape(MappingMode::Replace, (-1.0, 0.0), (-1.0, 1.0), Some(1.0)),
+            ((1.0, 0.0), (0.0, 1.0))
+        );
+        assert_eq!(
+            opacity.shape(MappingMode::Replace, (-1.0, 0.0), (-1.0, 1.0), Some(0.25)),
+            ((0.25, 1.0), (0.0, 1.0))
+        );
+        assert_eq!(
+            ItemUnit::Pixels.first_override_from(MotionProperty::X, Some(640.0)),
+            (640.0, 840.0)
+        );
+        assert_eq!(
+            ItemUnit::Share.first_override_from(MotionProperty::Scale, Some(1.0)),
+            (1.0, 1.5)
         );
         assert_eq!(reach_after(None, 66.0, 0.25), (0.0, 16.5));
         assert_eq!(reach_after(Some((0.0, 60.0)), 66.0, 0.5), (0.0, 66.0));

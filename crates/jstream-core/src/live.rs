@@ -1116,9 +1116,15 @@ impl LiveSources {
                     drawn: Arc::clone(&r.drawn),
                     slot: r.slot.as_ref().map(|(slot, _)| Arc::clone(slot)),
                     due: Arc::default(),
+                    woken: Arc::default(),
                 })
             })
-            .collect();
+            .collect::<Vec<_>>();
+        for painted in &painters {
+            painted
+                .painter
+                .set_waker(waker(&self.worker, &painted.woken));
+        }
         let mut queue = lock(&self.worker.queue);
         queue.painters = painters;
         // Painted from now on, on the thread's own wake.
@@ -2075,6 +2081,29 @@ struct Painted {
     /// it as it is (#1556). `None` until it is first painted, and when it said it never
     /// changes again, so it is painted on every tick as before.
     due: Arc<Mutex<Option<MediaTime>>>,
+    /// Set by its [`waker`]: a frame it waited on work for is ready, so the next tick
+    /// paints it whatever `due` says.
+    woken: Arc<AtomicBool>,
+}
+
+/// The [`PaintWaker`](jstream_sources::PaintWaker) a painter calls when a frame it waited
+/// on work for, not the clock, is ready (a media file's decode that fell behind): the
+/// thread paints it at once, though its `due` time hasn't come on the clock, which a
+/// held or stepped clock may never bring.
+fn waker(worker: &Arc<Worker>, woken: &Arc<AtomicBool>) -> jstream_sources::PaintWaker {
+    let worker = Arc::downgrade(worker);
+    let woken = Arc::clone(woken);
+    Arc::new(move || {
+        let Some(worker) = worker.upgrade() else {
+            return;
+        };
+        woken.store(true, Ordering::Release);
+        let mut queue = lock(&worker.queue);
+        let now = queue.clock.now();
+        queue.paint_wake = crate::snapshot::earliest(queue.paint_wake, Some(now));
+        drop(queue);
+        worker.wake.notify_all();
+    })
 }
 
 /// What the thread does next.
@@ -2156,7 +2185,8 @@ fn run(worker: &Worker, host: &Weak<dyn LiveHost>) {
                 // at `replan_time` of its due time, so that is when it counts as due.
                 let mut next = None;
                 for painted in painters.iter().filter(|p| p.drawn.load(Ordering::Relaxed)) {
-                    if painted.slot.is_some() {
+                    let woken = painted.woken.swap(false, Ordering::AcqRel);
+                    if painted.slot.is_some() && !woken {
                         let due = *lock(&painted.due);
                         if let Some(due) = due.filter(|&due| now < replan_time(due, fps)) {
                             next = crate::snapshot::earliest(next, Some(due));

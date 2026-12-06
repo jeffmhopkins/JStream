@@ -76,7 +76,9 @@ pub use image::{StillImage, decode_still};
 /// The browser engine seam `browser` sources open their pages through, which the host
 /// injects into the engine.
 pub use jstream_browser::BrowserBackend;
-pub use light::{GroundSurface, LightType, ShownEnvironment, ShownGround, ShownLight, WarpAim};
+pub use light::{
+    GroundSurface, LightType, PictureReveal, ShownEnvironment, ShownGround, ShownLight, WarpAim,
+};
 pub use media::MediaAudio;
 pub use midi::{
     CLOCK_TIMEOUT_MS, ControlEvent, ControlKind, DEFAULT_BAR, MAX_INPUTS, MIDI_REACH, MidiFeed,
@@ -92,8 +94,8 @@ pub use scope::{
     heard_scope, heard_source,
 };
 pub use source::{
-    AssetRoots, Context, Limits, MAX_LIVE_TEXTURES, Painter, ShownModel, ShownTexture, Source,
-    SourceAudio, SourceKind, needs_restart,
+    AssetRoots, Context, Limits, MAX_LIVE_TEXTURES, PaintWaker, Painter, ShownModel, ShownTexture,
+    Source, SourceAudio, SourceKind, needs_restart,
 };
 pub use still::Still;
 pub use text::MAX_DENSITY;

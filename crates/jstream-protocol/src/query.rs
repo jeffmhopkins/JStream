@@ -54,8 +54,9 @@ fn is_default_base_fps(fps: &u32) -> bool {
 
 /// A read. Queries change nothing, so they need no classification as edit or action.
 ///
-/// Serialized with an internal `type` tag holding the query name (`noun.verb`).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+/// Serialized with an internal `type` tag holding the query name (`noun.verb`). Not
+/// `Eq`: `state.preview` carries edits, whose numbers are floats.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "type")]
 #[non_exhaustive]
 pub enum Query {
@@ -219,6 +220,24 @@ pub enum Query {
         /// What to delete.
         target: DeleteTarget,
     },
+    /// What a batch of `edits` would change, without applying it (since 0.232): the
+    /// engine applies them to a copy of the state, as a batch with `expected_rev` would
+    /// apply, and answers each field whose value would differ, as `state.get` reads it,
+    /// before and after. Nothing changes: no `rev`, no event, no undo step. A batch that
+    /// would fail fails here the same way (`rev_conflict`, `empty_batch`, `not_found`,
+    /// `already_exists`, `invalid_argument` with the field `edits.<n>.<field>`). Send the
+    /// same `edits` as a batch with `expected_rev` set to the result's `rev` to get
+    /// exactly the changes shown: if anything changed since, the batch is refused.
+    #[serde(rename = "state.preview")]
+    StatePreview {
+        /// The edits, as a batch carries them.
+        #[schemars(length(min = 1))]
+        edits: Vec<Edit>,
+        /// Preview only if the state is still at this revision, as a batch's
+        /// `expected_rev`. Omitted means the current one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        expected_rev: Option<Rev>,
+    },
     /// Lists everything that carries a label (since 0.100): its scenes,
     /// keyframe scenes among them, its sources, its hotkey bindings with their actions,
     /// and its timelines, so a client or an agent sees a label's action group in one
@@ -321,6 +340,16 @@ pub enum Query {
     #[serde(rename = "scene.drawn_camera")]
     SceneDrawnCamera {
         /// The scene, as a picture draws it: a keyframe scene by its own ID.
+        scene_id: crate::SceneId,
+    },
+    /// A scene family's pilot now (since 0.226): whether pilot mode is on, whether a session
+    /// drives it, and where the pilot is and which way it looks. Runtime state, so no `rev`. A
+    /// keyframe scene reads its family's. `not_found` for a scene that doesn't exist, and
+    /// `action_failed` for one that draws through no camera or follows a pointer, as
+    /// `pilot.set_enabled` refuses.
+    #[serde(rename = "scene.pilot")]
+    ScenePilot {
+        /// The scene whose pilot to read: a keyframe scene reads its family's.
         scene_id: crate::SceneId,
     },
     /// Lists the fonts installed on the engine's machine (0.68): each font file
@@ -529,6 +558,7 @@ impl Query {
             Query::YoutubeStats => "youtube.stats",
             Query::BusList => "bus.list",
             Query::DeletePlan { .. } => "delete.plan",
+            Query::StatePreview { .. } => "state.preview",
             Query::LabelMembers { .. } => "label.members",
             Query::CaptureTargets => "capture.targets",
             Query::PtzList => "ptz.list",
@@ -542,6 +572,7 @@ impl Query {
             Query::DataGet { .. } => "data.get",
             Query::SceneCameraAim { .. } => "scene.camera_aim",
             Query::SceneDrawnCamera { .. } => "scene.drawn_camera",
+            Query::ScenePilot { .. } => "scene.pilot",
             Query::FontList => "font.list",
             Query::PackList => "pack.list",
             Query::PackRead { .. } => "pack.read",
@@ -585,6 +616,14 @@ pub enum QueryResult {
         /// never reported. Missing (from a server older than 0.7) parses as `false`.
         #[serde(default)]
         key_set: bool,
+        /// While `key_set`, the file on the engine's machine that holds the key
+        /// unencrypted at rest, when the credential store keeps it in one: on Linux with
+        /// no Secret Service (GNOME Keyring, KWallet) reachable, the user-only fallback
+        /// file (since 0.228). A client shows it as a lasting warning, naming the file and
+        /// that starting a keyring moves the key into it. Absent when the key is stored
+        /// encrypted, while no key is set, and from an older server.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        key_unencrypted_file: Option<String>,
         /// The encoder session the output uses while it runs: which profile, and which
         /// other running outputs share it. Absent while it isn't running, and from a
         /// server older than 0.13.
@@ -919,6 +958,18 @@ pub enum QueryResult {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         bindings: Vec<Binding>,
     },
+    /// The result of `state.preview` (since 0.232).
+    #[serde(rename = "state.preview")]
+    StatePreview {
+        /// The revision it was previewed at. Send the edits with this `expected_rev`.
+        rev: Rev,
+        /// What would change, in the order `state.get` lists it: at most
+        /// [`MAX_PREVIEW_CHANGES`](crate::MAX_PREVIEW_CHANGES).
+        changes: Vec<StateChange>,
+        /// How many more changes there are past `changes`. Omitted when none.
+        #[serde(default, skip_serializing_if = "is_zero")]
+        omitted: u32,
+    },
     /// The result of `label.members` (since 0.100).
     #[serde(rename = "label.members")]
     LabelMembers {
@@ -967,6 +1018,13 @@ pub enum QueryResult {
         /// picture has drawn it through one in the last second.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         camera: Option<crate::SceneCamera>,
+    },
+    /// The result of `scene.pilot` (since 0.226).
+    #[serde(rename = "scene.pilot")]
+    ScenePilot {
+        /// The pilot.
+        #[serde(flatten)]
+        pilot: crate::pilot::PilotInfo,
     },
     /// The result of `cast.devices`.
     #[serde(rename = "cast.devices")]
@@ -1166,6 +1224,7 @@ impl QueryResult {
             QueryResult::YoutubeStats { .. } => "youtube.stats",
             QueryResult::BusList { .. } => "bus.list",
             QueryResult::DeletePlan { .. } => "delete.plan",
+            QueryResult::StatePreview { .. } => "state.preview",
             QueryResult::LabelMembers { .. } => "label.members",
             QueryResult::SourceSizes { .. } => "source.sizes",
             QueryResult::FilterAssets { .. } => "filter.assets",
@@ -1181,6 +1240,7 @@ impl QueryResult {
             QueryResult::DataGet { .. } => "data.get",
             QueryResult::SceneCameraAim { .. } => "scene.camera_aim",
             QueryResult::SceneDrawnCamera { .. } => "scene.drawn_camera",
+            QueryResult::ScenePilot { .. } => "scene.pilot",
             QueryResult::FontList { .. } => "font.list",
             QueryResult::PackList { .. } => "pack.list",
             QueryResult::PackRead { .. } => "pack.read",
@@ -1205,7 +1265,7 @@ pub struct DeviceInfo {
     /// The device's ID, which `device.revoke` takes.
     pub device_id: DeviceId,
     /// The name it gave when it paired. The audit log names its sessions
-    /// `device:<name>`.
+    /// `device:<name>`, and those over MCP's HTTP transport `device:<name> via MCP`.
     pub name: String,
     /// When it paired, in seconds since the Unix epoch (UTC).
     pub paired_at: u64,
@@ -1850,4 +1910,27 @@ pub struct ItemInfo {
 
 fn opaque() -> Finite32 {
     Finite32::ONE
+}
+
+/// The most changes a `state.preview` lists; `omitted` counts the rest.
+pub const MAX_PREVIEW_CHANGES: usize = 256;
+
+/// One field a `state.preview` would change.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct StateChange {
+    /// Where, in `state.get`'s result: field names joined by `.`, and a list element by
+    /// its ID in brackets (`scenes[main].items[logo].geometry.x`), or by its position
+    /// (`[2]`) in a list whose elements carry no ID. A list whose length changes and
+    /// whose elements carry no ID is one change, the whole list.
+    pub path: String,
+    /// The value now. Omitted when the change adds it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<serde_json::Value>,
+    /// The value after the edits. Omitted when the change removes it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<serde_json::Value>,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }

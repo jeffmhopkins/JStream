@@ -34,6 +34,7 @@ rustdoc: `cargo doc -p jstream-platform-linux --document-private-items --open`.
 | `OpenH264Store`, `OpenH264Encoder`, `OpenH264Decoder` | `VideoEncoder`, `VideoDecoder` | `openh264.rs`, `openh264/` | Cisco's OpenH264, downloaded on request: the software H.264 encoder and the decoder of the engine's own streams |
 | `RustAacEncoder` | `AudioEncoder` | `aac.rs` | [`jstream-aac`](../jstream-aac/README.md#purpose), behind the `aac-encoder` feature |
 | `LinuxMediaDecoders` | `MediaDecoders` | `media.rs`, `media/` | the crate's own demuxers, symphonia and `rusty-opus` for audio, VA-API for video |
+| `confine_media_host` | | `sandbox.rs`, `sandbox/` | the media-file host's Landlock ruleset and seccomp filter |
 | `LinuxSecrets` | `StreamKeyStore`, `OAuthTokenStore` | `secrets.rs`, `secrets/` | the Secret Service, else a `0600` file |
 | `LinuxProcessCpu`, `LinuxThreadCpu` | `ProcessCpu`, `ThreadCpu` | `process.rs` | the process's and each thread's CPU time |
 | `GlobalHotkeys` | | `hotkeys.rs` | X11 key and wheel grabs while another app has the focus |
@@ -58,9 +59,11 @@ rustdoc: `cargo doc -p jstream-platform-linux --document-private-items --open`.
   anywhere else is never loaded (`openh264` tests).
 - A secret never goes to the fallback file while a Secret Service answers
   ([R-SEC-001](../../docs/RULES.md#R-SEC-001)); the file is refused if anyone else could
-  read it (`secrets` tests).
+  read it (`secrets` tests). Keyring only, no secret is ever written to it.
 - D-Bus replies and portal answers are untrusted input; a dialog answer is taken only from
   the portal's own bus connection.
+- The media-file host can read only its file and system folders, write only to the render
+  nodes, and open no socket or program (`sandbox` tests run a confined process).
 
 <a id="testing"></a>
 ## Testing

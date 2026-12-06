@@ -1,8 +1,8 @@
 //! What the Sequence panel's Add lane search offers beside the channels:
 //! "Settings (makes a channel)", every live number setting of the scene's sources and
 //! their filters and each audio source's fader, and "Switches", every on/off setting of
-//! the same, whether each of their filters runs (#1819), each audio source's mute and
-//! whether each of the scene's items shows (#1707). Picking one makes a channel the setting follows,
+//! the same, whether each of their filters runs, each audio source's mute and
+//! whether each of the scene's items shows. Picking one makes a channel the setting follows,
 //! or reuses the channel it follows already, and gives that channel a lane.
 //!
 //! A switch lane is an ordinary lane whose points all use the `hold` curve at 0 or 1:

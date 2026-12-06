@@ -1,15 +1,16 @@
 //! Every mapping in the collection in one place, for the Mappings panel
 //! (`panels/mappings.rs`) and a channel's Drives list: each reader that follows a MIDI
-//! control, a sender's live data or a channel, wherever it is held (a channel's inputs, a
-//! value binding, an item's or a camera's motion), grouped by what drives it, and every
-//! trigger that runs something (a key, a MIDI message, a sequence's starts and stops).
+//! control, a sender's live data, an audio level or a channel, wherever it is held (a
+//! channel's inputs, a value binding, an item's or a camera's motion), grouped by what
+//! drives it, and every trigger that runs something (a key, a MIDI message, live data, an
+//! audio level, a pilot, a sequence's starts and stops).
 //!
 //! It is pure: it reads a [`Collection`] and gives back rows and the [`Edit`] that writes
 //! a changed reader back where it is held, so it is tested natively.
 
 use crate::store::Collection;
 use jstream_control::protocol::{
-    Action, CameraMotionModifier, CameraProperty, Chord, Edit, ItemId, MotionKind,
+    Action, CameraMotionModifier, CameraProperty, Chord, Edit, ItemId, MappingMode, MotionKind,
     MotionMidiControl, MotionModifier, MotionProperty, SceneId, TimelineId, TimelineInfo,
     TimelineTrigger, Trigger, ValueTarget,
 };
@@ -347,6 +348,16 @@ pub enum SourceKey {
     },
     /// A channel.
     Channel(String),
+    /// An audio level: the bus it hears (`None` for the program mix) or a source to hear
+    /// instead, and what it follows ("Level", "Peak", "Beat" or "Band").
+    Audio {
+        /// The bus.
+        bus: Option<String>,
+        /// The source.
+        source: Option<String>,
+        /// What it follows, as the Follows field names it.
+        measure: &'static str,
+    },
 }
 
 impl SourceKey {
@@ -356,6 +367,7 @@ impl SourceKey {
             SourceKey::Midi { .. } => SourceKind::Midi,
             SourceKey::Data { .. } => SourceKind::Data,
             SourceKey::Channel(_) => SourceKind::Channel,
+            SourceKey::Audio { .. } => SourceKind::Audio,
         }
     }
 }
@@ -389,6 +401,19 @@ pub fn source_key(kind: &MotionKind) -> Option<SourceKey> {
             field: field.clone(),
         },
         MotionKind::Channel { channel_id, .. } => SourceKey::Channel(channel_id.clone()),
+        MotionKind::Audio {
+            audio,
+            audio_source,
+            measure,
+            ..
+        } => SourceKey::Audio {
+            bus: audio.as_ref().map(|b| b.as_str().to_owned()),
+            source: audio_source.as_ref().map(|s| s.as_str().to_owned()),
+            measure: crate::panels::motion::MEASURES
+                .iter()
+                .find(|(m, _)| m == measure)
+                .map_or("Level", |(_, name)| *name),
+        },
         _ => return None,
     })
 }
@@ -407,6 +432,8 @@ pub enum SourceKind {
     Channel,
     /// Keys.
     Key,
+    /// Audio levels.
+    Audio,
 }
 
 /// The JTunnel Mod a data source reads, 1 to 32: key `params`, field `values.N-1`.
@@ -459,6 +486,24 @@ pub fn source_name(collection: &Collection, key: &SourceKey) -> String {
             None => format!("{k} · {field}{}", from(input)),
         },
         SourceKey::Channel(id) => collection.channel_name(id),
+        SourceKey::Audio {
+            bus,
+            source,
+            measure,
+        } => {
+            let heard = match (source, bus) {
+                (Some(id), _) => {
+                    collection.source_name(&jstream_control::protocol::SourceId::new(id.clone()))
+                }
+                (None, Some(id)) => collection
+                    .buses
+                    .iter()
+                    .find(|b| b.bus_id.as_str() == id)
+                    .map_or_else(|| id.clone(), |b| b.name.clone()),
+                (None, None) => "Program mix".into(),
+            };
+            format!("Audio · {heard} · {measure}")
+        }
     }
 }
 
@@ -707,7 +752,9 @@ pub fn shows(collection: &Collection, row: &Row, filter: &Filter) -> bool {
                     SourceKind::Midi => {
                         has_midi || input_keys.iter().any(|k| k.kind() == SourceKind::Midi)
                     }
-                    SourceKind::Data => input_keys.iter().any(|k| k.kind() == SourceKind::Data),
+                    SourceKind::Data | SourceKind::Audio => {
+                        input_keys.iter().any(|k| k.kind() == filter.kind)
+                    }
                 }
                 && filter
                     .source
@@ -864,8 +911,8 @@ fn container_edit(work: &Collection, holder: &Holder) -> Option<Edit> {
     })
 }
 
-/// How a reader drives its target today: a motion row adds to the stored value, a value
-/// binding replaces it, and a channel's input sets the channel.
+/// How a reader drives its target: a motion row or a value binding adds to the stored
+/// value or replaces it, and a channel's input sets the channel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
     /// Adds to the stored value.
@@ -876,13 +923,142 @@ pub enum Mode {
     Input,
 }
 
-/// How the reader at `holder` drives its target.
-pub fn mode_of(holder: &Holder) -> Mode {
-    match holder {
-        Holder::ChannelInput { .. } => Mode::Input,
-        Holder::Binding { .. } => Mode::Override,
-        Holder::ItemMotion { .. } | Holder::CameraMotion { .. } => Mode::Offset,
+/// How the reader at `holder` drives its target, as the collection holds it; one that
+/// is gone counts as its kind's first mode (a binding overrides, a motion row offsets).
+pub fn mode_of(collection: &Collection, holder: &Holder) -> Mode {
+    let replace = match holder {
+        Holder::ChannelInput { .. } => return Mode::Input,
+        Holder::Binding { binding_id } => collection
+            .value_bindings
+            .iter()
+            .find(|b| &b.binding_id == binding_id)
+            .is_none_or(|b| b.mode.is_replace()),
+        Holder::ItemMotion {
+            scene_id,
+            item_id,
+            modifier_id,
+        } => item_motion(collection, scene_id, item_id)
+            .and_then(|all| all.into_iter().find(|m| &m.modifier_id == modifier_id))
+            .is_some_and(|m| m.mode.is_replace()),
+        Holder::CameraMotion {
+            scene_id,
+            modifier_id,
+        } => collection
+            .scene(scene_id)
+            .and_then(|s| {
+                s.camera_motion
+                    .iter()
+                    .find(|m| &m.modifier_id == modifier_id)
+            })
+            .is_some_and(|m| m.mode.is_replace()),
+    };
+    if replace {
+        Mode::Override
+    } else {
+        Mode::Offset
     }
+}
+
+/// What `target` stores now, where the UI knows it: a source's own number setting or
+/// fader, or an item's placement property. An override switched to from an offset
+/// starts here.
+pub fn stored_value(collection: &Collection, target: &Target) -> Option<f32> {
+    match target {
+        Target::Value(ValueTarget::SourceSetting { source_id, param }) => collection
+            .source(source_id)?
+            .settings
+            .0
+            .get(param)
+            .and_then(|v| {
+                v.as_f64()
+                    .or_else(|| v.as_bool().map(|b| f64::from(u8::from(b))))
+            })
+            .map(|v| v as f32),
+        Target::Value(ValueTarget::SourceGain { source_id }) => {
+            Some(collection.source(source_id)?.audio.as_ref()?.gain_db.get())
+        }
+        Target::Item {
+            scene_id,
+            item_id,
+            property,
+            setting: None,
+        } => collection
+            .item_in(Some(scene_id), item_id)
+            .and_then(|(_, i)| crate::panels::map_target::stored(i, *property))
+            .map(|v| v as f32),
+        _ => None,
+    }
+}
+
+/// The ends a reader gets when its mode changes to `mode`: an override's run becomes an
+/// offset's travel from nothing; an offset becomes an override about `base`, what the
+/// target stores, or keeps its numbers where that isn't known.
+pub fn ends_for_mode(range: (f32, f32), mode: Mode, base: Option<f32>) -> (f32, f32) {
+    let (from, to) = range;
+    match mode {
+        Mode::Offset => (0.0, to - from),
+        Mode::Override => base.map_or(range, |b| (b + from, b + to)),
+        Mode::Input => range,
+    }
+}
+
+/// The edit that makes the reader at `holder` an offset or an override, its ends turned
+/// as [`ends_for_mode`] says; none for a channel's input, or when it is that already.
+pub fn set_mode(
+    collection: &Collection,
+    holder: &Holder,
+    mode: Mode,
+    base: Option<f32>,
+) -> Option<Edit> {
+    let blend = match mode {
+        Mode::Offset => MappingMode::Add,
+        Mode::Override => MappingMode::Replace,
+        Mode::Input => return None,
+    };
+    if mode_of(collection, holder) == mode {
+        return None;
+    }
+    let mut work = collection.clone();
+    put(&mut work, holder, |kind| {
+        if let Some(range) = range_of(kind) {
+            let (from, to) = ends_for_mode(range, mode, base);
+            if let Some(next) = with_range(kind, from, to) {
+                *kind = next;
+            }
+        }
+    })?;
+    match holder {
+        Holder::ChannelInput { .. } => return None,
+        Holder::Binding { binding_id } => {
+            work.value_bindings
+                .iter_mut()
+                .find(|b| &b.binding_id == binding_id)?
+                .mode = blend;
+        }
+        Holder::ItemMotion {
+            scene_id,
+            item_id,
+            modifier_id,
+        } => {
+            item_motion_mut(&mut work, scene_id, item_id)?
+                .iter_mut()
+                .find(|m| &m.modifier_id == modifier_id)?
+                .mode = blend;
+        }
+        Holder::CameraMotion {
+            scene_id,
+            modifier_id,
+        } => {
+            work.scenes
+                .iter_mut()
+                .find(|s| &s.scene_id == scene_id)?
+                .camera_motion
+                .iter_mut()
+                .find(|m| &m.modifier_id == modifier_id)?
+                .mode = blend;
+        }
+    }
+    container_edit(&work, holder)
 }
 
 /// Whether the reader at `holder` applies, where it can be bypassed: a motion row's or a
@@ -1164,6 +1340,49 @@ pub fn name_mods_edits(
     edits
 }
 
+/// The senders whose Mods some reader reads, by name, sorted: a reader of any sender's
+/// Mod names none.
+pub fn mod_senders(collection: &Collection) -> Vec<String> {
+    let mut out: Vec<String> = readers(collection)
+        .iter()
+        .filter_map(|r| crate::live_sources::mod_of(&r.input)?.0.map(str::to_owned))
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// How many readers read a Mod of `sender`.
+pub fn sender_readers(collection: &Collection, sender: &str) -> usize {
+    readers(collection)
+        .iter()
+        .filter(|r| crate::live_sources::mod_of(&r.input).is_some_and(|(s, _)| s == Some(sender)))
+        .count()
+}
+
+/// The edits that make every reader of a Mod of `from` read the same Mod of `to`
+/// instead, as when a DAW's machine is renamed or replaced: its channels' inputs, its
+/// bindings and its motion rows, each place written once. Nothing when `from` is `to`
+/// or nothing reads it.
+pub fn move_sender_edits(collection: &Collection, from: &str, to: &str) -> Vec<Edit> {
+    if from == to || to.is_empty() {
+        return Vec::new();
+    }
+    let changes: Vec<(Holder, MotionKind)> = readers(collection)
+        .into_iter()
+        .filter_map(|r| {
+            let (sender, _) = crate::live_sources::mod_of(&r.input)?;
+            (sender == Some(from)).then_some(())?;
+            let mut input = r.input.clone();
+            if let MotionKind::Data { input: named, .. } = &mut input {
+                *named = Some(to.to_owned());
+            }
+            Some((r.holder, input))
+        })
+        .collect();
+    write_all(collection, changes).unwrap_or_default()
+}
+
 /// The edit that removes the reader at `holder`; `None` if it is gone.
 pub fn remove(collection: &Collection, holder: &Holder) -> Option<Edit> {
     match holder {
@@ -1307,8 +1526,10 @@ pub fn midi_text(trigger: &Trigger) -> String {
         Trigger::MidiNote { note, .. } => ("Note", note),
         Trigger::MidiCc { controller, .. } => ("CC", controller),
         Trigger::MidiProgram { program, .. } => ("Program", program),
-        // A live-data trigger says what it reads as the protocol writes it.
-        Trigger::Data { .. } => return trigger.to_string(),
+        // A live-data, audio or pilot trigger says what it reads as the protocol writes it.
+        Trigger::Data { .. } | Trigger::Audio { .. } | Trigger::Pilot { .. } => {
+            return trigger.to_string();
+        }
     };
     let on = trigger
         .channel()
@@ -1327,6 +1548,58 @@ mod tests {
     };
 
     #[test]
+    fn an_audio_level_is_a_source_of_its_own_kind() {
+        use crate::panels::audio_read::audio_reader_of;
+        let c = Collection::default();
+        let program = source_key(&audio_reader_of("")).expect("a source");
+        assert_eq!(program.kind(), SourceKind::Audio);
+        assert_eq!(source_name(&c, &program), "Audio · Program mix · Level");
+        let bus = source_key(&audio_reader_of("music")).expect("a source");
+        assert_eq!(source_name(&c, &bus), "Audio · music · Level");
+        let source = source_key(&audio_reader_of("source:mic")).expect("a source");
+        assert_eq!(source_name(&c, &source), "Audio · mic · Level");
+        assert!(hears(&program, &program));
+        assert!(!hears(&program, &bus));
+        assert!(!hears(&bus, &source));
+    }
+
+    #[test]
+    fn a_senders_mappings_move_to_another_sender() {
+        use crate::live_sources::mod_reader;
+        let mut zoom = ChannelInfo::new("zoom");
+        zoom.inputs = vec![mod_reader(Some("Bitwig"), 3)];
+        let c = Collection {
+            channels: vec![zoom],
+            value_bindings: vec![
+                fader("a", "mic", mod_reader(Some("Bitwig"), 5)),
+                fader("b", "music", mod_reader(Some("Live"), 5)),
+                fader("c", "drums", mod_reader(None, 5)),
+            ],
+            ..Collection::default()
+        };
+        assert_eq!(
+            mod_senders(&c),
+            vec!["Bitwig".to_owned(), "Live".to_owned()]
+        );
+        assert_eq!(sender_readers(&c, "Bitwig"), 2);
+        let edits = move_sender_edits(&c, "Bitwig", "Studio PC");
+        assert_eq!(edits.len(), 2);
+        let Edit::ChannelSet { channel } = &edits[0] else {
+            panic!("the channel first");
+        };
+        assert_eq!(channel.inputs, vec![mod_reader(Some("Studio PC"), 3)]);
+        let Edit::BindingSetValue { binding } = &edits[1] else {
+            panic!("then the binding");
+        };
+        assert_eq!(
+            (binding.binding_id.as_str(), &binding.input),
+            ("a", &mod_reader(Some("Studio PC"), 5))
+        );
+        assert!(move_sender_edits(&c, "Bitwig", "Bitwig").is_empty());
+        assert!(move_sender_edits(&c, "Nobody", "Live").is_empty());
+    }
+
+    #[test]
     fn a_value_binding_is_bypassed_where_it_is_held() {
         let c = studio();
         let holder = Holder::Binding {
@@ -1343,6 +1616,48 @@ mod tests {
         };
         assert_eq!(enabled_of(&c, &input), None);
         assert_eq!(set_enabled(&c, &input, false), None);
+    }
+
+    #[test]
+    fn a_value_binding_switches_between_override_and_offset() {
+        let c = studio();
+        let holder = Holder::Binding {
+            binding_id: "b".into(),
+        };
+        assert_eq!(mode_of(&c, &holder), Mode::Override);
+        let (from, to) = c
+            .value_bindings
+            .iter()
+            .find(|b| b.binding_id == "b")
+            .and_then(|b| range_of(&b.input))
+            .expect("a range");
+        let Some(Edit::BindingSetValue { binding }) = set_mode(&c, &holder, Mode::Offset, None)
+        else {
+            panic!("a binding edit");
+        };
+        assert_eq!(binding.mode, MappingMode::Add);
+        assert_eq!(range_of(&binding.input), Some((0.0, to - from)));
+        // Already an override: nothing to send. A channel's input has no mode to switch.
+        assert_eq!(set_mode(&c, &holder, Mode::Override, None), None);
+        let input = Holder::ChannelInput {
+            channel_id: "key".into(),
+            index: 0,
+        };
+        assert_eq!(mode_of(&c, &input), Mode::Input);
+        assert_eq!(set_mode(&c, &input, Mode::Offset, None), None);
+    }
+
+    #[test]
+    fn an_offset_becomes_an_override_about_the_stored_value() {
+        assert_eq!(ends_for_mode((-60.0, 6.0), Mode::Offset, None), (0.0, 66.0));
+        assert_eq!(
+            ends_for_mode((0.0, 20.0), Mode::Override, Some(-10.0)),
+            (-10.0, 10.0)
+        );
+        assert_eq!(
+            ends_for_mode((0.0, 20.0), Mode::Override, None),
+            (0.0, 20.0)
+        );
     }
 
     fn cc(n: u8, input: Option<&str>) -> MotionKind {

@@ -781,6 +781,7 @@ pub fn rejected() -> Vec<(Batch, ProtocolError)> {
             Batch::single(Edit::ShowSet {
                 show: crate::ShowInfo {
                     sequences: vec![crate::SequenceTrack {
+                        muted: false,
                         track_id: "s1".into(),
                         name: String::new(),
                         cues: vec![crate::ShowCue::new("cut", 0, &switch_to_a())],
@@ -2308,6 +2309,7 @@ pub fn show() -> crate::ShowInfo {
         name: "Evening".into(),
         program: vec![clip("open", "a"), clip("close", "b")],
         overlays: vec![crate::OverlayTrack {
+            muted: false,
             track_id: "v2".into(),
             name: String::new(),
             clips: vec![crate::OverlayClip {

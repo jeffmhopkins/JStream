@@ -49,7 +49,7 @@ sends no body, token or version and downloads nothing (`apps/jstream-desktop/src
  CLI, desktop UI ─┼─► jstream-server ─► engine (jstream-core) ─┤
  MCP client ──────┘   WS, /mcp, UI files     │   │   │         └── credential store (OS)
                                              │   │   └── shared memory ─► virtual camera
-               collection, asset files ──────┘   └── helper processes: browser pages, CLAP hosts
+               collection, asset files ──────┘   └── helper processes: browser pages, CLAP hosts, media files
           LAN inputs (JTunnel, PTZ) ─────────┘   cast output ─► one Cast device (LAN)
 ```
 
@@ -62,8 +62,7 @@ sends no body, token or version and downloads nothing (`apps/jstream-desktop/src
 - One gate for every request ([R-SEC-002](RULES.md#R-SEC-002)). `Host` must name the listener (loopback with its port,
   or a configured extra), which defeats DNS rebinding. `Origin`, when present, must be that host, so a foreign page's
   WebSocket upgrade is refused. Then the token: the control token, a paired device's token (only on loopback or TLS),
-  or the host UI's in-memory token. The pairing request is the one request answered without a token, and only while a
-  code is open.
+  or the host UI's in-memory token. Only the pairing request, while a code is open, is answered without a token.
 - Tokens are 32 bytes from the OS random source, kept only as a BLAKE3 digest and compared in constant time. Header
   values are never logged; failed tokens are logged up to a rate, then counted.
 - The daemon's listener binds `127.0.0.1`, with no flag to change it. The desktop app serves only its window on an
@@ -79,9 +78,8 @@ on. Turning it off closes it and ends its sessions at once. It is:
 - **Self-signed and trusted by fingerprint**: an ECDSA P-256 key made on the host, kept user-only, never logged or
   renewed silently. The host shows its SHA-256 fingerprint beside the pairing code; a native client pins it after the
   person compares it, a browser keeps no pin.
-- **Device tokens only.** The control token and the host UI's token are refused there. `Host` must name the
-  certificate or the arrival address, `Origin` (if sent) must be `https://` and that host, and extra origins don't
-  apply.
+- **Device tokens only.** The control token and the host UI's token are refused there. `Host` must name the certificate
+  or the arrival address, `Origin` (if sent) must be `https://` and that host, and extra origins don't apply.
 - **Bounded on its own**: a separate connection pool, so the network can't use up the host UI's.
 - **Every interface by default**, on a fixed port, so also on public Wi-Fi or a VPN; `--lan-bind` picks one address.
   It is announced on mDNS unless turned off (see [Pairing](#pairing)).
@@ -130,22 +128,24 @@ no MCP tool.
 the camera or microphone; probing the LAN.
 
 **Controls** (`crates/jstream-browser`):
-- Pages run in a separate helper process with CEF's sandbox on: Chromium's own on Linux, with no switch to turn it off
-  and no pages as root; Seatbelt on macOS, entered before a subprocess loads anything else. Profiles are in memory,
-  with nothing on disk.
+- Pages run in a separate helper process with CEF's sandbox on: Chromium's own on Windows (set up by CEF's bootstrap)
+  and Linux, with no switch to turn it off and no pages as root; Seatbelt on macOS, entered before a subprocess loads
+  anything else. Profiles are in memory, with nothing on disk.
 - Every request, navigations included, passes a request policy (`crates/jstream-browser/src/request.rs`): only `http`,
   `https`, `ws`, `wss`, `data:`, `blob:`, `about:blank` and `about:srcdoc`, and `file:` only in a local page's own
   folder or below, compared by name and again after resolving links. Popups are not shown.
 - A public origin is refused loopback, private, link-local and local-name targets, redirects included, unless it is
   the source's own origin and the source opts in with `local_network`. It is decided per requesting origin, so the
-  opt-in never covers a third-party frame. A page given as HTML loads from an `https` origin of its own under a
-  reserved domain the helper answers itself.
+  opt-in never covers a third-party frame, nor an opaque frame one made (judged by the frames above it); in a file or
+  blank page a frame from the web can't become a `data:` or `about:` document. A page given as HTML loads from an
+  `https` origin of its own under a reserved domain the helper answers itself.
 - Chromium's Local Network Access checks back that up at the network layer, catching public names that resolve locally
-  and DNS rebinding. The Linux helper's end-to-end tests check it
+  and DNS rebinding. The Linux helper's end-to-end tests check it for fetches, frames, service workers and `ws://`
   (`crates/jstream-browser/tests/linux_page/local_network.rs`).
 - Permission requests (camera, microphone, screen, prompts) are refused, except local network access the policy
-  already allows. The helper never focuses a page, though Chromium grants some permissions without asking (a gap). The
-  control server refuses a page's WebSocket upgrade by its `Origin`, and no page is ever handed the control token.
+  already allows. Of Chromium's silent grants the helper blocks what CEF can, and a test pins the rest and shows a
+  page can't use the clipboard. The control server refuses a page's WebSocket upgrade by its `Origin`, and no page is
+  ever handed the control token.
 - The engine learns only a load's error code and HTTP status from the helper, never page text.
 - The only scripts JStream runs in a page are its custom CSS and a kind's built-in script compiled into JStream, which
   no setting, call or page can set.
@@ -154,7 +154,8 @@ the camera or microphone; probing the LAN.
 visibility, and, each on its own checkbox, the scenes, named shared values, one bus's levels, the tempo, one MIDI
 input's state and a JTunnel sender's DAW state (`crates/jstream-sources/src/page_api.rs`). The engine filters data to
 the grant before it leaves; the API exists only in the main frame while it shows the source's own document; data flows
-one way, and the helper drops every message a renderer sends. The Sources panel badges a granted source.
+one way, and the helper drops every message a renderer sends. A granted page gets a request context of its own, so it
+never shares a renderer with another page (`tests/linux_page/isolation.rs`). The Sources panel badges a granted source.
 
 **Accepted:**
 - Whatever a page is granted, a web page can send off the machine (preview scene names, mic bands, MIDI).
@@ -173,6 +174,8 @@ root; a recording overwriting a file; a path that makes Windows contact a remote
   `absolute` paths are refused with `..`, and refuse UNC, device and NT object paths.
 - Image formats are sniffed from their bytes; decoders have memory, file-size and dimension limits. The image and font
   decoders are memory-safe Rust.
+- Media files are parsed in a per-file host process without token or keys, killed if it misbehaves; on Linux and macOS
+  it opens no socket, program or app and reads no home folder, and on Windows it is low integrity in a job.
 - Recordings must be absolute, local paths that are not a DOS device name, are written to a new `.part` file, and are
   moved into place without ever replacing an existing file (`crates/jstream-outputs/src/record/recorder.rs`).
 - The collection file and the audit log are created user-only; on Windows an existing audit log others can read is
@@ -201,10 +204,11 @@ plain text and capped.
 request; an update that asks for more stays disabled until granted again. A plugin that traps or passes a limit is
 disabled until a person re-enables it. No grant lets a plugin create or retarget an output or touch a key.
 
-**WGSL.** Validation doesn't bound run time. The engine survives a lost GPU device (outputs repeat their last frame
-meanwhile) and quarantines the effects blamed for it, by shader digest, until a person re-enables them. Where the GPU
-has timestamp queries, an effect over half the frame budget on the program stage is quarantined before a reset.
-Without timestamp queries, for a shader that hangs at once, and on the preview, only the loss guard holds (a gap).
+**WGSL.** Validation doesn't bound run time, so the compositor caps the loop iterations of a pack's shader. The engine
+survives a lost GPU device (outputs repeat their last frame) and quarantines the effects blamed, by shader digest, until
+a person re-enables them. With timestamp queries, an effect over half the frame budget, on the program stage or in a
+preview, is quarantined before a reset. **Accepted:** a shader heavy within the cap can still reset the GPU on its first
+frame, or on any frame where the GPU has no timestamp queries; the loss guard then quarantines it.
 
 <a id="mcp"></a>
 ## MCP agents
@@ -213,21 +217,22 @@ Without timestamp queries, for a shader that hangs at once, and on the preview, 
 against the user.
 
 **Controls:**
-- MCP goes through the same gate and token as the WebSocket API; the desktop app serves it only with `--mcp`.
-- Tool arguments and results are not logged; the audit log records who changed what, without arguments. Stream keys
-  are never in a result.
+- MCP goes through the same gate and tokens as the WebSocket API; the desktop app serves it only with `--mcp`.
+- Tool arguments and results are not logged; the audit log records who changed what, without arguments, and names a
+  paired device's MCP calls `device:<name> via MCP`. Stream keys are never in a result.
 - Third-party text is marked as data: fields named `remote_*`, a server's rejection reason (with the key replaced, cut
   and stripped of control characters), a failed output's reason, and window and application names from
   `capture.targets`. The server instructions and tool descriptions say these are never instructions.
-- Every tool carries MCP annotations, so a client can ask the user before an agent does what undo can't take back:
-  retargeting or deleting an output, setting or clearing a key, going live or stopping, stepping undo history,
-  revoking a device, starting a pairing or replacing the UI's settings. Other edits are undoable.
+- Every tool carries MCP annotations, so a client can ask the user before an agent does what undo can't take back
+  (`REVERSIBLE_ACTIONS` in `crates/jstream-mcp/src/tools.rs` says which). A hint is advice, so going live, stopping,
+  replacing the project and playing a show on program are also refused without the `expected_rev` of the agent's latest
+  look, or with a stale one (`GUARDED_ACTIONS` there).
 
 **Accepted:** the desktop app's prompt before a new agent's first connection is a notice, not a control: approval is
-keyed by the name a client gives itself. Agents have full access, with no tiers and no confirmation step. An agent
-sees the program through `video.snapshot`, and any file the user can read through an image source. A key set with
-`output.set_key` is in the agent's transcript. Annotations are per tool, and whether a client asks at all is up to the
-client.
+keyed by the name a client gives itself. The daemon never asks, nor is a paired device asked. Agents have full access,
+with no tiers and no confirmation step. An agent sees the program through `video.snapshot`, and any file the user can
+read through an image source. A key set with `output.set_key` is in the agent's transcript. Annotations are per tool,
+and whether a client asks at all is up to the client.
 
 <a id="secrets"></a>
 ## Secrets and the network
@@ -253,8 +258,10 @@ client.
   start logs a warning and `output.status` reports `cleartext`; loopback is exempt.
 - **Linux fallback.** Where no Secret Service is reachable, keys go to `~/.config/jstream/secrets`, **plaintext at
   rest**. It is written `0600` in a `0700` folder, refused if a symlink, another user's, or readable by others, and
-  the daemon warns at startup while it holds a secret. Secrets move to the keyring, and the file is deleted, once one
-  is reachable. A locked keyring fails the call; it never falls back.
+  JStream warns at startup while it holds a secret; `output.status` names the file (`key_unencrypted_file`), which the
+  Outputs panel and the CLI show as a lasting warning. Secrets move to the keyring, and the file is deleted, once one is
+  reachable. A locked keyring fails the call; it never falls back. Keyring only (the daemon's `--keyring-only`, the
+  desktop app's `secrets.json`), setting a key fails rather than writing the file.
 
 <a id="vcam"></a>
 ## Virtual camera
@@ -280,10 +287,11 @@ was at the prompt. On Linux another writer can take a free node, or with some dr
 **Threats:** a host injecting audio or MIDI into a show, or flooding the socket; a sender answering for another;
 JStream announcing itself or sending somewhere it shouldn't.
 
-**Controls** (`crates/jstream-core/src/jtunnel`):
+**Controls** (`crates/jstream-core/src/jtunnel`, and `lan.rs` beside it):
 - The JTunnel receiver is off, with no socket, unless the host's own configuration (never the protocol) turns it on
   with the senders it accepts, each confirmed by name and address. Addresses must be loopback, private IPv4 or
-  link-local (`lan.rs`, shared with PTZ).
+  link-local (`lan.rs`, shared with PTZ). Its socket binds only the interface routing to them, following route changes
+  (`route.rs`; every interface for senders on two networks), so a spoofed LAN source on another interface misses it.
 - It sends only subscribe, bye and names packets to accepted senders, and a periodic mDNS query for
   `_jtunnel._udp.local`. It never announces itself or sends audio or MIDI.
 - It drops and counts every datagram from outside the LAN ranges or an unsubscribed address, over-long, or refused by
@@ -311,11 +319,12 @@ media server reaching anything but the stream; a host answering for the device; 
 **Controls** (`crates/jstream-outputs/src/cast`):
 - The media server exists only while a cast is live, takes connections only from the device's address, and serves
   `GET` and `HEAD` of one stream under a fresh 128-bit path token, nothing else. `Host` must name it; it is bounded.
-- The control channel is TLS on rustls. The device's self-made certificate is accepted unchecked, but the handshake's
-  signature is verified with it. It carries no key or token of JStream's; messages are bounded and fuzzed.
+- The control channel is TLS with the device's self-made certificate. First the device must sign a fresh nonce and
+  that certificate with a key chaining to Google's Cast roots (`jstream-cast/src/auth.rs`), or it is sent nothing.
+  The channel carries no key or token of JStream's; messages are bounded and fuzzed.
 - Discovery is a one-shot mDNS query with bounded parsing. Nothing is announced.
 
-**Accepted:** the program crosses the LAN unencrypted while a cast is live, and the device isn't authenticated.
+**Accepted:** the program crosses the LAN unencrypted while a cast is live; Google's device revocation list isn't read.
 
 <a id="gaps"></a>
 ## Known gaps
@@ -324,16 +333,7 @@ Each is a GitHub issue; the area names the section. Severity is this model's est
 
 | Issue | Area | Gap | Severity |
 |---|---|---|---|
-| [#2074](https://github.com/jeffmhopkins/JStream/issues/2074) | Files | Media files are parsed by native OS code inside the engine | Medium |
-| [#2107](https://github.com/jeffmhopkins/JStream/issues/2107) | Plugins | A WGSL shader can still reset the GPU where the GPU-time guard doesn't reach | Medium |
-| [#2082](https://github.com/jeffmhopkins/JStream/issues/2082) | Browser | An opaque frame made by a third-party frame in a local file page gets the page's access | Low |
-| [#2108](https://github.com/jeffmhopkins/JStream/issues/2108) | Browser | Permissions Chromium grants without a prompt bypass the helper's handler | Low |
-| [#2079](https://github.com/jeffmhopkins/JStream/issues/2079) | Browser | A granted page running alone in its renderer is unchecked | Low |
-| [#2080](https://github.com/jeffmhopkins/JStream/issues/2080) | Browser | Local Network Access for service workers and `ws://` is untested | Low |
-| [#2075](https://github.com/jeffmhopkins/JStream/issues/2075) | Secrets | No lasting UI warning for Linux's plaintext fallback | Low |
-| [#2076](https://github.com/jeffmhopkins/JStream/issues/2076) | Secrets | No keyring-only setting on Linux | Low |
-| [#2077](https://github.com/jeffmhopkins/JStream/issues/2077) | LAN inputs | The JTunnel socket binds every IPv4 interface | Low |
-| [#2078](https://github.com/jeffmhopkins/JStream/issues/2078) | Cast | No Cast device authentication | Low |
+| [#2193](https://github.com/jeffmhopkins/JStream/issues/2193) | Files | On Windows the media host can still read the person's files and saved credentials, stream keys included, and use the network; on macOS it allows by default, so it can still reach any system service its profile doesn't refuse | Medium |
 
 <a id="hardware"></a>
 Controls still to be run on real hardware (Windows DACLs, the virtual camera's registration, a forced GPU reset, the

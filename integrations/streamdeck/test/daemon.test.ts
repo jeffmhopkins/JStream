@@ -205,3 +205,32 @@ test("show keys run a show, and the studio says when it plays and waits", { skip
 	await client.action({ type: "show.stop" });
 	await until("the show stopped", () => !studio.studio?.show);
 });
+
+test("a Pilot key's scene lights while pilot mode is on for it, from scene.pilot and pilot.changed", { skip }, async (t) => {
+	await call({
+		kind: "batch",
+		edits: [
+			{
+				type: "scene.set_camera",
+				scene_id: "scn_a",
+				camera: { position: { x: 960, y: 540, z: 1303.6753 }, target: { x: 960, y: 540, z: 0 }, fov_deg: 45, roll_deg: 0 },
+			},
+		],
+	});
+	const { code } = await call({ kind: "action", action: { type: "pairing.start" } });
+	const paired = await pair(lanHost(), lanPort, fingerprint, code, "Stream Deck pilot");
+	const client = new JStreamClient("Stream Deck (test)");
+	t.after(() => client.close());
+	const studio = new Studio(client);
+	studio.watchPilots(1);
+	client.setEndpoint({ host: lanHost(), port: lanPort, fingerprint, token: paired.token });
+	await until("pilot mode read for every scene", () => studio.pilots.get("scn_a")?.enabled === false && studio.pilots.has("scn_b"));
+
+	// A Pilot key's press: on, then toggled off.
+	await client.action({ type: "pilot.set_enabled", scene_id: "scn_a", enabled: "on", mode: "fly" });
+	await until("pilot mode on", () => studio.pilots.get("scn_a")?.enabled === true);
+	assert.equal(studio.pilots.get("scn_a")?.driven, false, "no one drives it yet");
+	await client.action({ type: "pilot.set_enabled", scene_id: "scn_a", enabled: "toggle" });
+	await until("pilot mode off", () => studio.pilots.get("scn_a")?.enabled === false);
+	studio.watchPilots(-1);
+});

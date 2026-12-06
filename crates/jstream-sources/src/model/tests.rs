@@ -303,6 +303,48 @@ fn a_gltf_reads_its_buffer_beside_it_under_the_same_root() {
     );
 }
 
+/// A file's materials keep their own metalness and roughness until Override file
+/// surface is on, which puts the settings' on every material, live.
+#[test]
+fn override_surface_puts_metallic_and_roughness_on_a_files_materials() {
+    let temp = folder("surface");
+    write_triangle(&temp.0, "tri.bin");
+    let ctx = Context {
+        assets: AssetRoots {
+            collection: Some(temp.0.clone()),
+            app: None,
+        },
+        ..Context::default()
+    };
+    let shiny = |on: bool| {
+        json!({
+            "file": file("set/tri.gltf"),
+            "metallic": 0.3,
+            "roughness": 0.1,
+            "override_surface": on,
+        })
+    };
+    let mut source = create(shiny(false), &ctx).expect("loads");
+    let own = source.model().expect("a model").model.materials()[0].clone();
+    // glTF's default material: metalness and roughness of 1.
+    assert_eq!((own.metallic, own.roughness), (1.0, 1.0));
+    source.update(&settings(shiny(true))).expect("live");
+    let shown = source.model().expect("a model");
+    for m in shown.model.materials() {
+        assert_eq!((m.metallic, m.roughness), (0.3, 0.1));
+        assert!(m.metallic_roughness_texture.is_none());
+    }
+    source.update(&settings(shiny(false))).expect("live");
+    let back = source.model().expect("a model").model.materials()[0].clone();
+    assert_eq!((back.metallic, back.roughness), (1.0, 1.0), "its own again");
+    let err = source
+        .update(&settings(
+            json!({ "file": file("set/tri.gltf"), "override_surface": 1 }),
+        ))
+        .expect_err("not a bool");
+    assert!(matches!(err, SourceError::Setting { param, .. } if param == "override_surface"));
+}
+
 #[test]
 fn a_gltf_cant_reach_outside_its_root() {
     let temp = folder("escape");
@@ -385,6 +427,67 @@ fn write_sliding(dir: &std::path::Path) {
     std::fs::write(dir.join("set/slide.bin"), bin).expect("written");
 }
 
+/// A clip picked by its number plays as one picked by its name, a number past the
+/// file's last stands it at rest, and at speed 0 the position holds the clip where it
+/// says: what a value binding from a channel drives.
+#[test]
+fn a_clip_is_picked_by_its_number_and_held_where_its_position_says() {
+    use jstream_media::{MediaTime, Timebase};
+    let temp = folder("numbered");
+    write_sliding(&temp.0);
+    let ctx = Context {
+        assets: AssetRoots {
+            collection: Some(temp.0.clone()),
+            app: None,
+        },
+        ..Context::default()
+    };
+    let ms = |t: i64| MediaTime::new(t, Timebase::MILLIS);
+    let pose = |source: &mut Box<dyn Source>, t: i64| {
+        source.frame(ms(t)).expect("a frame");
+        source.model().expect("a model").pose.map(|p| p[0][12])
+    };
+    let play = |more: Value| {
+        let mut base = json!({ "file": file("set/slide.gltf") });
+        for (k, v) in more.as_object().expect("an object") {
+            base[k] = v.clone();
+        }
+        settings(base)
+    };
+    let mut source = create(json!({ "file": file("set/slide.gltf") }), &ctx).expect("loads");
+    source
+        .update(&play(json!({ "animation_clip": 1 })))
+        .expect("live");
+    let slid = pose(&mut source, 1000).expect("posed");
+    assert!((slid - 2.0).abs() < 1e-5, "{slid}");
+    // Held at three quarters of its 2 s, whatever the clock says.
+    source
+        .update(&play(json!({
+            "animation_clip": 1,
+            "animation_speed": 0.0,
+            "animation_position": 0.75,
+        })))
+        .expect("live");
+    for t in [0, 1000, 7000] {
+        let held = pose(&mut source, t).expect("posed");
+        assert!((held - 3.0).abs() < 1e-5, "{held} at {t}");
+    }
+    assert_eq!(source.next_change(ms(7000)), None, "nothing moves");
+    // Past the last clip: at rest.
+    source
+        .update(&play(json!({ "animation_clip": 2 })))
+        .expect("live");
+    let rest = pose(&mut source, 1000).expect("a rig at rest");
+    assert!(rest.abs() < 1e-5, "{rest}");
+    for bad in [
+        json!({ "animation_clip": -1 }),
+        json!({ "animation_clip": 0.5 }),
+        json!({ "animation_position": 1.5 }),
+    ] {
+        assert!(source.update(&play(bad.clone())).is_err(), "{bad}");
+    }
+}
+
 #[test]
 fn an_animation_plays_on_the_media_clock_loops_or_holds_and_a_wrong_name_is_refused() {
     use jstream_media::{MediaTime, Timebase};
@@ -453,6 +556,45 @@ fn an_animation_plays_on_the_media_clock_loops_or_holds_and_a_wrong_name_is_refu
     .err()
     .expect("refused");
     assert!(err.to_string().contains("it has slide"), "{err}");
+}
+
+/// `source.restart` plays a clip again from its start, so one that doesn't loop and was
+/// held at its end plays once more; `source.seek` plays it on from a point (#2169).
+#[test]
+fn a_restart_plays_the_clip_again_and_a_seek_plays_it_on_from_a_point() {
+    use jstream_media::{MediaTime, Timebase};
+    let temp = folder("replay");
+    write_sliding(&temp.0);
+    let ctx = Context {
+        assets: AssetRoots {
+            collection: Some(temp.0.clone()),
+            app: None,
+        },
+        ..Context::default()
+    };
+    let ms = |t: i64| MediaTime::new(t, Timebase::MILLIS);
+    let slid = |source: &mut Box<dyn Source>, t: i64| {
+        source.frame(ms(t)).expect("a frame");
+        source.model().expect("a model").pose.expect("posed")[0][12]
+    };
+    let mut source = create(
+        json!({ "file": file("set/slide.gltf"), "animation": "slide", "animation_loop": false }),
+        &ctx,
+    )
+    .expect("loads");
+    // Held at its end long after it played.
+    assert!((slid(&mut source, 10_000) - 4.0).abs() < 1e-5);
+    assert_eq!(source.next_change(ms(10_000)), None);
+    // Restarted at 10 s: at its start, moving again, and half way 1 s later.
+    source.restart(ms(10_000));
+    assert!(slid(&mut source, 10_000).abs() < 1e-5);
+    assert!(source.next_change(ms(10_000)).is_some());
+    assert!((slid(&mut source, 11_000) - 2.0).abs() < 1e-5);
+    assert!((slid(&mut source, 20_000) - 4.0).abs() < 1e-5);
+    // Sought to 0.5 s in at 30 s: a quarter of the way, then on from there.
+    source.seek(ms(30_000), ms(500));
+    assert!((slid(&mut source, 30_000) - 1.0).abs() < 1e-5);
+    assert!((slid(&mut source, 31_000) - 3.0).abs() < 1e-5);
 }
 
 /// `texture_size` is one of its four choices: anything else is refused, naming them.

@@ -71,6 +71,7 @@ impl Pass for External {
             label: self.filter.label(),
             source: self.filter.wgsl(),
             blend: Blend::Replace,
+            bounded: true,
         };
         ctx.draw_ref(shader, input, None, &self.params, output)
     }
@@ -150,6 +151,62 @@ mod tests {
             uniforms: 16,
         });
         assert!(result.is_ok(), "{result:?}");
+    }
+
+    /// The colour of a pixel of `wgsl` drawn as a pack filter over one red pixel.
+    fn drawn(wgsl: &'static str) -> Option<[u8; 4]> {
+        let mut opened = open()?;
+        let input = image(&opened, 1, &[[255, 0, 0, 255]]);
+        let mut filter = VideoFilter::external(
+            "test/fake",
+            Arc::new(Fake { wgsl, uniforms: 16 }),
+            &Settings::default(),
+        );
+        let output = opened
+            .compositor
+            .apply_filter(&mut filter, &input, FilterClock::default())
+            .expect("drawn");
+        let pixels = crate::filter::testing::read(&mut opened, &output);
+        let rgba = pixels.rgba();
+        Some([rgba[0], rgba[1], rgba[2], rgba[3]])
+    }
+
+    /// #2107: a pack's loop that would never end ends after `LOOP_LIMIT` iterations, so
+    /// the shader can't hang the GPU; a loop within the limit runs to its end. Green
+    /// means the count came out as expected.
+    #[test]
+    fn a_pack_shader_s_endless_loop_ends_at_the_limit() {
+        const ENDLESS: &str = "@fragment fn fs(in: VsOut) -> @location(0) vec4<f32> {
+            var n = 0u;
+            loop { n += 1u; }
+            return select(vec4<f32>(1.0, 0.0, 0.0, 1.0), vec4<f32>(0.0, 1.0, 0.0, 1.0), n == 65536u);
+        }";
+        // Nested, in a helper: the outer loop's first iteration counts once, so the
+        // inner one runs one fewer; then the outer one breaks.
+        const NESTED: &str = "fn spin() -> u32 {
+            var n = 0u;
+            loop { loop { n += 1u; } }
+            return n;
+        }
+        @fragment fn fs(in: VsOut) -> @location(0) vec4<f32> {
+            return select(vec4<f32>(1.0, 0.0, 0.0, 1.0), vec4<f32>(0.0, 1.0, 0.0, 1.0), spin() == 65535u);
+        }";
+        const WITHIN: &str = "@fragment fn fs(in: VsOut) -> @location(0) vec4<f32> {
+            var n = 0u;
+            for (var i = 0; i < 1000; i++) { n += 1u; }
+            return select(vec4<f32>(1.0, 0.0, 0.0, 1.0), vec4<f32>(0.0, 1.0, 0.0, 1.0), n == 1000u);
+        }";
+        assert_eq!(
+            crate::filter::bound::LOOP_LIMIT,
+            65_536,
+            "the shaders count to it"
+        );
+        for wgsl in [ENDLESS, NESTED, WITHIN] {
+            let Some(pixel) = drawn(wgsl) else {
+                return;
+            };
+            assert_eq!(pixel, [0, 255, 0, 255], "{wgsl}");
+        }
     }
 
     /// An effect pack's filter is timed on the GPU, under its kind, where the

@@ -155,6 +155,10 @@ pub fn App() -> impl IntoView {
     // and shows the connect form if they aren't enough.
     if let Some(engine) = crate::host::desktop() {
         connect(engine.url, engine.token);
+        // The monitors the Pop out and Projectors menus offer to fill (`projector.rs`).
+        if projector.is_none() {
+            leptos::task::spawn_local(crate::host::load_monitors());
+        }
     } else if projector.is_some() {
         connect(default_engine_url(), String::new());
     }
@@ -334,9 +338,12 @@ fn Shell(info: RwSignal<SessionInfo>, disconnect: impl Fn() + 'static) -> impl I
     // A right-click on a setting opens its control menu, and the Map control dialog.
     let control_menu = crate::panels::learn::ControlMenuAt::new();
     provide_context(control_menu);
+    // Copy value and Paste value in a setting's control menu.
+    provide_context(crate::panels::learn::ValueClipboard::new());
     provide_context(crate::panels::map_control::MapControlDialog::new());
     // Mapping mode: the armed source, and the drag on a setting that maps it.
     provide_context(crate::panels::mapping_mode::MappingMode::new());
+    provide_context(crate::panels::mapping_mode::MapPick::new());
     view! {
         <div class="shell" on:contextmenu=move |event| { crate::panels::learn::row_context(control_menu, &event); }>
             <Header info=info disconnect=disconnect />
@@ -348,6 +355,7 @@ fn Shell(info: RwSignal<SessionInfo>, disconnect: impl Fn() + 'static) -> impl I
                 </div>
             })}
             <crate::panels::mapping_mode::MappingBar />
+            <crate::panels::mapping_mode::PickBar />
             <Workspace />
             <Toast />
             <Hotkeys />
