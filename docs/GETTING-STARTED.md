@@ -83,6 +83,12 @@ there over the transition, and you walk on from that shot; a keyframe that only 
 leaves you where you are. A hotkey, a trigger or a Stream Deck **Pilot** key can turn it on
 and off with `pilot.set_enabled`.
 
+A binding with a `pilot` trigger makes an item interactive. With `on: use`, looking at the
+item from within two and a half metres and pressing E runs the binding's actions, so a
+lever or a button in the scene can switch a scene or start a cue. With `on: enter` or
+`on: exit`, walking into or out of the item's box runs them; a flat item standing across a
+path fires both as you walk through it, like a doorway.
+
 Pilot mode can also drive a vehicle: `pilot.set_enabled` with a `vehicle` naming an item
 placed by a geometry (a model, or a 3D group holding one) moves that item instead of the
 camera, in free flight or on the ground. Anchor the scene's camera to the vehicle's group to

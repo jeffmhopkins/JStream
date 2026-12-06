@@ -40,6 +40,7 @@ fn forward(run: bool) -> PilotControls {
         run,
         jump: false,
         roll: Finite32::ZERO,
+        use_item: false,
     }
 }
 
@@ -713,5 +714,107 @@ fn a_triangle_pushes_a_sphere_out_on_the_side_it_is_and_a_line_down_meets_it_fro
     assert!(
         world::triangle_down_hit(&t, [80.0, -50.0, 80.0], 100.0).is_none(),
         "beside it"
+    );
+}
+
+fn item(id: &str) -> ItemId {
+    ItemId::new(id)
+}
+
+#[test]
+fn a_walker_uses_the_nearest_item_it_looks_at_within_reach_once_a_press() {
+    use jstream_protocol::PilotOn;
+    let mut pilots = on(0.0);
+    let me = ClientId::new("me");
+    // The eye is at z 1000 looking down -z; reach is 2.5 m, 900 px.
+    let lever = block([900.0, 500.0, 150.0], [1020.0, 600.0, 250.0]);
+    let behind = block([900.0, 500.0, 0.0], [1020.0, 600.0, 100.0]);
+    let far = block([900.0, 500.0, -600.0], [1020.0, 600.0, -500.0]);
+    let items = [
+        (item("behind"), behind, true, false),
+        (item("far"), far, true, false),
+        (item("lever"), lever, true, false),
+    ];
+    assert_eq!(pilots.interact(&family(), &items), Vec::new());
+    assert_eq!(pilots.info(&family(), 1080).can_use, Some(item("lever")));
+
+    let press = |use_item| PilotControls {
+        use_item,
+        ..forward(false)
+    };
+    pilots
+        .input(&family(), &me, &press(true), t(0.0))
+        .expect("on");
+    assert_eq!(
+        pilots.interact(&family(), &items),
+        vec![(item("lever"), PilotOn::Use)]
+    );
+    assert_eq!(
+        pilots.interact(&family(), &items),
+        Vec::new(),
+        "one press, one use"
+    );
+    pilots
+        .input(&family(), &me, &press(true), t(0.01))
+        .expect("on");
+    assert_eq!(
+        pilots.interact(&family(), &items),
+        Vec::new(),
+        "held is not pressed again"
+    );
+    pilots
+        .input(&family(), &me, &press(false), t(0.02))
+        .expect("on");
+    pilots
+        .input(&family(), &me, &press(true), t(0.03))
+        .expect("on");
+    assert_eq!(
+        pilots.interact(&family(), &items),
+        vec![(item("lever"), PilotOn::Use)]
+    );
+
+    let out_of_reach = [(item("far"), far, true, false)];
+    pilots
+        .input(&family(), &me, &press(false), t(0.04))
+        .expect("on");
+    pilots
+        .input(&family(), &me, &press(true), t(0.05))
+        .expect("on");
+    assert_eq!(pilots.interact(&family(), &out_of_reach), Vec::new());
+    assert_eq!(pilots.info(&family(), 1080).can_use, None);
+}
+
+#[test]
+fn a_walker_entering_and_leaving_a_zone_fires_each_once() {
+    use jstream_protocol::PilotOn;
+    let mut pilots = on(0.0);
+    let around = block([800.0, 400.0, 900.0], [1100.0, 1200.0, 1100.0]);
+    let elsewhere = block([3000.0, 400.0, 900.0], [3300.0, 1200.0, 1100.0]);
+    let zone = |solid| [(item("door"), solid, false, true)];
+    assert_eq!(pilots.interact(&family(), &zone(elsewhere)), Vec::new());
+    assert_eq!(
+        pilots.interact(&family(), &zone(around)),
+        vec![(item("door"), PilotOn::Enter)]
+    );
+    assert_eq!(pilots.interact(&family(), &zone(around)), Vec::new());
+    assert_eq!(
+        pilots.interact(&family(), &zone(elsewhere)),
+        vec![(item("door"), PilotOn::Exit)]
+    );
+    assert_eq!(
+        pilots.info(&family(), 1080).can_use,
+        None,
+        "a zone is not used"
+    );
+
+    assert_eq!(
+        pilots.interact(&family(), &zone(around)),
+        vec![(item("door"), PilotOn::Enter)]
+    );
+    assert!(pilots.disable(&family(), t(0.1)));
+    assert_eq!(
+        pilots.interact(&family(), &zone(around)),
+        Vec::new(),
+        "off, it fires nothing"
     );
 }

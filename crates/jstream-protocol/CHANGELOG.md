@@ -5,6 +5,10 @@ The number is `PROTOCOL_VERSION` in `src/version.rs`; how versions are numbered 
 [branches › Protocol versions](../../docs/process/branches.md#protocol). A bump adds its line at the top,
 and the test `the_changelog_opens_on_the_current_version` holds the top line to the number.
 
+- **0.235**: a binding's trigger takes `pilot` (`item_id`, and `on`: `use`, `enter` or `exit`):
+  a walking or flying pilot runs it by pressing `use` (new in `PilotControls`) while looking at
+  the item within reach, or by walking into or out of it. `PilotInfo.can_use` names the item a
+  press would use now.
 - **0.234**: a motion modifier's `property` takes `forward`, a distance along the item's
   heading (where its turn, tilt and rotation point its front): a `drift` flies an item ahead
   however it is turned.

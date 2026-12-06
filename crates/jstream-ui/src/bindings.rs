@@ -73,8 +73,8 @@ pub fn midi_label(trigger: &Trigger) -> String {
         Trigger::MidiNote { note, .. } => format!("Note {note}"),
         Trigger::MidiCc { controller, .. } => format!("CC {controller}"),
         Trigger::MidiProgram { program, .. } => format!("Program {program}"),
-        // A live-data trigger says what it reads as the protocol writes it.
-        Trigger::Data { .. } => return trigger.to_string(),
+        // A live-data or pilot trigger says what it reads as the protocol writes it.
+        Trigger::Data { .. } | Trigger::Pilot { .. } => return trigger.to_string(),
     };
     let mut parts = vec![what];
     parts.push(match trigger.channel() {

@@ -90,6 +90,32 @@ pub enum Trigger {
         /// When it fires.
         on: DataOn,
     },
+    /// A pilot meeting an item of the scene it walks or flies (since 0.235): looking at it
+    /// within reach and pressing use, or its body coming into or out of the item's box.
+    /// An item no piloted scene draws never fires it. What it runs, it runs as a MIDI
+    /// binding does, credited to the engine.
+    Pilot {
+        /// The item.
+        item_id: ItemId,
+        /// When it fires.
+        on: PilotOn,
+    },
+}
+
+/// When a [`Trigger::Pilot`] fires.
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum PilotOn {
+    /// The pilot presses use (`PilotControls.use`) while the middle of its view meets
+    /// the item's box within reach, about 2.5 m: a door, a switch, a parked vehicle.
+    Use,
+    /// The pilot's body comes into the item's box, or within its radius of it: a pad
+    /// on the floor, a doorway, a zone.
+    Enter,
+    /// The pilot's body leaves the item's box, as `enter` came into it.
+    Exit,
 }
 
 /// When a [`Trigger::Data`] fires. Each fires when its condition starts to
@@ -173,6 +199,7 @@ impl Trigger {
                 field,
                 on,
             } => return data_problem(input.as_deref(), key, field, on),
+            Trigger::Pilot { .. } => return None,
             Trigger::MidiNote {
                 note,
                 channel,
@@ -227,12 +254,13 @@ impl Trigger {
             | Trigger::MidiCc { input, .. }
             | Trigger::MidiProgram { input, .. }
             | Trigger::Data { input, .. } => input.as_deref(),
+            Trigger::Pilot { .. } => None,
         }
     }
 
     /// Whether a MIDI message fires it, rather than live data.
     pub fn is_midi(&self) -> bool {
-        !matches!(self, Trigger::Data { .. })
+        !matches!(self, Trigger::Data { .. } | Trigger::Pilot { .. })
     }
 
     /// The channel the trigger is limited to, 1 to 16, if any.
@@ -241,7 +269,7 @@ impl Trigger {
             Trigger::MidiNote { channel, .. }
             | Trigger::MidiCc { channel, .. }
             | Trigger::MidiProgram { channel, .. } => *channel,
-            Trigger::Data { .. } => None,
+            Trigger::Data { .. } | Trigger::Pilot { .. } => None,
         }
     }
 }
@@ -305,6 +333,13 @@ fn input_problem(name: &str) -> Option<(&'static str, String)> {
 
 impl fmt::Display for Trigger {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if let Trigger::Pilot { item_id, on } = self {
+            return match on {
+                PilotOn::Use => write!(f, "using {item_id}"),
+                PilotOn::Enter => write!(f, "walking into {item_id}"),
+                PilotOn::Exit => write!(f, "walking out of {item_id}"),
+            };
+        }
         if let Trigger::Data {
             input,
             key,
@@ -332,7 +367,7 @@ impl fmt::Display for Trigger {
             Trigger::MidiNote { note, .. } => ("note", note),
             Trigger::MidiCc { controller, .. } => ("CC", controller),
             Trigger::MidiProgram { program, .. } => ("program", program),
-            Trigger::Data { .. } => return Ok(()),
+            Trigger::Data { .. } | Trigger::Pilot { .. } => return Ok(()),
         };
         write!(f, "MIDI {what} {n}")?;
         match self.channel() {

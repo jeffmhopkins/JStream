@@ -1,6 +1,6 @@
 # Protocol reference
 
-Every edit, action, query, event and error code of protocol 0.234, with the first
+Every edit, action, query, event and error code of protocol 0.235, with the first
 sentence of its description. Every field is in the schema snapshot
 [`protocol.snap`](../../crates/jstream-protocol/schema/protocol.snap); what changed in each version is in the
 [protocol changelog](../../crates/jstream-protocol/CHANGELOG.md).

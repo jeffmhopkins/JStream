@@ -267,6 +267,30 @@ impl Solid {
         Some((near, face?))
     }
 
+    /// How far along the ray from `origin` in the unit direction `dir` it first meets
+    /// the box, within `reach`: 0 from inside it. `None` when it doesn't.
+    pub(crate) fn ray_enter(&self, origin: [f64; 3], dir: [f64; 3], reach: f64) -> Option<f64> {
+        let rel = sub(origin, self.centre);
+        let (mut near, mut far) = (0.0f64, reach);
+        for i in 0..3 {
+            let o = dot(rel, self.axes[i]);
+            let d = dot(dir, self.axes[i]);
+            if d.abs() < 1e-12 {
+                if o.abs() > self.half[i] {
+                    return None;
+                }
+                continue;
+            }
+            let (a, b) = ((-self.half[i] - o) / d, (self.half[i] - o) / d);
+            near = near.max(a.min(b));
+            far = far.min(a.max(b));
+            if near > far {
+                return None;
+            }
+        }
+        Some(near)
+    }
+
     /// Whether it could reach into the box `min`..`max`: a quick test of the box
     /// around it.
     pub(crate) fn overlaps(&self, (min, max): ([f64; 3], [f64; 3])) -> bool {

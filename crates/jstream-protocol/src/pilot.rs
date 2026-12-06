@@ -132,6 +132,11 @@ pub struct PilotControls {
     /// vehicle in free flight rolls by it. Held until the next input. Default 0.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub roll: Finite32,
+    /// Whether use is pressed (since 0.235): pressing it while the pilot looks at an item
+    /// a `pilot` binding's `use` names, within reach, fires that binding. It fires as it
+    /// is pressed, once, so hold it no longer than a key is held. Default `false`.
+    #[serde(rename = "use", default, skip_serializing_if = "is_false")]
+    pub use_item: bool,
 }
 
 fn is_zero(value: &Finite32) -> bool {
@@ -184,6 +189,11 @@ pub struct PilotInfo {
     /// The item a vehicle pilot drives (since 0.233). Omitted on foot, flying and off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vehicle: Option<ItemId>,
+    /// The item the pilot would use now (since 0.235): one a `pilot` binding's `use`
+    /// names that the middle of its view meets within reach, for a crosshair or a prompt.
+    /// Omitted when there is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub can_use: Option<ItemId>,
     /// Where the pilot's eye is, in scene pixels; a vehicle's centre, in the space it is
     /// placed in. Omitted while it is off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -253,6 +263,7 @@ mod tests {
             run: true,
             jump: false,
             roll: f(-1.0),
+            use_item: true,
         };
         assert_eq!(ok.problem(), None);
         let rolled = PilotControls { roll: f(2.0), ..ok };
