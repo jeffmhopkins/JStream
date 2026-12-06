@@ -290,6 +290,11 @@ tauri = { version = "2.12", default-features = false, features = ["wry", "common
 # Tauri's build script: generates the app context from `tauri.conf.json` and embeds the
 # Windows resources (icon, manifest).
 tauri-build = { version = "2.7", default-features = false, features = ["config-json"] }
+# The desktop app's Linux window, which Tauri builds on GTK 3: the app calls GTK itself only
+# to make a projector full screen on a chosen monitor, which Wayland honours where a move
+# is ignored. Already in the tree through Tauri on Linux, at the same version, so it adds
+# no crate. No default features.
+gtk = { version = "0.19", default-features = false }
 # Test-only reference AAC decoder for jstream-aac's round-trip tests (D-023: never
 # shipped): Symphonia's pure-Rust AAC-LC decoder, MPL-2.0, and the core crate its decoder
 # API is in. Neither has default features; `symphonia-core`'s optional `rustfft` stays off.

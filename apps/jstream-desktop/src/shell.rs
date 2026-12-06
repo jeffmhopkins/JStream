@@ -7,7 +7,7 @@
 //!   link with a target) opens only for one of the UI's own projector pages
 //!   ([`projector`]): a window of the app's own, under the same rules and with the same
 //!   script, full screen when the page asks for it, and on the monitor it names
-//!   ([`crate::monitors`]; Windows and macOS only, since Wayland places windows itself). A link to one of the project's own
+//!   ([`crate::monitors`]). A link to one of the project's own
 //!   pages on GitHub, or Cisco's OpenH264 licence ([`links`]), opens in the system
 //!   browser instead (through Explorer on Windows, `open` on macOS, `xdg-open` on Linux).
 //!   Any other is refused.
@@ -169,7 +169,7 @@ fn open_projector(
     };
     // The monitor the page asks for: the window opens on its top left corner, and fills
     // it once there, since a window built full screen fills the monitor it opens on.
-    let on = monitor.and_then(|n| app.available_monitors().ok()?.into_iter().nth(n));
+    let on = monitor.and_then(|n| Some((n, app.available_monitors().ok()?.into_iter().nth(n)?)));
     let closer = app.clone();
     let own = label.clone();
     let mut window = WebviewWindowBuilder::new(app, label, WebviewUrl::External(blank))
@@ -205,13 +205,8 @@ fn open_projector(
     }
     match window.build() {
         Ok(window) => {
-            if let Some(monitor) = on {
-                let placed = window
-                    .set_position(*monitor.position())
-                    .and_then(|()| window.set_fullscreen(full));
-                if let Err(error) = placed {
-                    tracing::warn!(%error, "could not move a projector to its monitor");
-                }
+            if let Some((index, monitor)) = on {
+                place(&window, index, &monitor, full);
             }
             NewWindowResponse::Create { window }
         }
@@ -219,6 +214,30 @@ fn open_projector(
             tracing::warn!(%error, "could not open a projector window");
             NewWindowResponse::Deny
         }
+    }
+}
+
+/// Puts a projector on the monitor at `index` in `list_monitors`' list, `monitor`, and
+/// fills it when `full`: moved to its top left corner, then made full screen there.
+#[cfg(not(target_os = "linux"))]
+fn place(window: &tauri::WebviewWindow, index: usize, monitor: &tauri::Monitor, full: bool) {
+    let _ = index;
+    let placed = window
+        .set_position(*monitor.position())
+        .and_then(|()| window.set_fullscreen(full));
+    if let Err(error) = placed {
+        tracing::warn!(%error, "could not move a projector to its monitor");
+    }
+}
+
+/// On Linux a Wayland client can't move its own window, so a projector is only made
+/// full screen on the monitor ([`crate::monitors::fill`]); one that isn't full screen
+/// opens where the compositor puts it.
+#[cfg(target_os = "linux")]
+fn place(window: &tauri::WebviewWindow, index: usize, monitor: &tauri::Monitor, full: bool) {
+    let _ = monitor;
+    if full {
+        crate::monitors::fill(window, index);
     }
 }
 
