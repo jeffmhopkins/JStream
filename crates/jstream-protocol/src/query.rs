@@ -1265,7 +1265,7 @@ pub struct DeviceInfo {
     /// The device's ID, which `device.revoke` takes.
     pub device_id: DeviceId,
     /// The name it gave when it paired. The audit log names its sessions
-    /// `device:<name>`.
+    /// `device:<name>`, and those over MCP's HTTP transport `device:<name> via MCP`.
     pub name: String,
     /// When it paired, in seconds since the Unix epoch (UTC).
     pub paired_at: u64,

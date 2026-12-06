@@ -2719,7 +2719,7 @@ source: crates/jstream-protocol/src/fixtures.rs
           "description": "The client that sent it. Numbered per engine run."
         },
         "client_name": {
-          "description": "The name the client gave in its latest `hello` (`claude-desktop`), or\n`device:<name>` for a paired device. Chosen by the client, so it says who claims\nto act, not who proved it.",
+          "description": "The name the client gave in its latest `hello` (`claude-desktop`), or\n`device:<name>` for a paired device (`device:<name> via MCP` over MCP's HTTP\ntransport, [`DEVICE_MCP_SUFFIX`]). Chosen by the client, so it says who claims\nto act, not who proved it.",
           "type": "string"
         },
         "error": {
@@ -5474,7 +5474,7 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "integer"
         },
         "name": {
-          "description": "The name it gave when it paired. The audit log names its sessions\n`device:<name>`.",
+          "description": "The name it gave when it paired. The audit log names its sessions\n`device:<name>`, and those over MCP's HTTP transport `device:<name> via MCP`.",
           "type": "string"
         },
         "paired_at": {

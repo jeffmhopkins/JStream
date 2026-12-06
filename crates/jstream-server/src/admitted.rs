@@ -328,7 +328,12 @@ fn about_ui_settings(call: &Call) -> bool {
 impl Control for Admitted {
     fn hello(&self, mut hello: Hello) -> BoxFuture<'_, Result<Welcome, ControlError>> {
         if let Credential::Device { name, .. } = &self.credential {
-            hello.client_name = format!("device:{name}");
+            // A device's MCP session is an agent's, which the Agent activity panel shows.
+            let over = match self.transport {
+                AgentTransport::McpHttp => jstream_protocol::DEVICE_MCP_SUFFIX,
+                _ => "",
+            };
+            hello.client_name = format!("device:{name}{over}");
         }
         Box::pin(async move {
             if let Some(ticket) = self.ticket(&hello.client_name) {
@@ -511,8 +516,8 @@ mod tests {
         name.lock().map(|n| n.clone()).unwrap_or_default()
     }
 
-    /// The audit log names a device's calls `device:<name>`; the control token's keep the
-    /// client's own name.
+    /// The audit log names a device's calls `device:<name>`, and `device:<name> via MCP`
+    /// over MCP's HTTP transport; the control token's keep the client's own name.
     #[test]
     fn a_device_says_hello_by_its_name() {
         let device = Credential::Device {
@@ -520,9 +525,14 @@ mod tests {
             name: "Tablet".into(),
             renew_cookie: false,
         };
-        let (session, name) = admitted(device, true);
+        let (session, name) = admitted(device.clone(), true);
         assert!(block(session.hello(hello())).is_ok());
         assert_eq!(said(&name), "device:Tablet");
+
+        let (mut session, name) = admitted(device, true);
+        session.transport = jstream_protocol::AgentTransport::McpHttp;
+        assert!(block(session.hello(hello())).is_ok());
+        assert_eq!(said(&name), "device:Tablet via MCP");
 
         let (session, name) = admitted(Credential::Control, true);
         assert!(block(session.hello(hello())).is_ok());

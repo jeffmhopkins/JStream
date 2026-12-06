@@ -57,7 +57,8 @@ mod warm;
 mod youtube;
 
 pub use activity::{
-    ActivityEntry, HOTKEYS_CLIENT_NAME, MAX_ACTIVITY_ENTRIES, MAX_ACTIVITY_SUMMARY_CHARS,
+    ActivityEntry, DEVICE_MCP_SUFFIX, HOTKEYS_CLIENT_NAME, MAX_ACTIVITY_ENTRIES,
+    MAX_ACTIVITY_SUMMARY_CHARS,
 };
 pub use agent::{AgentApproval, AgentTransport, ApprovalDecision, ApprovalOutcome, ApprovedAgent};
 pub use audio::{

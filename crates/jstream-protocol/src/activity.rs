@@ -13,6 +13,12 @@ pub const MAX_ACTIVITY_ENTRIES: u32 = 100;
 /// UI's own calls.
 pub const HOTKEYS_CLIENT_NAME: &str = "jstream-desktop hotkeys";
 
+/// What ends the client name of a paired device's session over MCP's HTTP transport
+/// (`device:JBrain via MCP`). Such a device is an agent, so the Agent activity panel
+/// shows its calls, while it leaves out a device's other sessions (a Stream Deck, a
+/// paired browser) as the person's own.
+pub const DEVICE_MCP_SUFFIX: &str = " via MCP";
+
 /// The longest `summary` the engine keeps, in characters; a longer sentence is cut and
 /// ends with `…`.
 pub const MAX_ACTIVITY_SUMMARY_CHARS: usize = 256;
@@ -28,7 +34,8 @@ pub struct ActivityEntry {
     /// The client that sent it. Numbered per engine run.
     pub client_id: ClientId,
     /// The name the client gave in its latest `hello` (`claude-desktop`), or
-    /// `device:<name>` for a paired device. Chosen by the client, so it says who claims
+    /// `device:<name>` for a paired device (`device:<name> via MCP` over MCP's HTTP
+    /// transport, [`DEVICE_MCP_SUFFIX`]). Chosen by the client, so it says who claims
     /// to act, not who proved it.
     pub client_name: String,
     /// What it called, as the audit log names it: `batch`, `history.undo`,
