@@ -167,8 +167,8 @@ fn painting_within(page: &dyn BrowserPage, window: Duration) -> bool {
 
 /// Opens `url` in two pages, the second granted the page API when `grant`, then kills
 /// renderers one at a time until a page stops painting, and returns whether both
-/// stopped together: whether they shared that renderer.
-fn share_a_renderer(url: &str, grant: bool) -> bool {
+/// stopped together (whether they shared that renderer), with what it saw on the way.
+fn share_a_renderer(url: &str, grant: bool) -> (bool, String) {
     let name = if grant { "granted" } else { "plain" };
     let dir = std::env::temp_dir().join(format!("jstream-isolation-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -216,30 +216,41 @@ fn share_a_renderer(url: &str, grant: bool) -> bool {
     // other stopping with it means they shared.
     let mut killed = 0;
     let mut shared = None;
-    for pid in renderers(&tag) {
+    let listed = renderers(&tag);
+    // What the test saw, for the failure message, so a failure in CI (where the run can't
+    // be watched) says which processes went and what stopped.
+    let mut trace = format!("renderers {listed:?}");
+    for pid in listed {
         // A renderer with neither page in it (a spare) goes harmlessly.
         let _ = std::process::Command::new("kill")
             .args(["-KILL", &pid.to_string()])
             .status();
         killed += 1;
+        trace.push_str(&format!("; killed {pid}"));
         // A quick look finds the page that seems to have stopped; a long look at the other
         // one decides. The long look also outlasts a frame in flight from the killed
         // renderer, and a live page starved of CPU for a moment.
         if !painting(&*first) {
+            trace.push_str(": the first page stopped");
             shared = Some(!painting_within(&*second, SETTLE));
             break;
         }
         if !painting(&*second) {
+            trace.push_str(": the second page stopped");
             shared = Some(!painting_within(&*first, SETTLE));
             break;
         }
     }
     let shared =
         shared.unwrap_or_else(|| panic!("killing {killed} renderers stopped neither page"));
+    if grant && shared {
+        let log = std::fs::read_to_string(dir.join("cef.log")).unwrap_or_default();
+        trace.push_str(&format!(", and the other with it\nCEF's log:\n{log}"));
+    }
     drop((first, second));
     drop(backend);
     let _ = std::fs::remove_dir_all(&dir);
-    shared
+    (shared, trace)
 }
 
 /// #2079: two pages from one origin share a renderer when Chromium may put them
@@ -248,12 +259,14 @@ fn share_a_renderer(url: &str, grant: bool) -> bool {
 #[ignore = "needs the helper (JSTREAM_BROWSER_HELPER) and CEF's runtime beside it"]
 fn a_granted_page_runs_alone_in_its_renderer() {
     let url = serve_red();
+    let (shared, trace) = share_a_renderer(&url, false);
     assert!(
-        share_a_renderer(&url, false),
-        "ungranted pages from one origin share the one renderer allowed"
+        shared,
+        "ungranted pages from one origin share the one renderer allowed: {trace}"
     );
+    let (shared, trace) = share_a_renderer(&url, true);
     assert!(
-        !share_a_renderer(&url, true),
-        "a granted page gets a renderer of its own even so"
+        !shared,
+        "a granted page gets a renderer of its own even so: {trace}"
     );
 }
