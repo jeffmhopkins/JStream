@@ -56,6 +56,47 @@ fn process(pid: u32) -> Option<(u32, Vec<String>)> {
     Some((parent, args))
 }
 
+/// Every process from the one whose command line holds `tag` down, as `pid<parent
+/// type`, for a failure message.
+fn tree(tag: &str) -> String {
+    let all: Vec<(u32, u32, Vec<String>)> = std::fs::read_dir("/proc")
+        .expect("/proc")
+        .filter_map(|e| e.ok()?.file_name().to_str()?.parse().ok())
+        .filter_map(|pid| process(pid).map(|(parent, args)| (pid, parent, args)))
+        .collect();
+    let mut below: Vec<u32> = all
+        .iter()
+        .filter(|(_, _, args)| args.iter().any(|a| a == tag))
+        .map(|(pid, _, _)| *pid)
+        .collect();
+    let mut at = 0;
+    while at < below.len() {
+        let parent = below[at];
+        below.extend(
+            all.iter()
+                .filter(|(_, p, _)| *p == parent)
+                .map(|(pid, _, _)| *pid),
+        );
+        at += 1;
+    }
+    all.iter()
+        .filter(|(pid, _, _)| below.contains(pid))
+        .map(|(pid, parent, args)| {
+            let kind = args
+                .iter()
+                .find_map(|a| a.strip_prefix("--type="))
+                .unwrap_or("browser");
+            let sandboxed = if args.iter().any(|a| a == "--no-zygote-sandbox") {
+                "-unsandboxed"
+            } else {
+                ""
+            };
+            format!("{pid}<{parent} {kind}{sandboxed}")
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 /// The renderer processes below the process whose command line holds `tag`.
 fn renderers(tag: &str) -> Vec<u32> {
     let all: Vec<(u32, u32, Vec<String>)> = std::fs::read_dir("/proc")
@@ -219,7 +260,7 @@ fn share_a_renderer(url: &str, grant: bool) -> (bool, String) {
     let listed = renderers(&tag);
     // What the test saw, for the failure message, so a failure in CI (where the run can't
     // be watched) says which processes went and what stopped.
-    let mut trace = format!("renderers {listed:?}");
+    let mut trace = format!("helper processes [{}]; renderers {listed:?}", tree(&tag));
     for pid in listed {
         // A renderer with neither page in it (a spare) goes harmlessly.
         let _ = std::process::Command::new("kill")
