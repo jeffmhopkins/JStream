@@ -56,19 +56,29 @@ fn process(pid: u32) -> Option<(u32, Vec<String>)> {
     Some((parent, args))
 }
 
-/// Every process from the one whose command line holds `tag` down, as `pid<parent
-/// type`, for a failure message.
-fn tree(tag: &str) -> String {
-    let all: Vec<(u32, u32, Vec<String>)> = std::fs::read_dir("/proc")
+/// Every process on the machine, as pid, parent and command line.
+type Processes = Vec<(u32, u32, Vec<String>)>;
+
+/// The machine's processes, and the pids from the one whose command line holds `tag`
+/// down (the helper and everything it started).
+fn helper_processes(tag: &str) -> (Processes, Vec<u32>) {
+    let all: Processes = std::fs::read_dir("/proc")
         .expect("/proc")
         .filter_map(|e| e.ok()?.file_name().to_str()?.parse().ok())
         .filter_map(|pid| process(pid).map(|(parent, args)| (pid, parent, args)))
         .collect();
-    let mut below: Vec<u32> = all
+    let roots = all
         .iter()
         .filter(|(_, _, args)| args.iter().any(|a| a == tag))
         .map(|(pid, _, _)| *pid)
         .collect();
+    let below = descendants(&all, roots);
+    (all, below)
+}
+
+/// `roots` and every process below them.
+fn descendants(all: &Processes, roots: Vec<u32>) -> Vec<u32> {
+    let mut below = roots;
     let mut at = 0;
     while at < below.len() {
         let parent = below[at];
@@ -79,6 +89,13 @@ fn tree(tag: &str) -> String {
         );
         at += 1;
     }
+    below
+}
+
+/// Every process from the one whose command line holds `tag` down, as `pid<parent
+/// type`, for a failure message.
+fn tree(tag: &str) -> String {
+    let (all, below) = helper_processes(tag);
     all.iter()
         .filter(|(pid, _, _)| below.contains(pid))
         .map(|(pid, parent, args)| {
@@ -99,28 +116,11 @@ fn tree(tag: &str) -> String {
 
 /// The renderer processes below the process whose command line holds `tag`.
 fn renderers(tag: &str) -> Vec<u32> {
-    let all: Vec<(u32, u32, Vec<String>)> = std::fs::read_dir("/proc")
-        .expect("/proc")
-        .filter_map(|e| e.ok()?.file_name().to_str()?.parse().ok())
-        .filter_map(|pid| process(pid).map(|(parent, args)| (pid, parent, args)))
-        .collect();
-    let mut below: Vec<u32> = all
-        .iter()
-        .filter(|(_, _, args)| args.iter().any(|a| a == tag))
-        .map(|(pid, _, _)| *pid)
-        .collect();
-    let mut at = 0;
-    while at < below.len() {
-        let parent = below[at];
-        below.extend(
-            all.iter()
-                .filter(|(_, p, _)| *p == parent)
-                .map(|(pid, _, _)| *pid),
-        );
-        at += 1;
-    }
-    // The sandboxed zygote (the one without `--no-zygote-sandbox`) starts a zygote
-    // inside the sandbox, which forks the renderers; they keep its command line.
+    let (all, below) = helper_processes(tag);
+    // The sandboxed zygote (the one without `--no-zygote-sandbox`) starts one or more
+    // zygotes inside the sandbox (how many depends on the sandbox the machine gives it),
+    // and the innermost forks the renderers. They all keep the zygote's command line, so
+    // the renderers are told apart as the processes below it with none of their own.
     let zygote = |pid: &u32, args: &[String]| {
         below.contains(pid)
             && args.iter().any(|a| a == "--type=zygote")
@@ -133,14 +133,10 @@ fn renderers(tag: &str) -> Vec<u32> {
         })
         .map(|(pid, _, _)| *pid)
         .collect();
-    let inner: Vec<u32> = all
-        .iter()
-        .filter(|(_, parent, _)| outer.contains(parent))
-        .map(|(pid, _, _)| *pid)
-        .collect();
-    all.iter()
-        .filter(|(_, parent, _)| inner.contains(parent))
-        .map(|(pid, _, _)| *pid)
+    let inside = descendants(&all, outer.clone());
+    inside
+        .into_iter()
+        .filter(|pid| !outer.contains(pid) && !all.iter().any(|(_, p, _)| p == pid))
         .collect()
 }
 
