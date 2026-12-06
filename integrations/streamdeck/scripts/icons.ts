@@ -13,6 +13,7 @@ const actions: Record<string, Glyph> = {
 	show: "continue",
 	scene: "scene",
 	keyframe: "keyframe",
+	pilot: "pilot",
 	visibility: "eye",
 	mute: "speaker",
 	sequence: "play",

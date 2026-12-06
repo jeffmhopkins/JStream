@@ -53,6 +53,7 @@ mod pairing;
 mod pipewire;
 mod portal;
 mod process;
+mod sandbox;
 #[cfg(any(target_os = "linux", test))]
 mod secrets;
 mod session;
@@ -104,6 +105,8 @@ pub use portal::{FileChoice, FileChoiceKind, filter_extensions, shortcut_trigger
 pub use portal::{PortalCapture, PortalHotkeyEvent, PortalHotkeys, pick_path as portal_pick_path};
 #[cfg(target_os = "linux")]
 pub use process::{LinuxProcessCpu, LinuxThreadCpu};
+#[cfg(target_os = "linux")]
+pub use sandbox::confine_media_host;
 #[cfg(target_os = "linux")]
 pub use secrets::LinuxSecrets;
 pub use session::{Session, SessionKind, SupportTier};

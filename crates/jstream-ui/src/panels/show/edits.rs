@@ -7,9 +7,9 @@
 //! keyframes and cues sit at times of their own and stay where they are.
 
 use jstream_control::protocol::{
-    AudioClip, AudioTrack, KeyframeMarker, MAX_SHOW_TRACKS, MIN_SHOW_LOOP_MS, OverlayClip,
-    OverlayTrack, ProgramClip, SceneId, ShowBookmark, ShowEnd, ShowId, ShowInfo, ShowLoop,
-    SourceId, TransitionPresetId,
+    Action, AudioClip, AudioTrack, KeyframeMarker, MAX_SHOW_TRACKS, MIN_SHOW_LOOP_MS, OverlayClip,
+    OverlayTrack, ProgramClip, SceneId, SequenceTrack, ShowBookmark, ShowCue, ShowEnd, ShowId,
+    ShowInfo, ShowLoop, SourceId, TransitionPresetId,
 };
 
 /// Where a dragged edge or point snaps to without Shift, in ms.
@@ -462,6 +462,7 @@ pub fn add_overlay_track(show: &mut ShowInfo) -> Option<String> {
     }
     let id = fresh_id(show, "ov");
     show.overlays.push(OverlayTrack {
+        muted: false,
         track_id: id.clone(),
         name: String::new(),
         clips: Vec::new(),
@@ -476,11 +477,136 @@ pub fn add_audio_track(show: &mut ShowInfo) -> Option<String> {
     }
     let id = fresh_id(show, "au");
     show.audio.push(AudioTrack {
+        muted: false,
         track_id: id.clone(),
         name: String::new(),
         clips: Vec::new(),
     });
     Some(id)
+}
+
+/// Adds a sequence track below the others. Returns its ID, or `None` at the most tracks.
+pub fn add_sequence_track(show: &mut ShowInfo) -> Option<String> {
+    if show.sequences.len() >= MAX_SHOW_TRACKS {
+        return None;
+    }
+    let id = fresh_id(show, "sq");
+    show.sequences.push(SequenceTrack {
+        muted: false,
+        track_id: id.clone(),
+        name: String::new(),
+        cues: Vec::new(),
+    });
+    Some(id)
+}
+
+/// Adds a cue at `at_ms` running `action` (a sequence clip for `timeline.play`, a one-off
+/// event otherwise) on sequence track `track`; with no such track, on the first sequence
+/// track, or on a new one when the show has none. Returns the cue's ID, or `None` when
+/// there is no track for it and no room for one.
+pub fn add_cue(
+    show: &mut ShowInfo,
+    track: Option<&str>,
+    at_ms: u32,
+    action: &Action,
+) -> Option<String> {
+    let on = track
+        .filter(|id| show.sequences.iter().any(|t| t.track_id == *id))
+        .map(str::to_owned)
+        .or_else(|| show.sequences.first().map(|t| t.track_id.clone()));
+    let on = match on {
+        Some(id) => id,
+        None => add_sequence_track(show)?,
+    };
+    let id = fresh_id(show, "cue");
+    let t = show.sequences.iter_mut().find(|t| t.track_id == on)?;
+    t.cues.push(ShowCue::new(id.clone(), at_ms, action));
+    t.cues.sort_by_key(|c| c.at_ms);
+    Some(id)
+}
+
+/// Mutes overlay, sequence or audio track `id`, or unmutes it: a show that runs skips a
+/// muted track's clips. `false` when there is no such track or it is already so.
+pub fn set_muted(show: &mut ShowInfo, id: &str, on: bool) -> bool {
+    let flag = show
+        .overlays
+        .iter_mut()
+        .find(|t| t.track_id == id)
+        .map(|t| &mut t.muted)
+        .or_else(|| {
+            show.sequences
+                .iter_mut()
+                .find(|t| t.track_id == id)
+                .map(|t| &mut t.muted)
+        })
+        .or_else(|| {
+            show.audio
+                .iter_mut()
+                .find(|t| t.track_id == id)
+                .map(|t| &mut t.muted)
+        });
+    match flag {
+        Some(m) if *m != on => {
+            *m = on;
+            true
+        }
+        _ => false,
+    }
+}
+
+/// The tracks whose contents differ between `before` and `after`, by the IDs the Edit
+/// view draws them with (`program`, `keyframes`, or the track's own): what a change would
+/// touch, so a locked track can refuse it. A track added or removed counts as changed;
+/// a track only moved among its kind does not.
+pub fn changed_tracks(before: &ShowInfo, after: &ShowInfo) -> Vec<String> {
+    fn diff<T, C: PartialEq>(
+        out: &mut Vec<String>,
+        a: &[T],
+        b: &[T],
+        id: impl Fn(&T) -> &str,
+        body: impl Fn(&T) -> &C,
+    ) {
+        for t in a {
+            let other = b.iter().find(|o| id(o) == id(t));
+            if other.is_none_or(|o| body(o) != body(t)) {
+                out.push(id(t).to_owned());
+            }
+        }
+        for t in b {
+            if !a.iter().any(|o| id(o) == id(t)) {
+                out.push(id(t).to_owned());
+            }
+        }
+    }
+    let mut out = Vec::new();
+    if before.program != after.program {
+        out.push("program".to_owned());
+    }
+    if before.keyframes != after.keyframes {
+        out.push("keyframes".to_owned());
+    }
+    diff(
+        &mut out,
+        &before.overlays,
+        &after.overlays,
+        |t| &t.track_id,
+        |t| &t.clips,
+    );
+    diff(
+        &mut out,
+        &before.sequences,
+        &after.sequences,
+        |t| &t.track_id,
+        |t| &t.cues,
+    );
+    diff(
+        &mut out,
+        &before.audio,
+        &after.audio,
+        |t| &t.track_id,
+        |t| &t.clips,
+    );
+    out
 }
 
 /// Deletes overlay or audio track `id` with its clips. Program, K and the sequence
@@ -840,6 +966,107 @@ mod tests {
 
     fn starts(s: &ShowInfo) -> Vec<u32> {
         s.program_starts().collect()
+    }
+
+    fn play(id: &str) -> Action {
+        Action::TimelinePlay {
+            timeline_id: id.into(),
+            delay_ms: None,
+        }
+    }
+
+    #[test]
+    fn a_cue_goes_on_the_track_asked_for_or_makes_one() {
+        let mut s = show();
+        // No sequence track yet: the cue makes one.
+        let a = add_cue(&mut s, None, 5_000, &play("intro")).expect("a track is made");
+        assert_eq!(s.sequences.len(), 1);
+        let first = s.sequences[0].track_id.clone();
+        let stop = Action::TimelineStop {
+            timeline_id: "intro".into(),
+        };
+        let b = add_cue(&mut s, None, 1_000, &stop).expect("on the first track");
+        assert_eq!(s.sequences.len(), 1);
+        // In time order, the clip and the event told apart by their actions.
+        let cues = &s.sequences[0].cues;
+        assert_eq!(
+            cues.iter().map(|c| c.cue_id.as_str()).collect::<Vec<_>>(),
+            [b.as_str(), a.as_str()]
+        );
+        assert_eq!(cues[1].plays(), Some("intro".into()));
+        assert_eq!(cues[0].plays(), None);
+        // On a named second track; a name that isn't a sequence track falls back to the first.
+        let second = add_sequence_track(&mut s).expect("room");
+        add_cue(&mut s, Some(&second), 0, &play("outro"));
+        assert_eq!(s.sequences[1].cues.len(), 1);
+        add_cue(&mut s, Some("program"), 0, &play("outro"));
+        assert_eq!(s.sequences[0].track_id, first);
+        assert_eq!(s.sequences[0].cues.len(), 3);
+        assert!(s.problem().is_none());
+    }
+
+    #[test]
+    fn a_track_mutes_without_changing_what_it_holds() {
+        let mut s = show();
+        let v2 = add_overlay_track(&mut s).expect("room");
+        let a1 = add_audio_track(&mut s).expect("room");
+        let s1 = add_sequence_track(&mut s).expect("room");
+        let before = s.clone();
+        for id in [&v2, &a1, &s1] {
+            assert!(set_muted(&mut s, id, true));
+            assert!(!set_muted(&mut s, id, true), "already muted");
+        }
+        assert!(s.overlays[0].muted && s.audio[0].muted && s.sequences[0].muted);
+        assert!(!set_muted(&mut s, "program", true), "program has no mute");
+        assert!(
+            changed_tracks(&before, &s).is_empty(),
+            "a locked track still mutes"
+        );
+        assert!(set_muted(&mut s, &v2, false));
+        assert!(!s.overlays[0].muted);
+    }
+
+    #[test]
+    fn sequence_tracks_stop_at_the_most_a_show_holds() {
+        let mut s = show();
+        for _ in 0..MAX_SHOW_TRACKS {
+            assert!(add_sequence_track(&mut s).is_some());
+        }
+        assert_eq!(add_sequence_track(&mut s), None);
+    }
+
+    #[test]
+    fn changed_tracks_name_what_an_edit_touches() {
+        let mut s = show();
+        let track = add_overlay_track(&mut s).expect("room");
+        add_cue(&mut s, None, 0, &play("intro"));
+        let seq = s.sequences[0].track_id.clone();
+        let before = s.clone();
+        assert!(changed_tracks(&before, &s).is_empty());
+        // A program trim ripples nothing else here.
+        let mut after = before.clone();
+        let clip = after.program[0].clip_id.clone();
+        trim_program_clip(&mut after, &clip, 120_000);
+        assert_eq!(changed_tracks(&before, &after), ["program"]);
+        // A cue added, and a track deleted.
+        let mut after = before.clone();
+        add_cue(&mut after, None, 9_000, &play("outro"));
+        delete_track(&mut after, &track);
+        let mut changed = changed_tracks(&before, &after);
+        changed.sort();
+        let mut want = vec![track.clone(), seq.clone()];
+        want.sort();
+        assert_eq!(changed, want);
+        // Moving a track among its kind changes no track's contents.
+        let mut after = before.clone();
+        add_overlay_track(&mut after);
+        let mut base = after.clone();
+        let other = after.overlays[1].track_id.clone();
+        move_track(&mut after, &track, &other);
+        assert!(changed_tracks(&base, &after).is_empty());
+        base.keyframes.clear();
+        add_keyframe(&mut after, 1_000, None);
+        assert!(changed_tracks(&base, &after).contains(&"keyframes".to_owned()));
     }
 
     #[test]

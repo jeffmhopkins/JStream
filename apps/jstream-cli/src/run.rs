@@ -17,6 +17,7 @@ use jstream_control::protocol::{
     WarmScene, Welcome,
 };
 use jstream_control::{Control, ControlError, EventStream, WsConfig, WsControl};
+use jstream_mcp::ToolProfile;
 use serde_json::json;
 use std::io::{self, BufRead, Read, Write};
 
@@ -169,7 +170,14 @@ pub fn execute(
     let json = invocation.json;
     match &invocation.command {
         // The MCP server sends `hello` itself, with the MCP client's name.
-        Command::Mcp => return mcp::serve(&invocation.connection, connector, input, out),
+        Command::Mcp { compact } => {
+            let tools = if *compact {
+                ToolProfile::Compact
+            } else {
+                ToolProfile::Full
+            };
+            return mcp::serve(&invocation.connection, connector, tools, input, out);
+        }
         Command::Help => {
             out.write_all(USAGE.as_bytes())?;
             return Ok(());
@@ -237,7 +245,7 @@ pub fn execute(
         }
         Command::Help
         | Command::Version
-        | Command::Mcp
+        | Command::Mcp { .. }
         | Command::Action(_)
         | Command::SetKey { .. } => Ok(()),
     }
@@ -588,6 +596,7 @@ fn write_query(out: &mut dyn Write, result: &QueryResult) -> Result<(), CliError
             output_id,
             state,
             key_set,
+            key_unencrypted_file,
             encoder,
             cleartext,
             recording_file,
@@ -615,6 +624,14 @@ fn write_query(out: &mut dyn Write, result: &QueryResult) -> Result<(), CliError
                 )?;
             }
             writeln!(out)?;
+            // Where the key sits unencrypted at rest (0.228).
+            if let Some(file) = key_unencrypted_file {
+                writeln!(
+                    out,
+                    "  warning: the stream key is stored unencrypted in {file:?}; start a \
+                     keyring (GNOME Keyring, KWallet) and JStream moves it there"
+                )?;
+            }
             // A recording's file and the engine's own recordings folder (0.201).
             if let Some(file) = recording_file {
                 writeln!(out, "  recording to {file}")?;

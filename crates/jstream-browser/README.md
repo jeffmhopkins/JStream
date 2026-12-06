@@ -44,7 +44,8 @@ code without building CEF.
   page from the internet reaches this computer or the local network only if its source
   opted in, and `file:` only inside a local file page's own folder.
 - Every permission a page asks for is refused, except the Local Network Access prompt,
-  which the policy decides. Pop-ups are blocked.
+  which the policy decides. What Chromium grants without asking is blocked where CEF
+  allows it, and the rest is pinned by a test. Pop-ups are blocked.
 - A refused request is reported by kind, scheme and reason, never by URL, and the engine
   keeps only the helper's fixed texts ([R-SEC-005](../../docs/RULES.md#R-SEC-005)).
 - The helper runs sandboxed on every platform, and the engine's process never loads

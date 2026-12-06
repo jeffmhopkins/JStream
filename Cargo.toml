@@ -7,7 +7,7 @@ exclude = ["vendor/wgpu-core"]
 [workspace.package]
 # The release version, which the apps in the portable zip take (`version.workspace`); a
 # release tag is `v` and this (docs/process/release.md#version). Libraries stay at 0.0.0.
-version = "0.1.0-beta.2.1"
+version = "0.1.0-beta.3"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/jeffmhopkins/JStream"
@@ -53,7 +53,7 @@ clap-sys = { version = "0.6", default-features = false }
 # `jstream-browser`'s `helper` feature turns `sandbox` on for CEF's bootstrap layout
 # (D-055), and `build-util`/`resources` are app-bundling helpers. Only that feature
 # pulls it in.
-cef = { version = "=156.7.0", default-features = false }
+cef = { version = "=158.0.0", default-features = false }
 # Benchmarks (`benches/` in jstream-render, jstream-audio and jstream-encode), dev-only.
 # No default features: no `rayon` or `plotters`, so no HTML plots; the JSON estimates under
 # `target/criterion` are what the `bench` workflow records. `cargo_bench_support` keeps
@@ -392,6 +392,13 @@ strip = "symbols"
 # The AAC encoder likewise: unoptimised, its quantization loops can't keep up with
 # real time in a debug app, and its round-trip tests encode seconds of audio.
 [profile.dev.package.jstream-aac]
+opt-level = 3
+
+# The shader translator wgpu runs on every pipeline it makes: the compositor makes dozens
+# as it opens. Unoptimised, it took a lavapipe open from 0.9 s to 3 s, and the macOS
+# runner's paravirtual GPU to 9 to 12.5 s, around the 10 s `output.start` waits for the
+# compositor to open, so the daemon's receiver tests timed out there now and then.
+[profile.dev.package.naga]
 opt-level = 3
 
 # wgpu-core with its command-encoder pool trimmed (#1916): vendor/README.md says what

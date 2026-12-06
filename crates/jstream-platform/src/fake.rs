@@ -10,7 +10,7 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
 use jstream_media::{
     AudioBuffer, AudioFormat, ChannelLayout, Codec, ColorInfo, FrameSize, MediaTime, Packet,
@@ -1258,6 +1258,9 @@ pub struct FakeMediaDecoders {
     /// Paths whose decoder fails after this many frames, as a damaged file does.
     fail_after: Arc<Mutex<BTreeMap<PathBuf, u32>>>,
     stats: Arc<Mutex<FakeMediaStats>>,
+    /// While set, decoding a frame waits once this many have been decoded in all
+    /// ([`stall_after`](Self::stall_after)).
+    stall: Arc<(Mutex<Option<u64>>, Condvar)>,
 }
 
 impl FakeMediaDecoders {
@@ -1280,6 +1283,19 @@ impl FakeMediaDecoders {
     /// What every file opened from this backend has done so far.
     pub fn stats(&self) -> FakeMediaStats {
         *lock(&self.stats)
+    }
+
+    /// Makes every open file's decoding wait, as a decoder starved of CPU does, once
+    /// `frames` frames have been decoded in all, until [`resume`](Self::resume).
+    pub fn stall_after(&self, frames: u64) {
+        *lock(&self.stall.0) = Some(frames);
+        self.stall.1.notify_all();
+    }
+
+    /// Lets decoding stalled by [`stall_after`](Self::stall_after) go on.
+    pub fn resume(&self) {
+        *lock(&self.stall.0) = None;
+        self.stall.1.notify_all();
     }
 }
 
@@ -1325,6 +1341,7 @@ impl MediaDecoders for FakeMediaDecoders {
             next: 0,
             next_block: 0,
             stats: Arc::clone(&self.stats),
+            stall: Arc::clone(&self.stall),
         }))
     }
 }
@@ -1341,6 +1358,7 @@ struct FakeMediaDecoder {
     /// The index of the next audio block to decode.
     next_block: u32,
     stats: Arc<Mutex<FakeMediaStats>>,
+    stall: Arc<(Mutex<Option<u64>>, Condvar)>,
 }
 
 impl MediaDecoder for FakeMediaDecoder {
@@ -1359,6 +1377,12 @@ impl MediaDecoder for FakeMediaDecoder {
         if self.next >= self.clip.frames {
             return Ok(None);
         }
+        let (limit, resumed) = &*self.stall;
+        let mut limit = lock(limit);
+        while limit.is_some_and(|at| lock(&self.stats).frames >= at) {
+            limit = resumed.wait(limit).unwrap_or_else(PoisonError::into_inner);
+        }
+        drop(limit);
         let index = self.next;
         let mut frame = VideoFrame::zeroed(VideoFrameInfo {
             size: self.clip.size,
@@ -1702,6 +1726,7 @@ pub struct MemoryKeyStore {
 struct KeyState {
     keys: BTreeMap<String, Secret>,
     failing: bool,
+    unencrypted: Option<String>,
 }
 
 impl MemoryKeyStore {
@@ -1713,6 +1738,12 @@ impl MemoryKeyStore {
     /// Makes every later call fail (`true`) or work again (`false`).
     pub fn set_failing(&self, failing: bool) {
         lock(&self.state).failing = failing;
+    }
+
+    /// Makes the store say it keeps its keys unencrypted in `file` while it holds any
+    /// ([`StreamKeyStore::unencrypted_file`]), as Linux's fallback does; `None` stops.
+    pub fn set_unencrypted_file(&self, file: Option<&str>) {
+        lock(&self.state).unencrypted = file.map(str::to_owned);
     }
 
     /// How many keys are stored.
@@ -1761,6 +1792,12 @@ impl StreamKeyStore for MemoryKeyStore {
         Self::check(&state, "MemoryKeyStore::clear")?;
         state.keys.remove(output_id);
         Ok(())
+    }
+
+    fn unencrypted_file(&self) -> Result<Option<String>, PlatformError> {
+        let state = lock(&self.state);
+        Self::check(&state, "MemoryKeyStore::unencrypted_file")?;
+        Ok(state.unencrypted.clone().filter(|_| !state.keys.is_empty()))
     }
 }
 

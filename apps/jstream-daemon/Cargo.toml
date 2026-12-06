@@ -101,8 +101,9 @@ jstream-render.workspace = true
 # The fake Cast device (`tests/receiver/cast.rs`): the Cast v2 framing and mDNS names it
 # answers with, and its TLS listener on a self-signed certificate, as the network
 # listener makes one (`jstream-server`'s `tls`), and its mDNS socket, which shares port
-# 5353 with the system's responder.
+# 5353 with the system's responder. ring signs its device authentication answer.
 jstream-cast.workspace = true
 rcgen.workspace = true
+ring.workspace = true
 rustls.workspace = true
 socket2.workspace = true

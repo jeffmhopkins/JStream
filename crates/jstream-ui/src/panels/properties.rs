@@ -15,17 +15,17 @@
 //! with an Auto box where the device can set it itself. The fields of one form share
 //! one `capture.targets` answer.
 //! A whole or decimal number is the shared click-drag [`NumberField`], with the
-//! descriptor's range, step and unit (#1734). A form whose changes go to a draft (the
+//! descriptor's range, step and unit. A form whose changes go to a draft (the
 //! Properties dialog, whose live settings show at once) takes a drag's value
 //! as it goes, once per animation frame, and a slider's as it moves. A form given `live`
 //! (a filter's settings, where each change is an undo step) hands a drag's or a slider's
 //! values of a parameter its kind marks `live` to it as they go, for a gesture's
-//! `live.set`, and commits once, on release, which ends the gesture (#1739);
+//! `live.set`, and commits once, on release, which ends the gesture;
 //! any other number is committed once, on release.
 
 use crate::app::SessionContext;
 use crate::icons::Icon;
-use crate::panels::learn::{Learn, LearnOwner, param_range};
+use crate::panels::learn::{Learn, LearnOwner, param_reach};
 use crate::panels::number::{NumberField, Scrubbing, number_or_default, number_spec};
 use crate::store::{Studio, query};
 use jstream_control::protocol::{
@@ -326,17 +326,53 @@ fn Field(
         Callback::new(move |value: Option<Value>| live.run((id.clone(), value)))
     });
     let id = param.id.clone();
-    let learn = learn.zip(param_range(&param)).map(|(owner, range)| {
+    let learn = learn.zip(param_reach(&param)).map(|(owner, (range, open))| {
         let current = {
             let param = param.clone();
             Signal::derive(move || {
-                settings.with(|s| match value_of(&param, s) {
-                    Value::Bool(b) => Some(if *b { 1.0 } else { 0.0 }),
-                    v => v.as_f64(),
+                settings.with(|s| match (value_of(&param, s), &param.ty) {
+                    (Value::Bool(b), _) => Some(if *b { 1.0 } else { 0.0 }),
+                    // A list's value is the index of its option.
+                    (Value::String(v), ParamType::Enum { options }) => options
+                        .iter()
+                        .position(|o| &o.value == v)
+                        .map(|i| i as f64),
+                    (v, _) => v.as_f64(),
                 })
             })
         };
-        view! { <Learn target=owner.target(&param.id) range=range label=param.label.clone() current=current /> }
+        // Paste value: the copied number as the parameter's type, checked as a typed
+        // value is.
+        let whole = matches!(
+            param.ty,
+            ParamType::Bool | ParamType::Int { .. } | ParamType::Enum { .. }
+        );
+        let set = {
+            let (param, source_id) = (param.clone(), source_id.clone());
+            Callback::new(move |v: f64| {
+                let value = match &param.ty {
+                    ParamType::Bool => Value::Bool(v >= 0.5),
+                    ParamType::Int { .. } => Value::from(v.round() as i64),
+                    // The option at that index, kept within the list.
+                    ParamType::Enum { options } => {
+                        let last = options.len().saturating_sub(1);
+                        let i = v.round().clamp(0.0, last as f64) as usize;
+                        options
+                            .get(i)
+                            .map_or(Value::Null, |o| Value::String(o.value.clone()))
+                    }
+                    _ => Value::from(v),
+                };
+                match param.check(&value) {
+                    Ok(()) => commit(source_id.clone(), param.id.clone(), value),
+                    Err(reason) => errors.update(|e| _ = e.insert(param.id.clone(), reason)),
+                }
+            })
+        };
+        match open {
+            Some(open) => view! { <Learn target=owner.target(&param.id) range=range label=param.label.clone() current=current set=set whole=whole open=open /> }.into_any(),
+            None => view! { <Learn target=owner.target(&param.id) range=range label=param.label.clone() current=current set=set whole=whole /> }.into_any(),
+        }
     });
     let value = {
         let param = param.clone();

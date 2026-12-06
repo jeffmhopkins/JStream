@@ -404,7 +404,7 @@ pub(crate) struct DrawMeter {
     frame_phases: [u64; PHASES],
     /// When the meter last published, or `None` before its first frame.
     published: Option<Instant>,
-    /// The program stage's GPU-time guard (#349), once [`Self::guard_passes`] set it.
+    /// The GPU-time guard (#349), once [`Self::guard_passes`] set it.
     guard: Option<crate::runtime::PassGuard>,
     /// Whether the frame being drawn is timed on the GPU.
     gpu_timed: bool,
@@ -466,7 +466,7 @@ impl Default for DrawMeter {
 impl DrawMeter {
     /// Guards the effect-pack passes this drawer draws against running too long on the
     /// GPU (#349): half the budget the meter was made with. The program stage's render
-    /// thread does; a preview's doesn't.
+    /// thread does, and so does the preview hub's meter.
     pub(crate) fn guard_passes(&mut self) {
         self.guard = Some(crate::runtime::PassGuard::new(self.budget));
     }

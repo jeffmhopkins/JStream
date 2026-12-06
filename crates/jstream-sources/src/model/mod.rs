@@ -112,11 +112,25 @@ impl ModelKind {
                 )),
                 live(described(
                     param("metallic", "Metallic", unit(), json!(0.0)),
-                    "How metallic a shape is. A file's materials keep their own.",
+                    "How metallic a shape is. A file's materials keep their own unless \
+                     Override file surface is on.",
                 )),
                 live(described(
                     param("roughness", "Roughness", unit(), json!(0.5)),
-                    "How rough a shape is, 0 a mirror. A file's materials keep their own.",
+                    "How rough a shape is, 0 a mirror. A file's materials keep their own \
+                     unless Override file surface is on.",
+                )),
+                live(described(
+                    param(
+                        "override_surface",
+                        "Override file surface",
+                        ParamType::Bool,
+                        json!(false),
+                    ),
+                    "Whether Metallic and Roughness replace a file's own metalness and \
+                     roughness, on every material and in place of its metal-roughness \
+                     texture, to make a whole model matte or mirror-like. Off, a file's \
+                     materials keep their own. A shape always takes them.",
                 )),
                 live(described(
                     param(
@@ -235,7 +249,7 @@ impl ModelKind {
                         },
                         json!(""),
                     ),
-                    "The file's animation to play, by its name; empty plays none and stands it at rest. A name the file lacks is refused with the names it has.",
+                    "The file's animation to play, by its name; empty plays none and stands it at rest. A name the file lacks is refused with the names it has. Animation number, when it is set, picks the clip instead.",
                 )),
                 live(described(
                     param(
@@ -249,7 +263,9 @@ impl ModelKind {
                         },
                         json!(1.0),
                     ),
-                    "How fast it plays: 1 at its own pace, 0 held at its start.",
+                    "How fast it plays: 1 at its own pace, 0 held at its start, or where \
+                     Animation position stands it. \
+                     `source.restart` plays it again from its start.",
                 )),
                 live(described(
                     param(
@@ -259,6 +275,41 @@ impl ModelKind {
                         json!(true),
                     ),
                     "Whether it plays again from its start; if not, it holds its last frame.",
+                )),
+                live(described(
+                    param(
+                        "animation_clip",
+                        "Animation number",
+                        ParamType::Int {
+                            min: Some(0),
+                            max: Some(MAX_CLIP_NUMBER),
+                            step: Some(1),
+                            unit: None,
+                        },
+                        json!(0),
+                    ),
+                    "The file's animation to play by its number, from 1 in the order the \
+                     file lists them, in place of Animation's name; 0 plays the one \
+                     Animation names, and a number past the file's last stands it at rest. \
+                     A value binding drives it, so a channel, a MIDI control or an action \
+                     that sets a channel picks the clip. A new clip plays on from where the \
+                     last one had got to: `source.restart` starts it.",
+                )),
+                live(described(
+                    param(
+                        "animation_position",
+                        "Animation position",
+                        ParamType::Float {
+                            min: Some(0.0),
+                            max: Some(1.0),
+                            step: Some(0.001),
+                            unit: None,
+                        },
+                        json!(0.0),
+                    ),
+                    "Where the clip stands, as a share of its length, added to how far it \
+                     has played: at Animation speed 0 it holds the clip there, so a value \
+                     binding from a channel scrubs it.",
                 )),
                 ParamDescriptor {
                     group: Some("Objects".to_owned()),
@@ -472,6 +523,7 @@ impl SourceKind for ModelKind {
                 )
             }),
             posing: Default::default(),
+            clip_zero_s: 0.0,
         }))
     }
 }
@@ -482,6 +534,8 @@ struct Look {
     color: [f32; 4],
     metallic: f32,
     roughness: f32,
+    /// Whether `metallic` and `roughness` replace a file's own.
+    override_surface: bool,
     lighting: Lighting,
     double_sided: bool,
     /// How a shape shows alpha: its material's alpha mode.
@@ -584,6 +638,13 @@ impl Look {
                 .ok_or_else(|| bad(id, "must be true or false")),
         };
         let (casts_shadows, receives_shadows) = (flag("casts_shadows")?, flag("receives_shadows")?);
+        // Settings saved before it existed have none: a file keeps its own surface.
+        let override_surface = match settings.get("override_surface") {
+            None => false,
+            Some(value) => value
+                .as_bool()
+                .ok_or_else(|| bad("override_surface", "must be true or false"))?,
+        };
         // Settings saved before scene reflections had none: on.
         let reflections = flag("reflections")?;
         // Settings saved before a slot existed have none.
@@ -642,6 +703,7 @@ impl Look {
             ],
             metallic: unit("metallic")?,
             roughness: unit("roughness")?,
+            override_surface,
             lighting,
             double_sided,
             alpha_mode,
@@ -654,8 +716,8 @@ impl Look {
         })
     }
 
-    /// The base model with this look: a shape takes every field, a file only the colour
-    /// as a multiplier.
+    /// The base model with this look: a shape takes every field, a file the colour as a
+    /// multiplier, and its metalness and roughness when `override_surface` is on.
     fn apply(&self, base: &Base) -> ShownModel {
         let model = match base {
             Base::Shape(model) => model.with_materials(|m| {
@@ -669,6 +731,11 @@ impl Look {
                 let tinted = model.with_materials(|m| {
                     for (c, tint) in m.base_color.iter_mut().zip(self.color) {
                         *c *= tint;
+                    }
+                    if self.override_surface {
+                        m.metallic = self.metallic;
+                        m.roughness = self.roughness;
+                        m.metallic_roughness_texture = None;
                     }
                 });
                 // Offsets are in the pixels its stand-in reports it in: its longer side is
@@ -708,7 +775,12 @@ struct Play {
     clip: Option<usize>,
     speed: f64,
     looped: bool,
+    /// Where the clip stands before it plays on, as a share of its length.
+    position: f64,
 }
+
+/// The highest `animation_clip` number.
+const MAX_CLIP_NUMBER: i64 = 1024;
 
 impl Play {
     fn of(settings: &Settings, base: Option<&Base>) -> Result<Self, SourceError> {
@@ -736,7 +808,32 @@ impl Play {
                 .as_bool()
                 .ok_or_else(|| bad("animation_loop", "must be true or false".into()))?,
         };
+        // Settings saved before these existed have neither: the named clip, from its start.
+        let number = match settings.get("animation_clip") {
+            None => 0,
+            Some(value) => value
+                .as_u64()
+                .filter(|n| i64::try_from(*n).is_ok_and(|n| n <= MAX_CLIP_NUMBER))
+                .ok_or_else(|| {
+                    bad(
+                        "animation_clip",
+                        format!("must be a whole number from 0 to {MAX_CLIP_NUMBER}"),
+                    )
+                })?,
+        };
+        let position = match settings.get("animation_position") {
+            None => 0.0,
+            Some(value) => value
+                .as_f64()
+                .filter(|v| (0.0..=1.0).contains(v))
+                .ok_or_else(|| bad("animation_position", "must be a number from 0 to 1".into()))?,
+        };
+        let numbered = |model: &Model| {
+            let count = model.rig().map_or(0, |r| r.clips().len());
+            usize::try_from(number - 1).ok().filter(|i| *i < count)
+        };
         let clip = match (name, base) {
+            (_, Some(Base::File(model))) if number > 0 => numbered(model),
             ("", _) | (_, None | Some(Base::Shape(_))) => None,
             (name, Some(Base::File(model))) => {
                 let clips = model.rig().map(|r| r.clips()).unwrap_or_default();
@@ -762,13 +859,14 @@ impl Play {
             clip,
             speed,
             looped,
+            position,
         })
     }
 
-    /// The time into the clip at `at` since the source started: `at` times the speed,
-    /// looped over the clip's length or held at its end.
-    fn seconds(&self, at: MediaTime, duration: f64) -> f64 {
-        let t = at.as_secs_f64().max(0.0) * self.speed;
+    /// The time into the clip `played` seconds after it started: that times the speed,
+    /// on from its position, looped over the clip's length or held at its end.
+    fn seconds(&self, played: f64, duration: f64) -> f64 {
+        let t = played.max(0.0) * self.speed + self.position * duration;
         if duration <= 0.0 {
             0.0
         } else if self.looped {
@@ -1018,6 +1116,9 @@ struct ModelSource {
     /// What posing the rig works in, and the palette it last worked out, kept so a pose
     /// allocates only when it changes the one shown.
     posing: (Posing, Vec<Mat4>),
+    /// When on the source's clock its clip started, in seconds: 0 at the build, moved by
+    /// [`Source::restart`] and [`Source::seek`].
+    clip_zero_s: f64,
 }
 
 impl ModelSource {
@@ -1031,7 +1132,9 @@ impl ModelSource {
             return;
         };
         let duration = rig.clips().get(clip).map_or(0.0, |c| c.duration);
-        let seconds = self.play.seconds(at, duration);
+        let seconds = self
+            .play
+            .seconds(at.as_secs_f64() - self.clip_zero_s, duration);
         let (posing, palette) = &mut self.posing;
         rig.pose_into(clip, seconds, posing, palette);
         // The same pose again keeps the one shown: no copy, and what is kept of its
@@ -1050,7 +1153,12 @@ impl ModelSource {
         let duration = rig.clips().get(clip).map_or(0.0, |c| c.duration);
         self.play.speed > 0.0
             && duration > 0.0
-            && (self.play.looped || at.as_secs_f64() * self.play.speed < duration)
+            && (self.play.looped || self.played(at) * self.play.speed < duration)
+    }
+
+    /// How long the clip has played at `at`, in seconds, at its own pace.
+    fn played(&self, at: MediaTime) -> f64 {
+        at.as_secs_f64() - self.clip_zero_s
     }
 }
 
@@ -1058,6 +1166,18 @@ impl Source for ModelSource {
     fn frame(&mut self, at: MediaTime) -> Result<Arc<VideoFrame>, SourceError> {
         self.pose(at);
         Ok(Arc::clone(&self.frame))
+    }
+
+    /// Plays the clip again from its start at `at` (`source.restart`): one that doesn't
+    /// loop plays once more and holds at its end.
+    fn restart(&mut self, at: MediaTime) {
+        self.clip_zero_s = at.as_secs_f64();
+    }
+
+    /// Plays the clip on from `to` into it at `at` (`source.seek`), at its own pace:
+    /// the speed scales `to` as it scales the time since the start.
+    fn seek(&mut self, at: MediaTime, to: MediaTime) {
+        self.clip_zero_s = at.as_secs_f64() - to.as_secs_f64();
     }
 
     /// A playing clip moves on every program frame; the stand-in frame itself never

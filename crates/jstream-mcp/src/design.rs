@@ -288,7 +288,12 @@ Use a built-in `shape` (`cube`, `sphere`, `cylinder`, `cone`, `plane`) with `col
 `metallic` and `roughness` for simple set pieces, and `shape` `file` with a glTF file \
 (`.glb`) for an asset made in a 3D tool. `lighting` `studio` lights it well from any \
 angle with no setup; `unlit` shows its colours as authored, for flat-shaded or baked \
-assets; `scene` lights it with the scene's light sources. To put a live picture on it \
+assets; `scene` lights it with the scene's light sources. A file's materials keep their \
+own metalness and roughness unless `override_surface` puts `metallic` and `roughness` \
+over them all. A file with animations plays the one `animation` names, or the one \
+`animation_clip` picks by number (from 1); `animation_position` (0-1) moves it along, \
+and at `animation_speed` 0 holds it there, so a value binding scrubs it. \
+To put a live picture on it \
 (a camera on a screen, a page on a panel, a shader on a sphere), set `texture` to that \
 source; `texture_material` names what of a file it goes on: a material, or a node or \
 mesh by its name, such as its screen. A model with several screens takes a picture on \
@@ -346,7 +351,9 @@ the backdrop shows one, pinned in the sky near straight ahead, picks another at 
 each warp drops out, and lights the scene from it in its colour (`sky_picture_deg`, \
 default 30, is the width of a picture whose item spans the canvas, and an item half as \
 wide shows its picture half as wide, so size each item to the sky it should span; \
-`sky_picture_light`, default 1, how much it lights). For a planet with its sun elsewhere \
+`sky_picture_light`, default 1, how much it lights; `sky_picture_reveal`, default \
+`with_stars`, fades it in with the nebulae as the stars slow, and `at_once` has it there \
+in full early in the drop, so it is waiting as the warp ends). For a planet with its sun elsewhere \
 in the sky, make one arrival a scene source showing a scene of up to four pictures: its \
 bottom item (the planet) shows near straight ahead, each other is placed by its item's \
 `turn_deg` (to the right) and `tilt_deg` (up) from it, and the top one (the sun) lights \
@@ -518,7 +525,7 @@ loop) belongs in a timeline, not in a page: `timeline.set` stores in a scene a \
 or a `range` with `from_ms` and `to_ms` for an intro then a loop) and `cues` in time order, \
 each `{at_ms, action}` running `scene.switch` (a keyframe scene to move to), \
 `item.show`, `item.hide`, `item.toggle`, `item.trigger_motion`, `values.set`, \
-`channel.set_value`, `channel.switch`, `channel.nudge`, `source.restart` (a page, video or timer from its start) or another timeline's `play`, `stop` \
+`channel.set_value`, `channel.switch`, `channel.nudge`, `source.restart` (a page, video, timer or model animation from its start) or another timeline's `play`, `stop` \
 or `seek`. `timeline.play` runs it on the engine's clock, exact to the frame, and a \
 hotkey can bind it. A cue whose item is gone fails without stopping the timeline, so \
 after a first play read `timeline.cue_fired` in `events` for errors. \

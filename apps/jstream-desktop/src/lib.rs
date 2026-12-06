@@ -29,6 +29,7 @@ pub mod hotkeys;
 pub mod jtunnel;
 pub mod links;
 pub mod logs;
+pub mod monitors;
 pub mod network;
 #[cfg(webview)]
 pub mod pick;

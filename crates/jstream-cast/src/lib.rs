@@ -12,6 +12,8 @@
 //! - [`frame`]: the Cast v2 `CastMessage` protobuf and its length-prefixed framing.
 //! - [`session`]: the sender's [`Session`](session::Session): connect, launch, load,
 //!   heartbeat, stop, and why a cast ended.
+//! - [`auth`]: Cast device authentication: the challenge, and the check of the device's
+//!   answer against Google's Cast roots.
 //! - [`dnssd`]: the mDNS query that finds `_googlecast._tcp` devices and the
 //!   [`Device`](dnssd::Device)s an answer names.
 //! - [`hls`]: the [`LiveWindow`](hls::LiveWindow): the live playlist over fMP4 segments
@@ -39,6 +41,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod auth;
 pub mod dnssd;
 pub mod frame;
 pub mod hls;

@@ -68,7 +68,8 @@ pub const MAX_SKY_PICTURES: usize = 4;
 
 /// A flat picture pinned in a backdrop's sky, infinitely far away: a planet or
 /// a nebula to arrive at. It covers the sky, the nebulae and the stars behind it where it
-/// is opaque, at the sky's intensity, and fades as the deep sky does at warp.
+/// is opaque, at the sky's intensity, and fades as the deep sky does at warp unless it is
+/// drawn without that fade ([`SkyPicture::with_deep`]).
 #[derive(Clone, Copy, Debug)]
 pub struct SkyPicture<'a> {
     /// The picture, a layer or upload of this compositor's.
@@ -82,6 +83,9 @@ pub struct SkyPicture<'a> {
     pub width_deg: f32,
     /// How opaque it is, 0 to 1.
     pub opacity: f32,
+    /// Whether it fades as the deep sky does at warp, over its opacity; without, it
+    /// shows at its opacity alone.
+    pub with_deep: bool,
 }
 
 /// A backdrop's nebulae and galaxy band, drawn over its sky, under its stars.
@@ -1072,9 +1076,13 @@ fn sky_values(
     values[..head.len()].copy_from_slice(&head);
     for (slot, picture) in values[head.len()..].chunks_exact_mut(16).zip(pinned) {
         let p = picture_values(picture.as_ref());
+        // 1 where it is drawn without the deep sky's fade.
+        let own = picture
+            .as_ref()
+            .map_or(0.0, |p| if p.with_deep { 0.0 } else { 1.0 });
         let flat = [
             p[0][0], p[0][1], p[0][2], p[3][0], p[1][0], p[1][1], p[1][2], p[3][1], p[2][0],
-            p[2][1], p[2][2], p[3][2], p[3][3], 0.0, 0.0, 0.0,
+            p[2][1], p[2][2], p[3][2], p[3][3], own, 0.0, 0.0,
         ];
         slot.copy_from_slice(&flat);
     }

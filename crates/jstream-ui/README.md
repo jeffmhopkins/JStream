@@ -36,7 +36,7 @@ Each module's rustdoc says what it does in detail. Start at `lib.rs`.
 - `screenshot.rs`: Screenshot (scene) and Screenshot (source).
 - `browse.rs`: Browse… beside a path field, and where a picked file is stored.
 - `hotkeys.rs`: runs bound key and wheel chords while the page has the focus, and their releases.
-- `bindings.rs`: the model of keys, MIDI and data triggers and the actions they run.
+- `bindings.rs`: the model of keys, MIDI, data, audio and pilot triggers and the actions they run.
 - `live_sources.rs`: what is arriving from JTunnel senders and MIDI inputs, for mapping it.
 - `mapping_index.rs`: every mapping grouped by source; `automation.rs`: every driver that changes a scene by itself.
 - `saved_fields.rs`: the test that every saved field has a place in the app that shows it.
@@ -54,6 +54,7 @@ Each module's rustdoc says what it does in detail. Start at `lib.rs`.
 - `mod.rs`: the component; `model.rs`: what it edits and the calls it sends.
 - `transform.rs`, `group.rs`, `crop.rs`, `snap.rs`: hit tests and the geometry a drag gives, pure.
 - `camera.rs`, `gizmo.rs`, `fly.rs`, `live_aim.rs`, `drawn.rs`: 3D scenes, gizmos, fly mode and the camera's aim.
+- `pilot.rs`: pilot mode from the canvas: the keys and mouse that walk, fly or drive a 3D scene.
 - `live.rs`: a drag's live values on their way to the engine.
 - `preview.rs`: which stream to ask for and what to do with each frame, pure; `screen.rs`: decoding and drawing.
 - `monitor.rs`: a picture of program or one scene in a box of its own; `taps.rs`: other pictures on the channel.
@@ -72,11 +73,12 @@ Each module's rustdoc says what it does in detail. Start at `lib.rs`.
 - `outputs.rs`, `encoders.rs`, `stats.rs`, `codec_downloads.rs`: outputs, encoders and mixes, stream stats.
 - `studio.rs`: Studio mode and the Transitions panel.
 - `number.rs`, `gesture.rs`: the shared number field and a number drag's live gesture.
-- `learn.rs`, `map_control.rs`, `mapping_mode.rs`, `map_target.rs`, `item_map.rs`: mapping a control onto a setting.
+- `learn.rs`, `map_control.rs`, `mapping_mode.rs`, `map_target.rs`, `item_map.rs`,
+  `camera_map.rs`: mapping a control onto a setting.
 - `audio_read.rs`, `data_read.rs`: what an audio or data reader hears.
 - `channels.rs`, `channel_path.rs`: the Channels panel.
 - `mappings.rs`, `automation.rs`: the Mappings panel and its Automation tab.
-- `sequence.rs`, `events.rs`, `lane_offers.rs`, `seq_layout.rs`, `seq_zoom.rs`: the Sequence panel.
+- `sequence.rs`, `events.rs`, `lane_offers.rs`, `seq_edit.rs`, `seq_layout.rs`, `seq_zoom.rs`: the Sequence panel.
 - `triggers.rs`: Settings › Keys & MIDI's components.
 - `ptz.rs`: the PTZ panel; `agent.rs`: the Agent activity panel.
 - `show/`: the Show panel's Edit and Run views, its model and edits, and the Inspector's Show page.

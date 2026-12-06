@@ -128,6 +128,34 @@ impl Model {
         self.picker.0.bvh.get().is_some()
     }
 
+    /// The model's triangles in its rest pose whose bounds overlap the box `min`..`max`
+    /// (in the model's own space), appended to `out` as their corners: what a walker
+    /// collides with. Every material counts, glass too. Until the hierarchy
+    /// [`Self::ray_hit`] searches is built (on a thread of its own, started here the
+    /// first time) this appends nothing and returns `false`, so a caller on a thread
+    /// that must not wait can fall back to something coarser.
+    pub fn triangles_in(
+        self: &Arc<Self>,
+        (min, max): ([f64; 3], [f64; 3]),
+        out: &mut Vec<[[f32; 3]; 3]>,
+    ) -> bool {
+        let built = &self.picker.0;
+        let Some(bvh) = built.bvh.get() else {
+            if !built.started.swap(true, Ordering::AcqRel) {
+                let model = Arc::clone(self);
+                let spawned = std::thread::Builder::new()
+                    .name("model-pick".into())
+                    .spawn(move || model.prepare_picking());
+                if spawned.is_err() {
+                    built.started.store(false, Ordering::Release);
+                }
+            }
+            return false;
+        };
+        bvh.overlapping((min, max), out);
+        true
+    }
+
     /// [`Self::ray_hit`] for a posed model: every triangle, skinned.
     fn posed_hit(&self, ray: &Ray, palette: &[Mat4]) -> Option<f64> {
         let mut nearest: Option<f64> = None;
@@ -365,6 +393,48 @@ impl Bvh {
     }
 }
 
+impl Bvh {
+    /// Appends to `out` the triangles whose node boxes overlap `min`..`max`.
+    fn overlapping(&self, (min, max): ([f64; 3], [f64; 3]), out: &mut Vec<[[f32; 3]; 3]>) {
+        let overlaps = |lo: [f32; 3], hi: [f32; 3]| {
+            (0..3).all(|i| f64::from(lo[i]) <= max[i] && f64::from(hi[i]) >= min[i])
+        };
+        let mut stack = [0usize; MAX_DEPTH];
+        let mut depth = 1;
+        while depth > 0 {
+            depth -= 1;
+            let node = self.nodes[stack[depth]];
+            if !overlaps(node.min, node.max) {
+                continue;
+            }
+            if node.count == 0 {
+                if depth + 2 <= MAX_DEPTH {
+                    stack[depth] = node.first as usize;
+                    stack[depth + 1] = node.first as usize + 1;
+                    depth += 2;
+                }
+                continue;
+            }
+            let run = node.first as usize..(node.first + node.count) as usize;
+            for t in &self.triangles[run] {
+                let (lo, hi) = (0..3).fold(
+                    ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]),
+                    |(mut lo, mut hi), c| {
+                        for i in 0..3 {
+                            lo[i] = lo[i].min(t.corners[c][i]);
+                            hi[i] = hi[i].max(t.corners[c][i]);
+                        }
+                        (lo, hi)
+                    },
+                );
+                if overlaps(lo, hi) {
+                    out.push(t.corners);
+                }
+            }
+        }
+    }
+}
+
 fn centre(t: &Triangle) -> [f32; 3] {
     [0, 1, 2].map(|i| (t.corners[0][i] + t.corners[1][i] + t.corners[2][i]) / 3.0)
 }
@@ -418,6 +488,25 @@ mod tests {
     }
 
     const DOWN_Z: [f64; 3] = [0.0, 0.0, -1.0];
+
+    #[test]
+    fn triangles_in_a_box_are_the_ones_whose_bounds_overlap_it() {
+        let far = Primitive {
+            material: 0,
+            ..square(-50.0, 0)
+        };
+        let m = model(
+            vec![square(0.0, 0), far],
+            vec![material(AlphaMode::Blend, false)],
+        );
+        let mut out = Vec::new();
+        assert!(m.triangles_in(([-0.5, -0.5, -0.5], [0.5, 0.5, 0.5]), &mut out));
+        assert_eq!(out.len(), 2, "the near square's two, glass and all");
+        assert!(out.iter().all(|t| t.iter().all(|c| c[2] == 0.0)));
+        out.clear();
+        assert!(m.triangles_in(([5.0, 5.0, 5.0], [6.0, 6.0, 6.0]), &mut out));
+        assert!(out.is_empty());
+    }
 
     #[test]
     fn a_ray_meets_the_nearest_front_face() {

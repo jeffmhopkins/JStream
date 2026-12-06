@@ -154,10 +154,11 @@ pub fn reader_name(collection: Option<&Collection>, kind: &MotionKind) -> String
         MotionKind::Channel { channel_id, .. } => {
             collection.map_or_else(|| channel_id.clone(), |c| c.channel_name(channel_id))
         }
-        MotionKind::Audio { .. } => collection.map_or_else(
-            || "Audio".into(),
-            |c| crate::panels::audio_read::audio_name(c, kind),
-        ),
+        MotionKind::Audio { .. } => {
+            // Without the collection, a bus or source goes by its ID.
+            let blank = Collection::default();
+            crate::panels::audio_read::audio_name(collection.unwrap_or(&blank), kind)
+        }
         _ => "A motion".into(),
     }
 }

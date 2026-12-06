@@ -634,6 +634,7 @@ impl Program {
                 label: &self.labels[n],
                 source: &pass.wgsl,
                 blend: super::pass::Blend::Replace,
+                bounded: true,
             };
             ctx.draw_program(shader, inputs, &system, &self.params, &target)?;
             drawn[n] = Some(target);

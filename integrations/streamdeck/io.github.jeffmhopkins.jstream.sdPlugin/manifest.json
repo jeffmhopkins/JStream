@@ -59,6 +59,24 @@
 			]
 		},
 		{
+			"Name": "Pilot",
+			"UUID": "io.github.jeffmhopkins.jstream.pilot",
+			"Icon": "imgs/actions/pilot/icon",
+			"Tooltip": "Turns pilot mode on or off for a 3D scene: walk or fly it in the first person. Lights while it's on.",
+			"PropertyInspectorPath": "ui/inspector.html",
+			"Controllers": [
+				"Keypad"
+			],
+			"SupportedInMultiActions": true,
+			"States": [
+				{
+					"Image": "imgs/actions/pilot/key",
+					"TitleAlignment": "bottom",
+					"FontSize": 11
+				}
+			]
+		},
+		{
 			"Name": "Show or hide source",
 			"UUID": "io.github.jeffmhopkins.jstream.visibility",
 			"Icon": "imgs/actions/visibility/icon",

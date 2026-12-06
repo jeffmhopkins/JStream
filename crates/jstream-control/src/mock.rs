@@ -355,8 +355,9 @@ impl Control for MockControl {
 }
 
 impl Drop for MockControl {
-    /// Ends this session's event streams, drops its undo history and expires its open
-    /// gestures: the session is gone, as when a socket closes.
+    /// Ends this session's event streams, drops its undo history, expires its open
+    /// gestures and lets go of the pilots it drove: the session is gone, as when a socket
+    /// closes.
     fn drop(&mut self) {
         let mine = std::mem::take(&mut *lock(&self.subscriptions));
         close_all(mine);
@@ -371,6 +372,21 @@ impl Drop for MockControl {
                 .collect();
             for gesture_id in open {
                 state.end_gesture(&client_id, &gesture_id, LiveOutcome::Expired, None);
+            }
+            // A pilot it drove is let go.
+            let driven: Vec<SceneId> = state
+                .pilots
+                .iter()
+                .filter(|(_, driver)| driver.as_ref() == Some(&client_id))
+                .map(|(family, _)| family.clone())
+                .collect();
+            for family in driven {
+                state.pilots.insert(family.clone(), None);
+                state.emit(Event::PilotChanged {
+                    scene_id: family,
+                    enabled: true,
+                    driven: false,
+                });
             }
         }
     }
@@ -397,6 +413,15 @@ struct State {
     /// and `ptz.*` actions move, and the actions they took, in order.
     ptz_cameras: Vec<jstream_protocol::PtzCameraInfo>,
     ptz_actions: Vec<Action>,
+    /// The scene families pilot mode is on for, with the session driving each, if one
+    /// does. The mock moves no pilot: it stays where it started. Nor does it turn a pilot
+    /// off when its family loses its camera or is deleted, as the engine does at its next
+    /// step with a `pilot.changed`: here it stays on until turned off.
+    pilots: BTreeMap<SceneId, Option<ClientId>>,
+    /// How each pilot that is on moves.
+    pilot_modes: BTreeMap<SceneId, jstream_protocol::PilotMode>,
+    /// The item each vehicle pilot drives. The mock moves none.
+    pilot_vehicles: BTreeMap<SceneId, ItemId>,
     /// Each MIDI input's latest control change, which `midi.last_controls` reports and
     /// [`MockEngine::move_control`] sets.
     midi_controls: Vec<jstream_protocol::MidiControlInfo>,
@@ -1283,6 +1308,182 @@ impl State {
         Ok(())
     }
 
+    /// The scene family `scene_id` pilots, checked as the engine checks it: as
+    /// [`State::camera_family`], and `action_failed` for a family whose camera follows a
+    /// pointer.
+    fn pilot_family(&self, scene_id: &SceneId) -> Result<SceneId, ProtocolError> {
+        self.camera_family(scene_id)?;
+        let scenes = &self.collection.scenes;
+        let si = self.collection.existing_scene(scene_id)?;
+        let family = scenes[si].variant_of.as_ref().map_or(si, |parent| {
+            scenes.iter().position(|s| &s.id == parent).unwrap_or(si)
+        });
+        if scenes[family].camera_follow.is_some() {
+            return Err(ProtocolError::ActionFailed {
+                reason: format!(
+                    "scene `{}`'s camera follows a pointer, so it can't be piloted",
+                    scenes[family].id
+                ),
+            });
+        }
+        Ok(scenes[family].id.clone())
+    }
+
+    /// `pilot.set_enabled` and `pilot.input`, checked and kept as the engine keeps them,
+    /// with `pilot.changed` when pilot mode or its driver changes. The mock moves no pilot.
+    fn pilot_action(
+        &mut self,
+        client_id: &ClientId,
+        action: &Action,
+    ) -> Result<CallResult, ProtocolError> {
+        if let Some((field, reason)) = jstream_protocol::pilot_check(action) {
+            return Err(invalid(0, field, reason));
+        }
+        let named = match jstream_protocol::pilot_scene(action) {
+            Some(scene_id) => scene_id.clone(),
+            None => self
+                .program
+                .clone()
+                .ok_or_else(|| ProtocolError::ActionFailed {
+                    reason: "no scene is on program".into(),
+                })?,
+        };
+        // A pilot that is on is found by its family alone, so off turns it off whatever
+        // its scene draws now, and off where none is on does nothing.
+        let scenes = &self.collection.scenes;
+        let loose = scenes
+            .iter()
+            .find(|scene| scene.id == named)
+            .map_or(&named, |scene| {
+                scene.variant_of.as_ref().unwrap_or(&scene.id)
+            })
+            .clone();
+        if let Action::PilotSetEnabled { enabled, .. } = action {
+            let on = match enabled {
+                jstream_protocol::PilotSwitch::On => true,
+                jstream_protocol::PilotSwitch::Off => false,
+                jstream_protocol::PilotSwitch::Toggle => !self.pilots.contains_key(&loose),
+            };
+            if !on {
+                self.pilot_modes.remove(&loose);
+                self.pilot_vehicles.remove(&loose);
+                if self.pilots.remove(&loose).is_some() {
+                    self.emit(Event::PilotChanged {
+                        scene_id: loose,
+                        enabled: false,
+                        driven: false,
+                    });
+                } else {
+                    self.collection.existing_scene(&named)?;
+                }
+                return Ok(CallResult::action());
+            }
+        }
+        let family = self.pilot_family(&named)?;
+        let was = self.pilots.get(&family).cloned();
+        match action {
+            Action::PilotSetEnabled { mode, vehicle, .. } => {
+                // A pilot that is on keeps its mode, and its vehicle, when neither is named.
+                let kept = self
+                    .pilot_modes
+                    .get(&family)
+                    .copied()
+                    .filter(|_| was.is_some());
+                let mode = match (mode, vehicle) {
+                    (Some(mode), _) => *mode,
+                    (None, Some(_)) => jstream_protocol::PilotMode::Vehicle,
+                    (None, None) => kept.unwrap_or_default(),
+                };
+                self.pilot_modes.insert(family.clone(), mode);
+                match vehicle {
+                    Some(vehicle) => {
+                        self.pilot_vehicles
+                            .insert(family.clone(), vehicle.item_id.clone());
+                    }
+                    None if mode != jstream_protocol::PilotMode::Vehicle => {
+                        self.pilot_vehicles.remove(&family);
+                    }
+                    None => {}
+                }
+                if was.is_some() {
+                    return Ok(CallResult::action());
+                }
+                self.pilots.insert(family.clone(), None);
+                self.emit(Event::PilotChanged {
+                    scene_id: family,
+                    enabled: true,
+                    driven: false,
+                });
+            }
+            Action::PilotInput { .. } => match was {
+                None => {
+                    return Err(ProtocolError::ActionFailed {
+                        reason: format!("pilot mode is off for scene `{family}`"),
+                    });
+                }
+                Some(Some(driver)) if &driver != client_id => {
+                    return Err(ProtocolError::ActionFailed {
+                        reason: format!("another session drives scene `{family}`'s pilot"),
+                    });
+                }
+                Some(Some(_)) => {}
+                Some(None) => {
+                    self.pilots.insert(family.clone(), Some(client_id.clone()));
+                    self.emit(Event::PilotChanged {
+                        scene_id: family,
+                        enabled: true,
+                        driven: true,
+                    });
+                }
+            },
+            _ => {}
+        }
+        Ok(CallResult::action())
+    }
+
+    /// What `scene.pilot` answers: a pilot that is on stands where the family's camera
+    /// is, since the mock moves none.
+    fn pilot_info(&self, scene_id: &SceneId) -> Result<jstream_protocol::PilotInfo, ProtocolError> {
+        use jstream_protocol::Finite32;
+        let family = self.pilot_family(scene_id)?;
+        let px_per_m =
+            Finite32::new(self.collection.canvas.height as f32 / 3.0).unwrap_or(Finite32::ONE);
+        let Some(driver) = self.pilots.get(&family) else {
+            return Ok(jstream_protocol::PilotInfo {
+                enabled: false,
+                mode: None,
+                driven: false,
+                grounded: false,
+                vehicle: None,
+                can_use: None,
+                position: None,
+                yaw_deg: Finite32::ZERO,
+                pitch_deg: Finite32::ZERO,
+                speed_mps: Finite32::ZERO,
+                px_per_m,
+            });
+        };
+        let camera = self
+            .collection
+            .scenes
+            .iter()
+            .find(|scene| scene.id == family)
+            .and_then(|scene| scene.camera);
+        Ok(jstream_protocol::PilotInfo {
+            enabled: true,
+            mode: Some(self.pilot_modes.get(&family).copied().unwrap_or_default()),
+            driven: driver.is_some(),
+            grounded: false,
+            vehicle: self.pilot_vehicles.get(&family).cloned(),
+            can_use: None,
+            position: camera.map(|camera| camera.position),
+            yaw_deg: Finite32::ZERO,
+            pitch_deg: Finite32::ZERO,
+            speed_mps: Finite32::ZERO,
+            px_per_m,
+        })
+    }
+
     /// `item.show`, `item.hide` and `item.toggle`, as the engine runs them: the placement's
     /// `item.set_visible`, one `rev` and a `state.changed`, logged for undo conflicts but
     /// no step of the sender's history. The mock draws nothing, so it plays no effect.
@@ -1451,6 +1652,9 @@ impl State {
                     });
                 }
                 return Ok(CallResult::action());
+            }
+            Action::PilotSetEnabled { .. } | Action::PilotInput { .. } => {
+                return self.pilot_action(client_id, &action);
             }
             // The mock draws no camera, so it checks a live aim's call as the engine
             // does and keeps nothing.
@@ -1877,6 +2081,8 @@ impl State {
                 // The mock opens no encoders, so it reports no sessions.
                 QueryResult::OutputStatus {
                     key_set: self.keys.contains_key(&output_id),
+                    // The mock's keys are in memory, never in a file.
+                    key_unencrypted_file: None,
                     cleartext: self.collection.outputs.get(&output_id).is_some_and(|kind| {
                         kind.sends_key_in_cleartext() || kind.sends_media_in_cleartext()
                     }),
@@ -2095,6 +2301,9 @@ impl State {
                     },
                 }
             }
+            Query::ScenePilot { scene_id } => QueryResult::ScenePilot {
+                pilot: self.pilot_info(&scene_id)?,
+            },
             // The mock draws no pictures, so no scene has been drawn through a camera.
             Query::SceneDrawnCamera { scene_id } => {
                 self.collection.existing_scene(&scene_id)?;
@@ -3485,6 +3694,10 @@ impl Collection {
                 EntityKind::Item => self.items.contains_key(&ItemId::new(id)),
                 EntityKind::Bus => self.buses.keys().any(|b| b.as_str() == id),
                 EntityKind::Show => self.shows.contains_key(&jstream_protocol::ShowId::new(id)),
+                EntityKind::Timeline => self
+                    .timeline_at(&jstream_protocol::TimelineId::new(id))
+                    .is_some(),
+                EntityKind::Channel => self.channels.contains_key(id),
                 _ => false,
             };
             if !exists {
@@ -6619,6 +6832,84 @@ mod tests {
         );
     }
 
+    /// A key or MIDI trigger binds a sequence's play or stop once the sequence exists,
+    /// as the graph checks it.
+    #[test]
+    fn a_trigger_binds_a_sequence_that_exists() {
+        use jstream_protocol::{TimelineId, TimelineInfo, TimelineLoop, Trigger};
+        let engine = MockEngine::new();
+        let control = connected(&engine);
+        let bind = |id: &str| {
+            batch(
+                &*control,
+                Batch::single(Edit::BindingSet {
+                    trigger: Trigger::MidiNote {
+                        note: 38,
+                        channel: None,
+                        input: None,
+                    },
+                    action: Action::TimelinePlay {
+                        timeline_id: TimelineId::new(id),
+                        delay_ms: None,
+                    },
+                }),
+            )
+        };
+        let missing = bind("seq_1").expect_err("no such sequence yet");
+        assert!(
+            matches!(missing.protocol(), Some(ProtocolError::NotFound { .. })),
+            "{missing:?}"
+        );
+        batch(&*control, Batch::single(create("main"))).expect("main");
+        batch(
+            &*control,
+            Batch::single(Edit::TimelineSet {
+                scene_id: SceneId::new("main"),
+                timeline: TimelineInfo {
+                    folder: None,
+                    timeline_id: TimelineId::new("seq_1"),
+                    name: "Seq".into(),
+                    duration_ms: 1000,
+                    looping: TimelineLoop::Once,
+                    cues: Vec::new(),
+                    labels: Vec::new(),
+                    lanes: Vec::new(),
+                    starts: Vec::new(),
+                    stops: Vec::new(),
+                },
+            }),
+        )
+        .expect("the sequence");
+        bind("seq_1").expect("it exists now");
+    }
+
+    /// A key binds a channel's switch, set or nudge once the channel exists, as the graph
+    /// checks it: the channel may come earlier in the same batch.
+    #[test]
+    fn a_key_binds_a_channel_that_exists() {
+        use jstream_protocol::{ChannelInfo, Chord};
+        let engine = MockEngine::new();
+        let control = connected(&engine);
+        let nudge = Edit::HotkeySet {
+            chord: Chord::new("F6"),
+            action: Action::ChannelNudge {
+                channel_id: "glow".into(),
+                by: Finite32::new(0.1).expect("finite"),
+                fade_ms: None,
+            },
+        };
+        let missing = batch(&*control, Batch::single(nudge.clone())).expect_err("no channel");
+        assert!(
+            matches!(missing.protocol(), Some(ProtocolError::NotFound { .. })),
+            "{missing:?}"
+        );
+        let mut both = Batch::single(Edit::ChannelSet {
+            channel: ChannelInfo::new("glow"),
+        });
+        both.edits.push(nudge);
+        batch(&*control, both).expect("the channel comes first in the batch");
+    }
+
     #[test]
     fn empty_ids_are_rejected_like_the_graph_does() {
         let engine = MockEngine::new();
@@ -7225,6 +7516,7 @@ mod tests {
                     output_id: OutputId::new("yt"),
                     state: OutputState::Active,
                     key_set: false,
+                    key_unencrypted_file: None,
                     encoder: None,
                     encoder_sessions: 0,
                     hardware_sessions: 0,

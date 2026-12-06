@@ -469,6 +469,9 @@ impl Playhead {
             }
             taken = true;
         }
+        // Nothing left to show yet: the decode thread wakes the host with the next
+        // frame, so it shows even if the clock doesn't move again.
+        state.wanted = self.video && state.queue.is_empty() && !state.ended;
         // With no video, the audio feeder catches the timeline up instead.
         let behind = self.video
             && state.queue.is_empty()
@@ -521,6 +524,13 @@ impl Painter for Head {
 
     fn next_change(&self, at: MediaTime) -> Option<MediaTime> {
         self.lock().next_change(at)
+    }
+
+    /// The decode thread calls it when it queues a frame the playhead found missing.
+    fn set_waker(&self, waker: crate::PaintWaker) {
+        if let Some(player) = &self.lock().player {
+            player.state().waker = Some(waker);
+        }
     }
 }
 

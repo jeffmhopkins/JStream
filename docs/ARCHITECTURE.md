@@ -45,6 +45,9 @@ build an `Engine` and put interfaces in front of it:
 Two more binaries are not hosts but helper processes the engine starts:
 `jstream-browser-helper` runs CEF for browser sources in a sandbox, and
 `jstream-plugin-host` runs one CLAP plugin instance. Neither speaks the control protocol.
+Each host also starts its own executable again as a media-file host, one per open media
+file, so the OS's parsers never run in the process that holds the keys and the token, and
+each host confines itself with the platform's sandbox before it reads its file.
 
 <a id="principles"></a>
 ## Core principles
@@ -245,6 +248,7 @@ frame rate**, and every mix runs at the base rate divided by an integer.
 | Encode (one per session) | Encodes, then fans packets out to outputs | [R-RT-002](RULES.md#R-RT-002). Bounded queues; drops are counted ([R-RT-004](RULES.md#R-RT-004)) |
 | Preview | Encodes and sends preview streams of frames the render thread drew | Not real-time; a slow client loses frames, not the engine's time |
 | Capture (per source) | Platform callbacks into a single-slot "latest frame" mailbox | [R-UNSAFE-005](RULES.md#R-UNSAFE-005) |
+| Pilot | Steps the pilots (`pilot.*`) at a fixed 120 Hz while one is on, and publishes their poses as live values | Not real-time; the render thread draws between the last two steps and steps nothing itself |
 | Collector | Frees what a real-time thread released | [R-RT-003](RULES.md#R-RT-003) |
 
 **State to the real-time threads.** Each subsystem (render, audio) gets its own immutable
@@ -322,7 +326,8 @@ behind the same token, `Host` and `Origin` checks as the WebSocket API.
 
 - **Tools are grouped by protocol noun**, not one per command, and are generated from the
   protocol. `describe_api` returns detailed schemas on demand, so an agent's context
-  stays small.
+  stays small. A compact profile, for small local models, offers instead the ops a show
+  uses most as tools of their own and one `run` tool for every other op by name.
 - **Some operations are for people only** and get no tool: signing in to accounts,
   installing or granting plugins, re-enabling a quarantined effect pack, downloading a
   codec under its licence, admitting a new agent, and a phone's camera stream.
@@ -333,7 +338,8 @@ behind the same token, `Host` and `Origin` checks as the WebSocket API.
   an agent reads `video.snapshot` and frame sheets as image content, capped in size.
 - **Annotations and outside text.** Every tool carries MCP annotations derived from its
   operations (read-only, destructive, open-world), so a client can ask the person before
-  an agent goes live or loads a web page. Text from outside JStream (window titles,
+  an agent goes live or loads a web page. The steps that change what is on air or replace
+  the project are refused unless the agent sends the `rev` of its latest look. Text from outside JStream (window titles,
   device names, remote errors) is marked as data, never instructions
   ([R-SEC-005](RULES.md#R-SEC-005)).
 - **Access** is full and always authenticated. Every agent call goes to the audit log

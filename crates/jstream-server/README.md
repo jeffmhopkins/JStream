@@ -37,7 +37,7 @@ rustdoc of its module (`cargo doc -p jstream-server --features tls`).
 | `src/camera_page.rs`, `src/camera.html`, `src/camera-worklet.js` | `GET /camera/<source id>`: the page a paired phone sends its camera from, its microphone worklet and its manifest |
 | `src/ui.rs` | The web UI's files from `ServerConfig::ui_dir`, with their headers and Content Security Policy |
 | `src/ui_settings.rs` | `ui_settings.get` and `.set`, the settings file, and `UiSettingsView` for the host |
-| `src/mcp.rs` | MCP over streamable HTTP at `/mcp`: sessions and their limits |
+| `src/mcp.rs` | MCP over streamable HTTP at `/mcp`: sessions and their limits; `?tools=compact` for the compact tool profile |
 | `src/token_file.rs` | The control token file: load or create it user-only, and the files beside it |
 | `src/network.rs` | `NetworkConfig` and the TLS-only network listener (`tls` feature) |
 | `src/identity.rs` | The network listener's key and self-signed certificate, and its fingerprint (`tls`) |
