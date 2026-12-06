@@ -27,6 +27,8 @@ use jstream_platform::fake::FakeClock;
 
 /// How long a page has to paint, and the renderers to settle.
 const TIMEOUT: Duration = Duration::from_secs(60);
+/// How long a page must go without a new frame before it counts as stopped for good.
+const SETTLE: Duration = Duration::from_secs(3);
 
 /// A page that paints a slightly different red every frame, so a page still painting
 /// is told from one whose renderer is gone.
@@ -141,12 +143,19 @@ fn serve_red() -> String {
 
 /// Whether `page` is still painting: its frame changes within half a second.
 fn painting(page: &dyn BrowserPage) -> bool {
+    painting_within(page, Duration::from_millis(500))
+}
+
+/// Whether `page`'s frame changes within `window`. A live page on a loaded machine (the
+/// suite runs its tests in parallel) can go half a second without a new frame, so a
+/// page is called stopped for good only after a longer look.
+fn painting_within(page: &dyn BrowserPage, window: Duration) -> bool {
     let pixel = || {
         page.cpu_frame()
             .map(|frame| frame.planes()[0].data()[..4].to_vec())
     };
     let before = pixel();
-    let until = Instant::now() + Duration::from_millis(500);
+    let until = Instant::now() + window;
     while Instant::now() < until {
         if pixel() != before {
             return true;
@@ -203,8 +212,8 @@ fn share_a_renderer(url: &str, grant: bool) -> bool {
         assert!(Instant::now() < deadline, "the pages didn't paint");
     }
     // Renderers come in no particular order, so the second page's may go first. Whichever
-    // page stops first answers it: the second stopping while the first still paints means
-    // they were apart; either stopping with the other means they shared.
+    // page stops first answers it: the other painting on means they were apart; the
+    // other stopping with it means they shared.
     let mut killed = 0;
     let mut shared = None;
     for pid in renderers(&tag) {
@@ -213,16 +222,15 @@ fn share_a_renderer(url: &str, grant: bool) -> bool {
             .args(["-KILL", &pid.to_string()])
             .status();
         killed += 1;
-        let (first_paints, second_paints) = (painting(&*first), painting(&*second));
-        if !first_paints {
-            shared = Some(!second_paints);
+        // A quick look finds the page that seems to have stopped; a long look at the other
+        // one decides. The long look also outlasts a frame in flight from the killed
+        // renderer, and a live page starved of CPU for a moment.
+        if !painting(&*first) {
+            shared = Some(!painting_within(&*second, SETTLE));
             break;
         }
-        if !second_paints {
-            // A frame already in flight can keep the first page changing just after the
-            // kill, so look at it again, by now well after the kill, before calling the
-            // pages apart.
-            shared = Some(!painting(&*first));
+        if !painting(&*second) {
+            shared = Some(!painting_within(&*first, SETTLE));
             break;
         }
     }
