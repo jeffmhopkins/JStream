@@ -30,7 +30,8 @@ use naga::{
 /// The most loop iterations one invocation of a pack's shader runs, all its loops
 /// together. Far more than a pass does in a frame's budget (a 64 × 64 blur is 4,096
 /// taps, a 128-step ray march with 8 octaves of noise at each step about 1,000), and
-/// few enough that a loop meant to run forever ends.
+/// few enough that a loop meant to run forever ends. It bounds termination, not frame
+/// time: a heavy loop body run this many times per pixel can still take seconds.
 pub(crate) const LOOP_LIMIT: u32 = 65_536;
 
 /// The name of the count each invocation keeps, for a backend's output. Names don't bind

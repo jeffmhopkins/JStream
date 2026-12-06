@@ -2,7 +2,9 @@
 //! GPU the kind hangs (Windows' TDR fires after about 2 s). naga validation bounds a
 //! pack's shader in everything but its loops, and the compositor bounds those (a loop
 //! breaks past a fixed count, `filter/bound.rs` in `jstream-render`), so a shader can't
-//! loop forever; one that is heavy within those bounds is caught here, at run time.
+//! loop forever. The cap bounds how long a pass runs, not that it fits a frame: one that
+//! is heavy within it is caught here, from times that come back after the pass, so a
+//! first draw long enough for the OS to reset the GPU is left to the device-loss guard.
 //!
 //! The program stage's render thread asks its compositor to time each pack kind's pass
 //! with timestamp queries, where the GPU has them, and hands the times to a

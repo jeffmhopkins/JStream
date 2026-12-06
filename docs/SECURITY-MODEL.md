@@ -208,8 +208,8 @@ disabled until a person re-enables it. No grant lets a plugin create or retarget
 **WGSL.** Validation doesn't bound run time, so the compositor caps the loop iterations of a pack's shader. The engine
 survives a lost GPU device (outputs repeat their last frame) and quarantines the effects blamed, by shader digest, until
 a person re-enables them. With timestamp queries, an effect over half the frame budget, on the program stage or in a
-preview, is quarantined before a reset. **Accepted:** without them, a shader heavy within the cap is caught by the loss
-guard only.
+preview, is quarantined before a reset. **Accepted:** a shader heavy within the cap can still reset the GPU on its first
+frame, or on any frame where the GPU has no timestamp queries; the loss guard then quarantines it.
 
 <a id="mcp"></a>
 ## MCP agents
