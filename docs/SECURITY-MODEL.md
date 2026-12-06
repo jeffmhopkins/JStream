@@ -75,10 +75,10 @@ sends no body, token or version and downloads nothing (`apps/jstream-desktop/src
 **Network access** is a second listener, off by default, turned on with the daemon's `--lan` or a desktop setting the
 app saves only by its own window's command, never the control API, so no agent, plugin or paired device can turn it
 on. Turning it off closes it and ends its sessions at once. It is:
-- **TLS only** (rustls on the ring provider, TLS 1.3 and 1.2). Plain HTTP gets no answer.
-- **Self-signed and trusted by fingerprint**: an ECDSA P-256 key made on the host, kept user-only, never logged or
-  renewed silently. The host shows its SHA-256 fingerprint beside the pairing code; a native client pins it after the
-  person compares it, a browser keeps no pin.
+- **TLS only** (rustls on the ring provider, TLS 1.3 and 1.2, P-384 key exchange). Plain HTTP gets no answer.
+- **Self-signed and trusted by fingerprint**: an ECDSA P-384 key made on the host, kept user-only, never logged or
+  renewed silently (one on another curve is replaced at startup, with a note). The host shows its SHA-256
+  fingerprint beside the pairing code; a native client pins it after the person compares it, a browser keeps no pin.
 - **Device tokens only.** The control token and the host UI's token are refused there. `Host` must name the
   certificate or the arrival address, `Origin` (if sent) must be `https://` and that host, and extra origins don't
   apply.

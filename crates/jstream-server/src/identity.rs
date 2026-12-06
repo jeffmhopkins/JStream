@@ -1,4 +1,4 @@
-//! The network listener's certificate: an ECDSA P-256 key and a
+//! The network listener's certificate: an ECDSA P-384 key and a
 //! self-signed certificate, made on the host the first time network access is on, and
 //! kept until the person renews it.
 //!
@@ -20,7 +20,12 @@
 //!   new key, so a new fingerprint, and every client that pinned the old one has to
 //!   pair again.
 //! - **Lifetime.** The certificate is valid from 2025 to the end of 2049: it is trusted
-//!   by its pin, not by its dates, and is replaced only by a renewal.
+//!   by its pin, not by its dates, and is replaced only by a renewal, or when its key is
+//!   not P-384 ([`Made::Replaced`]).
+//! - **Curve.** P-384, not P-256: the NSA's post-quantum advisory lists 256-bit curves
+//!   among those to move off, and keeps P-384 as an interim. A file with any other key
+//!   (the P-256 ones JStream made before) is replaced the next time it is loaded, which
+//!   makes every paired device pair again.
 
 use crate::devices::{read_private, write_private};
 use crate::error::ServerError;
@@ -32,6 +37,9 @@ use std::path::{Path, PathBuf};
 
 /// The identity file's format version.
 const FILE_VERSION: u64 = 1;
+
+/// The key's algorithm: ECDSA on P-384 (module docs).
+const KEY_ALGORITHM: &rcgen::SignatureAlgorithm = &rcgen::PKCS_ECDSA_P384_SHA384;
 
 /// The certificate's common name. Clients go by its fingerprint, not by this.
 const COMMON_NAME: &str = "JStream on this computer";
@@ -51,6 +59,9 @@ pub enum Made {
     Created,
     /// The file's key and certificate were read.
     Existing,
+    /// The file held a key that isn't P-384, so a new key and certificate replaced it.
+    /// Every client that pinned the old fingerprint has to pair again.
+    Replaced,
 }
 
 /// The file beside the token file that keeps the network listener's key and
@@ -63,8 +74,8 @@ pub fn identity_file(token_file: &Path) -> PathBuf {
 
 impl Identity {
     /// Reads the identity in `path`, or makes one naming `names` and writes it there if
-    /// there is none. An existing one is kept whatever names it carries: compare them
-    /// with [`missing`](Identity::missing).
+    /// there is none, or its key isn't P-384 ([`Made::Replaced`]). An existing one is kept
+    /// whatever names it carries: compare them with [`missing`](Identity::missing).
     ///
     /// # Errors
     /// [`ServerError::Identity`] when the file can't be read, is broken or other users
@@ -75,7 +86,10 @@ impl Identity {
             reason,
         };
         match read_private(path).map_err(unusable)? {
-            Some(text) => Ok((parse(&text).map_err(unusable)?, Made::Existing)),
+            Some(text) => match parse(&text).map_err(unusable)? {
+                Parsed::Current(identity) => Ok((identity, Made::Existing)),
+                Parsed::OldCurve => Ok((Identity::renew(path, names)?, Made::Replaced)),
+            },
             None => Ok((Identity::renew(path, names)?, Made::Created)),
         }
     }
@@ -219,7 +233,7 @@ fn outgoing_addresses() -> Vec<IpAddr> {
 
 /// A new key and a self-signed certificate naming `names`.
 fn make(names: &[String]) -> Result<Identity, String> {
-    let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256)
+    let key = rcgen::KeyPair::generate_for(KEY_ALGORITHM)
         .map_err(|error| format!("could not make a key: {error}"))?;
     let mut params = rcgen::CertificateParams::new(names.to_vec())
         .map_err(|error| format!("could not name the certificate: {error}"))?;
@@ -263,7 +277,15 @@ fn render(identity: &Identity) -> String {
     text
 }
 
-fn parse(text: &str) -> Result<Identity, String> {
+/// What an identity file holds.
+enum Parsed {
+    /// A P-384 key and its certificate.
+    Current(Identity),
+    /// A readable key on another curve, to be replaced.
+    OldCurve,
+}
+
+fn parse(text: &str) -> Result<Parsed, String> {
     let value: Value = serde_json::from_str(text).map_err(|_| "it is not JSON".to_owned())?;
     if value.get("version").and_then(Value::as_u64) != Some(FILE_VERSION) {
         return Err(format!("it is not a version {FILE_VERSION} identity file"));
@@ -287,14 +309,17 @@ fn parse(text: &str) -> Result<Identity, String> {
     let key = PrivatePkcs8KeyDer::from(bytes("key")?);
     // A key that can't be read would fail every handshake: refuse it now, with the file
     // named. The listener checks that it matches the certificate (`network::acceptor`).
-    rcgen::KeyPair::try_from(key.secret_pkcs8_der())
+    let pair = rcgen::KeyPair::try_from(key.secret_pkcs8_der())
         .map_err(|_| "its key can't be read".to_owned())?;
-    Ok(Identity {
+    if pair.algorithm() != KEY_ALGORITHM {
+        return Ok(Parsed::OldCurve);
+    }
+    Ok(Parsed::Current(Identity {
         fingerprint: fingerprint(&cert),
         cert,
         key,
         names,
-    })
+    }))
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -376,6 +401,36 @@ mod tests {
         assert_ne!(renewed.fingerprint(), made.fingerprint());
         let (read, _) = Identity::load_or_create(&path, &[]).expect("read");
         assert_eq!(read.fingerprint(), renewed.fingerprint());
+    }
+
+    /// A file with a P-256 key, as JStream made before, is replaced by a P-384 one with
+    /// a new fingerprint, and the new one is then kept.
+    #[test]
+    fn a_key_on_another_curve_is_replaced() {
+        let path = scratch("old-curve");
+        let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).expect("key");
+        let cert = rcgen::CertificateParams::new(names())
+            .expect("params")
+            .self_signed(&key)
+            .expect("cert");
+        let old = serde_json::json!({
+            "version": 1,
+            "names": names(),
+            "cert": super::hex(cert.der()),
+            "key": super::hex(&key.serialize_der()),
+        });
+        crate::devices::write_private(&path, &old.to_string()).expect("written");
+        let old_fingerprint = super::fingerprint(cert.der());
+
+        let (replaced, how) = Identity::load_or_create(&path, &names()).expect("replaced");
+        assert_eq!(how, Made::Replaced);
+        assert_ne!(replaced.fingerprint(), old_fingerprint);
+        let pair = rcgen::KeyPair::try_from(replaced.key().secret_pkcs8_der()).expect("key");
+        assert_eq!(pair.algorithm(), &rcgen::PKCS_ECDSA_P384_SHA384);
+
+        let (kept, how) = Identity::load_or_create(&path, &names()).expect("read");
+        assert_eq!(how, Made::Existing);
+        assert_eq!(kept.fingerprint(), replaced.fingerprint());
     }
 
     /// R-SEC-001: the key is in no `Debug` form.
