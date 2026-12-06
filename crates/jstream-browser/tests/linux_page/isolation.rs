@@ -157,8 +157,8 @@ fn painting(page: &dyn BrowserPage) -> bool {
 }
 
 /// Opens `url` in two pages, the second granted the page API when `grant`, then kills
-/// renderers one at a time until the first page stops painting, and returns whether
-/// the second stopped with it: whether they shared that renderer.
+/// renderers one at a time until a page stops painting, and returns whether both
+/// stopped together: whether they shared that renderer.
 fn share_a_renderer(url: &str, grant: bool) -> bool {
     let name = if grant { "granted" } else { "plain" };
     let dir = std::env::temp_dir().join(format!("jstream-isolation-{name}-{}", std::process::id()));
@@ -202,22 +202,32 @@ fn share_a_renderer(url: &str, grant: bool) -> bool {
     while !(painting(&*first) && painting(&*second)) {
         assert!(Instant::now() < deadline, "the pages didn't paint");
     }
+    // Renderers come in no particular order, so the second page's may go first. Whichever
+    // page stops first answers it: the second stopping while the first still paints means
+    // they were apart; either stopping with the other means they shared.
     let mut killed = 0;
+    let mut shared = None;
     for pid in renderers(&tag) {
         // A renderer with neither page in it (a spare) goes harmlessly.
         let _ = std::process::Command::new("kill")
             .args(["-KILL", &pid.to_string()])
             .status();
         killed += 1;
-        if !painting(&*first) {
+        let (first_paints, second_paints) = (painting(&*first), painting(&*second));
+        if !first_paints {
+            shared = Some(!second_paints);
+            break;
+        }
+        if !second_paints {
+            // A frame already in flight can keep the first page changing just after the
+            // kill, so look at it again, by now well after the kill, before calling the
+            // pages apart.
+            shared = Some(!painting(&*first));
             break;
         }
     }
-    assert!(
-        !painting(&*first),
-        "killing {killed} renderers stopped the first page"
-    );
-    let shared = !painting(&*second);
+    let shared =
+        shared.unwrap_or_else(|| panic!("killing {killed} renderers stopped neither page"));
     drop((first, second));
     drop(backend);
     let _ = std::fs::remove_dir_all(&dir);
