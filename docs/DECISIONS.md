@@ -641,11 +641,18 @@ deleted object go with it in the same edit, and undo restores them.
 <a id="D-065"></a>
 ### D-065 · The MCP surface is generated from the protocol
 MCP tools are generated from the protocol schema, one tool per noun with an `op`, plus
-`batch`, `describe_api` and an `events` tool that reads a bounded, cursor-paged buffer and
+`batch`, `describe_api` and an `events` tool. A compact profile a client asks for
+(`jstream-cli mcp --tools compact`, `/mcp?tools=compact`) instead offers a few hot ops as
+tools of their own and `run` for every other op by name, so a small local model reads a
+few thousand tokens, not about a hundred thousand; in either profile each op reaches one
+tool. Both profiles have the `events` tool that reads a bounded, cursor-paged buffer and
 reports drops. Each tool carries every annotation explicitly: `destructiveHint` marks only
 what undo can't take back (an action outside a short reversible list, or a history call),
 so `batch`, which refuses `output.delete` and `output.set_target`, is not destructive;
-`openWorldHint` marks tools that reach outside JStream. People-only nouns (YouTube per
+`openWorldHint` marks tools that reach outside JStream. A hint is advice a model may skip,
+so the actions that change what is on air or replace the project (going live, stopping,
+opening or reverting a project, playing a show on program) are refused without the
+`expected_rev` of the agent's latest look, and the reads it looks with carry `rev`. People-only nouns (YouTube per
 D-012, plugins, effect quarantine, codecs, agent approval, remote cameras) get no tool. Calls a server answers itself
 (pairing, devices, UI settings) answer `unsupported` where no server is in front.
 *Was ADR-0036, ADR-0057, ADR-0059, ADR-0098, ADR-0110.*

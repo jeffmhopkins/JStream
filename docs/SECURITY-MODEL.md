@@ -175,8 +175,8 @@ root; a recording overwriting a file; a path that makes Windows contact a remote
   `absolute` paths are refused with `..`, and refuse UNC, device and NT object paths.
 - Image formats are sniffed from their bytes; decoders have memory, file-size and dimension limits. The image and font
   decoders are memory-safe Rust.
-- Media files are parsed by the OS in a host process per file, holding no token or keys; the engine bounds every reply
-  and kills a host that misbehaves (`media_host/`). It runs as the person with no OS sandbox yet (a gap).
+- Media files are parsed in a host process per file with no token or keys, which the engine kills if it misbehaves; on
+  Linux it reads only its file and system folders and opens no socket or program (on macOS and Windows, a gap).
 - Recordings must be absolute, local paths that are not a DOS device name, are written to a new `.part` file, and are
   moved into place without ever replacing an existing file (`crates/jstream-outputs/src/record/recorder.rs`).
 - The collection file and the audit log are created user-only; on Windows an existing audit log others can read is
@@ -333,7 +333,7 @@ Each is a GitHub issue; the area names the section. Severity is this model's est
 
 | Issue | Area | Gap | Severity |
 |---|---|---|---|
-| [#2193](https://github.com/jeffmhopkins/JStream/issues/2193) | Files | The media host runs with the person's own rights, with no OS sandbox | Medium |
+| [#2193](https://github.com/jeffmhopkins/JStream/issues/2193) | Files | On macOS and Windows the media host runs with the person's own rights, with no OS sandbox | Medium |
 
 <a id="hardware"></a>
 Controls still to be run on real hardware (Windows DACLs, the virtual camera's registration, a forced GPU reset, the

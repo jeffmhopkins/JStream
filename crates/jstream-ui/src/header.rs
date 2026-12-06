@@ -982,13 +982,17 @@ pub fn Header(
                             {scale_row()}
                             <div class="menu-sep"></div>
                             <p class="menu-head">"PROJECTORS"</p>
-                            {[
-                                ("Program in a window", Target::Program, false),
-                                ("Program full screen", Target::Program, true),
-                                ("Multiview in a window", Target::Multiview, false),
-                                ("Multiview full screen", Target::Multiview, true),
-                            ].into_iter().map(|(label, target, full)| {
-                                let request = Request { target, full };
+                            {[("Program", Target::Program), ("Multiview", Target::Multiview)]
+                                .into_iter()
+                                .flat_map(|(what, target)| {
+                                    let windowed = Request { target, full: false, monitor: None };
+                                    let full = windowed
+                                        .full_screens(&crate::host::monitors())
+                                        .into_iter()
+                                        .map(move |(on, full)| (format!("{what} full screen{on}"), full));
+                                    std::iter::once((format!("{what} in a window"), windowed)).chain(full)
+                                })
+                                .map(|(label, request)| {
                                 view! {
                                     <button
                                         class="menuitem"

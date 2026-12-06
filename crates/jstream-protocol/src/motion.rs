@@ -85,6 +85,16 @@ pub enum MotionProperty {
     Width,
     /// The box's height alone about its centre, since 0.168: as `width`.
     Height,
+    /// The 3D viewing distance (`perspective_px`), in pixels, since 0.230: added, never
+    /// below 1 px. An item with no perspective of its own, drawn orthographic, stays so
+    /// under an added value; a `replace` modifier gives it the value as its perspective.
+    Perspective,
+    /// Distance along the item's heading, in pixels, since 0.234: added. The heading is
+    /// where the item's turn, tilt and rotation, after their own modifiers, point its
+    /// front, which is into the scene when they are all 0; it moves the centre and the
+    /// depth together. A `drift` flies an item forward at a steady speed however it is
+    /// turned. A legacy transform has no heading and doesn't move.
+    Forward,
     /// A number or colour setting of one of the item's own effects, which the
     /// modifier's `effect` names, since 0.109: a number has the value added,
     /// kept within the range the effect's kind gives it and rounded for a whole-number
@@ -106,7 +116,7 @@ pub enum MotionProperty {
 
 impl MotionProperty {
     /// Every property, in the order above.
-    pub const ALL: [MotionProperty; 14] = [
+    pub const ALL: [MotionProperty; 16] = [
         MotionProperty::X,
         MotionProperty::Y,
         MotionProperty::Scale,
@@ -121,6 +131,8 @@ impl MotionProperty {
         MotionProperty::CropBottom,
         MotionProperty::Width,
         MotionProperty::Height,
+        MotionProperty::Perspective,
+        MotionProperty::Forward,
     ];
 }
 
@@ -157,7 +169,20 @@ impl MotionShape {
 }
 
 /// What an `audio` modifier measures of what it hears (since 0.86).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    Hash,
+    PartialOrd,
+    Ord,
+    Serialize,
+    Deserialize,
+    JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum MotionMeasure {

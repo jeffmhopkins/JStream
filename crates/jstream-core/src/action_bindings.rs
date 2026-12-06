@@ -161,7 +161,8 @@ impl ActionBindings {
         let mut inputs: BTreeMap<String, Vec<(&Trigger, &Action)>> = BTreeMap::new();
         let bindable = midi.bindable();
         for (trigger, action) in graph.state().bindings() {
-            // A data trigger reads live data, not MIDI (`data_triggers.rs`).
+            // A data or audio trigger reads live data or the sound, not MIDI
+            // (`data_triggers.rs`, `audio_triggers.rs`).
             if !trigger.is_midi() {
                 continue;
             }

@@ -1,7 +1,7 @@
 // Mapping a setting from its right-click menu: the Map control dialog and the Learn
 // popover. The mock engine hears no DAW and no MIDI, so the
 // `liveSources` fixture says what is arriving.
-import { test, expect, connect, rev, liveSources, showPanel, recordCalls } from '../fixtures.js';
+import { test, expect, connect, rev, liveSources, showPanel, recordCalls, nestScene } from '../fixtures.js';
 
 const mods = (moved = {}) => {
   const values = Array(32).fill(0);
@@ -307,6 +307,50 @@ test('an item property is mapped by offsets, one per source, from the Inspector'
   await expect(tag('rotation')).not.toHaveAttribute('data-map-amount');
 });
 
+test('Copy value and Paste value carry a setting\'s value through its menu', async ({ page, daemon }) => {
+  await connect(page, daemon);
+  await fader(page);
+  const number = page.locator('.mix-row').first().getByRole('textbox').first();
+  const was = await number.inputValue();
+  await number.click({ button: 'right' });
+  const menu = page.getByRole('menu', { name: 'Control' });
+  // Nothing copied yet: Paste value waits.
+  await expect(menu.getByRole('menuitem', { name: /^Paste value/ })).toBeDisabled();
+  await menu.getByRole('menuitem', { name: 'Copy value' }).click();
+  await expect(menu).toBeHidden();
+
+  await number.fill('-12');
+  await number.press('Enter');
+  await expect(number).toHaveValue(/12/);
+  await number.click({ button: 'right' });
+  await menu.getByRole('menuitem', { name: /^Paste value/ }).click();
+  await expect(number).toHaveValue(was);
+});
+
+test('an override on an item property starts from what the item stores, and Scale takes mappings', async ({ page, daemon }) => {
+  const live = await liveSources(page);
+  live({ senders: { Bitwig: { params: mods({ 20: 0.62 }) } } });
+  await connect(page, daemon);
+  await page.locator('.sources-panel li.row').first().click();
+  const inspector = page.locator('.panel-inspector');
+  // Both Scale fields take the item's scale.
+  await expect(inspector.locator('[data-map="item:box:scale"]')).toHaveCount(2);
+
+  const x = inspector.getByRole('textbox', { name: 'X' });
+  // An override sets the centre; the X field shows the left edge.
+  const stored = Number(await x.inputValue()) + Number(await inspector.getByRole('textbox', { name: 'W', exact: true }).inputValue()) / 2;
+  await x.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Map control…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Map control' });
+  await dialog.getByRole('button', { name: /^Mod 20/ }).click();
+  await dialog.getByRole('radio', { name: 'Override' }).click();
+  // From where the item is, 200 px along.
+  const from = dialog.getByRole('textbox', { name: 'From' });
+  await expect.poll(async () => Number(await from.inputValue())).toBeCloseTo(stored, 1);
+  const to = Number(await dialog.getByRole('textbox', { name: 'To' }).inputValue());
+  expect(to).toBeCloseTo(stored + 200, 1);
+});
+
 // The Hotkey tab: a key moves a channel the setting follows, and what a press does is
 // picked: a toggle, a hold, a set to a value or a nudge by a step.
 test('the Hotkey tab maps a key that nudges the setting by a step', async ({ page, daemon }) => {
@@ -337,4 +381,109 @@ test('the Hotkey tab maps a key that nudges the setting by a step', async ({ pag
   expect(set.action.by).toBeCloseTo(-0.05);
   expect(set.action.fade_ms).toBe(300);
   await expect(button).toHaveClass(/bound/);
+});
+
+test('+ Mapping in the Mappings panel opens the Map control dialog on the setting clicked next', async ({ page, daemon }) => {
+  const live = await liveSources(page);
+  live({ senders: { Bitwig: { params: mods({ 20: 0.62 }) } } });
+  await connect(page, daemon);
+  const { x, y } = await fader(page);
+  await page.locator('header.app-header').getByRole('button', { name: 'View' }).click();
+  await page.getByRole('menu', { name: 'View' }).getByRole('menuitemcheckbox', { name: 'Mappings', exact: true }).click();
+  await page.keyboard.press('Escape');
+  const panel = page.locator('.mp-panel');
+
+  // Escape stops picking, and the fader is left alone.
+  await panel.getByRole('button', { name: '+ Mapping' }).click();
+  await expect(page.locator('.mapping-bar')).toContainText('New mapping');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.mapping-bar')).toBeHidden();
+
+  const before = await rev(page);
+  await panel.getByRole('button', { name: '+ Mapping' }).click();
+  await page.mouse.click(x, y);
+  const dialog = page.getByRole('dialog', { name: /^Map control/ });
+  await expect(dialog).toBeVisible();
+  await expect(page.locator('.mapping-bar')).toBeHidden();
+  // The click picked the fader; it didn't move it.
+  expect(await rev(page)).toBe(before);
+  await dialog.getByRole('button', { name: /^Mod 20/ }).click();
+  await dialog.locator('button[data-primary]').click();
+  await expect(dialog).toBeHidden();
+  await expect.poll(() => rev(page)).toBe(before + 1);
+});
+
+test('+ Mapping picks an item property from the Inspector too', async ({ page, daemon }) => {
+  await liveSources(page);
+  await connect(page, daemon);
+  await page.locator('.sources-panel li.row').first().click();
+  await page.locator('header.app-header').getByRole('button', { name: 'View' }).click();
+  await page.getByRole('menu', { name: 'View' }).getByRole('menuitemcheckbox', { name: 'Mappings', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await page.locator('.mp-panel').getByRole('button', { name: '+ Mapping' }).click();
+  await page.locator('.panel-inspector').getByRole('textbox', { name: 'X' }).click();
+  const dialog = page.getByRole('dialog', { name: /^Map control/ });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText('Map control: X');
+  await expect(dialog.getByRole('radio', { name: 'Offset' })).toBeVisible();
+});
+
+test('a mapping made on one of several selected items is made on each of them', async ({ page, daemon }) => {
+  const live = await liveSources(page);
+  live({ senders: { Bitwig: { params: mods({ 20: 0.62 }) } } });
+  await connect(page, daemon);
+  const rows = page.locator('.sources-panel li.row');
+  // A second item: the Intro scene, nested.
+  await nestScene(page, 'Intro');
+  await expect(rows).toHaveCount(2);
+  await page.getByLabel('Scene canvas, Main').focus();
+  await page.keyboard.press('Control+a');
+  await expect(page.locator('.sources-panel li.row.selected')).toHaveCount(2);
+  const inspector = page.locator('.panel-inspector');
+  const before = await rev(page);
+  await inspector.getByRole('textbox', { name: 'Rotation' }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Map control…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Map control' });
+  await expect(dialog).toContainText('And on the other selected item');
+  await dialog.getByRole('button', { name: /^Mod 20/ }).click();
+  await dialog.locator('button[data-primary]').click();
+  await expect(dialog).toBeHidden();
+  await expect.poll(() => rev(page)).toBe(before + 1);
+
+  // Each item, selected alone, shows the mapping on its Rotation.
+  for (const n of [0, 1]) {
+    await rows.nth(n).locator('.row-main').click();
+    await expect(page.locator('.sources-panel li.row.selected')).toHaveCount(1);
+    await expect(inspector.locator('[data-map$=":rotation"] .stepper')).toHaveAttribute('data-map-amount', /.+/);
+  }
+});
+
+test('an audio level is armed from the Sources tab and mapped by a drag', async ({ page, daemon }) => {
+  await liveSources(page);
+  await connect(page, daemon);
+  const { button, x, y } = await fader(page);
+  await page.locator('header.app-header').getByRole('button', { name: 'View' }).click();
+  await page.getByRole('menu', { name: 'View' }).getByRole('menuitemcheckbox', { name: 'Mappings', exact: true }).click();
+  await page.keyboard.press('Escape');
+  const panel = page.locator('.mp-panel');
+  await panel.getByRole('tab', { name: 'Sources' }).click();
+  await panel.locator('.chan-row', { hasText: 'Audio · Program mix · Level' }).click();
+  await expect(page.locator('.mapping-bar')).toContainText('Audio · Program mix · Level');
+
+  const before = await rev(page);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y - 10, { steps: 3 });
+  await page.mouse.move(x, y - 20, { steps: 3 });
+  await page.mouse.up();
+  await expect.poll(() => rev(page)).toBe(before + 1);
+  await expect(button).toHaveText('+10 %');
+  await page.keyboard.press('Escape');
+
+  // The Mappings tab lists it under its source, and the Audio filter keeps it.
+  await panel.getByRole('tab', { name: 'Mappings' }).click();
+  await panel.getByRole('combobox', { name: 'Source' }).selectOption('audio');
+  await expect(panel.locator('.mp-table')).toContainText('Audio · Program mix · Level');
+  await panel.getByRole('combobox', { name: 'Source' }).selectOption('midi');
+  await expect(panel.locator('.mp-table')).not.toContainText('Audio · Program mix · Level');
 });

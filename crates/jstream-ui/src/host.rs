@@ -355,6 +355,96 @@ async fn save_setting_js(name: &str, json: &str) -> Option<String> {
     }
 }
 
+/// A monitor the desktop app can open a projector on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Monitor {
+    /// Its name as the system gives it, or `Screen N`.
+    pub name: String,
+    /// Its width, in pixels.
+    pub width: u32,
+    /// Its height, in pixels.
+    pub height: u32,
+    /// Whether the system calls it the primary one.
+    pub primary: bool,
+}
+
+impl Monitor {
+    /// The monitors in `json`, the desktop app's `monitors()` answer, in its order. A
+    /// monitor is named by its place in that list, so a list with any entry lacking a
+    /// name or size is none at all, as is anything but an array.
+    pub fn parse_list(json: &str) -> Vec<Monitor> {
+        let Ok(serde_json::Value::Array(list)) = serde_json::from_str(json) else {
+            return Vec::new();
+        };
+        list.iter()
+            .map(|entry| {
+                let size = |key: &str| u32::try_from(entry.get(key)?.as_u64()?).ok();
+                Some(Monitor {
+                    name: entry.get("name")?.as_str()?.to_owned(),
+                    width: size("width")?,
+                    height: size("height")?,
+                    primary: entry.get("primary").and_then(serde_json::Value::as_bool)
+                        == Some(true),
+                })
+            })
+            .collect::<Option<Vec<_>>>()
+            .unwrap_or_default()
+    }
+
+    /// How a menu names it: `Name (1920×1080)`.
+    pub fn label(&self) -> String {
+        format!("{} ({}×{})", self.name, self.width, self.height)
+    }
+}
+
+thread_local! {
+    /// The desktop app's monitors, as [`load_monitors`] last read them.
+    static MONITORS: std::cell::RefCell<Vec<Monitor>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The desktop app's monitors, in its order, as [`load_monitors`] last read them: none
+/// in a browser, or before the list came back.
+pub fn monitors() -> Vec<Monitor> {
+    MONITORS.with(|monitors| monitors.borrow().clone())
+}
+
+/// Asks the desktop app for its monitors and keeps them for [`monitors`]. Does nothing
+/// outside the app.
+pub async fn load_monitors() {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let list = monitors_js().await;
+        MONITORS.with(|monitors| *monitors.borrow_mut() = list);
+    }
+}
+
+/// Calls `monitors` on the desktop global and awaits its promise.
+#[cfg(target_arch = "wasm32")]
+async fn monitors_js() -> Vec<Monitor> {
+    use leptos::wasm_bindgen::JsCast;
+    use leptos::web_sys::js_sys::{Function, JSON, Promise};
+
+    let Some(global) = global() else {
+        return Vec::new();
+    };
+    let Some(promise) = Reflect::get(&global, &JsValue::from_str("monitors"))
+        .ok()
+        .and_then(|value| value.dyn_into::<Function>().ok())
+        .and_then(|function| function.call0(&global).ok())
+        .and_then(|value| value.dyn_into::<Promise>().ok())
+    else {
+        return Vec::new();
+    };
+    let Ok(list) = wasm_bindgen_futures::JsFuture::from(promise).await else {
+        return Vec::new();
+    };
+    JSON::stringify(&list)
+        .ok()
+        .and_then(|json| json.as_string())
+        .map(|json| Monitor::parse_list(&json))
+        .unwrap_or_default()
+}
+
 /// The desktop app's "Accept a PTZ controller" setting as it was when the app started,
 /// if the page runs in an app that has it.
 pub fn desktop_ptz() -> Option<PtzSetting> {
@@ -947,6 +1037,23 @@ fn engine(url: Option<String>, token: Option<String>) -> Option<HostEngine> {
 #[cfg(test)]
 mod tests {
     use super::{DropPhase, FileDrop, HostEngine, engine};
+
+    #[test]
+    fn the_monitor_list_is_read_from_the_app_answer() {
+        let list = super::Monitor::parse_list(
+            r#"[{"name":"DELL","width":2560,"height":1440,"primary":true},
+                {"name":"Screen 2","width":1920,"height":1080,"primary":false}]"#,
+        );
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].label(), "DELL (2560×1440)");
+        assert!(list[0].primary && !list[1].primary);
+        // One bad entry would shift every later monitor's place: none at all instead.
+        let bad = r#"[{"name":"A","width":1,"height":1},{"name":"bad"}]"#;
+        assert!(super::Monitor::parse_list(bad).is_empty());
+        assert!(super::Monitor::parse_list("{}").is_empty());
+        assert!(super::Monitor::parse_list("nope").is_empty());
+        assert!(super::monitors().is_empty());
+    }
 
     #[test]
     fn a_file_drop_reads_the_apps_detail() {

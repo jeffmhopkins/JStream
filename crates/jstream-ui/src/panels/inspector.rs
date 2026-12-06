@@ -1412,9 +1412,12 @@ fn Placement(
         let commit = move |v: f64| edit_for(v, false).map(|edit| drag.send(edit)).is_some();
         let live = move |scrubbing| drag.follow(scrubbing, move |v| edit_for(v, true));
         let (label, caption) = if across { ("W %", "W") } else { ("H %", "H") };
+        // Both take the item's scale, which a mapping changes about its centre, in
+        // both directions at once; W and H in pixels take each side alone.
+        let map = mapper.mark(jstream_protocol::MotionProperty::Scale);
         view! {
             <NumberField label caption inline=true unit="%" value step=1.0 decimals=1 min=f64::from(MIN_PERCENT)
-                max=f64::from(MAX_PERCENT) send=commit live=live />
+                max=f64::from(MAX_PERCENT) map send=commit live=live />
         }
     };
 
@@ -1508,24 +1511,15 @@ fn Placement(
             Depth3::Perspective => ("Perspective", "px", 10.0, 0),
         };
         let (min, max) = which.range();
-        // Tilt, turn and depth take mappings; the perspective is no motion property.
         let property = match which {
-            Depth3::Tilt => Some(jstream_protocol::MotionProperty::Tilt),
-            Depth3::Turn => Some(jstream_protocol::MotionProperty::Turn),
-            Depth3::Depth => Some(jstream_protocol::MotionProperty::Depth),
-            Depth3::Perspective => None,
+            Depth3::Tilt => jstream_protocol::MotionProperty::Tilt,
+            Depth3::Turn => jstream_protocol::MotionProperty::Turn,
+            Depth3::Depth => jstream_protocol::MotionProperty::Depth,
+            Depth3::Perspective => jstream_protocol::MotionProperty::Perspective,
         };
-        match property {
-            Some(property) => view! {
-                <NumberField label unit value step decimals min=f64::from(min)
-                    max=f64::from(max) map=mapper.mark(property) send=commit live=live />
-            }
-            .into_any(),
-            None => view! {
-                <NumberField label unit value step decimals min=f64::from(min)
-                    max=f64::from(max) send=commit live=live />
-            }
-            .into_any(),
+        view! {
+            <NumberField label unit value step decimals min=f64::from(min)
+                max=f64::from(max) map=mapper.mark(property) send=commit live=live />
         }
     };
     // Whether the box turns to face a 3D scene's camera.
@@ -2233,7 +2227,7 @@ fn SceneSections(scene: SceneId) -> impl IntoView {
 /// A binding is sent at once.
 #[component]
 pub(crate) fn HotkeyRow(
-    label: &'static str,
+    #[prop(into)] label: String,
     action: jstream_control::protocol::Action,
 ) -> impl IntoView {
     let studio = expect_context::<Studio>();

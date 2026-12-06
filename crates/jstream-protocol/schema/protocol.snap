@@ -1374,7 +1374,7 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "object"
         },
         {
-          "description": "Turns pilot mode on or off for a scene family (since 0.226): its camera becomes the eyes\nof a person walking the scene in the first person, driven by `pilot.input`. It isn't tied\nto the session that sends it, so a hotkey, a binding, a show step or a deck key can turn\nit on while an operator drives, and turning it off ends it whoever drives. Turned on, the\npilot starts where the family's camera was last drawn and walks at that height; turned\noff, the camera glides back to the scene's own over 0.6 s. Not an edit: nothing is stored\nor undone. A keyframe scene turns on its family's. A pilot whose family is deleted, loses\nits camera or starts following a pointer is turned off at once. Off always turns off a pilot\nthat is on, and does nothing where none is. `not_found` for a scene that doesn't\nexist, `action_failed` for turning on one that draws through no camera or follows a\npointer, and for no `scene_id` while no scene is on program.",
+          "description": "Turns pilot mode on or off for a scene family (since 0.226): its camera becomes the eyes\nof a person walking the scene in the first person, driven by `pilot.input`. It isn't tied\nto the session that sends it, so a hotkey, a binding, a show step or a deck key can turn\nit on while an operator drives, and turning it off ends it whoever drives. Turned on, the\npilot starts where the family's camera was last drawn and walks at that height; turned\noff, the camera glides back to the scene's own over 0.6 s. In the vehicle mode the\npilot drives the `vehicle` item instead and the camera is left to the scene; turned\noff, the item glides back to where it is stored. Not an edit: nothing is stored\nor undone. A keyframe scene turns on its family's. A pilot whose family is deleted, loses\nits camera or starts following a pointer is turned off at once. Off always turns off a pilot\nthat is on, and does nothing where none is. `not_found` for a scene that doesn't\nexist, `action_failed` for turning on one that draws through no camera or follows a\npointer, and for no `scene_id` while no scene is on program.",
           "properties": {
             "enabled": {
               "$ref": "#/$defs/PilotSwitch",
@@ -1389,7 +1389,7 @@ source: crates/jstream-protocol/src/fixtures.rs
                   "type": "null"
                 }
               ],
-              "description": "How it moves once on (since 0.227: an `on` naming another mode switches a pilot\nthat is already on to it). Omitted, a pilot turned on walks and one already on\nkeeps its mode."
+              "description": "How it moves once on (since 0.227: an `on` naming another mode switches a pilot\nthat is already on to it). Omitted, a pilot turned on walks, or drives `vehicle`\nwhen that is given, and one already on keeps its mode."
             },
             "scene_id": {
               "anyOf": [
@@ -1405,6 +1405,17 @@ source: crates/jstream-protocol/src/fixtures.rs
             "type": {
               "const": "pilot.set_enabled",
               "type": "string"
+            },
+            "vehicle": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/PilotVehicle"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The vehicle to drive, for the vehicle mode (since 0.233). `invalid_argument` with\nanother mode, and for the vehicle mode without it; `not_found` for an item the\nscene doesn't place, and `action_failed` for one placed without a geometry."
             }
           },
           "required": [
@@ -1439,13 +1450,17 @@ source: crates/jstream-protocol/src/fixtures.rs
                 0.0,
                 0.0
               ],
-              "description": "The move axes, each -1 to 1: right (negative left), up (negative down), forward\n(negative back), in the pilot's own frame. A key sends 1, a stick what it reads.\nWalking ignores up; flying goes straight up and down by it. Held until the next input. Default all 0.",
+              "description": "The move axes, each -1 to 1: right (negative left), up (negative down), forward\n(negative back), in the pilot's own frame. A key sends 1, a stick what it reads.\nWalking ignores up; flying goes straight up and down by it. Held until the next\ninput. Default all 0.",
               "items": {
                 "$ref": "#/$defs/Finite32"
               },
               "maxItems": 3,
               "minItems": 3,
               "type": "array"
+            },
+            "roll": {
+              "$ref": "#/$defs/Finite32",
+              "description": "The roll axis, -1 to 1, positive clockwise as the pilot sees it (since 0.233): a\nvehicle in free flight rolls by it. Held until the next input. Default 0."
             },
             "run": {
               "description": "Whether to run: faster on foot. Default `false`.",
@@ -1458,6 +1473,10 @@ source: crates/jstream-protocol/src/fixtures.rs
             "type": {
               "const": "pilot.input",
               "type": "string"
+            },
+            "use": {
+              "description": "Whether use is pressed (since 0.235): pressing it while the pilot looks at an item\na `pilot` binding's `use` names, within reach, fires that binding. It fires as it\nis pressed, once, so hold it no longer than a key is held. Default `false`.",
+              "type": "boolean"
             }
           },
           "required": [
@@ -2700,7 +2719,7 @@ source: crates/jstream-protocol/src/fixtures.rs
           "description": "The client that sent it. Numbered per engine run."
         },
         "client_name": {
-          "description": "The name the client gave in its latest `hello` (`claude-desktop`), or\n`device:<name>` for a paired device. Chosen by the client, so it says who claims\nto act, not who proved it.",
+          "description": "The name the client gave in its latest `hello` (`claude-desktop`), or\n`device:<name>` for a paired device (`device:<name> via MCP` over MCP's HTTP\ntransport, [`DEVICE_MCP_SUFFIX`]). Chosen by the client, so it says who claims\nto act, not who proved it.",
           "type": "string"
         },
         "error": {
@@ -5455,7 +5474,7 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "integer"
         },
         "name": {
-          "description": "The name it gave when it paired. The audit log names its sessions\n`device:<name>`.",
+          "description": "The name it gave when it paired. The audit log names its sessions\n`device:<name>`, and those over MCP's HTTP transport `device:<name> via MCP`.",
           "type": "string"
         },
         "paired_at": {
@@ -13011,6 +13030,16 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "string"
         },
         {
+          "const": "perspective",
+          "description": "The 3D viewing distance (`perspective_px`), in pixels, since 0.230: added, never\nbelow 1 px. An item with no perspective of its own, drawn orthographic, stays so\nunder an added value; a `replace` modifier gives it the value as its perspective.",
+          "type": "string"
+        },
+        {
+          "const": "forward",
+          "description": "Distance along the item's heading, in pixels, since 0.234: added. The heading is\nwhere the item's turn, tilt and rotation, after their own modifiers, point its\nfront, which is into the scene when they are all 0; it moves the centre and the\ndepth together. A `drift` flies an item forward at a steady speed however it is\nturned. A legacy transform has no heading and doesn't move.",
+          "type": "string"
+        },
+        {
           "const": "effect",
           "description": "A number or colour setting of one of the item's own effects, which the\nmodifier's `effect` names, since 0.109: a number has the value added,\nkept within the range the effect's kind gives it and rounded for a whole-number\none; a colour has it added to each of its red, green and blue as a fraction of\nfull. Not in\n[`MotionProperty::ALL`], which lists the placement properties.",
           "type": "string"
@@ -14273,17 +14302,57 @@ source: crates/jstream-protocol/src/fixtures.rs
       },
       "type": "object"
     },
+    "PilotHandling": {
+      "description": "How a vehicle handles (since 0.233).",
+      "oneOf": [
+        {
+          "const": "free_flight",
+          "description": "Free flight, a spaceship or a drone: forward and back thrust along the nose, the\nother axes strafe, the look turns and pitches it about itself and `roll` rolls it.\nIt keeps going until drag slows it, with no gravity.",
+          "type": "string"
+        },
+        {
+          "const": "ground",
+          "description": "On the ground, a car or a cart: forward and back drive it along its heading, right\nand left (or the look) steer it, and it stays at its height, level.",
+          "type": "string"
+        }
+      ]
+    },
     "PilotMode": {
       "description": "How the pilot moves.",
       "oneOf": [
         {
           "const": "walk",
-          "description": "On foot, in the first person (since 0.226): the move axes walk on the level, the\nlook turns the head, which is held within 89° of level. Since 0.227 a walker has a\nbody: gravity pulls it to the ground (the scene's ground, or where its feet were\nwhen pilot mode started in a scene with none), `jump` lifts it, it climbs low steps\nand stands on gentle slopes, and the scene's 3D models block it by the boxes\naround them, as they are drawn. Flat items never block.",
+          "description": "On foot, in the first person (since 0.226): the move axes walk on the level, the\nlook turns the head, which is held within 89° of level. Since 0.227 a walker has a\nbody: gravity pulls it to the ground (the scene's ground, or where its feet were\nwhen pilot mode started in a scene with none), `jump` lifts it, it climbs low steps\nand stands on gentle slopes, and the scene's 3D models block it as they are drawn:\nby their surfaces, so it walks on terrain and inside a hollow model by its walls\n(a rigged model in its rest pose, and a model whose surface isn't indexed yet, for\na moment after it first loads, by the box around it). Flat items never block.",
           "type": "string"
         },
         {
           "const": "fly",
           "description": "Flying free, in the first person (since 0.227): forward goes the way it looks, up\nand down go straight up and down, and nothing pulls or blocks it.",
+          "type": "string"
+        },
+        {
+          "const": "vehicle",
+          "description": "Driving an item of the scene, a vehicle (since 0.233): the controls move and turn\nthe item `pilot.set_enabled`'s `vehicle` names, and the camera is left to the\nscene, so a camera anchored to the vehicle rides it (a seat in a cockpit, or a\nchase view behind it). Turned off, the item glides back to where it is stored.",
+          "type": "string"
+        }
+      ]
+    },
+    "PilotOn": {
+      "description": "When a [`Trigger::Pilot`] fires.",
+      "oneOf": [
+        {
+          "const": "use",
+          "description": "The pilot presses use (`PilotControls.use`) while the middle of its view meets\nthe item's box within reach, about 2.5 m: a door, a switch, a parked vehicle.",
+          "type": "string"
+        },
+        {
+          "const": "enter",
+          "description": "The pilot's body comes into the item's box, or within its radius of it: a pad\non the floor, a doorway, a zone.",
+          "type": "string"
+        },
+        {
+          "const": "exit",
+          "description": "The pilot's body leaves the item's box, as `enter` came into it.",
           "type": "string"
         }
       ]
@@ -14307,6 +14376,40 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "string"
         }
       ]
+    },
+    "PilotVehicle": {
+      "description": "The vehicle a pilot drives, and how (since 0.233).",
+      "properties": {
+        "handling": {
+          "$ref": "#/$defs/PilotHandling",
+          "default": "free_flight",
+          "description": "How it handles. Default free flight."
+        },
+        "item_id": {
+          "$ref": "#/$defs/ItemId",
+          "description": "The item it drives: one of the scene's own items, or one inside a 3D group the scene\nplaces, placed by a geometry (a model, a 3D group or a card). It moves in the space\nit is placed in."
+        },
+        "max_speed_mps": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Finite32"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Its top speed, in metres a second, greater than 0. Default 30 for free flight and\n15 on the ground."
+        },
+        "nose_deg": {
+          "$ref": "#/$defs/Finite32",
+          "default": 0.0,
+          "description": "Where its nose points as it is placed, in degrees clockwise from looking into the\nscene (along -z), seen from above, before its own turn: 0 for a model built to face\naway from the viewer, 180 for one that faces the viewer. Default 0."
+        }
+      },
+      "required": [
+        "item_id"
+      ],
+      "type": "object"
     },
     "PixelSize": {
       "description": "A size in whole pixels.",
@@ -15749,7 +15852,7 @@ source: crates/jstream-protocol/src/fixtures.rs
       ]
     },
     "Query": {
-      "description": "A read. Queries change nothing, so they need no classification as edit or action.\n\nSerialized with an internal `type` tag holding the query name (`noun.verb`).",
+      "description": "A read. Queries change nothing, so they need no classification as edit or action.\n\nSerialized with an internal `type` tag holding the query name (`noun.verb`). Not\n`Eq`: `state.preview` carries edits, whose numbers are floats.",
       "oneOf": [
         {
           "description": "Lists the collection's scenes, in display order.",
@@ -16133,6 +16236,39 @@ source: crates/jstream-protocol/src/fixtures.rs
           "required": [
             "type",
             "target"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "What a batch of `edits` would change, without applying it (since 0.232): the\nengine applies them to a copy of the state, as a batch with `expected_rev` would\napply, and answers each field whose value would differ, as `state.get` reads it,\nbefore and after. Nothing changes: no `rev`, no event, no undo step. A batch that\nwould fail fails here the same way (`rev_conflict`, `empty_batch`, `not_found`,\n`already_exists`, `invalid_argument` with the field `edits.<n>.<field>`). Send the\nsame `edits` as a batch with `expected_rev` set to the result's `rev` to get\nexactly the changes shown: if anything changed since, the batch is refused.",
+          "properties": {
+            "edits": {
+              "description": "The edits, as a batch carries them.",
+              "items": {
+                "$ref": "#/$defs/Edit"
+              },
+              "minItems": 1,
+              "type": "array"
+            },
+            "expected_rev": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Rev"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Preview only if the state is still at this revision, as a batch's\n`expected_rev`. Omitted means the current one."
+            },
+            "type": {
+              "const": "state.preview",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "edits"
           ],
           "type": "object"
         },
@@ -17496,6 +17632,38 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "object"
         },
         {
+          "description": "The result of `state.preview` (since 0.232).",
+          "properties": {
+            "changes": {
+              "description": "What would change, in the order `state.get` lists it: at most\n[`MAX_PREVIEW_CHANGES`](crate::MAX_PREVIEW_CHANGES).",
+              "items": {
+                "$ref": "#/$defs/StateChange"
+              },
+              "type": "array"
+            },
+            "omitted": {
+              "description": "How many more changes there are past `changes`. Omitted when none.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "rev": {
+              "$ref": "#/$defs/Rev",
+              "description": "The revision it was previewed at. Send the edits with this `expected_rev`."
+            },
+            "type": {
+              "const": "state.preview",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "rev",
+            "changes"
+          ],
+          "type": "object"
+        },
+        {
           "description": "The result of `label.members` (since 0.100).",
           "properties": {
             "members": {
@@ -17662,6 +17830,17 @@ source: crates/jstream-protocol/src/fixtures.rs
         {
           "description": "The result of `scene.pilot` (since 0.226).",
           "properties": {
+            "can_use": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ItemId"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The item the pilot would use now (since 0.235): one a `pilot` binding's `use`\nnames that the middle of its view meets within reach, for a crosshair or a prompt.\nOmitted when there is none."
+            },
             "driven": {
               "description": "Whether a session drives it: one has sent `pilot.input` since it was turned on,\nand is still connected.",
               "type": "boolean"
@@ -17699,7 +17878,7 @@ source: crates/jstream-protocol/src/fixtures.rs
                   "type": "null"
                 }
               ],
-              "description": "Where the pilot's eye is, in scene pixels. Omitted while it is off."
+              "description": "Where the pilot's eye is, in scene pixels; a vehicle's centre, in the space it is\nplaced in. Omitted while it is off."
             },
             "px_per_m": {
               "$ref": "#/$defs/Finite32",
@@ -17713,9 +17892,20 @@ source: crates/jstream-protocol/src/fixtures.rs
               "const": "scene.pilot",
               "type": "string"
             },
+            "vehicle": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ItemId"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The item a vehicle pilot drives (since 0.233). Omitted on foot, flying and off."
+            },
             "yaw_deg": {
               "$ref": "#/$defs/Finite32",
-              "description": "Which way it faces, in degrees clockwise from looking into the scene (along -z),\nseen from above. 0 while it is off."
+              "description": "Which way it faces, in degrees clockwise from looking into the scene (along -z),\nseen from above; a vehicle's nose. 0 while it is off."
             }
           },
           "required": [
@@ -19954,6 +20144,25 @@ source: crates/jstream-protocol/src/fixtures.rs
       ],
       "type": "object"
     },
+    "StateChange": {
+      "description": "One field a `state.preview` would change.",
+      "properties": {
+        "after": {
+          "description": "The value after the edits. Omitted when the change removes it."
+        },
+        "before": {
+          "description": "The value now. Omitted when the change adds it."
+        },
+        "path": {
+          "description": "Where, in `state.get`'s result: field names joined by `.`, and a list element by\nits ID in brackets (`scenes[main].items[logo].geometry.x`), or by its position\n(`[2]`) in a list whose elements carry no ID. A list whose length changes and\nwhose elements carry no ID is one change, the whole list.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    },
     "StatsPolling": {
       "description": "How the engine polls audience stats, by how much of the day's estimated YouTube\nquota is left. Serialized as a snake_case string.",
       "oneOf": [
@@ -20875,6 +21084,94 @@ source: crates/jstream-protocol/src/fixtures.rs
             "on"
           ],
           "type": "object"
+        },
+        {
+          "description": "A level of the sound crossing a level in dBFS (since 0.236): the program mix, a\nbus or one source, measured as an `audio` motion modifier measures it, after a\n10 ms attack and a 250 ms release. Each fires when its level is crossed and\nreleases when it is crossed back; what it hears when the engine starts following\nit is where it starts from and fires nothing.",
+          "properties": {
+            "audio": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/BusId"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The bus it hears, after its fader. Omitted for the program mix."
+            },
+            "audio_source": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SourceId"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A source to hear instead of the bus, after its own filters, fader and mute."
+            },
+            "high_hz": {
+              "description": "A `band` measure's highest frequency, in hertz, above `low_hz` and at most\n20000. Only with `band`.",
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "kind": {
+              "const": "audio",
+              "type": "string"
+            },
+            "low_hz": {
+              "description": "A `band` measure's lowest frequency, in hertz, `20..=20000`. Only with `band`.",
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "measure": {
+              "$ref": "#/$defs/MotionMeasure",
+              "default": "level",
+              "description": "What it measures. Default `level`. An `onset` reads 0 dBFS on a jump of the\nlevel and silence otherwise, so `rises` fires on each beat."
+            },
+            "on": {
+              "$ref": "#/$defs/DataOn",
+              "description": "When it fires: `rises` or `falls`, with `level` in dBFS, `-90..=0`."
+            }
+          },
+          "required": [
+            "kind",
+            "on"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A pilot meeting an item of the scene it walks or flies (since 0.235): looking at it\nwithin reach and pressing use, or its body coming into or out of the item's box.\nAn item no piloted scene draws never fires it. What it runs, it runs as a MIDI\nbinding does, credited to the engine.",
+          "properties": {
+            "item_id": {
+              "$ref": "#/$defs/ItemId",
+              "description": "The item."
+            },
+            "kind": {
+              "const": "pilot",
+              "type": "string"
+            },
+            "on": {
+              "$ref": "#/$defs/PilotOn",
+              "description": "When it fires."
+            }
+          },
+          "required": [
+            "kind",
+            "item_id",
+            "on"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -21410,7 +21707,7 @@ source: crates/jstream-protocol/src/fixtures.rs
       "description": "The number a value binding drives (since 0.168): one setting anywhere in\nthe collection that isn't an item's or a camera's, which their own motion modifiers\ndrive, or since 0.187 a switch: a mute, or whether a placement shows its item,\nand since 0.199 whether a filter runs. Serialized with an internal `type`\ntag.",
       "oneOf": [
         {
-          "description": "A `live` number or `bool` setting of a source, which every place that draws it\nshows.",
+          "description": "A `live` number or `bool` setting of a source, which every place that draws it\nshows, or since 0.231 an `enum` one, which takes the index of an option from 0.",
           "properties": {
             "param": {
               "description": "The setting, by its ID in the kind's descriptor.",
@@ -21433,7 +21730,7 @@ source: crates/jstream-protocol/src/fixtures.rs
           "type": "object"
         },
         {
-          "description": "A `live` number or `bool` setting of a filter, on any chain: a source's, a\nscene's, an item's effects, a keyframe's, the master stage's or an output's, video\nor audio.",
+          "description": "A `live` number, `bool` or (since 0.231) `enum` setting of a filter, on any chain:\na source's, a scene's, an item's effects, a keyframe's, the master stage's or an\noutput's, video or audio.",
           "properties": {
             "filter_id": {
               "$ref": "#/$defs/FilterId",
@@ -22447,5 +22744,5 @@ source: crates/jstream-protocol/src/fixtures.rs
     }
   ],
   "description": "Any message on a JStream control connection: client to server, or server to client.",
-  "title": "JStream protocol 0.229"
+  "title": "JStream protocol 0.236"
 }

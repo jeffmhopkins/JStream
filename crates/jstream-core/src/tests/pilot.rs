@@ -17,6 +17,7 @@ fn set(scene: Option<&str>, enabled: PilotSwitch) -> Call {
             scene_id: scene.map(SceneId::new),
             enabled,
             mode: None,
+            vehicle: None,
         },
     }
 }
@@ -200,6 +201,7 @@ fn no_scene_named_pilots_the_program_and_refusals_change_nothing() {
         scene_id: None,
         enabled: PilotSwitch::Toggle,
         mode: None,
+        vehicle: None,
     })
     .expect("a toggle can be bound");
 }
@@ -238,20 +240,16 @@ fn a_pilot_goes_when_its_family_loses_its_camera_and_off_always_answers() {
     assert_eq!(code(&missing), Some("not_found"));
 }
 
-/// A walking pilot meets the scene's models by the boxes around them as they are drawn:
-/// it stops in front of a cube in its way, where it would have walked through it before.
-#[test]
-fn a_walker_stops_in_front_of_a_model() {
+/// Scene `a`, 3D, with a built-in cube model `block`, 600 pixels a side, in the middle.
+fn cube(engine: &Engine, control: &dyn jstream_control::Control) {
     use jstream_protocol::{FitMode, ItemId, SourceId, SourceKind, Vec2};
-    let engine = Engine::new().with_cpu_compositor();
-    let control = connected(&engine);
     let mut geometry = jstream_protocol::ItemGeometry::covering_canvas(1920, 1080).expect("canvas");
     geometry.center = Vec2::new(960.0, 540.0).expect("finite");
     geometry.size.width = Finite32::new(600.0).expect("finite");
     geometry.size.height = Finite32::new(600.0).expect("finite");
     geometry.fit_mode = FitMode::Stretch;
     batch(
-        &control,
+        control,
         super::edits(vec![
             create("a"),
             Edit::SceneSetCamera {
@@ -284,24 +282,43 @@ fn a_walker_stops_in_front_of_a_model() {
     )
     .expect("scene");
     assert!(engine.settle_sources(), "the sources were built in time");
+}
+
+/// A walking pilot meets the scene's models by their surfaces as they are drawn: it
+/// stops in front of a cube in its way, where it would have walked through it before.
+#[test]
+fn a_walker_stops_in_front_of_a_model() {
+    let engine = Engine::new().with_cpu_compositor();
+    let control = connected(&engine);
+    cube(&engine, &control);
     block_on(control.call(switch_call("a"))).expect("program");
     let hub = engine.render_hub();
     let family = SceneId::new("a");
-    let mut solids = 0;
+    let everywhere = ([-1e6; 3], [1e6; 3]);
+    let mut triangles = 0;
     for _ in 0..100 {
         let world = crate::snapshot::pilot_world(
             hub.load().shot(),
-            &family,
+            (&family, everywhere),
             jstream_media::MediaTime::zero(jstream_media::Timebase::NANOS),
             &hub.load_live(),
         );
-        solids = world.solids.len();
-        if solids > 0 {
+        triangles = world.triangles.len();
+        if triangles > 0 {
+            assert!(world.solids.is_empty(), "its surface, not its box");
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
-    assert_eq!(solids, 1, "the cube is a solid");
+    assert_eq!(triangles, 12, "the cube's surface");
+    // Far from the cube, none of it is gathered.
+    let away = crate::snapshot::pilot_world(
+        hub.load().shot(),
+        (&family, ([1e5; 3], [1e5 + 10.0; 3])),
+        jstream_media::MediaTime::zero(jstream_media::Timebase::NANOS),
+        &hub.load_live(),
+    );
+    assert!(away.triangles.is_empty() && away.solids.is_empty());
 
     block_on(control.call(set(Some("a"), PilotSwitch::On))).expect("on");
     let start = pilot(&control, "a").position.expect("on").z.get();
@@ -429,6 +446,110 @@ fn a_keyframe_switch_takes_the_pilot_to_its_camera() {
     assert!(z < shot.position.z.get(), "it walked on from the shot: {z}");
 }
 
+/// A pilot drives a vehicle: the item moves and turns as the controls say, where it is
+/// drawn and nowhere it is stored, and glides home when pilot mode is turned off.
+#[test]
+fn a_vehicle_pilot_drives_an_item_and_lets_it_go_home() {
+    use jstream_protocol::{ItemId, PilotHandling, PilotVehicle};
+    let engine = Engine::new().with_cpu_compositor();
+    let hub = engine.render_hub();
+    let control = connected(&engine);
+    cube(&engine, &control);
+    let block = ItemId::new("block");
+    let drive = |vehicle: Option<PilotVehicle>, mode: Option<PilotMode>| Call::Action {
+        action: Action::PilotSetEnabled {
+            scene_id: Some(SceneId::new("a")),
+            enabled: PilotSwitch::On,
+            mode,
+            vehicle,
+        },
+    };
+    let ship = PilotVehicle {
+        item_id: block.clone(),
+        handling: PilotHandling::FreeFlight,
+        max_speed_mps: Some(Finite32::new(10.0).expect("finite")),
+        nose_deg: Finite32::ZERO,
+    };
+    // Each mode check comes before the scene is looked at.
+    let refused =
+        block_on(control.call(drive(None, Some(PilotMode::Vehicle)))).expect_err("no vehicle");
+    assert_eq!(code(&refused), Some("invalid_argument"));
+    let missing = PilotVehicle {
+        item_id: ItemId::new("nope"),
+        ..ship.clone()
+    };
+    let refused = block_on(control.call(drive(Some(missing), None))).expect_err("no item");
+    assert_eq!(code(&refused), Some("not_found"));
+    // An item of another scene isn't the family's to drive.
+    batch(
+        &control,
+        super::edits(vec![
+            create("b"),
+            Edit::ItemAdd {
+                scene_id: SceneId::new("b"),
+                item_id: ItemId::new("elsewhere"),
+                source_id: jstream_protocol::SourceId::new("cube"),
+                transform: None,
+                geometry: Some(
+                    jstream_protocol::ItemGeometry::covering_canvas(1920, 1080).expect("canvas"),
+                ),
+                opacity: None,
+                blend: None,
+            },
+        ]),
+    )
+    .expect("scene b");
+    let elsewhere = PilotVehicle {
+        item_id: ItemId::new("elsewhere"),
+        ..ship.clone()
+    };
+    let refused = block_on(control.call(drive(Some(elsewhere), None))).expect_err("not a's");
+    assert_eq!(code(&refused), Some("not_found"));
+
+    block_on(control.call(drive(Some(ship), None))).expect("aboard");
+    let aboard = pilot(&control, "a");
+    assert_eq!(aboard.mode, Some(PilotMode::Vehicle));
+    assert_eq!(aboard.vehicle.as_ref(), Some(&block));
+    assert!(
+        hub.load_live().pilots().is_empty(),
+        "the camera is the scene's"
+    );
+    assert!(hub.load_live().vehicles().contains_key(&block));
+    let start = aboard.position.expect("on");
+    for _ in 0..5 {
+        block_on(control.call(input("a", 1.0))).expect("thrust");
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let flown = pilot(&control, "a");
+    let at = flown.position.expect("on");
+    assert!(
+        at.z.get() < start.z.get() - 200.0,
+        "it flew in: {start:?} to {at:?}"
+    );
+    assert!(flown.speed_mps.get() > 3.0, "{flown:?}");
+    assert!(hub.load_live().vehicles_move());
+    // Nothing stored moved.
+    let Ok(jstream_protocol::QueryResult::StateGet { scenes, .. }) =
+        query(&control, jstream_protocol::Query::StateGet)
+    else {
+        panic!("state.get");
+    };
+    let stored = scenes
+        .iter()
+        .flat_map(|scene| scene.items.iter())
+        .find(|item| item.item_id == block)
+        .and_then(|item| item.geometry)
+        .expect("placed");
+    assert_eq!(stored.depth_px.get(), 0.0);
+
+    // Off, it glides home and is let go.
+    block_on(control.call(set(Some("a"), PilotSwitch::Off))).expect("off");
+    assert!(
+        until(|| hub.load_live().vehicles().is_empty()),
+        "home and let go"
+    );
+}
+
 /// `on` with no mode leaves a pilot that is on as it is: a bound "on" key pressed while
 /// someone flies doesn't drop them to the ground. Naming a mode switches it.
 #[test]
@@ -441,6 +562,7 @@ fn on_with_no_mode_keeps_the_mode_of_a_pilot_that_is_on() {
             scene_id: Some(SceneId::new("a")),
             enabled: PilotSwitch::On,
             mode,
+            vehicle: None,
         },
     };
     block_on(control.call(on(Some(PilotMode::Fly)))).expect("fly");
@@ -453,4 +575,60 @@ fn on_with_no_mode_keeps_the_mode_of_a_pilot_that_is_on() {
     block_on(control.call(set(Some("a"), PilotSwitch::Off))).expect("off");
     block_on(control.call(on(None))).expect("on");
     assert_eq!(pilot(&control, "a").mode, Some(PilotMode::Walk));
+}
+
+/// An item bound to `pilot: use` runs its actions when a walker in reach, looking at it,
+/// presses use, and `scene.pilot` names it while it can be used.
+#[test]
+fn a_walker_uses_a_bound_item_it_looks_at() {
+    use jstream_protocol::{BusId, ItemId, MuteTo, PilotOn, Trigger};
+    let engine = Engine::new().with_cpu_compositor();
+    let control = connected(&engine);
+    cube(&engine, &control);
+    block_on(control.call(switch_call("a"))).expect("program");
+    batch(
+        &control,
+        super::edits(vec![Edit::BindingSet {
+            trigger: Trigger::Pilot {
+                item_id: ItemId::new("block"),
+                on: PilotOn::Use,
+            },
+            action: Action::BusMute {
+                bus_id: BusId::master(),
+                to: MuteTo::Muted,
+            },
+        }]),
+    )
+    .expect("binds");
+    let muted = || match query(&control, Query::StateGet).expect("state.get") {
+        QueryResult::StateGet { buses, .. } => buses
+            .iter()
+            .find(|bus| bus.bus_id == BusId::master())
+            .is_some_and(|bus| bus.muted),
+        other => panic!("{other:?}"),
+    };
+
+    block_on(control.call(set(Some("a"), PilotSwitch::On))).expect("on");
+    // Walk up to the cube, where it stops a body radius from it.
+    for _ in 0..30 {
+        block_on(control.call(input("a", 1.0))).expect("walk");
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    assert!(
+        until(|| pilot(&control, "a").can_use == Some(ItemId::new("block"))),
+        "in reach and looked at: {:?}",
+        pilot(&control, "a")
+    );
+    assert!(!muted(), "not used yet");
+    let press = Call::Action {
+        action: Action::PilotInput {
+            scene_id: SceneId::new("a"),
+            controls: PilotControls {
+                use_item: true,
+                ..PilotControls::default()
+            },
+        },
+    };
+    block_on(control.call(press)).expect("use");
+    assert!(until(muted), "the binding ran");
 }

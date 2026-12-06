@@ -220,6 +220,13 @@ pub fn map_path(
                 None => join(&[setting]),
             }
         }
+        // A scene's camera: `Main.Camera.Field of view`.
+        MapTarget::Camera { scene, .. } => {
+            let name = collection
+                .scene(scene)
+                .map_or_else(|| scene.to_string(), |s| s.name.clone());
+            join(&[name.as_str(), "Camera", setting])
+        }
     }
 }
 

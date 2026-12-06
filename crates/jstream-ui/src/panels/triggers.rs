@@ -1,8 +1,9 @@
-//! Keys, MIDI and data triggers in the GUI:
+//! Keys, MIDI, data and audio triggers in the GUI:
 //! the trigger list, the action picker, the MIDI trigger form (whose Learn takes the
-//! next pad played or control moved) and the data trigger form (a Bitwig scene selected
-//! or launched, a Mod rising to a level, or any key and field), and Settings › Keys &
-//! MIDI, which shows them together.
+//! next pad played or control moved), the data trigger form (a Bitwig scene selected
+//! or launched, a Mod rising to a level, or any key and field), the audio trigger form
+//! (the program mix, a bus or a source crossing a level), and Settings › Keys & MIDI,
+//! which shows them together.
 //!
 //! Each key or trigger runs every action listed beside it, in order. The list shows
 //! every trigger in the collection; "+ Action" on a row opens the picker, which names
@@ -13,11 +14,11 @@
 //! panel's Triggers tab lists its keys and MIDI with [`TriggerList`]).
 
 use crate::app::SessionContext;
-use crate::bindings::{self, DataForm, DataPreset, Needs, Pick, When};
+use crate::bindings::{self, AudioForm, DataForm, DataPreset, Needs, Pick, When};
 use crate::panels::learn::{KeyCapture, controls, moved, note_played, notes};
 use crate::panels::number::{NumberField, into_draft};
 use crate::store::Studio;
-use jstream_control::protocol::{Action, MidiControlInfo, MidiNoteInfo, Trigger};
+use jstream_control::protocol::{Action, MidiControlInfo, MidiNoteInfo, MotionMeasure, Trigger};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use std::time::Duration;
@@ -64,6 +65,12 @@ pub fn KeysAndMidi() -> impl IntoView {
             />
         }
         .into_any(),
+        Some(Adding::Audio) => view! {
+            <AudioTriggerForm
+                done=move |trigger| adding.set(trigger.map(|t| Adding::Pick(When::Midi(t))))
+            />
+        }
+        .into_any(),
         Some(Adding::Pick(when)) => {
             view! { <NewTrigger when=when done=move || adding.set(None) /> }.into_any()
         }
@@ -71,7 +78,7 @@ pub fn KeysAndMidi() -> impl IntoView {
     view! {
         <section class="prop-section keys-and-midi">
             <p class="settings-check-note">
-                "Each key, MIDI or data trigger runs every action beside it, in order: one key can go live and switch the scene. Keys work while JStream has the focus, and in the desktop app anywhere when global hotkeys are on. A data trigger fires on a JTunnel sender's live data, such as a Bitwig scene launched."
+                "Each key, MIDI or data trigger runs every action beside it, in order: one key can go live and switch the scene. Keys work while JStream has the focus, and in the desktop app anywhere when global hotkeys are on. A data trigger fires on a JTunnel sender's live data, such as a Bitwig scene launched, and an audio trigger when the sound crosses a level."
             </p>
             <div class="trigger-toolbar">
                 <input
@@ -85,6 +92,7 @@ pub fn KeysAndMidi() -> impl IntoView {
                 <button type="button" on:click=move |_| adding.set(Some(Adding::Key))>"+ Key"</button>
                 <button type="button" on:click=move |_| adding.set(Some(Adding::Midi))>"+ MIDI trigger"</button>
                 <button type="button" on:click=move |_| adding.set(Some(Adding::Data))>"+ Data trigger"</button>
+                <button type="button" on:click=move |_| adding.set(Some(Adding::Audio))>"+ Audio trigger"</button>
             </div>
             {fresh}
             <TriggerList filter=filter />
@@ -101,6 +109,8 @@ enum Adding {
     Midi,
     /// Filling in a live-data trigger.
     Data,
+    /// Filling in an audio trigger.
+    Audio,
     /// The trigger is chosen; its first action is being picked.
     Pick(When),
 }
@@ -110,7 +120,10 @@ enum Adding {
 #[component]
 fn NewTrigger(when: When, done: impl Fn() + Copy + Send + Sync + 'static) -> impl IntoView {
     let studio = expect_context::<Studio>();
-    let label = when.label();
+    let label = studio.collection.with_untracked(|c| {
+        c.as_ref()
+            .map_or_else(|| when.label(), |c| bindings::when_label(c, &when))
+    });
     let note = {
         let when = when.clone();
         move || {
@@ -156,7 +169,8 @@ pub fn TriggerList(
                             (a, text)
                         })
                         .collect();
-                    (row.when, does)
+                    let label = bindings::when_label(c, &row.when);
+                    (row.when, label, does)
                 })
                 .collect::<Vec<_>>()
         })
@@ -178,8 +192,7 @@ pub fn TriggerList(
         }
         view! {
             <ul class="trigger-list">
-                {rows.into_iter().map(|(when, does)| {
-                    let label = when.label();
+                {rows.into_iter().map(|(when, label, does)| {
                     let kind = match when { When::Key(_) => "key", When::Midi(_) => "midi" };
                     let chips = does.into_iter().map(|(action, text)| {
                         let unbind = when.unbind(Some(action));
@@ -625,6 +638,145 @@ pub fn DataTriggerForm(
         </div>
     }
 }
+
+/// An audio trigger: what it hears (the program mix, a bus or a source with audio), what
+/// it follows (level, peak, beat or a band), and the level in dBFS it rises to or falls
+/// below. `done` gets the trigger on Next, or `None` on Cancel.
+#[component]
+pub fn AudioTriggerForm(
+    /// Gets the trigger on Next, or `None` on Cancel.
+    done: impl Fn(Option<Trigger>) + Copy + Send + Sync + 'static,
+) -> impl IntoView {
+    let studio = expect_context::<Studio>();
+    let form = RwSignal::new(AudioForm::default());
+    let trigger = move || form.with(bindings::audio_trigger);
+    let options = move || {
+        studio.collection.with(|c| {
+            c.as_ref()
+                .map(crate::panels::audio_read::heard_options)
+                .unwrap_or_default()
+        })
+    };
+    let band = move || form.with(|f| f.measure == MotionMeasure::Band);
+    let put_low = move |v: f64| form.update(|f| f.band.0 = v.round().clamp(20.0, 20_000.0) as u16);
+    let put_high = move |v: f64| form.update(|f| f.band.1 = v.round().clamp(20.0, 20_000.0) as u16);
+    let put_level = move |v: f64| form.update(|f| f.level_db = v);
+    view! {
+        <div class="trigger-new audio-trigger-form" role="group" aria-label="New audio trigger">
+            <select
+                aria-label="Hears"
+                on:change=move |event| {
+                    let heard = event_target_value(&event);
+                    form.update(|f| f.heard = heard);
+                }
+            >
+                {move || options().into_iter().map(|(value, name)| {
+                    let current = value.clone();
+                    view! {
+                        <option value=value selected=move || form.with(|f| f.heard == current)>{name}</option>
+                    }
+                }).collect_view()}
+            </select>
+            <select
+                aria-label="Follows"
+                on:change=move |event| {
+                    let picked = event_target_value(&event);
+                    if let Some((measure, _)) = crate::panels::motion::MEASURES
+                        .iter()
+                        .find(|(_, name)| *name == picked)
+                    {
+                        form.update(|f| f.measure = *measure);
+                    }
+                }
+            >
+                {crate::panels::motion::MEASURES.map(|(measure, name)| view! {
+                    <option value=name selected=move || form.with(|f| f.measure == measure)>{name}</option>
+                })}
+            </select>
+            <Show when=band>
+                <NumberField
+                    named=Signal::stored("Lowest frequency".to_owned())
+                    unit="Hz"
+                    value=Signal::derive(move || Some(f64::from(form.with(|f| f.band.0))))
+                    step=10.0
+                    decimals=0
+                    min=20.0
+                    max=20_000.0
+                    send=move |v| {
+                        put_low(v);
+                        true
+                    }
+                    live=into_draft(put_low)
+                />
+                <NumberField
+                    named=Signal::stored("Highest frequency".to_owned())
+                    unit="Hz"
+                    value=Signal::derive(move || Some(f64::from(form.with(|f| f.band.1))))
+                    step=10.0
+                    decimals=0
+                    min=20.0
+                    max=20_000.0
+                    send=move |v| {
+                        put_high(v);
+                        true
+                    }
+                    live=into_draft(put_high)
+                />
+            </Show>
+            <select
+                aria-label="Fires when"
+                on:change=move |event| {
+                    let rises = event_target_value(&event) == "rises";
+                    form.update(|f| f.rises = rises);
+                }
+            >
+                <option value="rises" selected=move || form.with(|f| f.rises)>"Rises to"</option>
+                <option value="falls" selected=move || form.with(|f| !f.rises)>"Falls below"</option>
+            </select>
+            <NumberField
+                named=Signal::stored("Level".to_owned())
+                unit="dBFS"
+                value=Signal::derive(move || Some(form.with(|f| f.level_db)))
+                step=1.0
+                decimals=1
+                min=f64::from(jstream_control::protocol::AUDIO_TRIGGER_FLOOR_DB)
+                max=0.0
+                send=move |v| {
+                    put_level(v);
+                    true
+                }
+                live=into_draft(put_level)
+            />
+            <button
+                type="button"
+                class="primary"
+                prop:disabled=move || trigger().is_err()
+                on:click=move |_| {
+                    if let Ok(t) = trigger() {
+                        done(Some(t));
+                    }
+                }
+            >"Next"</button>
+            <button type="button" on:click=move |_| done(None)>"Cancel"</button>
+            <p class="settings-check-note">
+                {move || match trigger() {
+                    Ok(t) => studio.collection.with(|c| {
+                        let label = c
+                            .as_ref()
+                            .and_then(|c| bindings::audio_label(c, &t))
+                            .unwrap_or_else(|| t.to_string());
+                        format!("Fires on {label}. ")
+                    }),
+                    Err(why) => format!("{why} "),
+                }}
+                {AUDIO_NOTE}
+            </p>
+        </div>
+    }
+}
+
+/// The note under the audio trigger form.
+pub const AUDIO_NOTE: &str = "It fires when the sound crosses the level and lets go when it crosses back, so a held action holds while it stays loud. Beat reads 0 dBFS on each beat. What it hears when JStream starts listening fires nothing.";
 
 /// What MIDI learn heard first: a control moved or a note played.
 enum Heard {
