@@ -246,7 +246,7 @@ mod os {
         /// The launcher, creating the container's profile if this user has none yet.
         ///
         /// # Errors
-        /// [`PlatformError::Os`] when Windows can neither create nor find the profile.
+        /// [`PlatformError::Os`] when Windows can't derive the container's SID.
         pub fn new() -> Result<Self, PlatformError> {
             let name = nul(APP_CONTAINER.as_ref());
             let display = nul("JStream media-file host".as_ref());
@@ -262,13 +262,18 @@ mod os {
             };
             let sid = match created {
                 Ok(sid) => sid,
-                Err(error) if error.code() == ERROR_ALREADY_EXISTS.to_hresult() => {
+                Err(error) => {
+                    // The profile exists already, or another process (a second engine,
+                    // or a parallel test) is creating it at this moment, when Windows can
+                    // answer E_UNEXPECTED instead. Either way the SID is derived from
+                    // the name; a profile that truly can't be made shows when a host
+                    // fails to start.
+                    if error.code() != ERROR_ALREADY_EXISTS.to_hresult() {
+                        tracing::debug!(%error, "CreateAppContainerProfile; deriving the SID");
+                    }
                     // SAFETY: as above.
                     unsafe { DeriveAppContainerSidFromAppContainerName(PCWSTR(name.as_ptr())) }
                         .os("DeriveAppContainerSidFromAppContainerName")?
-                }
-                Err(error) => {
-                    return Err(crate::com::os_error("CreateAppContainerProfile", &error));
                 }
             };
             let sid = ContainerSid(sid);
