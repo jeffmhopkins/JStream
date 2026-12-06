@@ -1847,8 +1847,8 @@ fn value_bindings() -> Vec<ValueBinding> {
     ]
 }
 
-/// The controller bindings the fixtures report: a pad's note switching scene, and a
-/// footswitch's CC starting the stream.
+/// The controller bindings the fixtures report: a pad's note switching scene, a
+/// footswitch's CC starting the stream, data triggers and an audio level.
 fn controller_bindings() -> Vec<Binding> {
     vec![
         Binding::new(
@@ -1866,6 +1866,36 @@ fn controller_bindings() -> Vec<Binding> {
                 input: None,
             },
             &Action::OutputStart {
+                output_id: OutputId::new("out_yt"),
+            },
+        ),
+        // A walker using a lever it looks at, and walking into and out of a doorway.
+        Binding::new(
+            Trigger::Pilot {
+                item_id: ItemId::new("itm_1"),
+                on: crate::PilotOn::Use,
+            },
+            &Action::OutputStart {
+                output_id: OutputId::new("out_yt"),
+            },
+        ),
+        Binding::new(
+            Trigger::Pilot {
+                item_id: ItemId::new("itm_2"),
+                on: crate::PilotOn::Enter,
+            },
+            &Action::SceneSwitch {
+                scene_id: SceneId::new("scn_1"),
+                preset_id: None,
+                via: Vec::new(),
+            },
+        ),
+        Binding::new(
+            Trigger::Pilot {
+                item_id: ItemId::new("itm_2"),
+                on: crate::PilotOn::Exit,
+            },
+            &Action::OutputStop {
                 output_id: OutputId::new("out_yt"),
             },
         ),
@@ -1915,6 +1945,22 @@ fn controller_bindings() -> Vec<Binding> {
                 field: "values.20".into(),
                 on: crate::DataOn::Falls {
                     level: Finite32::new(0.25).expect("finite"),
+                },
+            },
+            &Action::OutputStart {
+                output_id: OutputId::new("out_yt"),
+            },
+        ),
+        // The music bus getting loud.
+        Binding::new(
+            Trigger::Audio {
+                audio: Some(BusId::new("bus_music")),
+                audio_source: None,
+                measure: crate::MotionMeasure::Level,
+                low_hz: None,
+                high_hz: None,
+                on: crate::DataOn::Rises {
+                    level: Finite32::new(-12.0).expect("finite"),
                 },
             },
             &Action::OutputStart {
@@ -2215,11 +2261,35 @@ pub(crate) fn actions() -> Vec<Action> {
             scene_id: None,
             enabled: crate::PilotSwitch::Toggle,
             mode: None,
+            vehicle: None,
         },
         Action::PilotSetEnabled {
             scene_id: Some(SceneId::new("scn_1")),
             enabled: crate::PilotSwitch::On,
             mode: Some(crate::PilotMode::Fly),
+            vehicle: None,
+        },
+        Action::PilotSetEnabled {
+            scene_id: Some(SceneId::new("scn_1")),
+            enabled: crate::PilotSwitch::On,
+            mode: Some(crate::PilotMode::Vehicle),
+            vehicle: Some(crate::PilotVehicle {
+                item_id: ItemId::new("itm_ship"),
+                handling: crate::PilotHandling::FreeFlight,
+                max_speed_mps: Some(crate::Finite32::new(40.0).expect("finite")),
+                nose_deg: crate::Finite32::new(180.0).expect("finite"),
+            }),
+        },
+        Action::PilotSetEnabled {
+            scene_id: None,
+            enabled: crate::PilotSwitch::On,
+            mode: None,
+            vehicle: Some(crate::PilotVehicle {
+                item_id: ItemId::new("itm_cart"),
+                handling: crate::PilotHandling::Ground,
+                max_speed_mps: None,
+                nose_deg: crate::Finite32::ZERO,
+            }),
         },
         Action::PilotInput {
             scene_id: SceneId::new("scn_1"),
@@ -2235,6 +2305,8 @@ pub(crate) fn actions() -> Vec<Action> {
                 ],
                 run: true,
                 jump: true,
+                roll: crate::Finite32::new(-0.5).expect("finite"),
+                use_item: true,
             },
         },
         // PTZ heads.
@@ -2923,6 +2995,13 @@ pub(crate) fn queries() -> Vec<Query> {
             scene_id: SceneId::new("scn_1"),
         },
         Query::StateGet,
+        Query::StatePreview {
+            edits: vec![Edit::SceneRename {
+                scene_id: SceneId::new("scn_1"),
+                name: "Wide".into(),
+            }],
+            expected_rev: Some(Rev(12)),
+        },
         Query::LabelMembers {
             label_id: LabelId::new("lbl_sponsor"),
         },
@@ -4332,6 +4411,23 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
                 mode: Some(crate::PilotMode::Walk),
                 driven: true,
                 grounded: true,
+                vehicle: None,
+                can_use: None,
+                position: crate::Vec3::new(960.0, 300.0, 1200.0),
+                yaw_deg: crate::Finite32::new(30.0).expect("finite"),
+                pitch_deg: crate::Finite32::new(-5.0).expect("finite"),
+                speed_mps: crate::Finite32::new(1.4).expect("finite"),
+                px_per_m: crate::Finite32::new(360.0).expect("finite"),
+            },
+        },
+        QueryResult::ScenePilot {
+            pilot: crate::PilotInfo {
+                enabled: true,
+                mode: Some(crate::PilotMode::Vehicle),
+                driven: true,
+                grounded: false,
+                vehicle: Some(ItemId::new("itm_ship")),
+                can_use: None,
                 position: crate::Vec3::new(960.0, 300.0, 1200.0),
                 yaw_deg: crate::Finite32::new(30.0).expect("finite"),
                 pitch_deg: crate::Finite32::new(-5.0).expect("finite"),
@@ -4345,6 +4441,8 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
                 mode: None,
                 driven: false,
                 grounded: false,
+                vehicle: None,
+                can_use: None,
                 position: None,
                 yaw_deg: crate::Finite32::ZERO,
                 pitch_deg: crate::Finite32::ZERO,
@@ -4668,6 +4766,15 @@ pub(crate) fn query_results() -> Vec<QueryResult> {
                     via: Vec::new(),
                 },
             )],
+        },
+        QueryResult::StatePreview {
+            rev: Rev(12),
+            changes: vec![crate::StateChange {
+                path: "scenes[scn_1].name".into(),
+                before: Some(serde_json::json!("Main")),
+                after: Some(serde_json::json!("Wide")),
+            }],
+            omitted: 0,
         },
         QueryResult::LabelMembers {
             rev: Rev(12),

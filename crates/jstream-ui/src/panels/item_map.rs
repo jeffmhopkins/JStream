@@ -69,6 +69,20 @@ impl ItemMapper {
                 }
             });
         }
+        // "+ Mapping" picked one of the fields: its dialog opens.
+        if let Some(pick) = use_context::<crate::panels::mapping_mode::MapPick>() {
+            let item = item.clone();
+            let dialog = use_context::<MapControlDialog>();
+            Effect::new(move |_| {
+                let property = pick
+                    .picked
+                    .with(|p| p.as_deref().and_then(|id| property_of(id, &item)));
+                if let Some(property) = property {
+                    pick.picked.set(None);
+                    mapper.open_dialog(dialog, property);
+                }
+            });
+        }
         // A mapping-mode drag on one of the fields: shown as it goes, written once.
         if let Some(mode) = mode {
             Effect::new(move |_| {
@@ -90,7 +104,18 @@ impl ItemMapper {
                         .and_then(|c| target.mapping_from(c, &armed.reader))
                 });
                 let before = existing.as_ref().and_then(|m| ends(&m.input));
-                let offset = offset_after(before, unit, drag.amount);
+                let offset = if drag.centred {
+                    let span = unit.span();
+                    crate::panels::mapping_mode::centred_after(
+                        before,
+                        0.0,
+                        span,
+                        (-span, span),
+                        drag.amount,
+                    )
+                } else {
+                    offset_after(before, unit, drag.amount)
+                };
                 if !drag.done {
                     mapper.preview.set(Some((property, offset)));
                     return;
@@ -115,9 +140,17 @@ impl ItemMapper {
                     .as_ref()
                     .map_or(jstream_control::protocol::MappingMode::Add, |m| m.mode);
                 let amount = existing.and_then(|m| m.amount);
+                // The other selected items take the same mapping.
+                let also = mapper.also(property);
                 let edits = studio.collection.with_untracked(|c| {
                     c.as_ref()
-                        .map(|c| target.set(c, input, amount, blend, None))
+                        .map(|c| {
+                            let mut edits = target.set(c, input.clone(), amount, blend, None);
+                            edits.extend(crate::panels::map_control::set_also(
+                                c, &also, &input, blend,
+                            ));
+                            edits
+                        })
                         .unwrap_or_default()
                 });
                 if let (false, Some(s)) = (edits.is_empty(), session.0.get_value()) {
@@ -126,6 +159,49 @@ impl ItemMapper {
             });
         }
         mapper
+    }
+
+    /// Opens the Map control dialog on `property`.
+    fn open_dialog(self, dialog: Option<MapControlDialog>, property: MotionProperty) {
+        let (Some(dialog), Some(unit)) = (dialog, ItemUnit::of(property)) else {
+            return;
+        };
+        // What the item stores, where an override of it starts. Not `current`: a key or
+        // a channel made here offsets the item, from nothing.
+        let (scene, item) = self.ids.get_value();
+        let stored = self.studio.collection.with_untracked(|c| {
+            c.as_ref()?
+                .item_in(Some(&scene), &item)
+                .and_then(|(_, i)| crate::panels::map_target::stored(i, property))
+        });
+        dialog.0.set(Some(MapControlRequest {
+            target: self.target(property),
+            range: unit.first_ends(property),
+            limits: (-unit.span(), unit.span()),
+            label: property_name(property).to_owned(),
+            current: None,
+            stored,
+            also: self.also(property),
+        }));
+    }
+
+    /// The same property of the other selected items, when this item is one of them:
+    /// a mapping made on it is made on each of those too.
+    pub fn also(&self, property: MotionProperty) -> Vec<MapTarget> {
+        let (scene, item) = self.ids.get_value();
+        self.studio.selection.with_untracked(|s| {
+            if s.scene.as_ref() != Some(&scene) || !s.contains(&item) {
+                return Vec::new();
+            }
+            s.items()
+                .filter(|other| **other != item)
+                .map(|other| MapTarget::Item {
+                    scene: scene.clone(),
+                    item: other.clone(),
+                    property,
+                })
+                .collect()
+        })
     }
 
     /// The target that is `property` of this item.
@@ -147,7 +223,7 @@ impl ItemMapper {
         let id = target.id();
         let amount = Signal::derive(move || {
             let unit = ItemUnit::of(property)?;
-            let offset = |(from, to): (f32, f32)| unit.label(f64::from(to) - f64::from(from));
+            let offset = |ends: (f32, f32)| unit.reach(ends);
             if let Some((p, reach)) = mapper.preview.get()
                 && p == property
             {
@@ -181,24 +257,13 @@ impl ItemMapper {
         let studio = self.studio;
         move || {
             let (property, x, y) = self.menu.get()?;
-            let unit = ItemUnit::of(property)?;
+            ItemUnit::of(property)?;
             let target = self.target(property);
             let close = move || self.menu.set(None);
             let name = property_name(property);
-            let open_dialog = {
-                let target = target.clone();
-                move |_| {
-                    close();
-                    if let Some(dialog) = dialog {
-                        dialog.0.set(Some(MapControlRequest {
-                            target: target.clone(),
-                            range: unit.first_ends(property),
-                            limits: (-unit.span(), unit.span()),
-                            label: name.to_owned(),
-                            current: None,
-                        }));
-                    }
-                }
+            let open_dialog = move |_| {
+                close();
+                self.open_dialog(dialog, property);
             };
             let mappings = studio.collection.with(|c| {
                 c.as_ref()

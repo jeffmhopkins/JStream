@@ -32,13 +32,14 @@ fn main() {
     ))]
     {
         // Declares `pick_path`, `set_network`, `set_network_announce`, `set_jtunnel`,
-        // `set_ptz_controllers`, `set_ptz_cameras`, the screenshot and zoom commands and
-        // `answer_close` so tauri-build writes `allow-pick-path`, `allow-set-network`,
-        // `allow-set-network-announce`, `allow-set-jtunnel`,
+        // `set_ptz_controllers`, `set_ptz_cameras`, the screenshot, zoom and monitor
+        // commands and `answer_close` so tauri-build writes `allow-pick-path`,
+        // `allow-set-network`, `allow-set-network-announce`, `allow-set-jtunnel`,
         // `allow-set-ptz-controllers`, `allow-set-ptz-cameras`, `allow-save-screenshot`,
-        // `allow-open-saved`, `allow-show-saved`, `allow-set-zoom` and `allow-answer-close`
-        // (the `browse`, `network`, `jtunnel`, `ptz`, `screenshots`, `zoom` and `closing`
-        // capabilities grant those and no other). Without this the Windows build rejects
+        // `allow-open-saved`, `allow-show-saved`, `allow-set-zoom`, `allow-list-monitors`
+        // and `allow-answer-close` (the `browse`, `network`, `jtunnel`, `ptz`,
+        // `screenshots`, `zoom`, `monitors` and `closing` capabilities grant those and no
+        // other). Without this the Windows build rejects
         // the capabilities as unknown permissions.
         let built = tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
             tauri_build::AppManifest::new().commands(&[
@@ -52,6 +53,7 @@ fn main() {
                 "open_saved",
                 "show_saved",
                 "set_zoom",
+                "list_monitors",
                 "answer_close",
             ]),
         ));

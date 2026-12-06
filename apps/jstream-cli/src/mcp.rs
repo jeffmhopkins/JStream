@@ -12,7 +12,7 @@ use crate::args::Connection;
 use crate::exit::CliError;
 use crate::run::Connector;
 use jstream_control::Control;
-use jstream_mcp::{McpError, Server};
+use jstream_mcp::{McpError, Server, ToolProfile};
 use std::io::{self, BufRead, Read, Write};
 use std::sync::Arc;
 
@@ -29,11 +29,12 @@ use std::sync::Arc;
 pub fn serve(
     connection: &Connection,
     connector: Connector<'_>,
+    tools: ToolProfile,
     input: &mut dyn BufRead,
     output: &mut dyn Write,
 ) -> Result<(), CliError> {
     let control: Arc<dyn Control> = Arc::from(connector(connection)?);
-    let server = Server::new(control);
+    let server = Server::new(control).with_tools(tools);
     // `jstream-mcp` reports read and write failures alike, so the input remembers its own.
     let mut input = Input {
         inner: input,

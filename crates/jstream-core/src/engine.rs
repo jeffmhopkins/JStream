@@ -6640,6 +6640,8 @@ struct State {
     action_bindings: crate::action_bindings::ActionBindings,
     /// What each data trigger's field last read, and its held press.
     data_triggers: crate::data_triggers::DataTriggers,
+    /// What each audio trigger hears, and its held press.
+    audio_triggers: crate::audio_triggers::AudioTriggers,
     /// Whether the `jstream-values` thread is running: it ticks [`State::channels`],
     /// [`State::action_bindings`] and [`State::driver`] while the collection holds a
     /// channel, an action binding or a value binding.
@@ -6783,21 +6785,7 @@ impl State {
                 format!("the client has no open gesture `{gesture_id}`"),
             ));
         }
-        // The show scene is the engine's own: a client can't
-        // delete it, so no undo ever brings it back unmarked.
-        if let Some(show) = self.graph.state().show_scene() {
-            // Clients never see it, so it is answered as a scene that isn't there.
-            if batch
-                .edits
-                .iter()
-                .any(|edit| matches!(edit, Edit::SceneDelete { scene_id } if scene_id == show))
-            {
-                return Err(ProtocolError::NotFound {
-                    entity: EntityKind::Scene,
-                    id: show.to_string(),
-                });
-            }
-        }
+        self.refuse_show_scene_delete(&batch.edits)?;
         // A running output can't be deleted.
         let applied = self.graph.apply_with_running(
             &batch.edits,
@@ -7958,9 +7946,13 @@ impl State {
             scene_id,
             enabled,
             mode,
+            vehicle,
         } = &action
         {
-            self.pilot_set_enabled(scene_id.as_ref(), *enabled, *mode, wake)?;
+            if let Some((field, reason)) = jstream_protocol::pilot_check(&action) {
+                return Err(ProtocolError::invalid_argument(field, reason));
+            }
+            self.pilot_set_enabled(scene_id.as_ref(), *enabled, (*mode, vehicle.as_ref()), wake)?;
             return Ok(CallResult::action());
         }
         if let Action::PilotInput { scene_id, controls } = &action {
@@ -8250,6 +8242,23 @@ impl State {
     /// Collection reads go to `Graph::query`; `output.status` reads the outputs,
     /// `live.list` the open gestures and `studio.get` the studio state; the deprecated
     /// `privacy.get` always answers off.
+    /// Refuses a `scene.delete` of the show scene, which is the engine's own: a client
+    /// can't delete it, so no undo ever brings it back unmarked. Clients never see it, so
+    /// it is answered as a scene that isn't there.
+    fn refuse_show_scene_delete(&self, edits: &[Edit]) -> Result<(), ProtocolError> {
+        if let Some(show) = self.graph.state().show_scene()
+            && edits
+                .iter()
+                .any(|edit| matches!(edit, Edit::SceneDelete { scene_id } if scene_id == show))
+        {
+            return Err(ProtocolError::NotFound {
+                entity: EntityKind::Scene,
+                id: show.to_string(),
+            });
+        }
+        Ok(())
+    }
+
     fn query(&self, query: &Query) -> Result<CallResult, ProtocolError> {
         let result = match self.graph.query(query) {
             Some(Ok(QueryResult::KindList { mut kinds })) => {
@@ -8314,6 +8323,15 @@ impl State {
                 Query::LiveList => QueryResult::LiveList {
                     gestures: self.gestures.list(),
                 },
+                // As the batch would apply: a running output can't be deleted.
+                Query::StatePreview {
+                    edits,
+                    expected_rev,
+                } => {
+                    self.refuse_show_scene_delete(edits)?;
+                    self.graph
+                        .preview(edits, *expected_rev, &self.outputs.running())?
+                }
                 Query::PtzList => QueryResult::PtzList {
                     cameras: self.ptz.list(),
                 },
@@ -9621,7 +9639,8 @@ impl State {
                 .params()
                 .with_zooms(self.camera_zooms.clone())
                 .with_aims(self.camera_aims.clone())
-                .with_pilots(self.pilots.drawn()),
+                .with_pilots(self.pilots.drawn())
+                .with_vehicles(self.pilots.vehicles()),
         );
     }
 
@@ -9760,7 +9779,10 @@ impl State {
         &mut self,
         scene_id: Option<&SceneId>,
         enabled: jstream_protocol::PilotSwitch,
-        mode: Option<jstream_protocol::PilotMode>,
+        (mode, vehicle): (
+            Option<jstream_protocol::PilotMode>,
+            Option<&jstream_protocol::PilotVehicle>,
+        ),
         wake: &mut Vec<Waker>,
     ) -> Result<(), ProtocolError> {
         use jstream_protocol::PilotSwitch;
@@ -9811,13 +9833,26 @@ impl State {
                         reason: format!("scene `{named}` draws through no camera"),
                     })?;
             let height = self.graph.state().canvas().height;
-            self.pilots.enable(&family, mode, &from, height, now)
+            match vehicle {
+                Some(vehicle) => {
+                    let geometry = self.vehicle_geometry(&family, &vehicle.item_id)?;
+                    self.pilots.enable_vehicle(
+                        &family,
+                        (&vehicle.item_id, vehicle, &geometry),
+                        &from,
+                        height,
+                        now,
+                    )
+                }
+                None => self.pilots.enable(&family, mode, &from, height, now),
+            }
         } else {
             self.pilots.disable(&family, now)
         };
+        // A pilot that stays on may have changed mode or vehicle: what is drawn changes.
+        self.publish_live();
+        self.wake_pilot();
         if changed {
-            self.publish_live();
-            self.wake_pilot();
             self.subscribers.emit(
                 &Event::PilotChanged {
                     scene_id: family.clone(),
@@ -9828,6 +9863,69 @@ impl State {
             );
         }
         Ok(())
+    }
+
+    /// The geometry the vehicle `item_id` is placed by: `not_found` for an item that
+    /// `family` doesn't place (one of its scenes' own, or a child of a 3D group they
+    /// place), and `action_failed` for one placed by a legacy transform.
+    fn vehicle_geometry(
+        &self,
+        family: &SceneId,
+        item_id: &jstream_protocol::ItemId,
+    ) -> Result<jstream_protocol::ItemGeometry, ProtocolError> {
+        let state = self.graph.state();
+        let not_found = || ProtocolError::NotFound {
+            entity: EntityKind::Item,
+            id: item_id.as_str().to_owned(),
+        };
+        if !self.family_places(family, item_id) {
+            return Err(not_found());
+        }
+        let (_, item) = state.item(item_id).ok_or_else(not_found)?;
+        match item.placement() {
+            jstream_graph::Placement::Geometry(geometry) => Ok(*geometry),
+            _ => Err(ProtocolError::ActionFailed {
+                reason: format!(
+                    "item `{item_id}` is placed by a transform, not a geometry, so it can't be driven"
+                ),
+            }),
+        }
+    }
+
+    /// Whether `family` places `item_id`: an item of the family or one of its variants,
+    /// or a child, at any depth, of a 3D group that shares their space.
+    fn family_places(&self, family: &SceneId, item_id: &jstream_protocol::ItemId) -> bool {
+        let state = self.graph.state();
+        let mut seen = std::collections::BTreeSet::new();
+        let mut todo: Vec<SceneId> = std::iter::once(family.clone())
+            .chain(state.variants_of(family).map(|scene| scene.id().clone()))
+            .collect();
+        while let Some(id) = todo.pop() {
+            if !seen.insert(id.clone()) {
+                continue;
+            }
+            let Some(scene) = state.scene(&id) else {
+                continue;
+            };
+            for item in scene.items() {
+                if item.id() == item_id {
+                    return true;
+                }
+                let group = state
+                    .source(item.source_id())
+                    .and_then(|source| match source.kind() {
+                        jstream_protocol::SourceKind::Scene { scene_id } => state.scene(scene_id),
+                        _ => None,
+                    });
+                if let Some(group) = group.filter(|group| {
+                    group.role() == jstream_protocol::SceneRole::Group
+                        && group.options().share_space
+                }) {
+                    todo.push(group.id().clone());
+                }
+            }
+        }
+        false
     }
 
     /// `pilot.input`: takes the controls `client_id` holds for the scene family's pilot.
@@ -9971,13 +10069,58 @@ impl State {
         changed |= self.pilot_follow_keyframes(now);
         let drawn = self.render.load();
         let live = self.render.load_live();
-        changed |= self.pilots.tick(now, |family| {
-            crate::snapshot::pilot_world(drawn.shot(), family, now, &live)
+        changed |= self.pilots.tick(now, |family, near| {
+            crate::snapshot::pilot_world(drawn.shot(), (family, near), now, &live)
         });
         if changed {
             self.publish_live();
         }
+        self.pilot_interactions(now, wake);
         self.pilots.any()
+    }
+
+    /// Fires the `pilot` bindings each pilot met at `now` ([`crate::pilot::Pilots::interact`]):
+    /// each bound action run as a MIDI binding's is, credited to the engine.
+    fn pilot_interactions(&mut self, now: jstream_media::MediaTime, wake: &mut Vec<Waker>) {
+        use jstream_protocol::{PilotOn, Trigger};
+        // Each item a binding names, with whether one uses it and whether one walks
+        // into or out of it.
+        let mut named: BTreeMap<jstream_protocol::ItemId, (bool, bool)> = BTreeMap::new();
+        for (trigger, _) in self.graph.state().bindings() {
+            if let Trigger::Pilot { item_id, on } = trigger {
+                let entry = named.entry(item_id.clone()).or_default();
+                match on {
+                    PilotOn::Use => entry.0 = true,
+                    PilotOn::Enter | PilotOn::Exit => entry.1 = true,
+                }
+            }
+        }
+        let items: std::collections::BTreeSet<_> = named.keys().cloned().collect();
+        let drawn = self.render.load();
+        let live = self.render.load_live();
+        let families: Vec<SceneId> = self.pilots.families().cloned().collect();
+        let mut fire = Vec::new();
+        for family in families {
+            let boxes: Vec<_> =
+                crate::snapshot::pilot_items(drawn.shot(), &family, now, &live, &items)
+                    .into_iter()
+                    .filter_map(|(item, solid)| {
+                        let (uses, zone) = *named.get(&item)?;
+                        Some((item, solid, uses, zone))
+                    })
+                    .collect();
+            for (item_id, on) in self.pilots.interact(&family, &boxes) {
+                let trigger = Trigger::Pilot { item_id, on };
+                fire.extend(self.graph.state().trigger_actions(&trigger).iter().cloned());
+            }
+        }
+        let by = ClientId::new(crate::history::ENGINE_CLIENT);
+        for action in fire {
+            let name = action.name();
+            if let Err(error) = self.action(&by, &RequestId::new("binding"), action, wake) {
+                tracing::debug!(%error, action = name, "a bound pilot action failed");
+            }
+        }
     }
 
     /// `scene.zoom_camera`: `steps` zoom steps for the follow camera of
@@ -10152,6 +10295,8 @@ impl State {
         let mut fired = self.action_bindings.tick(&self.graph, midi.as_deref());
         // Then the data triggers, from senders whose state is used.
         fired.extend(self.data_triggers.tick(&self.graph, data, now));
+        // Then the audio triggers, over the scopes the collection keeps.
+        fired.extend(self.audio_triggers.tick(&self.graph, data, heard, now));
         let binding = ClientId::new(crate::history::ENGINE_CLIENT);
         for action in fired {
             let name = action.name();
@@ -10303,7 +10448,15 @@ impl PreviewSource for Shared {
     }
 
     fn meter(&self) -> DrawMeter {
-        self.profile.preview_meter()
+        // The hub's pictures are guarded against a pack that runs too long on the GPU
+        // as the program stage's are (#349).
+        let mut meter = self.profile.preview_meter();
+        meter.guard_passes();
+        meter
+    }
+
+    fn slow_pass(&self, slow: crate::runtime::SlowPass) {
+        self.effect_slow(slow);
     }
 }
 
@@ -10512,9 +10665,9 @@ impl Shared {
         }
     }
 
-    /// A pack kind that ran too long on the program stage's GPU (#349): quarantines it
-    /// as a kind blamed for a device loss is, re-plans without it, then sends
-    /// `gpu.effect_slow`.
+    /// A pack kind that ran too long on the GPU, on the program stage or in a preview
+    /// (#349): quarantines it as a kind blamed for a device loss is, re-plans without
+    /// it, then sends `gpu.effect_slow`.
     fn effect_slow(&self, slow: crate::runtime::SlowPass) {
         let crate::runtime::SlowPass {
             kind_id,

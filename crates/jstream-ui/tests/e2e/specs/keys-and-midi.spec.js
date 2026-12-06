@@ -3,8 +3,8 @@
 // second action to the same key, a chip's ✕ unbinds one, and Remove unbinds the key. A
 // MIDI trigger is typed, or learned from the next pad played (the route answers
 // `midi.last_notes`, since the mock engine reads no MIDI). A data trigger is
-// made from a Bitwig preset.
-import { test, expect, connect, liveSources } from '../fixtures.js';
+// made from a Bitwig preset, and an audio trigger from what it hears and a level.
+import { test, expect, connect, liveSources, recordCalls } from '../fixtures.js';
 
 async function openKeys(page) {
   await page.getByRole('button', { name: 'File' }).click();
@@ -142,4 +142,36 @@ test('a Bitwig scene launched goes to a scene, as a data trigger', async ({ page
   await fresh.getByRole('button', { name: 'Add' }).click();
   await expect(settings.locator('.trigger-row', { hasText: label }).locator('.trigger-action'))
     .toHaveText(['Switch to Intro✕']);
+});
+
+test('the program mix getting loud goes to a scene, as an audio trigger', async ({ page, daemon }) => {
+  const calls = await recordCalls(page);
+  await connect(page, daemon);
+  const settings = await openKeys(page);
+  await settings.getByRole('button', { name: '+ Audio trigger' }).click();
+  const form = settings.getByRole('group', { name: 'New audio trigger' });
+  await expect(form.getByRole('combobox', { name: 'Hears' })).toHaveValue('');
+  await expect(form.getByText('Fires on Program mix · Level rising to -24 dBFS.')).toBeVisible();
+
+  // A band asks for its edges; a level past 0 dBFS is put back in range.
+  await form.getByRole('combobox', { name: 'Follows' }).selectOption('Band');
+  await expect(form.getByRole('textbox', { name: 'Lowest frequency' })).toHaveValue('40');
+  await expect(form.getByText('Fires on Program mix · Band 40–120 Hz rising to -24 dBFS.')).toBeVisible();
+  await form.getByRole('combobox', { name: 'Follows' }).selectOption('Peak');
+  await form.getByRole('combobox', { name: 'Fires when' }).selectOption('falls');
+  await form.getByRole('textbox', { name: 'Level' }).fill('-12');
+  await form.getByRole('textbox', { name: 'Level' }).blur();
+  await expect(form.getByText('Fires on Program mix · Peak falling below -12 dBFS.')).toBeVisible();
+
+  await form.getByRole('combobox', { name: 'Fires when' }).selectOption('rises');
+  await form.getByRole('button', { name: 'Next' }).click();
+  const label = 'Program mix · Peak rising to -12 dBFS';
+  const fresh = settings.getByRole('group', { name: `Add an action to ${label}` });
+  await fresh.getByRole('combobox', { name: 'Action' }).selectOption('scene_switch');
+  await fresh.getByRole('combobox', { name: 'On', exact: true }).selectOption({ label: 'Intro' });
+  await fresh.getByRole('button', { name: 'Add' }).click();
+  await expect(settings.locator('.trigger-row', { hasText: label }).locator('.trigger-action'))
+    .toHaveText(['Switch to Intro✕']);
+  expect(calls.sent('binding.set')[0].trigger)
+    .toEqual({ kind: 'audio', measure: 'peak', on: { type: 'rises', level: -12 } });
 });

@@ -550,6 +550,11 @@ pub(crate) trait PreviewSource: Send + Sync {
     fn meter(&self) -> DrawMeter {
         DrawMeter::default()
     }
+
+    /// An effect-pack kind whose pass ran too long on the hub's GPU, as the meter's
+    /// guard ([`DrawMeter::guard_passes`]) found it: the engine quarantines it, as it
+    /// does one the program stage reports. Called on the hub thread, with no lock held.
+    fn slow_pass(&self, _slow: crate::runtime::SlowPass) {}
 }
 
 /// Draws one picture for the hub's stream `stream` (its [`PreviewStream::id`]): `shot`
@@ -663,8 +668,23 @@ pub(crate) fn gpu_draw(gpu: Option<Arc<SharedGpu>>) -> OpenPreviewDraw {
             "preview compositor opened"
         );
         let mut draws = StreamDraws::<StreamGpu>::default();
+        let mut timing = false;
         let draw: PreviewDraw =
             Box::new(move |stream, shot, live, captures, size, at, out, meter| {
+                // The pack passes' GPU times that came back since the last picture go to
+                // the meter's guard, when it has one, a picture being its tick: a pack
+                // that runs too long in a preview is caught as on the program stage.
+                // The built-in 3D extras are the program stage's to hold at their
+                // cheapest, so a slow one is dropped here.
+                if let Some(guard) = meter.pass_guard() {
+                    if !timing {
+                        timing = true;
+                        compositor.time_passes();
+                    }
+                    compositor.gpu_times(|kind, took| guard.measured(kind, took));
+                    guard.end_tick();
+                    drop(guard.take_built_in());
+                }
                 let StreamGpu { cache, chains } = draws.get(stream, Instant::now(), |mut idle| {
                     drop(idle.cache.drain());
                 });
@@ -2596,6 +2616,13 @@ fn run(
                 }
             }
         }
+        // A pack kind that ran too long in the pictures drawn is quarantined by the
+        // engine; its passes draw until the hub reads a snapshot without it.
+        if let Some(slow) = canvas.meter.pass_guard().and_then(|guard| guard.take())
+            && let Some(source) = source.upgrade()
+        {
+            source.slow_pass(slow);
+        }
         drop(streams);
         drop(drafts);
         drop(program);
@@ -2796,6 +2823,7 @@ fn serve(
     let changed = snapshot.shot().changes_with_time()
         || live.aims_move()
         || live.pilots_move()
+        || live.vehicles_move()
         || frames.is_some_and(|frames| work.frames != frames)
         || slots != work.slots
         || !work

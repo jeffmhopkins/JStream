@@ -110,6 +110,9 @@ fn an_mcp_agent_drives_the_engine_in_process() {
     let studio = call_tool(&server, "studio", json!({"op": {"type": "studio.get"}}));
     let (failed, body) = content(&studio);
     assert!(!failed, "{studio}");
+    // The look carries the `rev` that going live needs.
+    let rev = body["rev"].clone();
+    assert_eq!(rev, 1);
     assert_eq!(
         body["result"]["result"],
         json!({
@@ -153,7 +156,7 @@ fn an_mcp_agent_drives_the_engine_in_process() {
     let started = call_tool(
         &server,
         "output",
-        json!({"op": {"type": "output.start", "output_id": "out_rec"}}),
+        json!({"op": {"type": "output.start", "output_id": "out_rec"}, "expected_rev": rev}),
     );
     let (failed, body) = content(&started);
     assert!(!failed, "{started}");

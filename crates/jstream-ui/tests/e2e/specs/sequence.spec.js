@@ -2,7 +2,7 @@
 // keeps no clock (jstream-control's README): making a sequence, its lanes and points,
 // Play and Stop (and Space), clicks that come before the engine has answered the last one, and the
 // on/off gestures: a switch lane's bars and the Events lane's chips.
-import { test, expect, connect, showPanel } from '../fixtures.js';
+import { test, expect, connect, showPanel, liveSources } from '../fixtures.js';
 
 /** Routes the page's WebSocket: every request it sends is recorded, and every message
  * the engine sends waits `delay` ms first, as a busy engine or a large collection makes
@@ -104,6 +104,33 @@ test.describe('Sequence panel', () => {
     expect(calls.sent('timeline.play')).toHaveLength(1);
     expect(calls.sent('timeline.stop')).toHaveLength(1);
     await expect(play).toHaveText(/Play/);
+  });
+
+  // Learn MIDI binds the next pad played to start the sequence, as a MIDI trigger in
+  // the collection's bindings; its chip lists it beside the sequence's own triggers,
+  // and its ✕ unbinds it.
+  test('Learn MIDI binds the next pad played to start the sequence', async ({ page, daemon }) => {
+    const arriving = await liveSources(page);
+    const pad = (note, count) => ({ input: 'Pads', channel: 10, note, velocity: 100, count });
+    arriving({ notes: [pad(36, 4)] });
+    await connect(page, daemon);
+    const panel = await sequenceWithLane(page, 'Glow');
+    await panel.getByRole('button', { name: 'Learn a MIDI trigger that starts it' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Learn a MIDI trigger that starts it' });
+    const form = dialog.getByRole('group', { name: 'New MIDI trigger' });
+    await form.getByRole('button', { name: 'Learn' }).click();
+    await expect(form.getByRole('button', { name: 'Play a pad or move a control…' })).toBeVisible();
+    arriving({ notes: [pad(38, 6)] });
+    await expect(form.getByRole('textbox', { name: 'Number, 0 to 127' })).toHaveValue('38');
+    await form.getByRole('button', { name: 'Next' }).click();
+    await expect(dialog).toHaveCount(0);
+    const chip = panel.locator('.seq-chip.binding');
+    await expect(chip).toHaveCount(1);
+    await expect(chip).toContainText('Note 38');
+    // Only on the side it was learned for.
+    await expect(panel.locator('.seq-trigger-group').nth(1).locator('.seq-chip.binding')).toHaveCount(0);
+    await chip.getByRole('button', { name: 'Remove this trigger' }).click();
+    await expect(chip).toHaveCount(0);
   });
 
   // Space plays or stops the open sequence while the panel has the focus, but not
@@ -231,6 +258,19 @@ test.describe('Sequence panel', () => {
     await expect(editor.getByRole('combobox', { name: 'Which' }).locator('option')).toHaveText(['Dim']);
     await editor.getByRole('button', { name: 'Add trigger' }).click();
     await expect(panel.locator('.seq-chip')).toHaveText([/Dim rises/]);
+
+    // Dim's card lists the trigger that reads it, which opens the sequence.
+    await page.locator('header.app-header').getByRole('button', { name: 'View' }).click();
+    await page.getByRole('menu', { name: 'View' }).getByRole('menuitemcheckbox', { name: 'Channels', exact: true }).click();
+    await page.keyboard.press('Escape');
+    const channels = page.locator('.chan-panel');
+    await channels.getByLabel('Search channels').fill('Dim');
+    await channels.getByRole('button', { name: /^Dim/ }).first().click();
+    await expect(channels.getByLabel('Channel name')).toHaveValue('Dim');
+    const trigger = channels.locator('.chan-row', { hasText: 'Starts Sequence 1' });
+    await expect(trigger).toContainText('when Dim rises');
+    await trigger.click();
+    await expect(panel.getByRole('combobox', { name: 'Sequence', exact: true })).toHaveValue('seq_1');
   });
 
   // A switch lane's bars: a double-click in a gap adds one,
@@ -441,6 +481,45 @@ test.describe('Sequence lane names', () => {
     await panel.getByRole('button', { name: /^Ship \d/ }).click();
     await expect(panel.getByRole('button', { name: /^Cabin \d/ })).toBeHidden();
     await expect(panel.getByRole('button', { name: 'Stage power', exact: true })).toBeVisible();
+  });
+
+  test('a lane moves by its grip, and a group renames every lane under it', async ({ page, daemon }) => {
+    await connect(page, daemon);
+    const panel = await sequenceWithLane(page, 'Ship.Cabin.Light');
+    await addLane(page, panel, 'Stage power');
+    await addLane(page, panel, 'Ship.Cabin.Door');
+    await addLane(page, panel, 'Ship.Engine.Glow');
+    const names = panel.locator('.seq-lane:not(.seq-events) .seq-lane-name');
+    await expect(names).toHaveText(['Light', 'Door', 'Engine.Glow', 'Stage power']);
+
+    // Door's grip dropped on the top half of Light puts it first.
+    const grip = panel.getByRole('button', { name: 'Move the lane Ship.Cabin.Door' });
+    const from = await grip.boundingBox();
+    const light = await panel.locator('.seq-lane', { has: page.getByRole('button', { name: 'Ship.Cabin.Light', exact: true }) }).boundingBox();
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(light.x + 40, light.y + light.height / 4, { steps: 5 });
+    await expect(panel.locator('.seq-lane.drop-above')).toHaveCount(1);
+    await page.mouse.up();
+    await expect(names).toHaveText(['Door', 'Light', 'Engine.Glow', 'Stage power']);
+    await expect(panel.locator('.drop-above, .drop-below')).toHaveCount(0);
+
+    // Alt+↓ on its grip moves it back past Light.
+    await panel.getByRole('button', { name: 'Move the lane Ship.Cabin.Door' }).focus();
+    await page.keyboard.press('Alt+ArrowDown');
+    await expect(names).toHaveText(['Light', 'Door', 'Engine.Glow', 'Stage power']);
+    await expect(panel.getByRole('button', { name: 'Move the lane Ship.Cabin.Door' })).toBeFocused();
+
+    // A double-click on Cabin's header renames it in both its lanes' channels.
+    await panel.getByRole('button', { name: /^Cabin \d/ }).dblclick();
+    const field = panel.getByRole('textbox', { name: 'Group name' });
+    await expect(field).toHaveValue('Cabin');
+    await field.fill('Cockpit');
+    await field.press('Enter');
+    await expect(panel.locator('.seq-group .seq-group-name')).toHaveText(['Ship', 'Cockpit']);
+    await expect(panel.getByRole('button', { name: 'Ship.Cockpit.Light', exact: true })).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'Ship.Cockpit.Door', exact: true })).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'Ship.Engine.Glow', exact: true })).toBeVisible();
   });
 
   test('the names column and the rows resize, and are kept', async ({ page, daemon }) => {

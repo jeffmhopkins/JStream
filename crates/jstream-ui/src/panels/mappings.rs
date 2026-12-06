@@ -3,12 +3,16 @@
 //!
 //! - **Mappings**: every mapping grouped by source: each channel (a named Mod shown as
 //!   its name) with what sets it and everything that follows it or that it scales, then
-//!   every source read directly, with all its readers. Each target's amount, smoothing,
-//!   curve and bypass are edited in place, and × removes it; "+ Target…" arms the source.
+//!   every source read directly, with all its readers. Each target's amount, mode
+//!   (Offset or Override), smoothing, curve and bypass are edited in place, and ×
+//!   removes it; "+ Target…" arms the source, and "+ Mapping" picks a setting to open
+//!   the Map control dialog on.
 //!   A search, "On program now", a kind of source and "Find by moving a control" narrow
 //!   the list. Clicking a channel opens it in the Channels panel.
 //! - **Sources**: each JTunnel sender's 32 Mods, four by eight, to name and arm; what the
-//!   armed source drives; and the other sources (MIDI controls, channels, keys).
+//!   armed source drives; and the other sources (MIDI controls, channels, keys). A
+//!   sender's mappings move to another sender in one go ("Move to…"), from its grid or,
+//!   for one that isn't sending, from its own row.
 //!
 //! The rows come from [`crate::mapping_index`]; live values from `channel.values` and
 //! [`crate::live_sources`], read while the panel is open.
@@ -63,7 +67,7 @@ pub fn source_value(
                 .find_map(|s| s.mods.get(usize::from(slot - 1)).copied())
         }
         SourceKey::Channel(id) => channels.get(id).map(|c| c.value.get()),
-        SourceKey::Midi { .. } => None,
+        SourceKey::Midi { .. } | SourceKey::Audio { .. } => None,
     }
 }
 
@@ -295,6 +299,7 @@ fn MappingsTab(
             "data" => SourceKind::Data,
             "channel" => SourceKind::Channel,
             "key" => SourceKind::Key,
+            "audio" => SourceKind::Audio,
             _ => SourceKind::All,
         };
         filter.update(|f| f.kind = kind);
@@ -369,11 +374,17 @@ fn MappingsTab(
                 "On program now"
             </button>
             <select class="chan-select" aria-label="Source" on:change=set_kind>
-                {[("all", "Source: all", SourceKind::All), ("midi", "MIDI", SourceKind::Midi), ("data", "JTunnel and data", SourceKind::Data), ("channel", "Channels", SourceKind::Channel), ("key", "Keys", SourceKind::Key)]
+                {[("all", "Source: all", SourceKind::All), ("midi", "MIDI", SourceKind::Midi), ("data", "JTunnel and data", SourceKind::Data), ("channel", "Channels", SourceKind::Channel), ("key", "Keys", SourceKind::Key), ("audio", "Audio", SourceKind::Audio)]
                     .into_iter()
                     .map(|(v, label, k)| view! { <option value=v selected=move || filter.with(|f| f.kind == k)>{label}</option> })
                     .collect_view()}
             </select>
+            {use_context::<crate::panels::mapping_mode::MapPick>().map(|pick| view! {
+                <button type="button" class="chan-add" title="Click a setting next, and map a control onto it in the Map control dialog"
+                    on:click=move |_| pick.start()>
+                    "+ Mapping"
+                </button>
+            })}
             <button type="button" class="chan-add mp-find" class:learning=move || finding.with(Option::is_some) on:click=find>
                 {move || if finding.with(Option::is_some) { "Move a control…" } else { "Find by moving a control" }}
             </button>
@@ -415,6 +426,7 @@ fn kind_class(key: &SourceKey) -> &'static str {
         SourceKind::Midi => "midi",
         SourceKind::Data => "data",
         SourceKind::Channel => "channel",
+        SourceKind::Audio => "audio",
         _ => "",
     }
 }
@@ -556,13 +568,21 @@ fn MapGroup(
 }
 
 /// One target of a group: its name, amount, mode, smoothing, curve and bypass, edited in
-/// place, and ×.
+/// place, and ×. A switch of mode turns the ends with it ([`mapping_index::set_mode`]).
 #[component]
 fn TargetRow(reader: Reader) -> impl IntoView {
     let studio = expect_context::<Studio>();
     let session = expect_context::<SessionContext>();
     let holder = StoredValue::new(reader.holder.clone());
-    let mode = mapping_index::mode_of(&reader.holder);
+    // Its mode as the collection holds it, so a switch redraws its amount.
+    let mode = Memo::new(move |_| {
+        studio.collection.with(|c| {
+            c.as_ref().map_or(mapping_index::Mode::Override, |c| {
+                holder.with_value(|h| mapping_index::mode_of(c, h))
+            })
+        })
+    });
+    let target = StoredValue::new(reader.target.clone());
     let unit = mapping_index::unit(&reader.target);
     let (name, note) = studio.collection.with_untracked(|c| {
         c.as_ref().map_or_else(
@@ -607,7 +627,7 @@ fn TargetRow(reader: Reader) -> impl IntoView {
         send(edit)
     };
     let range = move || kind.get().as_ref().and_then(mapping_index::range_of);
-    let amount_field = match mode {
+    let amount_field = move || match mode.get() {
         Mode::Offset => {
             let value = Signal::derive(move || {
                 range().map(|(from, to)| {
@@ -711,10 +731,25 @@ fn TargetRow(reader: Reader) -> impl IntoView {
         send(edit);
     };
     let reads = reader.reads_source();
-    let mode_text = match mode {
+    let mode_text = move || match mode.get() {
         Mode::Offset => "Offset",
         Mode::Override => "Override",
         Mode::Input => "Input",
+    };
+    // Offset or Override: the ends turn with it, an override starting from what the
+    // target stores where that is known.
+    let set_mode = move |e: leptos::ev::Event| {
+        let next = match event_target_value(&e).as_str() {
+            "Override" => Mode::Override,
+            _ => Mode::Offset,
+        };
+        let edit = studio.collection.with_untracked(|c| {
+            c.as_ref().and_then(|c| {
+                let base = target.with_value(|t| mapping_index::stored_value(c, t));
+                holder.with_value(|h| mapping_index::set_mode(c, h, next, base))
+            })
+        });
+        send(edit);
     };
     let title = name.clone();
     view! {
@@ -727,7 +762,20 @@ fn TargetRow(reader: Reader) -> impl IntoView {
             {if reads {
                 view! {
                     {amount_field}
-                    <span class="mp-mode hint" role="cell" title="Offset adds to the stored value; Override replaces it; Input sets a channel">{mode_text}</span>
+                    <span class="mp-mode" role="cell">
+                        {move || if mode.get() == Mode::Input {
+                            view! { <span class="hint" title="It sets the channel, as one of its inputs">"Input"</span> }.into_any()
+                        } else {
+                            view! {
+                                <select class="chan-select" aria-label="Mode" on:change=set_mode
+                                    title="Offset adds to the stored value; Override replaces it">
+                                    {["Offset", "Override"].into_iter().map(|m| view! {
+                                        <option value=m selected=move || mode_text() == m>{m}</option>
+                                    }).collect_view()}
+                                </select>
+                            }.into_any()
+                        }}
+                    </span>
                     <span class="mp-smooth" role="cell">
                         <NumberField named=Signal::derive(|| "Smoothing".to_owned()) unit="ms" value=smoothing step=10.0 decimals=0 min=f64::from(floor) max=10000.0 send=send_smoothing />
                     </span>
@@ -795,6 +843,38 @@ fn SourcesTab(
         })
     });
     let settings = use_context::<crate::settings::SettingsDialog>();
+    let studio = expect_context::<Studio>();
+    // Senders some mapping reads that aren't sending now, so their mappings can still
+    // be moved to one that is.
+    let quiet = Memo::new(move |_| {
+        let live = senders.get();
+        studio.collection.with(|c| {
+            c.as_ref().map_or_else(Vec::new, |c| {
+                mapping_index::mod_senders(c)
+                    .into_iter()
+                    .filter(|s| live.iter().all(|(l, _)| l != s))
+                    .collect::<Vec<_>>()
+            })
+        })
+    });
+    let quiet_rows = move || {
+        quiet
+            .get()
+            .into_iter()
+            .map(|sender| {
+                let title = sender.clone();
+                view! {
+                    <div class="mp-sender quiet">
+                        <div class="section-head chan-head">
+                            <span class="eyebrow">{title}</span>
+                            <span class="hint">"not sending"</span>
+                            <MoveMappings from=sender feed=feed />
+                        </div>
+                    </div>
+                }
+            })
+            .collect_view()
+    };
     let grids = move || {
         let list = senders.get();
         if list.is_empty() {
@@ -819,7 +899,7 @@ fn SourcesTab(
     };
     view! {
         <div class="mp-sources-tab">
-            <div class="mp-grids">{grids}</div>
+            <div class="mp-grids">{grids}{quiet_rows}</div>
             <div class="mp-side">
                 <ArmedTargets mode=mode filter=filter tab=tab />
                 <OtherSources feed=feed values=values mode=mode />
@@ -1013,6 +1093,7 @@ fn ModGrid(sender: String, has_mods: bool, feed: RwSignal<Feed>, mode: Armed) ->
             <div class="section-head chan-head">
                 <span class="eyebrow">{title}</span>
                 <span class="hint">"JTunnel · state on"</span>
+                <MoveMappings from=sender.get_value() feed=feed />
             </div>
             {if has_mods {
                 view! { <div class="mp-mods" node_ref=grid>{(1..=MOD_SLOTS).map(cell).collect_view()}</div> }.into_any()
@@ -1023,6 +1104,67 @@ fn ModGrid(sender: String, has_mods: bool, feed: RwSignal<Feed>, mode: Armed) ->
                 "Type a name to label a Mod: the DAW shows it. The rest of a cell arms it. Enter or Tab goes to the next name, Escape restores; pasting several lines names this Mod and the ones after it."
             </p>
         </div>
+    }
+}
+
+/// "Move these mappings to…": how many mappings read sender `from`'s Mods, and a choice
+/// of the other senders (those sending now and those other mappings read) to make them
+/// all read the same Mods of instead. Nothing shows while none reads `from`.
+#[component]
+fn MoveMappings(from: String, feed: RwSignal<Feed>) -> impl IntoView {
+    let studio = expect_context::<Studio>();
+    let session = expect_context::<SessionContext>();
+    let from = StoredValue::new(from);
+    let count = Memo::new(move |_| {
+        studio.collection.with(|c| {
+            c.as_ref().map_or(0, |c| {
+                from.with_value(|f| mapping_index::sender_readers(c, f))
+            })
+        })
+    });
+    let others = move || {
+        let mut all: Vec<String> =
+            feed.with(|f| f.senders.iter().map(|s| s.input.clone()).collect());
+        studio.collection.with(|c| {
+            if let Some(c) = c.as_ref() {
+                all.extend(mapping_index::mod_senders(c));
+            }
+        });
+        all.sort();
+        all.dedup();
+        all.retain(|s| from.with_value(|f| s != f) && !s.is_empty());
+        all
+    };
+    let moved = move |e: leptos::ev::Event| {
+        let to = event_target_value(&e);
+        let Some(s) = session.0.get_value() else {
+            return;
+        };
+        let edits = studio.collection.with_untracked(|c| {
+            c.as_ref().map_or_else(Vec::new, |c| {
+                from.with_value(|f| mapping_index::move_sender_edits(c, f, &to))
+            })
+        });
+        if !edits.is_empty() {
+            studio.apply(&s, edits);
+        }
+    };
+    move || {
+        let n = count.get();
+        let list = others();
+        (n > 0 && !list.is_empty()).then(|| {
+            let label = if n == 1 { "1 mapping".to_owned() } else { format!("{n} mappings") };
+            view! {
+                <span class="mp-move">
+                    <span class="hint">{label}</span>
+                    <select class="chan-select" aria-label="Move these mappings to another sender" on:change=moved
+                        title="Make every mapping that reads this sender's Mods read the same Mods of another sender">
+                        <option value="" selected=true>"Move to…"</option>
+                        {list.into_iter().map(|s| view! { <option value=s.clone()>{s.clone()}</option> }).collect_view()}
+                    </select>
+                </span>
+            }
+        })
     }
 }
 
@@ -1231,6 +1373,17 @@ fn OtherSources(
                 let level = channel_values.get(&ch.channel_id).map(|v| v.value.get());
                 row(armed, "channel", Some("channel".into()), level).into_any()
             }));
+            // Each audio level, as a level reader: its follows and envelope are the
+            // mapping's to change once made.
+            out.extend(crate::panels::audio_read::heard_options(c).into_iter().map(
+                |(heard, _)| {
+                    let reader = crate::panels::audio_read::audio_reader_of(&heard);
+                    let key = mapping_index::source_key(&reader)
+                        .expect("invariant: an audio reader has a source");
+                    let label = mapping_index::source_name(c, &key);
+                    row(Pick { key, reader, label }, "audio", None, None).into_any()
+                },
+            ));
             out.extend(c.hotkeys.iter().filter_map(|h| {
                 let action = h.action()?;
                 let channel = mapping_index::action_channel(&action)?;

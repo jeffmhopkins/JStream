@@ -63,6 +63,14 @@ claude mcp add --transport http jstream http://127.0.0.1:4455/mcp \
 That copies the token into Claude Code's settings, so change the token if those settings
 are ever shared ([below](#token)).
 
+<a id="small-models"></a>
+**A small model on your own computer:** the full tool list is about 100,000 tokens, which
+a local model takes minutes to read before its first step. Ask for the compact list instead:
+a dozen tools, with the everyday ones (switching scenes, showing and hiding items, a
+snapshot, undo) as tools of their own, and `run` for everything else. Add `--tools compact`
+after `mcp` (`jstream-cli --url ws://127.0.0.1:4455 mcp --tools compact`), or connect to
+`http://127.0.0.1:4455/mcp?tools=compact`.
+
 <a id="approve"></a>
 ## 3. Approve it
 
@@ -73,8 +81,17 @@ next time. If nobody answers within two minutes, the agent is turned away.
 asking off.
 
 Then ask the agent to build a scene and watch the window. **Agent activity** lists each
-change it makes. An agent may ask before going live, changing a stream key, or another
-step undo can't take back. It can undo its own edits; your **Undo** steps through yours.
+change it makes. An agent on another computer that paired as a device and connects to
+`/mcp` is listed too, as `device:<name> via MCP`; a device's other connections, such as a
+Stream Deck's, are left out as your own. An agent may ask before going live, changing a stream key, or another
+step undo can't take back. JStream lets it go live, stop an output, open another project or
+play a show only right after it has read where things stand: if anything changed since,
+the step is refused and the agent has to look again. It can undo its own edits; your
+**Undo** steps through yours, and neither undo overwrites a later change by the other. Give
+each agent its own connection: two agents on one connection share one undo history, and can
+undo each other's edits. Before a change you care
+about, such as the minute before a show, ask it to dry-run the change first: it can show
+you each setting the change would alter, before and after, and then apply exactly that.
 
 <a id="token"></a>
 ## The token
