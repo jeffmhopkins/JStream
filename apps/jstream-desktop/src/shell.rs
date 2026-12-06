@@ -167,8 +167,9 @@ fn open_projector(
     let Ok(blank) = Url::parse("about:blank") else {
         return NewWindowResponse::Deny;
     };
-    // The monitor the page asks for: the window opens on its top left corner, and fills
-    // it once there, since a window built full screen fills the monitor it opens on.
+    // The monitor the page asks for: on Windows and macOS the window opens on its top
+    // left corner and fills it once there, since a window built full screen fills the
+    // monitor it opens on; on Linux GTK fills that monitor ([`place`]).
     let on = monitor.and_then(|n| Some((n, app.available_monitors().ok()?.into_iter().nth(n)?)));
     let closer = app.clone();
     let own = label.clone();
