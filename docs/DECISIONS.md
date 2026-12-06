@@ -341,6 +341,19 @@ fingerprint again". The certificate is never replaced silently. Turning access o
 applies at once and closes the sessions it admitted.
 *Was ADR-0104, ADR-0114, ADR-0130, ADR-0234.*
 
+<a id="D-137"></a>
+### D-137 · The network listener uses P-384, not 256-bit curves
+**Maintainer.** Replaces [D-032](#D-032)'s ECDSA P-256 key, and its rule that the
+certificate is never replaced but by a renewal. The network listener's key is ECDSA
+P-384, and its TLS key exchange offers P-384 only. A certificate file whose key is on
+another curve is replaced when the listener starts, with a note at startup, so every
+paired device checks the new fingerprint and a native client pairs again.
+*Why:* the NSA's post-quantum advisory lists elliptic curves other than P-384 and P-521
+(so P-256, X25519 and Ed25519) among those to move off, and keeps P-384 as an interim.
+The listener's certificate key lives for years and is shown to the whole network, and
+recorded traffic carries device tokens that don't expire. A post-quantum hybrid key
+exchange is the next step; the ring provider doesn't offer one.
+
 <a id="D-033"></a>
 ### D-033 · Announcing on the local network
 **Maintainer.** While the network listener is open, the host announces one DNS-SD
