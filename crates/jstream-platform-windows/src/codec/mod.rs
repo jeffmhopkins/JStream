@@ -775,10 +775,6 @@ mod device_tests {
     /// must be near white.
     #[test]
     #[ignore = "needs an AMD RX 7000 or newer GPU (AV1 through AMF) and ffmpeg on PATH"]
-    #[allow(
-        clippy::print_stderr,
-        reason = "the coded size is the measurement; --nocapture shows it"
-    )]
     fn av1_lines_below_the_picture_repeat_its_edge_directly() {
         use std::io::Write as _;
 
@@ -849,7 +845,6 @@ mod device_tests {
         let _ = std::fs::remove_dir_all(&dir);
         let luma = decoded.stdout;
         let rows = luma.len() / 1920;
-        eprintln!("decoded 1920x{rows}");
         assert!(rows >= 1080, "decoded {} bytes", luma.len());
         for (row, line) in luma.chunks_exact(1920).enumerate() {
             let mean = line.iter().map(|&y| u32::from(y)).sum::<u32>() / 1920;
