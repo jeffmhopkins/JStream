@@ -34,7 +34,7 @@ rustdoc: `cargo doc -p jstream-platform-linux --document-private-items --open`.
 | `OpenH264Store`, `OpenH264Encoder`, `OpenH264Decoder` | `VideoEncoder`, `VideoDecoder` | `openh264.rs`, `openh264/` | Cisco's OpenH264, downloaded on request: the software H.264 encoder and the decoder of the engine's own streams |
 | `RustAacEncoder` | `AudioEncoder` | `aac.rs` | [`jstream-aac`](../jstream-aac/README.md#purpose), behind the `aac-encoder` feature |
 | `LinuxMediaDecoders` | `MediaDecoders` | `media.rs`, `media/` | the crate's own demuxers, symphonia and `rusty-opus` for audio, VA-API for video |
-| `confine_media_host` | | `sandbox.rs`, `sandbox/` | the media-file host's Landlock ruleset and seccomp filter |
+| `confine_media_host`, `take_reply_channel` | | `sandbox.rs`, `sandbox/` | the media-file host's Landlock ruleset and seccomp filter, and its replies moved off standard output |
 | `LinuxSecrets` | `StreamKeyStore`, `OAuthTokenStore` | `secrets.rs`, `secrets/` | the Secret Service, else a `0600` file |
 | `LinuxProcessCpu`, `LinuxThreadCpu` | `ProcessCpu`, `ThreadCpu` | `process.rs` | the process's and each thread's CPU time |
 | `GlobalHotkeys` | | `hotkeys.rs` | X11 key and wheel grabs while another app has the focus |

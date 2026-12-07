@@ -31,7 +31,7 @@ module's rustdoc under **Behaviour**, and `lib.rs` lists every test and the open
 | `MfCodecs` | `Codecs` | `codec/` | Media Foundation AAC, H.264, HEVC and AV1 encoders with the first-frame software fallback, the H.264 decoder, and the direct NVENC and AMF encoders on the GPU path (`codec/direct/`) |
 | `MfVideoDevices`, `MfMjpegDecoder` | `VideoDevices`, `CaptureDecoder` | `video_device/` | webcams and capture cards, paired with their microphones, their camera controls, and MJPEG decoding |
 | `MfMediaDecoders` | `MediaDecoders` | `decode/` | local media files through the Source Reader, by path or through an open file |
-| `AppContainerHosts`, `InheritedFileDecoders`, `confine_media_host` | `HostLauncher`, `MediaDecoders` | `sandbox.rs`, `sandbox/` | the media-file host's sandbox: started in an app container with no capabilities and no child processes, reading the file the engine opened for it, in a job |
+| `AppContainerHosts`, `InheritedFileDecoders`, `confine_media_host`, `take_reply_channel` | `HostLauncher`, `MediaDecoders` | `sandbox.rs`, `sandbox/` | the media-file host's sandbox: started in an app container with no capabilities and no child processes, reading the file the engine opened for it, in a job; and its replies moved off standard output |
 | `WindowsGpu` | `GpuInterop` | `gpu/` | the DX12 wgpu device on the media adapter, a D3D11 device beside it, shared NV12 encode targets and fences |
 | (GPU and CPU priority) | | `gpu_priority.rs` | the process's GPU scheduling and CPU priority classes, lowered by `JSTREAM_GPU_PRIORITY` and `JSTREAM_CPU_PRIORITY` |
 | `WindowsVcam` | `VcamSink` | `vcam/` | the virtual camera's engine side, publishing to [`jstream-vcam-windows`](../jstream-vcam-windows/README.md#purpose) |
