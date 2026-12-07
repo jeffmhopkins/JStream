@@ -142,7 +142,7 @@ mod reply_channel {
 
     /// Runs [`a_host_prints_into_its_log_not_its_replies`] in a process of its own: what
     /// it writes on the reply channel is all that reaches its standard output, and what
-    /// it prints after taking it, with Rust's `println!` and with a raw `write(1, …)` as
+    /// it prints after taking it, with Rust's standard output and with a raw `write(1, …)` as
     /// a C library would, reaches standard error.
     #[test]
     fn a_library_that_prints_cant_corrupt_a_reply() {
@@ -179,16 +179,15 @@ mod reply_channel {
     /// does nothing.
     #[test]
     #[ignore = "run by a_library_that_prints_cant_corrupt_a_reply in a process of its own"]
-    #[expect(
-        clippy::print_stdout,
-        reason = "printing to standard output is what the test checks the host survives"
-    )]
     fn a_host_prints_into_its_log_not_its_replies() {
         if std::env::var_os(CHILD).is_none() {
             return;
         }
         let mut reply = super::super::take_reply_channel().expect("takes the channel");
-        println!("printed by rust");
+        // Rust's own standard output, as `println!` writes it.
+        std::io::stdout()
+            .write_all(b"printed by rust\n")
+            .expect("standard output takes it");
         let c = b"printed by c\n";
         // SAFETY: `c` is valid for its length; fd 1 is this process's standard output.
         let wrote = unsafe { libc::write(libc::STDOUT_FILENO, c.as_ptr().cast(), c.len()) };
