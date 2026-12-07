@@ -359,7 +359,7 @@ mod session {
                 force_idr: false,
                 pending: Vec::new(),
                 finished: false,
-                ring: Ring::new(gpu, config.size, SLOTS)?,
+                ring: Ring::new(gpu, config.size, config.size.height(), SLOTS)?,
                 _library: library,
             };
             session.open_session(gpu)?;

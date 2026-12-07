@@ -21,19 +21,22 @@ pub(crate) struct Ring {
 }
 
 impl Ring {
-    /// Makes the textures, with the encode targets' bind flags, which the adapter is
-    /// known to allocate in NV12.
+    /// Makes the textures, `size` with `height` rows (at least the picture's: an encoder
+    /// that codes more lines reads the extra rows, which each copy fills with the
+    /// picture's edge), with the encode targets' bind flags, which the adapter is known
+    /// to allocate in NV12.
     ///
     /// # Errors
     /// [`PlatformError::Os`] when the device refuses a texture.
     pub(crate) fn new(
         gpu: &EncodeGpu,
         size: FrameSize,
+        height: u32,
         count: usize,
     ) -> Result<Self, PlatformError> {
         let desc = D3D11_TEXTURE2D_DESC {
             Width: size.width(),
-            Height: size.height(),
+            Height: height.max(size.height()),
             MipLevels: 1,
             ArraySize: 1,
             Format: DXGI_FORMAT_NV12,

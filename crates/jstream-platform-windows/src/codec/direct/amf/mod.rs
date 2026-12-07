@@ -24,7 +24,8 @@
 //!   keyframe interval, profile) must be accepted; the rest are best effort, so an older
 //!   runtime that doesn't know one still opens.
 //! - **Input:** each encode target is copied on the GPU into one of eight NV12 textures
-//!   of the session's (`Ring`), wrapped as an AMF surface (`CreateSurfaceFromDX11Native`)
+//!   of the session's (`Ring`; for AV1 the session and textures are [`coded_rows`] tall,
+//!   the rows below the picture repeating its edge), wrapped as an AMF surface (`CreateSurfaceFromDX11Native`)
 //!   and submitted. The slot is free again once the frame's packet is out (`Slots`). A
 //!   frame is refused as `Busy` when every slot is held or AMF answers `AMF_INPUT_FULL`;
 //!   `can_accept` says no until output has been taken.
@@ -68,6 +69,24 @@ pub(crate) const TARGET_VERSION: u64 = ffi::full_version(1, 4, 29, 0);
 pub(crate) const MIN_VERSION: u64 = ffi::full_version(1, 4, 0, 0);
 /// The oldest runtime with the AV1 encoder.
 pub(crate) const MIN_AV1_VERSION: u64 = ffi::full_version(1, 4, 29, 0);
+
+/// The rows AMF's AV1 encoder aligns a frame's height to: a height that isn't a
+/// multiple codes as the next one, its extra lines black (1080 is the exception, coded
+/// as 1082; measured on a Radeon 780M, #2112).
+pub(crate) const AV1_ROW_ALIGNMENT: u32 = 16;
+
+/// The height an AMF session for `format` at picture height `height` is opened at, and
+/// its input textures have: for AV1 the next [`AV1_ROW_ALIGNMENT`] multiple, so AMF codes
+/// exactly the rows it is given, the ones below the picture repeating its edge, rather
+/// than adding black ones; the frame headers still give the picture's size
+/// (`render_size`). Other codecs crop in their own headers, so they open at `height`.
+pub(crate) fn coded_rows(format: crate::codec::video::Format, height: u32) -> u32 {
+    if format == crate::codec::video::Format::Av1 {
+        height.next_multiple_of(AV1_ROW_ALIGNMENT)
+    } else {
+        height
+    }
+}
 
 /// An ASCII string literal as a null-terminated UTF-16 slice, the `wchar_t*` AMF names
 /// properties and components with.
@@ -355,7 +374,9 @@ mod session {
         AMFVariantStruct, AMFVariantValue, AmfResult, IID_AMF_BUFFER,
     };
     use super::render_size::RenderSize;
-    use super::{Codec, SEQ_PROPERTY, TARGET_VERSION, Value, codec, properties, sequence};
+    use super::{
+        Codec, SEQ_PROPERTY, TARGET_VERSION, Value, codec, coded_rows, properties, sequence,
+    };
     use crate::codec::direct::{Ring, Slots};
     use crate::codec::video::{Settings, check, hns};
     use crate::gpu::EncodeGpu;
@@ -693,7 +714,8 @@ mod session {
                     .ok_or(amf_error("AMFFactory::CreateComponent", ffi::AMF_NOT_FOUND))?,
             );
             let (w, h) = (config.size.width(), config.size.height());
-            for property in properties(&settings, config.keyframe_interval, w, h) {
+            let rows = coded_rows(settings.format, h);
+            for property in properties(&settings, config.keyframe_interval, w, rows) {
                 let result = component.set(property.name, variant(property.value));
                 if result != AMF_OK && property.required {
                     return Err(PlatformError::Unsupported {
@@ -718,13 +740,13 @@ mod session {
             }
             let c = component.ptr();
             // SAFETY: a live, configured component. NV12 at the configured size, which is
-            // even (`check`) and positive.
+            // even (`check`) and positive; the height is `rows`, at least the picture's.
             let result = unsafe {
                 ((*(*c).vtbl).init)(
                     c,
                     AMF_SURFACE_NV12,
                     i32::try_from(w).unwrap_or(i32::MAX),
-                    i32::try_from(h).unwrap_or(i32::MAX),
+                    i32::try_from(rows).unwrap_or(i32::MAX),
                 )
             };
             if result != AMF_OK {
@@ -738,7 +760,7 @@ mod session {
                     "AMF AV1 session initialised"
                 );
             }
-            let ring = Ring::new(gpu, config.size, SLOTS)?;
+            let ring = Ring::new(gpu, config.size, rows, SLOTS)?;
             Ok(Self {
                 component,
                 _context: context,
@@ -1022,7 +1044,7 @@ mod session {
 
 #[cfg(test)]
 mod tests {
-    use super::{Format, Property, Value, codec, properties, sequence};
+    use super::{Format, Property, Value, codec, coded_rows, properties, sequence};
     use crate::codec::video::Settings;
 
     fn text(name: &[u16]) -> String {
@@ -1094,6 +1116,17 @@ mod tests {
             );
         }
         assert!(!find(&props, "OutColorProfile").expect("colour").required);
+    }
+
+    /// #2112: AV1 opens at the next multiple of 16 rows (1080 at 1088), others at the
+    /// picture's height.
+    #[test]
+    fn av1_opens_at_the_rows_amf_codes() {
+        assert_eq!(coded_rows(Format::Av1, 1080), 1088);
+        assert_eq!(coded_rows(Format::Av1, 900), 912);
+        assert_eq!(coded_rows(Format::Av1, 1440), 1440);
+        assert_eq!(coded_rows(Format::H264, 1080), 1080);
+        assert_eq!(coded_rows(Format::Hevc, 900), 900);
     }
 
     #[test]

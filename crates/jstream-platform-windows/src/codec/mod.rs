@@ -767,6 +767,94 @@ mod device_tests {
         encode_from_targets(Codec::Av1, Policy::On);
     }
 
+    /// #2112: AMF codes a 1080-line AV1 picture in more lines (1082 when opened at 1080,
+    /// black; 1088 as the session opens now). The extra lines repeat the picture's last
+    /// rows rather than showing black. A white picture is encoded
+    /// through the vendor's own AV1 encoder, and FFmpeg (on `PATH`; its dav1d decoder
+    /// outputs every coded line) decodes the first frame: each row, padding included,
+    /// must be near white.
+    #[test]
+    #[ignore = "needs an AMD RX 7000 or newer GPU (AV1 through AMF) and ffmpeg on PATH"]
+    fn av1_lines_below_the_picture_repeat_its_edge_directly() {
+        use std::io::Write as _;
+
+        use jstream_platform::media::{FrameSize, MediaTime, PixelFormat, Timebase};
+        use jstream_platform::{
+            GpuInterop, HardwarePreference, RateControl, VideoEncoderConfig, VideoSurface,
+        };
+
+        use crate::WindowsGpu;
+
+        let gpu = WindowsGpu::new();
+        let context = gpu.open_device().expect("open the media adapter's device");
+        let codecs = MfCodecs::with_direct(Policy::On)
+            .on_context(&context)
+            .expect("our context")
+            .expect("MF has a GPU path");
+        let size = FrameSize::new(1920, 1080).expect("size");
+        let mut enc = codecs
+            .video_encoder(&VideoEncoderConfig {
+                codec: Codec::Av1,
+                size,
+                input_format: PixelFormat::Nv12,
+                frame_period: Timebase::new(1, 30).expect("30 fps"),
+                rate_control: RateControl::Cbr { kbps: 8000 },
+                keyframe_interval: 30,
+                hardware: HardwarePreference::Require,
+            })
+            .expect("a hardware AV1 encoder");
+        assert_path(enc.as_ref(), Policy::On);
+        let target = gpu.encode_target(&context, size).expect("encode target");
+        let tb = Timebase::MPEG_90K;
+        let mut out = Vec::new();
+        for i in 0..10i64 {
+            for _ in 0..1000 {
+                enc.poll(&mut out).expect("poll");
+                if enc.can_accept() && std::sync::Arc::strong_count(target.sync()) == 1 {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            draw_target(&context, &target, 1.0);
+            let frame = target.clone().with_pts(MediaTime::new(i * 3000, tb));
+            enc.encode(VideoSurface::Gpu(frame)).expect("encode");
+            enc.poll(&mut out).expect("poll");
+        }
+        enc.finish(&mut out).expect("finish");
+        assert!(out[0].is_keyframe(), "the first packet is a keyframe");
+
+        let dir = std::env::temp_dir().join(format!("jstream-av1-pad-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a folder");
+        let obu = dir.join("white.obu");
+        let mut file = std::fs::File::create(&obu).expect("the stream file");
+        for packet in &out {
+            file.write_all(packet.data()).expect("write");
+        }
+        drop(file);
+        let decoded = std::process::Command::new("ffmpeg")
+            .args(["-v", "error", "-f", "obu", "-i"])
+            .arg(&obu)
+            .args(["-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray", "-"])
+            .output()
+            .expect("ffmpeg runs");
+        assert!(
+            decoded.status.success(),
+            "ffmpeg failed: {}",
+            String::from_utf8_lossy(&decoded.stderr)
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+        let luma = decoded.stdout;
+        let rows = luma.len() / 1920;
+        assert!(rows >= 1080, "decoded {} bytes", luma.len());
+        for (row, line) in luma.chunks_exact(1920).enumerate() {
+            let mean = line.iter().map(|&y| u32::from(y)).sum::<u32>() / 1920;
+            assert!(
+                mean > 200,
+                "row {row} of {rows} has mean luma {mean}, not white"
+            );
+        }
+    }
+
     /// A keyframe asked for mid-stream comes out as the next packet, through the
     /// vendor's own encoder.
     #[test]
