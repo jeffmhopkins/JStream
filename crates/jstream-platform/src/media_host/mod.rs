@@ -25,7 +25,9 @@
 //! sandbox (on Windows, `AppContainerHosts` in `jstream-platform-windows`, which also
 //! opens the file for the host and passes it the handle). And a host confines itself with
 //! [`run_host_confined`]'s `confine` once it knows its file and before it parses it
-//! (`confine_media_host` in each platform crate). Without either a host runs with the
+//! (`confine_media_host` in each platform crate). A confined host also sends its replies
+//! on a descriptor of its own rather than standard output, so a library that prints
+//! can't corrupt one. Without either a host runs with the
 //! person's own rights, so a parser taken over can still reach what that person can, such
 //! as the credential store and the data folder.
 //!
@@ -169,21 +171,47 @@ pub fn serve_confined(
 /// host's `main` does when its first argument is [`HOST_ARG`], and says how the host
 /// ended. A failure goes to standard error.
 pub fn run_host(backend: &dyn MediaDecoders) -> ExitCode {
-    run_host_confined(backend, &|_| Ok(()))
+    finish(serve(
+        backend,
+        std::io::stdin().lock(),
+        std::io::stdout().lock(),
+    ))
 }
 
 /// [`run_host`], confining the host with `confine` before it opens the file
-/// ([`serve_confined`]).
+/// ([`serve_confined`]), and sending its replies on `reply` rather than standard output.
+///
+/// `reply` is the host's standard output moved to a descriptor of its own, with standard
+/// output then pointed at standard error (`take_reply_channel` in each platform crate):
+/// a library that prints to standard output would otherwise corrupt a reply, and the
+/// engine would kill the host. Take it first thing, before any library is loaded. If it
+/// can't be taken the host serves nothing.
 pub fn run_host_confined(
     backend: &dyn MediaDecoders,
     confine: &dyn Fn(&Path) -> Result<(), PlatformError>,
+    reply: Result<std::fs::File, PlatformError>,
 ) -> ExitCode {
-    match serve_confined(
-        backend,
-        confine,
-        std::io::stdin().lock(),
-        std::io::stdout().lock(),
-    ) {
+    match reply {
+        Ok(reply) => finish(serve_confined(
+            backend,
+            confine,
+            std::io::stdin().lock(),
+            reply,
+        )),
+        Err(error) => {
+            // Best effort: the exit code reports the failure either way.
+            let _ = writeln!(
+                std::io::stderr().lock(),
+                "media-file host: taking its reply channel: {error}"
+            );
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// The host's exit code for how serving ended; a failure goes to standard error.
+fn finish(served: Result<(), WireError>) -> ExitCode {
+    match served {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             // Best effort: the exit code reports the failure either way.

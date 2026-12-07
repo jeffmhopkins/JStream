@@ -214,6 +214,7 @@ pub use process_gpu::WindowsProcessGpu;
 #[cfg(windows)]
 pub use sandbox::{
     APP_CONTAINER, AppContainerHosts, FILE_ENV, InheritedFileDecoders, confine_media_host,
+    take_reply_channel,
 };
 #[cfg(windows)]
 pub use vcam::WindowsVcam;
