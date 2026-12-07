@@ -767,8 +767,9 @@ mod device_tests {
         encode_from_targets(Codec::Av1, Policy::On);
     }
 
-    /// #2112: AMF codes a 1080-line AV1 picture in 1082 lines. The extra lines repeat the
-    /// picture's last rows rather than showing black. A white picture is encoded
+    /// #2112: AMF codes a 1080-line AV1 picture in more lines (1082 when opened at 1080,
+    /// black; 1088 as the session opens now). The extra lines repeat the picture's last
+    /// rows rather than showing black. A white picture is encoded
     /// through the vendor's own AV1 encoder, and FFmpeg (on `PATH`; its dav1d decoder
     /// outputs every coded line) decodes the first frame: each row, padding included,
     /// must be near white.
