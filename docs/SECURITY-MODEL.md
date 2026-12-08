@@ -74,10 +74,10 @@ sends no body, token or version and downloads nothing (`apps/jstream-desktop/src
 **Network access** is a second listener, off by default, turned on with the daemon's `--lan` or a desktop setting the
 app saves only by its own window's command, never the control API, so no agent, plugin or paired device can turn it
 on. Turning it off closes it and ends its sessions at once. It is:
-- **TLS only** (rustls on the ring provider, TLS 1.3 and 1.2). Plain HTTP gets no answer.
-- **Self-signed and trusted by fingerprint**: an ECDSA P-256 key made on the host, kept user-only, never logged or
-  renewed silently. The host shows its SHA-256 fingerprint beside the pairing code; a native client pins it after the
-  person compares it, a browser keeps no pin.
+- **TLS only** (rustls on aws-lc-rs, TLS 1.3 and 1.2, X25519MLKEM768 or P-384 key exchange). Plain HTTP gets no answer.
+- **Self-signed and trusted by fingerprint**: an ECDSA P-384 key made on the host, kept user-only, never logged or
+  renewed silently (one on another curve is replaced at startup, with a note). The host shows its SHA-256
+  fingerprint beside the pairing code; a native client pins it after the person compares it, a browser keeps no pin.
 - **Device tokens only.** The control token and the host UI's token are refused there. `Host` must name the certificate
   or the arrival address, `Origin` (if sent) must be `https://` and that host, and extra origins don't apply.
 - **Bounded on its own**: a separate connection pool, so the network can't use up the host UI's.
@@ -102,17 +102,17 @@ a controller can only drive its scene camera.
 **Threats:** guessing a code, a leaked device token, a cookie used cross-site, a device that should lose access.
 
 **Controls** (`crates/jstream-server`): one open code at a time, 40 bits, two minutes, void after five wrong attempts
-across all listeners, kept only as a digest. Device tokens are 256 bits, kept as digests, revocable, and dropped after
-30 days unused. A browser's copy is only a `__Host-` cookie that is `Secure`, `HttpOnly` and `SameSite=Strict`, set
-and read only on a TLS listener, and refused when sent twice or cross-site (`Sec-Fetch-Site`, or on a WebSocket
-handshake an `Origin` that isn't the listener's own). The cookie is never compared with the control token.
+across all listeners, kept only as a digest. Device tokens are 256 bits, kept as digests, revocable, dropped after 30
+days unused, and expire 90 days after issue (devices trade them weekly), so recorded traffic yields no lasting token.
+A browser's copy is only a `__Host-` cookie that is `Secure`, `HttpOnly` and `SameSite=Strict`, set and read only on a
+TLS listener, and refused when sent twice or cross-site (`Sec-Fetch-Site`, or on a WebSocket handshake an `Origin`
+that isn't the listener's own). The cookie is never compared with the control token.
 
 Instead of typing a code, a device may ask to pair; the host shows its name (as data) and address with Allow and Deny,
 and asks are few, one per address and short-lived. While the network listener is open the host announces
 `_jstream._tcp.local` (host name and port only) on mDNS unless turned off, answering only that service and only local
 sources. A phone feeding a `remote_camera` source pairs like any device; its QR code carries the code in the URL
-fragment, which no request or log sees, its frames are bounded and decoded by the OS decoder, and `camera.*` reaches
-no MCP tool.
+fragment, which no request or log sees, its frames are bounded and OS-decoded, and `camera.*` reaches no MCP tool.
 
 **Accepted:**
 - A device token has the control token's full power, a phone camera's included.
@@ -174,8 +174,8 @@ root; a recording overwriting a file; a path that makes Windows contact a remote
   `absolute` paths are refused with `..`, and refuse UNC, device and NT object paths.
 - Image formats are sniffed from their bytes; decoders have memory, file-size and dimension limits. The image and font
   decoders are memory-safe Rust.
-- Media files are parsed in a per-file host process without token or keys, killed if it misbehaves; on Linux and macOS
-  it opens no socket, program or app and reads no home folder, and on Windows it is low integrity in a job.
+- Media files are parsed in a per-file host process without token or keys, killed if it misbehaves. It opens no socket,
+  program or app and reads no home folder or saved credentials; on Windows an app container gives it only its file.
 - Recordings must be absolute, local paths that are not a DOS device name, are written to a new `.part` file, and are
   moved into place without ever replacing an existing file (`crates/jstream-outputs/src/record/recorder.rs`).
 - The collection file and the audit log are created user-only; on Windows an existing audit log others can read is
@@ -333,7 +333,7 @@ Each is a GitHub issue; the area names the section. Severity is this model's est
 
 | Issue | Area | Gap | Severity |
 |---|---|---|---|
-| [#2193](https://github.com/jeffmhopkins/JStream/issues/2193) | Files | On Windows the media host can still read the person's files and saved credentials, stream keys included, and use the network; on macOS it allows by default, so it can still reach any system service its profile doesn't refuse | Medium |
+| [#2193](https://github.com/jeffmhopkins/JStream/issues/2193) | Files | On macOS the media host's profile allows by default, so it can still reach any system service the profile doesn't refuse | Medium |
 
 <a id="hardware"></a>
 Controls still to be run on real hardware (Windows DACLs, the virtual camera's registration, a forced GPU reset, the

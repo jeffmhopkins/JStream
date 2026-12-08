@@ -19,7 +19,7 @@ virtual-camera output is not here: it runs in `jstream-core`'s runtime.
 |---|---|
 | `lib.rs` | The crate docs: why blocking I/O over `Read + Write` |
 | `rtmp/url.rs` | `RtmpUrl`, `StreamKey` (prints as `***`) |
-| `rtmp/transport.rs` | `connect`: TCP or TLS (rustls on `ring`, the OS trust store), write deadlines, `shutdown` |
+| `rtmp/transport.rs` | `connect`: TCP or TLS (rustls on `aws-lc-rs`, the OS trust store), write deadlines, `shutdown` |
 | `rtmp/handshake.rs` | The simple, unsigned RTMP handshake |
 | `rtmp/chunk.rs` | The chunk stream's encoder and decoder, pure and I/O-free |
 | `rtmp/publisher.rs` | `RtmpPublisher`: protocol control, `connect` to `publish`, media messages; cleans the server's untrusted status text |

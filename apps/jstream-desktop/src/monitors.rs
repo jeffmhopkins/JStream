@@ -1,20 +1,18 @@
 //! The screens a projector can fill: `list_monitors` answers the machine's monitors, in
-//! the order the system lists them (none on Linux, see [`PLACES_WINDOWS`]), and a projector page that asks for one by its place
+//! the order the system lists them, and a projector page that asks for one by its place
 //! in that list (`monitor=N` in its query, `jstream-ui`'s `projector.rs`) opens on it.
 //!
 //! The page reaches the list through `monitors` on `__JSTREAM_DESKTOP__`
 //! (`bootstrap.rs`), and the `monitors` capability grants it to the main window only. A
-//! projector page's own query is all `shell.rs` reads to place its window: it opens on
-//! the monitor's top left corner, then fills it when the page asks for full screen.
+//! projector page's own query is all `shell.rs` reads to place its window. On Windows
+//! and macOS it opens on the monitor's top left corner, then fills it when the page asks
+//! for full screen. On Linux, where the app runs on Wayland and a client can't place its
+//! own window, it is made full screen on that monitor through GTK (`fill`), which
+//! Wayland honours, because a full-screen request names its output.
 //!
 //! Docs: apps/jstream-desktop/README.md#map
 
 use serde::Serialize;
-
-/// Whether the app can open a window on a monitor of its choosing: not on Linux, where
-/// it runs on Wayland and the compositor places windows. There `list_monitors` answers
-/// no monitors, so the page offers no choice.
-pub const PLACES_WINDOWS: bool = cfg!(not(target_os = "linux"));
 
 /// One monitor, as the page reads it.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -51,11 +49,6 @@ pub fn asked<'a>(
 #[cfg(webview)]
 #[tauri::command]
 pub(crate) fn list_monitors(window: tauri::WebviewWindow) -> Vec<MonitorInfo> {
-    // A Wayland client can't place its own window, so the projector would fill the
-    // monitor the compositor picks whichever one the menu named: offer none.
-    if !PLACES_WINDOWS {
-        return Vec::new();
-    }
     let primary = window
         .primary_monitor()
         .ok()
@@ -76,6 +69,36 @@ pub(crate) fn list_monitors(window: tauri::WebviewWindow) -> Vec<MonitorInfo> {
             tracing::warn!(%error, "could not list the monitors");
             Vec::new()
         }
+    }
+}
+
+/// Makes `window` full screen on the monitor at `index` in `list_monitors`' list, on
+/// Linux. Tao lists GDK's monitors in GDK's own order, the order GTK's
+/// `fullscreen_on_monitor` counts them in, and on Wayland GTK asks the compositor to fill
+/// that output (`xdg_toplevel.set_fullscreen`), which it honours where a move would be
+/// ignored. Done on the main thread, as every GTK call must be.
+#[cfg(all(webview, target_os = "linux"))]
+pub(crate) fn fill(window: &tauri::WebviewWindow, index: usize) {
+    use gtk::prelude::{GtkWindowExt, WidgetExt};
+    let Ok(monitor) = i32::try_from(index) else {
+        return;
+    };
+    let on_main = window.clone();
+    let asked = window.run_on_main_thread(move || {
+        let filled = on_main.gtk_window().map(|gtk_window| {
+            let screen = WidgetExt::screen(&gtk_window);
+            match screen {
+                Some(screen) => gtk_window.fullscreen_on_monitor(&screen, monitor),
+                // No screen yet: full screen on whichever monitor it opens on.
+                None => gtk_window.fullscreen(),
+            }
+        });
+        if let Err(error) = filled {
+            tracing::warn!(%error, "could not fill a projector's monitor");
+        }
+    });
+    if let Err(error) = asked {
+        tracing::warn!(%error, "could not fill a projector's monitor");
     }
 }
 

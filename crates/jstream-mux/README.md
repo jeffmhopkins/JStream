@@ -64,8 +64,8 @@ under `fuzz/`.
   strictly increase and each track's newest sample waits for the next one.
 - An AV1 packet whose pts and dts differ is an error in FLV, which has no composition time
   for AV1.
-- Some encoders code AV1 frames larger than the picture (a 1080-line picture as 1082
-  lines). fMP4 then writes the coded size with a `clap` that crops it; the muxer reads only
-  the sequence header, not each frame's render size.
+- Some encoders code AV1 frames larger than the picture (AMF codes a 1080-line picture as
+  1088 lines). fMP4 then writes the coded size with a `clap` that crops it; the muxer reads
+  only the sequence header, not each frame's render size.
 - Not built: signalling enhanced RTMP in the RTMP `connect` (`jstream-outputs`' job),
   non-fragmented MP4, and a mid-stream change of parameter sets.

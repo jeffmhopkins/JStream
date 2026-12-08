@@ -335,7 +335,7 @@ applies_to = ["Cargo.toml", "deny.toml"]
 -->
 Per [D-020](DECISIONS.md#D-020) and [D-025](DECISIONS.md#D-025). Known binding crates are banned in
 `deny.toml`. lint-deps also checks every crate with a `links =` key or a build script
-that compiles C against an allowlist. Non-media C dependencies (e.g. `ring`) are
+that compiles C against an allowlist. Non-media C dependencies (e.g. `aws-lc-sys`) are
 allowed only through that allowlist. The media exceptions are three. The prebuilt CEF
 runtime's internal media stack decodes in-page audio and video only; no JStream crate calls
 its codecs ([D-021](DECISIONS.md#D-021)). On Linux, Cisco's prebuilt OpenH264
@@ -383,14 +383,16 @@ the record of today's known duplicates and the crate that pins each one. `multip
 is `deny`.
 
 <a id="R-DEP-006"></a>
-### R-DEP-006: TLS through rustls with the ring provider
+### R-DEP-006: TLS through rustls with the aws-lc-rs provider
 <!-- @rule
 status = "active"
 enforced_by = ["deny:licenses", "review"]
 applies_to = ["Cargo.toml"]
 -->
-Use `rustls` with the `ring` crypto provider. `aws-lc-rs` is not used, because its license
-terms are not on the allow list.
+Use `rustls` with the `aws-lc-rs` crypto provider, with `prefer-post-quantum`, so every
+connection offers the X25519MLKEM768 hybrid key exchange first
+([D-138](DECISIONS.md#D-138)). JStream's own digests, random bytes and signature checks
+use `aws-lc-rs` too, not a second crypto library.
 
 <a id="R-DEP-007"></a>
 ### R-DEP-007: GitHub Actions are pinned to commit SHAs

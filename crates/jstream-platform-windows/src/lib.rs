@@ -162,7 +162,7 @@ mod process_gpu;
 // Its owner and DACL rule is tested on every platform.
 #[cfg(any(windows, test))]
 mod security;
-// Its label check is tested on every platform; the confinement is Windows.
+// Its command line and environment block are tested on every platform; the sandbox is Windows.
 #[cfg(any(windows, test))]
 mod sandbox;
 mod vcam;
@@ -212,7 +212,10 @@ pub use process::{WindowsProcessCpu, WindowsThreadCpu, WindowsThreadPriority};
 #[cfg(windows)]
 pub use process_gpu::WindowsProcessGpu;
 #[cfg(windows)]
-pub use sandbox::confine_media_host;
+pub use sandbox::{
+    APP_CONTAINER, AppContainerHosts, FILE_ENV, InheritedFileDecoders, confine_media_host,
+    take_reply_channel,
+};
 #[cfg(windows)]
 pub use vcam::WindowsVcam;
 #[cfg(windows)]

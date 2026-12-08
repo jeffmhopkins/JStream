@@ -429,7 +429,7 @@ fn io_error(call: &'static str, e: &std::io::Error) -> PlatformError {
 }
 
 fn sha256(data: &[u8]) -> [u8; 32] {
-    let digest = ring::digest::digest(&ring::digest::SHA256, data);
+    let digest = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, data);
     let mut out = [0; 32];
     out.copy_from_slice(digest.as_ref());
     out

@@ -64,6 +64,16 @@ export class JStreamClient extends EventEmitter<ClientEvents> {
 		return this.#welcomed;
 	}
 
+	/**
+	 * Swaps the token the next connection presents, keeping the open one: a refreshed
+	 * token admits the same device, and the old one keeps working meanwhile.
+	 */
+	replaceToken(token: string): void {
+		if (this.#endpoint) {
+			this.#endpoint = { ...this.#endpoint, token };
+		}
+	}
+
 	/** Connects to `endpoint`, or disconnects with `undefined`. A call with the same endpoint does nothing. */
 	setEndpoint(endpoint: Endpoint | undefined): void {
 		if (sameEndpoint(endpoint, this.#endpoint)) {

@@ -464,29 +464,49 @@ fn linux_backends() -> anyhow::Result<Backends> {
     all(target_os = "linux", target_pointer_width = "64")
 ))]
 fn isolated_media() -> anyhow::Result<jstream_platform::media_host::IsolatedMediaDecoders> {
-    jstream_platform::media_host::IsolatedMediaDecoders::of_this_exe()
-        .context("could not find the daemon's executable to decode media files in")
+    let hosts = jstream_platform::media_host::IsolatedMediaDecoders::of_this_exe()
+        .context("could not find the daemon's executable to decode media files in")?;
+    // On Windows a host is confined as it starts, in an app container.
+    #[cfg(windows)]
+    let hosts = hosts.with_launcher(std::sync::Arc::new(
+        jstream_platform_windows::AppContainerHosts::new()
+            .context("could not set up the media-file hosts' app container")?,
+    ));
+    Ok(hosts)
 }
 
 /// Runs this process as a media-file host (`main` calls it first when the first argument
 /// is `--jstream-media-host`): serves one file with the platform's own decoders on
-/// standard input and output, and exits. It first confines itself
-/// (`confine_media_host`).
+/// standard input and a copy of standard output, and exits. It first moves its replies
+/// off standard output (`take_reply_channel`), and confines itself before it opens the
+/// file (`confine_media_host`).
 pub(crate) fn media_host() -> std::process::ExitCode {
+    // Before anything else runs, so nothing printed lands in a reply.
+    #[cfg(windows)]
+    let reply = jstream_platform_windows::take_reply_channel();
     #[cfg(windows)]
     let code = jstream_platform::media_host::run_host_confined(
-        &jstream_platform_windows::MfMediaDecoders::new(),
+        &jstream_platform_windows::InheritedFileDecoders::from_env(),
         &jstream_platform_windows::confine_media_host,
+        reply,
     );
+    // Before anything else runs, so nothing printed lands in a reply.
+    #[cfg(target_os = "macos")]
+    let reply = jstream_platform_macos::take_reply_channel();
     #[cfg(target_os = "macos")]
     let code = jstream_platform::media_host::run_host_confined(
         &jstream_platform_macos::AvMediaDecoders::new(),
         &jstream_platform_macos::confine_media_host,
+        reply,
     );
+    // Before anything else runs, so nothing printed lands in a reply.
+    #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+    let reply = jstream_platform_linux::take_reply_channel();
     #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
     let code = jstream_platform::media_host::run_host_confined(
         &jstream_platform_linux::LinuxMediaDecoders,
         &jstream_platform_linux::confine_media_host,
+        reply,
     );
     // No platform decoders here, so the engine never starts a host.
     #[cfg(not(any(

@@ -106,7 +106,7 @@ pub use portal::{PortalCapture, PortalHotkeyEvent, PortalHotkeys, pick_path as p
 #[cfg(target_os = "linux")]
 pub use process::{LinuxProcessCpu, LinuxThreadCpu};
 #[cfg(target_os = "linux")]
-pub use sandbox::confine_media_host;
+pub use sandbox::{confine_media_host, take_reply_channel};
 #[cfg(target_os = "linux")]
 pub use secrets::LinuxSecrets;
 pub use session::{Session, SessionKind, SupportTier};

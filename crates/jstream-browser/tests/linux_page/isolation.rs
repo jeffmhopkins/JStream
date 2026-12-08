@@ -264,19 +264,24 @@ fn share_a_renderer(url: &str, grant: bool) -> (bool, String) {
             .status();
         killed += 1;
         trace.push_str(&format!("; killed {pid}"));
-        // A quick look finds the page that seems to have stopped; a long look at the other
-        // one decides. The long look also outlasts a frame in flight from the killed
-        // renderer, and a live page starved of CPU for a moment.
-        if !painting(&*first) {
-            trace.push_str(": the first page stopped");
-            shared = Some(!painting_within(&*second, SETTLE));
-            break;
+        // A quick look finds the page that seems to have stopped, and a long look at it
+        // confirms it did: a live page starved of CPU for a moment as a spare went would
+        // otherwise read as stopped while the other painted on, and answer "apart". A
+        // long look at the other one then decides. The long looks also outlast a frame
+        // in flight from the killed renderer.
+        let pages: [(&dyn BrowserPage, &dyn BrowserPage, &str); 2] =
+            [(&*first, &*second, "first"), (&*second, &*first, "second")];
+        let stopped = pages.into_iter().find(|(page, _, _)| !painting(*page));
+        let Some((page, other, which)) = stopped else {
+            continue;
+        };
+        if painting_within(page, SETTLE) {
+            trace.push_str(&format!(": the {which} page paused, then painted again"));
+            continue;
         }
-        if !painting(&*second) {
-            trace.push_str(": the second page stopped");
-            shared = Some(!painting_within(&*first, SETTLE));
-            break;
-        }
+        trace.push_str(&format!(": the {which} page stopped"));
+        shared = Some(!painting_within(other, SETTLE));
+        break;
     }
     let shared =
         shared.unwrap_or_else(|| panic!("killing {killed} renderers stopped neither page"));

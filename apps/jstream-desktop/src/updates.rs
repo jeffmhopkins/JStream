@@ -168,7 +168,7 @@ fn tls_config() -> Result<Arc<ClientConfig>, String> {
     if added == 0 {
         return Err(OFFLINE.to_owned());
     }
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let config = ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .map_err(|_| OFFLINE.to_owned())?

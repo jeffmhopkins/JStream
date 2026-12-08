@@ -44,10 +44,10 @@ const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 /// How long the device may take to answer the authentication challenge.
 const AUTH_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// Verifies an RSA PKCS #1 v1.5 signature for device authentication; ring refuses keys
+/// Verifies an RSA PKCS #1 v1.5 signature for device authentication; aws-lc-rs refuses keys
 /// under 2048 bits.
 fn verify_rsa(algorithm: SignatureAlgorithm, key: &[u8], message: &[u8], signature: &[u8]) -> bool {
-    use ring::signature::{
+    use aws_lc_rs::signature::{
         RSA_PKCS1_2048_8192_SHA1_FOR_LEGACY_USE_ONLY, RSA_PKCS1_2048_8192_SHA256,
         RSA_PKCS1_2048_8192_SHA384, RSA_PKCS1_2048_8192_SHA512, RsaParameters, UnparsedPublicKey,
     };
@@ -113,7 +113,7 @@ impl ServerCertVerifier for AnyDeviceCert {
 }
 
 fn client_config() -> Result<Arc<ClientConfig>, CastError> {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let config = ClientConfig::builder_with_provider(provider.clone())
         .with_safe_default_protocol_versions()?
         .dangerous()
@@ -453,11 +453,11 @@ mod tests {
         } else {
             peer
         };
-        let key = ring::signature::RsaKeyPair::from_pkcs8(TEST_DEVICE_KEY).unwrap();
-        let mut signature = vec![0; key.public().modulus_len()];
+        let key = aws_lc_rs::signature::RsaKeyPair::from_pkcs8(TEST_DEVICE_KEY).unwrap();
+        let mut signature = vec![0; key.public_modulus_len()];
         key.sign(
-            &ring::signature::RSA_PKCS1_SHA256,
-            &ring::rand::SystemRandom::new(),
+            &aws_lc_rs::signature::RSA_PKCS1_SHA256,
+            &aws_lc_rs::rand::SystemRandom::new(),
             &[nonce, signed_peer].concat(),
             &mut signature,
         )
@@ -479,7 +479,7 @@ mod tests {
         let (cert, key) = short_lived_cert();
         let peer = cert.der().to_vec();
         let key = rustls::pki_types::PrivateKeyDer::Pkcs8(key.serialize_der().into());
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         let config = Arc::new(
             ServerConfig::builder_with_provider(provider)
                 .with_safe_default_protocol_versions()

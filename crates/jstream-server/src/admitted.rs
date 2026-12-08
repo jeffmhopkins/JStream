@@ -523,7 +523,7 @@ mod tests {
         let device = Credential::Device {
             id: DeviceId::new("dev_1"),
             name: "Tablet".into(),
-            renew_cookie: false,
+            cookie: None,
         };
         let (session, name) = admitted(device.clone(), true);
         assert!(block(session.hello(hello())).is_ok());

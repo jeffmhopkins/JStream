@@ -417,11 +417,18 @@ fn network_config(
     } else {
         let (identity, made) =
             Identity::load_or_create(&file, &names).map_err(anyhow::Error::from)?;
-        if made == Made::Created {
-            notes.push(format!(
+        match made {
+            Made::Created => notes.push(format!(
                 "network certificate created: {} (user-only)",
                 file.display()
-            ));
+            )),
+            Made::Replaced => notes.push(
+                "network certificate replaced: its key wasn't P-384. Every paired device must \
+                 check the new fingerprint, and a native client that pinned the old one must \
+                 pair again"
+                    .to_owned(),
+            ),
+            Made::Existing => {}
         }
         let missing = identity.missing(&names);
         if !missing.is_empty() {

@@ -40,8 +40,9 @@
 //!   also sends the cookie. A WebSocket handshake with no `Sec-Fetch-Site` (Chromium
 //!   sends none on one) passes instead when its `Origin` is exactly the listener's own,
 //!   never a configured extra. A use that renews the device's lapse, at most once a day,
-//!   says so (`renew_cookie` in [`Credential::Device`]), and the response re-sets the
-//!   cookie with a fresh `Max-Age` ([`renew_cookie`]).
+//!   says so (`cookie` in [`Credential::Device`]), and the response re-sets the cookie
+//!   with a fresh `Max-Age` ([`renew_cookie`]), carrying a new token in place of one
+//!   that is due to be traded (`Devices::admit_cookie`).
 //! - **`POST /api/v1/pair`** and, on a TLS listener, **`GET /pair`** are the requests
 //!   answered without a token: they pass the `Host` and `Origin` checks alone
 //!   ([`Gate::admit_unauthenticated`]). The open pairing code is the exchange's gate
@@ -66,7 +67,7 @@
 //! the same way.
 
 use crate::config::{ServerConfig, Token};
-use crate::devices::{Devices, LAPSE};
+use crate::devices::{CookieUpdate, Devices, LAPSE};
 use crate::error::ServerError;
 use crate::listener::On;
 use crate::network_state::NetworkState;
@@ -185,9 +186,9 @@ pub(crate) enum Credential {
         /// Its name, which its sessions are known by in the audit log
         /// (`device:<name>`).
         name: String,
-        /// Whether the device cookie admitted it and this use renewed its lapse a day
-        /// or more after the cookie was last set, so the answer re-sets the cookie.
-        renew_cookie: bool,
+        /// `None` when a header or subprotocol presented the token; when the device
+        /// cookie did, what the answer sets the cookie to.
+        cookie: Option<CookieUpdate>,
     },
 }
 
@@ -558,7 +559,7 @@ impl Gate {
             Some((id, name)) => Ok(Credential::Device {
                 id,
                 name,
-                renew_cookie: false,
+                cookie: None,
             }),
             None => Err(Refusal::Token),
         }
@@ -589,10 +590,10 @@ impl Gate {
             return Err(Refusal::Token);
         }
         match self.devices.admit_cookie(token, unix_now()) {
-            Some((id, name, renew_cookie)) => Ok(Credential::Device {
+            Some((id, name, update)) => Ok(Credential::Device {
                 id,
                 name,
-                renew_cookie,
+                cookie: Some(update),
             }),
             None => Err(Refusal::Token),
         }
@@ -730,18 +731,25 @@ pub(crate) fn device_cookie_header(token: &[u8]) -> Option<HeaderValue> {
     .ok()
 }
 
-/// Re-sets the device cookie on `response` when `credential` says this use renews it,
-/// with the value the request presented.
+/// Re-sets the device cookie on `response` when `credential` says this use renews it:
+/// with the value the request presented, or with the new token that replaced it.
 pub(crate) fn renew_cookie(credential: &Credential, headers: &HeaderMap, response: &mut Response) {
     let Credential::Device {
-        renew_cookie: true, ..
+        cookie: Some(update),
+        ..
     } = credential
     else {
         return;
     };
-    if let Cookie::One(token) = device_cookie(headers)
-        && let Some(value) = device_cookie_header(token)
-    {
+    let value = match update {
+        CookieUpdate::Keep => None,
+        CookieUpdate::Renew => match device_cookie(headers) {
+            Cookie::One(token) => device_cookie_header(token),
+            Cookie::Absent | Cookie::Repeated => None,
+        },
+        CookieUpdate::Rotated(token) => device_cookie_header(token.as_bytes()),
+    };
+    if let Some(value) = value {
         response.headers_mut().append(header::SET_COOKIE, value);
     }
 }
@@ -916,7 +924,7 @@ pub(crate) mod tests {
         Refusal, check_extra_hosts, device_cookie_header, renew_cookie,
     };
     use crate::config::{ServerConfig, Token};
-    use crate::devices::{Devices, Now};
+    use crate::devices::{CookieUpdate, Devices, Now};
     use crate::error::ServerError;
     use crate::listener::On;
     use axum::http::{HeaderMap, HeaderName, HeaderValue, header};
@@ -1078,7 +1086,7 @@ pub(crate) mod tests {
         assert!(matches!(
             gate.check(&browser(&[&cookie], Some("none"))),
             Ok(Credential::Device {
-                renew_cookie: false,
+                cookie: Some(CookieUpdate::Keep),
                 ..
             })
         ));
@@ -1331,20 +1339,35 @@ pub(crate) mod tests {
         assert!(device_cookie_header(b"").is_none());
         assert!(device_cookie_header(b"a;b").is_none());
         let presented = browser(&[&format!("{DEVICE_COOKIE}=0a1b")], Some("none"));
-        let device = |renew_cookie| Credential::Device {
+        let device = |cookie| Credential::Device {
             id: jstream_protocol::DeviceId::new("dev_1"),
             name: "Browser".into(),
-            renew_cookie,
+            cookie,
         };
         let mut response = axum::response::IntoResponse::into_response("ok");
-        renew_cookie(&device(false), &presented, &mut response);
+        renew_cookie(&device(None), &presented, &mut response);
+        renew_cookie(&device(Some(CookieUpdate::Keep)), &presented, &mut response);
         renew_cookie(&Credential::Control, &presented, &mut response);
         assert!(response.headers().get(header::SET_COOKIE).is_none());
-        renew_cookie(&device(true), &presented, &mut response);
+        renew_cookie(
+            &device(Some(CookieUpdate::Renew)),
+            &presented,
+            &mut response,
+        );
         let set = response.headers().get(header::SET_COOKIE);
         assert!(
             set.and_then(|v| v.to_str().ok())
                 .is_some_and(|v| v.starts_with("__Host-jstream_device=0a1b;")),
+            "{set:?}"
+        );
+        // A rotated token replaces the presented one.
+        let mut response = axum::response::IntoResponse::into_response("ok");
+        let rotated = Some(CookieUpdate::Rotated("2c3d".into()));
+        renew_cookie(&device(rotated), &presented, &mut response);
+        let set = response.headers().get(header::SET_COOKIE);
+        assert!(
+            set.and_then(|v| v.to_str().ok())
+                .is_some_and(|v| v.starts_with("__Host-jstream_device=2c3d;")),
             "{set:?}"
         );
     }

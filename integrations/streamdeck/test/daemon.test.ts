@@ -14,7 +14,7 @@ import { after, before, test } from "node:test";
 import { JStreamClient } from "../src/jstream/client.ts";
 import { discover } from "../src/jstream/discovery.ts";
 import { Studio, effectKey, findEffect } from "../src/jstream/studio.ts";
-import { FingerprintMismatch, askToPair, pair, probeFingerprint } from "../src/jstream/tls.ts";
+import { FingerprintMismatch, askToPair, pair, probeFingerprint, refreshToken } from "../src/jstream/tls.ts";
 import { call, events, fingerprint, heard, lanHost, lanPort, skip, startDaemon, stopDaemon, until } from "./daemon.ts";
 
 before(async () => {
@@ -95,6 +95,21 @@ test("a Stream Deck pairs over the network and drives JStream", { skip }, async 
 
 	// Output: its state is read at connect, and labelled by what it records to.
 	await until("the output's state", () => studio.outputs.get("out_rec") === "stopped");
+
+	// The token trades for a new one, due again in a week; the open connection stays, and
+	// the new token connects as the same device.
+	assert.ok(paired.refreshAfter && paired.refreshAfter > Date.now() / 1000);
+	const refreshed = await refreshToken(host, lanPort, fingerprint, paired.token);
+	assert.match(refreshed.token, /^[0-9a-f]{64}$/);
+	assert.notEqual(refreshed.token, paired.token);
+	assert.equal(refreshed.deviceId, paired.deviceId);
+	assert.ok(refreshed.refreshAfter && refreshed.refreshAfter >= paired.refreshAfter);
+	assert.equal(client.status.state, "connected");
+	const fresh = new JStreamClient("Stream Deck (test)");
+	t.after(() => fresh.close());
+	fresh.setEndpoint({ host, port: lanPort, fingerprint, token: refreshed.token });
+	await until("the refreshed token connected", () => fresh.status.state === "connected");
+	fresh.close();
 
 	// Revoking the device closes the connection, and it isn't let back in.
 	await call({ kind: "action", action: { type: "device.revoke", device_id: paired.deviceId } });

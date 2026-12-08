@@ -292,6 +292,19 @@ Version that may not be called IBM Plex; that would need a new entry that rename
 Another weight, style or script is a change to the list, not a new entry.
 *Was ADR-0077.*
 
+<a id="D-138"></a>
+### D-138 · TLS and crypto through aws-lc-rs
+**Maintainer.** Replaces the `ring` provider named in [D-032](#D-032) and
+[D-137](#D-137). rustls runs on the aws-lc-rs provider with `prefer-post-quantum`, so
+every TLS connection, the network listener's and the outbound ones (RTMPS, the update
+check, downloads), offers the X25519MLKEM768 post-quantum hybrid first. JStream's own
+SHA-256, random bytes and signature checks use aws-lc-rs as well. aws-lc-sys is licensed
+under ISC, Apache-2.0, MIT and BSD-3-Clause, all on the allow list. It builds AWS-LC's C
+and assembly; on x86-64 Windows its prebuilt NASM objects stand in when NASM isn't
+installed.
+*Why:* the NSA's post-quantum advisory asks for hybrid key exchange now, and the ring
+provider has no ML-KEM.
+
 ## Security and privacy
 
 <a id="D-030"></a>
@@ -340,6 +353,19 @@ a browser keeps no pin, so a new certificate warning for a paired host means "ch
 fingerprint again". The certificate is never replaced silently. Turning access on or off
 applies at once and closes the sessions it admitted.
 *Was ADR-0104, ADR-0114, ADR-0130, ADR-0234.*
+
+<a id="D-137"></a>
+### D-137 · The network listener uses P-384, not 256-bit curves
+**Maintainer.** Replaces [D-032](#D-032)'s ECDSA P-256 key, and its rule that the
+certificate is never replaced but by a renewal. The network listener's key is ECDSA
+P-384, and its TLS key exchange offers P-384 only. A certificate file whose key is on
+another curve is replaced when the listener starts, with a note at startup, so every
+paired device checks the new fingerprint and a native client pairs again.
+*Why:* the NSA's post-quantum advisory lists elliptic curves other than P-384 and P-521
+(so P-256, X25519 and Ed25519) among those to move off, and keeps P-384 as an interim.
+The listener's certificate key lives for years and is shown to the whole network, and
+recorded traffic carries device tokens that don't expire. A post-quantum hybrid key
+exchange is the next step; the ring provider doesn't offer one.
 
 <a id="D-033"></a>
 ### D-033 · Announcing on the local network

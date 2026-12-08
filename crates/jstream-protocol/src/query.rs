@@ -1415,7 +1415,8 @@ pub struct SourceSize {
     /// The source.
     pub source_id: SourceId,
     /// Its current frame's size. Omitted while the source has no video frame: it hasn't
-    /// started, it has no video (an audio-only kind), or it failed.
+    /// started, it has no video (an audio-only kind or file, or a media or image source
+    /// with no file chosen yet), or it failed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<PixelSize>,
     /// Its depth, in the same pixels as `size`, for a source with depth: a 3D model's

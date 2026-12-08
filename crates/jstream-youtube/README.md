@@ -19,7 +19,7 @@ code or stream key reach a log, an error or `Debug` output. The rustdoc of each 
 |---|---|
 | `src/lib.rs` | The crate root and its re-exports |
 | `src/http.rs` | `HttpTransport`, the crate's one seam to the network, with its request and response types |
-| `src/https.rs` | `HttpsTransport`: a small blocking HTTP/1.1 client over rustls with `ring` |
+| `src/https.rs` | `HttpsTransport`: a small blocking HTTP/1.1 client over rustls with `aws-lc-rs` |
 | `src/oauth.rs` | `OAuthClient`: OAuth 2.0 for installed apps with PKCE; `Scope`; the built-in client's ID |
 | `src/loopback.rs` | `LoopbackRedirect`: the one-shot `127.0.0.1` listener that takes the sign-in's code |
 | `src/live.rs` | `LiveClient`: broadcasts, streams, binding, transitions, stream health; `SecretHook` |
@@ -36,7 +36,7 @@ code or stream key reach a log, an error or `Debug` output. The rustdoc of each 
   only Google's error code and a capped, cleaned message; a response that fails to parse
   is reported by position, never quoted ([R-SEC-001](../../docs/RULES.md#R-SEC-001)).
 - The refresh token is kept in the OS credential store by the host, never by this crate.
-- TLS is rustls with the `ring` provider and the OS trust store
+- TLS is rustls with the `aws-lc-rs` provider and the OS trust store
   ([R-DEP-006](../../docs/RULES.md#R-DEP-006)); every connect, read and write has a
   timeout, and bodies are capped at `MAX_BODY_BYTES`.
 - The loopback redirect can't ask for the control token, so it checks its own address in

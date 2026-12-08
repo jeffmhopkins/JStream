@@ -120,7 +120,7 @@ pub use media_file::{
 #[cfg(target_os = "macos")]
 pub use process::{MacosProcessCpu, MacosThreadCpu};
 #[cfg(target_os = "macos")]
-pub use sandbox::confine_media_host;
+pub use sandbox::{confine_media_host, take_reply_channel};
 pub use unbuilt::NoGpuInterop;
 pub use version::{Arch, Feature, MacosVersion, SupportTier, check_floor, support_tier};
 #[cfg(target_os = "macos")]

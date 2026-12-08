@@ -13,7 +13,8 @@
 //! token. It pairs devices: `pairing.start` opens a one-time code, a device
 //! trades it for its own device token at [`PAIR_PATH`], answered without a token, and a
 //! device token then gets in wherever the control token does, while the server listens
-//! on loopback or on a TLS listener (`ServerConfig::tls`). On a TLS listener a browser
+//! on loopback or on a TLS listener (`ServerConfig::tls`), until it expires; the device
+//! trades it for a new one at [`PAIR_REFRESH_PATH`]. On a TLS listener a browser
 //! pairs on the token-free page at [`PAIR_PAGE_PATH`] and keeps its device token in a
 //! cookie the gate also reads. The server answers `pairing.start`,
 //! `device.list` and `device.revoke` itself, on every connection and MCP session. With
@@ -63,7 +64,7 @@ pub use jstream_control::WS_PATH;
 pub use mcp::MCP_PATH;
 #[cfg(feature = "tls")]
 pub use network::NetworkConfig;
-pub use pair::{PAIR_ASK_PATH, PAIR_PATH};
+pub use pair::{PAIR_ASK_PATH, PAIR_PATH, PAIR_REFRESH_PATH};
 pub use pair_page::PAIR_PAGE_PATH;
 #[cfg(feature = "tls")]
 pub use switch::{NetworkInfo, NetworkSwitch};
@@ -368,6 +369,7 @@ impl Server {
             .route(WS_PATH, get(upgrade))
             .route(PAIR_PATH, any(pair::handle))
             .route(PAIR_ASK_PATH, any(pair::ask))
+            .route(PAIR_REFRESH_PATH, any(pair::refresh))
             // Always routed, so the UI's fallback never serves it; 404 without TLS.
             .route(PAIR_PAGE_PATH, any(pair_page::handle))
             // A paired device's camera page, behind the same gate as the UI.

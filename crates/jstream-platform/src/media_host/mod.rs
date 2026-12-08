@@ -19,11 +19,17 @@
 //! with an error naming the host, as a decoder that can't go on does. Dropping a decoder
 //! kills its host; a host whose input closes (the engine went away) exits.
 //!
-//! The process boundary is the isolation, and a host's `main` can narrow it further: a
-//! host confines itself with [`run_host_confined`]'s `confine` once it knows its file and
-//! before it parses it (`confine_media_host` in each platform crate). Without one a host
-//! runs with the person's own rights, so a parser taken over can still reach what that
-//! person can, such as the credential store and the data folder.
+//! The process boundary is the isolation, and two seams narrow it further. A
+//! [`HostLauncher`] starts the host: by default as a plain child process
+//! ([`StdLauncher`]), or, where the OS can only confine a process as it starts it, in its
+//! sandbox (on Windows, `AppContainerHosts` in `jstream-platform-windows`, which also
+//! opens the file for the host and passes it the handle). And a host confines itself with
+//! [`run_host_confined`]'s `confine` once it knows its file and before it parses it
+//! (`confine_media_host` in each platform crate). A confined host also sends its replies
+//! on a descriptor of its own rather than standard output, so a library that prints
+//! can't corrupt one. Without either a host runs with the
+//! person's own rights, so a parser taken over can still reach what that person can, such
+//! as the credential store and the data folder.
 //!
 //! Only `std` is used (`std::process`, pipes and threads), so this stays free of OS
 //! APIs like the rest of the crate.
@@ -34,6 +40,7 @@ use std::ffi::OsString;
 use std::io::{BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitCode, Stdio};
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, sync_channel};
 use std::time::Duration;
 
@@ -164,21 +171,47 @@ pub fn serve_confined(
 /// host's `main` does when its first argument is [`HOST_ARG`], and says how the host
 /// ended. A failure goes to standard error.
 pub fn run_host(backend: &dyn MediaDecoders) -> ExitCode {
-    run_host_confined(backend, &|_| Ok(()))
+    finish(serve(
+        backend,
+        std::io::stdin().lock(),
+        std::io::stdout().lock(),
+    ))
 }
 
 /// [`run_host`], confining the host with `confine` before it opens the file
-/// ([`serve_confined`]).
+/// ([`serve_confined`]), and sending its replies on `reply` rather than standard output.
+///
+/// `reply` is the host's standard output moved to a descriptor of its own, with standard
+/// output then pointed at standard error (`take_reply_channel` in each platform crate):
+/// a library that prints to standard output would otherwise corrupt a reply, and the
+/// engine would kill the host. Take it first thing, before any library is loaded. If it
+/// can't be taken the host serves nothing.
 pub fn run_host_confined(
     backend: &dyn MediaDecoders,
     confine: &dyn Fn(&Path) -> Result<(), PlatformError>,
+    reply: Result<std::fs::File, PlatformError>,
 ) -> ExitCode {
-    match serve_confined(
-        backend,
-        confine,
-        std::io::stdin().lock(),
-        std::io::stdout().lock(),
-    ) {
+    match reply {
+        Ok(reply) => finish(serve_confined(
+            backend,
+            confine,
+            std::io::stdin().lock(),
+            reply,
+        )),
+        Err(error) => {
+            // Best effort: the exit code reports the failure either way.
+            let _ = writeln!(
+                std::io::stderr().lock(),
+                "media-file host: taking its reply channel: {error}"
+            );
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// The host's exit code for how serving ended; a failure goes to standard error.
+fn finish(served: Result<(), WireError>) -> ExitCode {
+    match served {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             // Best effort: the exit code reports the failure either way.
@@ -197,6 +230,103 @@ pub fn is_host() -> bool {
         .is_some_and(|arg| arg == HOST_ARG)
 }
 
+/// What a [`HostLauncher`] starts: the host's executable, its arguments, its whole
+/// environment (already cleared down to the kept variables) and the file it will open.
+#[derive(Clone, Copy, Debug)]
+pub struct HostCommand<'a> {
+    /// The executable.
+    pub exe: &'a Path,
+    /// Its arguments, [`HOST_ARG`] first.
+    pub args: &'a [OsString],
+    /// Every variable the host gets; it inherits none.
+    pub env: &'a [(OsString, OsString)],
+    /// The file the host is about to be asked to open. A launcher whose host can't open
+    /// files itself opens it here and hands the host the result.
+    pub file: &'a Path,
+}
+
+/// A started host: the pipes to its standard input and output, and the process.
+pub struct HostProcess {
+    /// Its standard input.
+    pub stdin: Box<dyn Write + Send>,
+    /// Its standard output.
+    pub stdout: Box<dyn Read + Send>,
+    /// The process, which ends when this is killed.
+    pub process: Box<dyn HostChild>,
+}
+
+impl std::fmt::Debug for HostProcess {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HostProcess").finish_non_exhaustive()
+    }
+}
+
+/// A host's process, as the engine side holds it.
+pub trait HostChild: Send {
+    /// Ends the process, if it hasn't ended, and waits until it has.
+    fn kill(&mut self);
+    /// How the process ended, or `None` while it runs.
+    fn exit_status(&mut self) -> Option<String>;
+}
+
+impl HostChild for Child {
+    fn kill(&mut self) {
+        let _ = Child::kill(self);
+        let _ = self.wait();
+    }
+
+    fn exit_status(&mut self) -> Option<String> {
+        self.try_wait()
+            .ok()
+            .flatten()
+            .map(|status| status.to_string())
+    }
+}
+
+/// Starts media-file hosts: the seam between a plain child process and one the OS
+/// confines from its first instruction.
+pub trait HostLauncher: Send + Sync + std::fmt::Debug {
+    /// Starts a host as `command` says, with its standard input and output piped and its
+    /// standard error the engine's.
+    ///
+    /// # Errors
+    /// The process can't be started, or the launcher can't open `command.file` for it
+    /// (a missing file is [`PlatformError::NotFound`], as the decoders say it).
+    fn launch(&self, command: &HostCommand<'_>) -> Result<HostProcess, PlatformError>;
+}
+
+/// The default [`HostLauncher`]: a plain child process through `std::process`, which
+/// opens its file itself.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct StdLauncher;
+
+impl HostLauncher for StdLauncher {
+    fn launch(&self, command: &HostCommand<'_>) -> Result<HostProcess, PlatformError> {
+        let mut child = Command::new(command.exe)
+            .args(command.args)
+            .env_clear()
+            .envs(command.env.iter().map(|(name, value)| (name, value)))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .map_err(|error| PlatformError::Os {
+                call: "starting the media-file host",
+                code: error.raw_os_error().map(i32::cast_unsigned),
+                message: format!("{}: {error}", command.exe.display()),
+            })?;
+        let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
+            HostChild::kill(&mut child);
+            return Err(host_failed("its pipes could not be opened"));
+        };
+        Ok(HostProcess {
+            stdin: Box::new(stdin),
+            stdout: Box::new(stdout),
+            process: Box::new(child),
+        })
+    }
+}
+
 /// A [`MediaDecoders`] that opens every file in a host process of its own (module
 /// docs).
 #[derive(Clone, Debug)]
@@ -206,10 +336,11 @@ pub struct IsolatedMediaDecoders {
     kept_env: Vec<OsString>,
     timeout: Duration,
     names: Names,
+    launcher: Arc<dyn HostLauncher>,
 }
 
 impl IsolatedMediaDecoders {
-    /// Hosts started as `exe` with [`HOST_ARG`], keeping [`KEPT_ENV`].
+    /// Hosts started as `exe` with [`HOST_ARG`], keeping [`KEPT_ENV`], by [`StdLauncher`].
     pub fn new(exe: impl Into<PathBuf>) -> Self {
         Self::with_args(exe, [HOST_ARG])
     }
@@ -231,8 +362,8 @@ impl IsolatedMediaDecoders {
             })
     }
 
-    /// Hosts started as `exe` with `args`, keeping [`KEPT_ENV`]: for a host binary
-    /// whose arguments differ, such as a test's.
+    /// Hosts started as `exe` with `args`, keeping [`KEPT_ENV`], by [`StdLauncher`]: for
+    /// a host binary whose arguments differ, such as a test's.
     pub fn with_args(
         exe: impl Into<PathBuf>,
         args: impl IntoIterator<Item = impl Into<OsString>>,
@@ -243,7 +374,15 @@ impl IsolatedMediaDecoders {
             kept_env: KEPT_ENV.iter().map(OsString::from).collect(),
             timeout: REPLY_TIMEOUT,
             names: Names::default(),
+            launcher: Arc::new(StdLauncher),
         }
+    }
+
+    /// Starts each host with `launcher` instead of [`StdLauncher`].
+    #[must_use]
+    pub fn with_launcher(mut self, launcher: Arc<dyn HostLauncher>) -> Self {
+        self.launcher = launcher;
+        self
     }
 
     /// Waits `timeout` for a host's answer instead of [`REPLY_TIMEOUT`].
@@ -260,23 +399,17 @@ impl IsolatedMediaDecoders {
         self
     }
 
-    fn spawn(&self) -> Result<Child, PlatformError> {
-        let mut command = Command::new(&self.exe);
-        command
-            .args(&self.args)
-            .env_clear()
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::inherit());
-        for name in &self.kept_env {
-            if let Some(value) = std::env::var_os(name) {
-                command.env(name, value);
-            }
-        }
-        command.spawn().map_err(|error| PlatformError::Os {
-            call: "starting the media-file host",
-            code: error.raw_os_error().map(|c| c as u32),
-            message: format!("{}: {error}", self.exe.display()),
+    fn spawn(&self, file: &Path) -> Result<HostProcess, PlatformError> {
+        let env: Vec<(OsString, OsString)> = self
+            .kept_env
+            .iter()
+            .filter_map(|name| std::env::var_os(name).map(|value| (name.clone(), value)))
+            .collect();
+        self.launcher.launch(&HostCommand {
+            exe: &self.exe,
+            args: &self.args,
+            env: &env,
+            file,
         })
     }
 }
@@ -292,13 +425,14 @@ impl MediaDecoders for IsolatedMediaDecoders {
                 what: format!("a media file whose path isn't UTF-8: {}", path.display()),
             });
         };
-        let mut child = self.spawn()?;
-        let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(host_failed("its pipes could not be opened"));
-        };
-        let host = Host::new(Some(child), stdin, stdout, self.timeout, &self.names);
+        let process = self.spawn(path)?;
+        let host = Host::new(
+            Some(process.process),
+            process.stdin,
+            process.stdout,
+            self.timeout,
+            &self.names,
+        );
         open_in(host, path_text, config)
     }
 }
@@ -352,7 +486,7 @@ fn host_failed(why: &str) -> PlatformError {
 /// One running host, as the engine side holds it.
 struct Host {
     /// The process, or `None` for a host on a thread (tests).
-    child: Option<Child>,
+    child: Option<Box<dyn HostChild>>,
     stdin: BufWriter<Box<dyn Write + Send>>,
     replies: Receiver<Result<Reply, WireError>>,
     timeout: Duration,
@@ -362,7 +496,7 @@ struct Host {
 
 impl Host {
     fn new(
-        child: Option<Child>,
+        child: Option<Box<dyn HostChild>>,
         stdin: impl Write + Send + 'static,
         stdout: impl Read + Send + 'static,
         timeout: Duration,
@@ -405,9 +539,9 @@ impl Host {
 
     /// How the process ended, if it has.
     fn status(&mut self) -> String {
-        match self.child.as_mut().map(Child::try_wait) {
-            Some(Ok(Some(status))) => format!(", {status}"),
-            _ => String::new(),
+        match self.child.as_mut().and_then(|child| child.exit_status()) {
+            Some(status) => format!(", {status}"),
+            None => String::new(),
         }
     }
 
@@ -423,8 +557,7 @@ impl Host {
     /// Kills the process and reaps it.
     fn end(&mut self) {
         if let Some(child) = &mut self.child {
-            let _ = child.kill();
-            let _ = child.wait();
+            child.kill();
         }
     }
 }
