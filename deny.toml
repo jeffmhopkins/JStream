@@ -59,10 +59,12 @@ allow-wildcard-paths = true  # workspace path deps; all members are publish = fa
 skip = [
     { crate = "miniz_oxide@0.8.9", reason = "png 0.18 uses miniz_oxide 0.8 directly and 0.9 through flate2" },
     { crate = "cpufeatures@0.2.17", reason = "sha1 0.10 (axum and tungstenite WebSocket handshake) uses 0.2; blake3 uses 0.3" },
+    { crate = "getrandom@0.2.17", reason = "ring 0.17 uses getrandom 0.2; ring comes only through ureq under download-cef (cef-dll-sys's build script, jstream-browser feature `helper`)" },
     { crate = "getrandom@0.3.4", reason = "rand_core 0.9 (tungstenite's rand) uses 0.3; tempfile, uuid and the daemon use 0.4" },
     { crate = "libloading@0.8.9", reason = "ash 0.38 under wgpu-hal, which is pinned exactly (D-052); cef 158 (jstream-browser, feature `helper`) uses 0.9" },
     { crate = "hashbrown@0.16.1", reason = "gpu-allocator 0.28 under wgpu-hal, which is pinned exactly (D-052)" },
     { crate = "syn@2.0.119", reason = "windows-implement/windows-interface (windows-core 0.62, pinned exactly) and zerocopy-derive still use syn 2" },
+    { crate = "windows-sys@0.52.0", reason = "ring 0.17 uses windows-sys 0.52; ring comes only through ureq under download-cef (cef-dll-sys's build script)" },
     # Leptos 0.8 (jstream-ui, D-051).
     { crate = "convert_case@0.6.0", reason = "config 0.15 (leptos_config) uses 0.6; leptos_macro uses 0.11" },
     { crate = "r-efi@5.3.0", reason = "getrandom 0.3 uses r-efi 5; getrandom 0.4 (uuid under leptos_macro) uses 6" },
@@ -87,6 +89,14 @@ skip = [
     { crate = "serde_derive_internals@0.29.1", reason = "schemars_derive 0.8, for tauri-build and tauri-utils (build time)" },
     { crate = "system-deps@7.0.8", reason = "soup3-sys 0.9 (libsoup, under webkit2gtk 3.1; Linux only under Tauri, build time) uses 7; the gtk-rs 0.19/0.22 -sys crates use 9" },
     { crate = "windows-sys@0.45.0", reason = "jni 0.21 (Android only, under Tauri's tao and wry) uses windows-sys 0.45; never built" },
+    { crate = "windows-targets@0.42.2", reason = "windows-sys 0.45, for jni (Android only, under Tauri)" },
+    { crate = "windows_aarch64_gnullvm@0.42.2", reason = "windows-targets 0.42, for jni (Android only, under Tauri)" },
+    { crate = "windows_aarch64_msvc@0.42.2", reason = "windows-targets 0.42, for jni (Android only, under Tauri)" },
+    { crate = "windows_i686_gnu@0.42.2", reason = "windows-targets 0.42, for jni (Android only, under Tauri)" },
+    { crate = "windows_i686_msvc@0.42.2", reason = "windows-targets 0.42, for jni (Android only, under Tauri)" },
+    { crate = "windows_x86_64_gnu@0.42.2", reason = "windows-targets 0.42, for jni (Android only, under Tauri)" },
+    { crate = "windows_x86_64_gnullvm@0.42.2", reason = "windows-targets 0.42, for jni (Android only, under Tauri)" },
+    { crate = "windows_x86_64_msvc@0.42.2", reason = "windows-targets 0.42, for jni (Android only, under Tauri)" },
 ]
 deny = [
     # R-DEP-002 / D-020: no FFmpeg, GStreamer or bundled C codec libraries.

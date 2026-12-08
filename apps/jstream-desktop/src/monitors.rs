@@ -7,7 +7,7 @@
 //! projector page's own query is all `shell.rs` reads to place its window. On Windows
 //! and macOS it opens on the monitor's top left corner, then fills it when the page asks
 //! for full screen. On Linux, where the app runs on Wayland and a client can't place its
-//! own window, it is made full screen on that monitor through GTK ([`fill`]), which
+//! own window, it is made full screen on that monitor through GTK (`fill`), which
 //! Wayland honours, because a full-screen request names its output.
 //!
 //! Docs: apps/jstream-desktop/README.md#map
