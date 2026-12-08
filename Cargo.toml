@@ -350,7 +350,7 @@ wat = { version = "~1.263", default-features = false }
 # Microsoft's official Windows bindings (R-UNSAFE-004), used only by the Windows platform
 # crate. Pinned exactly so every Windows crate resolves one version (R-DEP-005); the
 # platform crate picks its API features.
-windows = { version = "=0.62.2", default-features = false }
+windows = { version = "=0.101.0", default-features = false }
 # `#[implement]` (COM callbacks) expands to `windows_core::` paths, so it is a direct
 # dependency at the version `windows` uses.
 windows-core = { version = "=0.62.2", default-features = false }
