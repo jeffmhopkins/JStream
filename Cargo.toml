@@ -53,7 +53,7 @@ clap-sys = { version = "0.6", default-features = false }
 # `jstream-browser`'s `helper` feature turns `sandbox` on for CEF's bootstrap layout
 # (D-055), and `build-util`/`resources` are app-bundling helpers. Only that feature
 # pulls it in.
-cef = { version = "=158.0.0", default-features = false }
+cef = { version = "=158.1.0", default-features = false }
 # Benchmarks (`benches/` in jstream-render, jstream-audio and jstream-encode), dev-only.
 # No default features: no `rayon` or `plotters`, so no HTML plots; the JSON estimates under
 # `target/criterion` are what the `bench` workflow records. `cargo_bench_support` keeps
@@ -145,7 +145,7 @@ stats_alloc = { version = "0.1", default-features = false }
 # exact version (D-052), so it is the copy wgpu already brings in. `wgsl-in` reads
 # pack shaders; `glsl-in` and `wgsl-out` turn a shader source's Shadertoy GLSL passes
 # into WGSL (D-112), adding `pp-rs` (BSD-3-Clause). No `std`-only extras.
-naga = { version = "=30.0.2", default-features = false, features = ["wgsl-in", "glsl-in", "wgsl-out"] }
+naga = { version = "=31.0.1", default-features = false, features = ["wgsl-in", "glsl-in", "wgsl-out"] }
 # PNG for `video.snapshot` (D-020: pure-Rust image crates are not banned codecs).
 # Encoding is part of the crate. `default-features = false` leaves deflate on the
 # pure-Rust backend.
@@ -328,7 +328,7 @@ wasm-bindgen-futures = "0.4"
 web-sys = { version = "0.3", default-features = false, features = ["std"] }
 # GPU (D-052): pinned exactly, because wgpu-hal interop can change between releases;
 # the version spike S1 proved the Windows interop on. Backends are picked per crate.
-wgpu = { version = "=30.0.2", default-features = false, features = ["std"] }
+wgpu = { version = "=31.0.1", default-features = false, features = ["std"] }
 # The WASM automation plugin host (`jstream-plugin-wasm`, D-120). No default features:
 # `cranelift` compiles a plugin once at load, `runtime` runs it, and nothing else: no WASI,
 # no async (plugins reach `Control` through a blocking bridge), no component model, GC,
